@@ -57,10 +57,13 @@ class TrackBuildTest {
             surfaces: [{from: 120, to: 160, block: gravel}]
             centerline:
               - {x: 0, z: 0, w: 9}
-              - {x: 0, z: 80}
-              - {x: 40, z: 150, y: 2}
-              - {x: 40, z: 260, y: 2}
-              - {x: 0, z: 330}
+              - {x: 0, z: 40}
+              - {x: 0, z: 140, y: 2}
+              - {x: 0, z: 180}
+              - {x: 50, z: 250}
+              - {x: 50, z: 280}
+              - {x: 50, z: 360, y: 0}
+              - {x: 50, z: 400}
             """;
 
     static BuiltTrack build(String yaml, String file) { return TrackBuild.build(TrackSpec.parse(yaml, file)); }
@@ -490,11 +493,12 @@ class TrackBuildTest {
                 runoff: {width: 10}
                 centerline: [{x: 0, z: 0, w: 12}, {x: 200, z: 0}, {x: 200, z: 30}, {x: 0, z: 30}]
                 """, "hairpin.yml"));
-        rejects(SPRINT + "finish: {at: 345}\n", "testsprint.yml", "20 blocks to stop");
+        rejects(SPRINT + "finish: {at: 415}\n", "testsprint.yml", "20 blocks to stop");
         rejects(SPRINT + "finish: {at: 40}\n", "testsprint.yml", "50 blocks after the start");
         rejects(SPRINT.replace("kind: sprint", "kind: sprint\nlaps: 2"), "testsprint.yml", "only a circuit has laps");
         rejects(SPRINT + "pit: {from: 0.1, to: 0.3}\n", "testsprint.yml", "only a circuit has a pit");
-        rejects(SPRINT.replace("y: 2}\n  - {x: 40, z: 260, y: 2}", "y: 20}\n  - {x: 40, z: 260, y: 20}"), "testsprint.yml", "too steep");
+        rejects(SPRINT.replace("{x: 0, z: 140, y: 2}", "{x: 0, z: 140, y: 30}"), "testsprint.yml", "too steep");
+        rejects(SPRINT.replace("{x: 50, z: 250}", "{x: 50, z: 250, y: 4}"), "testsprint.yml", "doesn't run along x or z");
         rejects(SPRINT + "start: {at: 2}\n", "testsprint.yml", "off the end");
         rejects(SPRINT + "markers: [{name: m, from: 100, to: 120, every: 10, offset: 15}]\n", "testsprint.yml", "not on a level road");
     }

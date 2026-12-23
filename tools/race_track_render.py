@@ -27,6 +27,26 @@ COL = {
     "w": (235, 235, 235),     # pit wall
     "B": (245, 245, 245),     # barrier
 }
+BLOCK = {                     # top blocks the generator lays, by family
+    "smooth_stone": (104, 106, 112), "stone_brick": (112, 112, 112), "polished_andesite": (120, 124, 124),
+    "concrete": None, "red_concrete": (196, 52, 48), "red_nether_brick": (196, 52, 48), "white_concrete": (236, 236, 236),
+    "smooth_quartz": (236, 236, 236), "black_concrete": (20, 20, 22), "polished_blackstone": (20, 20, 22),
+    "yellow_concrete": (240, 196, 30), "gravel": (150, 140, 134), "andesite": (150, 140, 134), "grass_block": (96, 150, 60),
+    "mossy_cobblestone": (96, 150, 60), "coarse_dirt": (122, 88, 60), "dirt": (122, 88, 60), "mud_brick": (122, 88, 60),
+    "red_sand": (196, 104, 44), "red_sandstone": (196, 104, 44), "sand": (220, 206, 160), "sandstone": (220, 206, 160),
+    "podzol": (100, 72, 40), "spruce": (100, 72, 40),
+}
+
+
+def block_colour(name):
+    n = name[:-5] if name.endswith("_slab") else name
+    if n in BLOCK and BLOCK[n]:
+        return BLOCK[n]
+    if n.endswith("_concrete"):
+        return (160, 160, 160)
+    return None
+
+
 SECTOR = [(255, 214, 0), (0, 220, 255), (255, 90, 220), (140, 255, 90), (255, 150, 40)]
 
 
@@ -60,18 +80,22 @@ def render(d, out, px=None):
     img = Image.new("RGB", (W, H), (16, 17, 20))
     pix = img.load()
     rows, heights = d["rows"], d["heights"]
+    tops, top_rows = d.get("tops", []), d.get("topRows")
+    top_col = [block_colour(n) for n in tops]
     hs = [h for r in heights for h in r if h is not None]
     hmin, hmax = (min(hs), max(hs)) if hs else (0, 0)
     for z in range(sz):
         row, hrow = rows[z], heights[z]
         for x in range(sx):
             c = COL.get(row[x], (255, 0, 255))
+            if top_rows and top_rows[z][x] != ".":
+                tc = top_col[ord(top_rows[z][x]) - 65]
+                if tc:
+                    c = tc
             h = hrow[x]
             if h is not None and hmax > hmin:                 # higher = lighter
                 f = 0.82 + 0.36 * (h - hmin) / (hmax - hmin)
                 c = tuple(min(255, int(v * f)) for v in c)
-            if row[x] == "k" and ((x + z) // 2) % 2:
-                c = (240, 240, 240)
             for dy in range(px):
                 for dx in range(px):
                     pix[x * px + dx, head + z * px + dy] = c
@@ -161,7 +185,7 @@ def render(d, out, px=None):
     dr.text((x0, y0 - 18), "%d blocks" % bar, font=f_mid, fill=(255, 255, 255))
     lx = sx * px + 16
     ly = head
-    items = [("road", COL["#"]), ("kerb", COL["k"]), ("run-off (gravel)", COL["o"]), ("barrier / pit wall", COL["B"]),
+    items = [("road", COL["#"]), ("kerb", COL["k"]), ("run-off", COL["o"]), ("barrier / pit wall", COL["B"]),
              ("pit lane", COL["p"]), ("ground", COL[","]), ("sector line", SECTOR[0]), ("checkpoint", (255, 255, 255)),
              ("grid slot", (255, 255, 0)), ("reset pose", (120, 255, 255)), ("named line", (255, 140, 0))]
     for name, c in items:
@@ -181,6 +205,19 @@ def render(d, out, px=None):
             for line in d["botLabel"].split("\n"):
                 dr.text((lx, ly), line, font=f_mid, fill=(230, 230, 230))
                 ly += 20
+    if tops:
+        ly += 8
+        dr.text((lx, ly), "surfaces (top blocks):", font=f_mid, fill=(230, 230, 230))
+        ly += 22
+        seen = set()
+        for n, c in zip(tops, top_col):
+            base = n[:-5] if n.endswith("_slab") else n
+            if c is None or base in seen:
+                continue
+            seen.add(base)
+            dr.rectangle([lx, ly, lx + 16, ly + 16], fill=c)
+            dr.text((lx + 24, ly), n, font=f_mid, fill=(230, 230, 230))
+            ly += 22
     for line in d.get("notes", []):
         dr.text((lx, ly), line, font=f_mid, fill=(230, 230, 230))
         ly += 20

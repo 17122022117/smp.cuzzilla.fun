@@ -301,6 +301,30 @@ public final class BuiltTrack {
             for (int x = 0; x < sizeX; x++) sb.append(KINDS[kinds[z * sizeX + x]].code);
             sb.append('"');
         }
+        // the top block of every allowed cell, as one character per cell from a palette ('.' = none)
+        List<String> tops = new ArrayList<>();
+        StringBuilder topRows = new StringBuilder();
+        for (int z = 0; z < sizeZ; z++) {
+            topRows.append(z > 0 ? ",\"" : "\"");
+            for (int x = 0; x < sizeX; x++) {
+                float h = surfaceY[z * sizeX + x];
+                String id = Float.isNaN(h) ? null : blockAt(minX + x, (int) Math.ceil(h) - 1, minZ + z);
+                if (id == null) {
+                    topRows.append('.');
+                    continue;
+                }
+                int i = tops.indexOf(id);
+                if (i < 0) {
+                    i = tops.size();
+                    tops.add(id);
+                }
+                topRows.append((char) ('A' + Math.min(i, 57)));
+            }
+            topRows.append('"');
+        }
+        sb.append("],\"tops\":[");
+        for (int i = 0; i < tops.size(); i++) sb.append(i > 0 ? "," : "").append('"').append(tops.get(i)).append('"');
+        sb.append("],\"topRows\":[").append(topRows);
         sb.append("],\"heights\":[");
         for (int z = 0; z < sizeZ; z++) {
             if (z > 0) sb.append(',');
