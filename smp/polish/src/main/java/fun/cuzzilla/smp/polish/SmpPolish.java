@@ -34,6 +34,12 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private Season0 season0;
     private KitPvp kitpvp;
     private TabLines tabLines;
+    // --- QoL batch 4 (worker B)
+    private Sorting sorting;
+    private QolNet qolNet;
+    private ContainerAccess containerAccess;
+    private InvButtons invButtons;
+    private LookNet lookNet;
     private Warps warps;
     private ChunkLoaders loaders;
     private LuckyBlocks lucky;
@@ -99,7 +105,16 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(new Veinminer(this), this);
         placed = new PlacedBlocks(this);                       // after the veinminer: it reads a mark before it's cleared
         getServer().getPluginManager().registerEvents(placed, this);
-        getServer().getPluginManager().registerEvents(new Sorting(this), this);
+        sorting = new Sorting(this);
+        getServer().getPluginManager().registerEvents(sorting, this);
+        // --- QoL batch 4 (worker B): smp:qol channel + inventory buttons (sort, quick-stack, crafting grid, trash)
+        qolNet = new QolNet(this);
+        getServer().getPluginManager().registerEvents(qolNet, this);
+        containerAccess = new ContainerAccess(this);
+        invButtons = new InvButtons(this);                    // (reads the other features lazily, at click time)
+        new ClientTweaks(this);                               // client-side movement + click tweaks, switched over smp:qol
+        lookNet = new LookNet(this);                          // server lines in the look-at panel (chest peek; A's look info)
+        getServer().getPluginManager().registerEvents(invButtons, this);
         graves = new Graves(this);
         getServer().getPluginManager().registerEvents(graves, this);
         vault = new Vault(this);
@@ -325,6 +340,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         settings = Settings.load(publicConfig(), getLogger());
         if (seasonGuard != null) seasonGuard.reload();
         if (lagWatch != null) lagWatch.reload();
+        if (qolNet != null) qolNet.resendAll();             // QoL batch 4: switches changed, the buttons follow
     }
 
     Settings settings() { return settings; }
@@ -357,6 +373,13 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     Warps warps() { return warps; }
     Fishing fishing() { return fishing; }
     Vault vault() { return vault; }
+    Graves graves() { return graves; }
+    // --- QoL batch 4 (worker B)
+    Sorting sorting() { return sorting; }
+    QolNet qolNet() { return qolNet; }
+    ContainerAccess containerAccess() { return containerAccess; }
+    /** Server lines in the look-at panel; A's LookInfo plugs in through {@code lookNet().entityLines}. */
+    LookNet lookNet() { return lookNet; }
     PlacedBlocks placed() { return placed; }
     Trade trade() { return trade; }
     ImageMaps images() { return images; }

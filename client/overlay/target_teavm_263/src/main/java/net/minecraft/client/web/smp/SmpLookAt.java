@@ -46,8 +46,13 @@ public final class SmpLookAt {
 	}
 
 	static void frame(final Minecraft mc) {
-		// the same thing looked at with the same item in hand: nothing to recompute (review CMAP-10)
+		ask(mc);
+		// the same thing looked at with the same item in hand: nothing to recompute (review CMAP-10); a server answer
+		// (QoL batch 4: breeding, owner, chest contents) changes the key too
 		long k = key(mc);
+		if (k != Long.MIN_VALUE && serverKey != Long.MIN_VALUE) {
+			k = k * 31 + SmpQolNet.lookVersion();
+		}
 		if (k == lastKey && k != Long.MIN_VALUE) {
 			return;
 		}
@@ -58,6 +63,38 @@ public final class SmpLookAt {
 			h = h * 31 + lines.get(i).hashCode() * 7L + colors.get(i);
 		}
 		hash = h * 31 + System.identityHashCode(icon.getItem());
+	}
+
+	/** What the server is asked about (Long.MIN_VALUE = nothing): animals and pets, chests the server may peek into. */
+	private static long serverKey = Long.MIN_VALUE;
+	private static BlockState askedState;
+	private static BlockPos askedPos;
+
+	private static void ask(final Minecraft mc) {
+		serverKey = Long.MIN_VALUE;
+		HitResult hit = mc.hitResult;
+		if (hit instanceof EntityHitResult eh && hit.getType() == HitResult.Type.ENTITY) {
+			Entity e = eh.getEntity();
+			if ((e instanceof net.minecraft.world.entity.animal.Animal || e instanceof net.minecraft.world.entity.OwnableEntity)
+				&& !e.isInvisibleTo(mc.player)) {
+				serverKey = SmpQolNet.lookKey(0, e.getId(), 0, 0, 0);
+				SmpQolNet.wantLook(0, e.getId(), 0, 0, 0);
+			}
+		} else if (hit instanceof BlockHitResult b && hit.getType() == HitResult.Type.BLOCK && SmpQolNet.has(SmpQolNet.F_PEEK)) {
+			Block blk = mc.level.getBlockState(b.getBlockPos()).getBlock();
+			if (blk instanceof net.minecraft.world.level.block.ChestBlock || blk instanceof net.minecraft.world.level.block.BarrelBlock
+				|| blk instanceof net.minecraft.world.level.block.ShulkerBoxBlock) {
+				BlockPos p = b.getBlockPos();
+				BlockState st = mc.level.getBlockState(p);
+				if (st != askedState && p.equals(askedPos)) {
+					SmpQolNet.forgetLook();                          // a chest became a barrel: never its old contents
+				}
+				askedState = st;
+				askedPos = p.immutable();
+				serverKey = SmpQolNet.lookKey(1, 0, p.getX(), p.getY(), p.getZ());
+				SmpQolNet.wantLook(1, 0, p.getX(), p.getY(), p.getZ());
+			}
+		}
 	}
 
 	/** What decides the panel: the block (position + state + our display on it) or the mob (id + health), and the item in hand. */
@@ -170,6 +207,14 @@ public final class SmpLookAt {
 					line += " · jumps " + one(Math.max(0, -0.1817584952 * s * s * s + 3.689713992 * s * s + 2.128599134 * s - 0.343930367));
 				}
 				add(line, WHITE);
+			}
+		}
+		if (!title.isEmpty() && serverKey != Long.MIN_VALUE) {
+			List<String> more = SmpQolNet.lookLines(serverKey);
+			if (more != null) {
+				for (String l : more) {
+					add(l, l.equals("empty") || l.startsWith("and ") ? GREY : WHITE);
+				}
 			}
 		}
 	}

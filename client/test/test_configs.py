@@ -1004,3 +1004,107 @@ def test_the_test_nether_and_plot_animals_stay_out_of_the_season():
     # monsters stay off on the plot: ops.sh no longer turns all mobs off (smp-polish owns spawn_mobs), monsters it does
     rules = re.findall(r'"gamerule (spawn_\w+) (\w+)"', ops)
     assert ("spawn_monsters", "false") in rules and not any(r == "spawn_mobs" for r, _ in rules), rules
+
+
+# ------------------------------------------------------------------ default keys never collide (QoL batch 4)
+# SDL scancodes (the port's Options uses them: 26.3 runs on SDL3) → key names, for the keys a default can use
+_SDL = {**{4 + i: chr(ord("A") + i) for i in range(26)}, **{30 + i: str(i + 1) for i in range(9)}, 39: "0",
+        40: "ENTER", 43: "TAB", 44: "SPACE", 45: "MINUS", 46: "EQUAL", 47: "LBRACKET", 48: "RBRACKET", 49: "BACKSLASH",
+        51: "SEMICOLON", 52: "APOSTROPHE", 53: "GRAVE", 54: "COMMA", 55: "PERIOD", 56: "SLASH",
+        **{58 + i: f"F{i + 1}" for i in range(12)}, 224: "LCONTROL", 225: "LSHIFT", 226: "LALT"}
+# vanilla 26.3's default keyboard keys outside the debug (F3 + key) category, from the port's Options. Pinned so the
+# test runs without a webcraft checkout (CI); checked against the checkout's Options.java when there is one.
+VANILLA_KEYS = {
+    "key.forward": "W", "key.left": "A", "key.back": "S", "key.right": "D", "key.jump": "SPACE", "key.sneak": "LSHIFT",
+    "key.sprint": "LCONTROL", "key.inventory": "E", "key.swapOffhand": "F", "key.drop": "Q", "key.chat": "T",
+    "key.playerlist": "TAB", "key.command": "SLASH", "key.friends": "O", "key.socialInteractions": "P",
+    "key.screenshot": "F2", "key.togglePerspective": "F5", "key.fullscreen": "F11", "key.advancements": "L",
+    "key.quickActions": "G", "key.toggleGui": "F1", "key.toggleSpectatorShaderEffects": "F4",
+    **{f"key.hotbar.{i}": str(i) for i in range(1, 10)},
+    "key.saveToolbarActivator": "C", "key.loadToolbarActivator": "X",
+}
+# keys other branches take that aren't merged here yet (cars: H, K)
+RESERVED_KEYS = {"cars.H": "H", "cars.K": "K"}
+# vanilla keys our client unbinds once on boot (SmpLock.UNBIND_VANILLA, owner 12-23): they are free for ours
+def _unbound_vanilla() -> dict[str, str]:
+    import re
+    src = (SMP / "client" / "overlay" / "target_teavm_263" / "src" / "main" / "java" / "net" / "minecraft" / "client" / "web"
+           / "smp" / "SmpLock.java").read_text()
+    table = re.search(r"UNBIND_VANILLA = \{(.*?)\};", src, re.S).group(1)
+    return {name: key.removeprefix("key.keyboard.").upper() for name, key in re.findall(r'\{"([^"]+)", "([^"]+)"\}', table)}
+
+
+def _our_default_keys() -> dict[str, str]:
+    import re
+    keys = {}
+    for f in (SMP / "client" / "overlay").rglob("*.java"):
+        for name, key in re.findall(r'new KeyMapping\(\s*"([^"]+)"\s*,\s*(?:[\w.]*InputConstants\.)?KEY_([A-Z0-9_]+)', f.read_text()):
+            keys[name] = {"LEFT_CONTROL": "LCONTROL", "LEFT_SHIFT": "LSHIFT", "LEFT_ALT": "LALT"}.get(key, key)
+    # vanilla keys our boot binds (SmpHud.bootOptions writes key_<name>:key.keyboard.<k> into options.txt once)
+    hud = (SMP / "client" / "overlay" / "target_teavm_263" / "src" / "main" / "java" / "net" / "minecraft" / "client" / "web"
+           / "smp" / "SmpHud.java").read_text()
+    for name, key in re.findall(r'"key_(key\.[\w.]+):key\.keyboard\.([a-z0-9]+)', hud):
+        keys[name] = key.upper()
+    js = (SMP / "client" / "smp-voice.js").read_text()
+    defaults = re.search(r"var DEFAULTS = \{([^}]*)\}", js).group(1)
+    for name, code in re.findall(r'(\w+Key): "Key([A-Z])"', defaults):
+        keys["voice." + name] = code
+    return keys
+
+
+def _key_collisions(ours: dict[str, str]) -> list[tuple[str, str, str]]:
+    out = []
+    names = sorted(ours)
+    for i, a in enumerate(names):
+        for b in names[i + 1:]:
+            if ours[a] == ours[b]:
+                out.append((a, b, ours[a]))
+        vanilla = {k: v for k, v in VANILLA_KEYS.items() if k not in _unbound_vanilla()}
+        for other in (vanilla, RESERVED_KEYS):
+            for b, k in other.items():
+                if ours[a] == k:
+                    out.append((a, b, k))
+    return out
+
+
+def test_no_two_default_keys_collide():
+    """Every default key of ours is free: not another of ours (KeyMappings in the overlay, the voice keys), not a vanilla
+    key (outside F3 combos), not a key another branch has taken. A clash means one press does two things."""
+    ours = _our_default_keys()
+    assert {"key.smp.waypoint", "key.smp.reload", "voice.pttKey", "voice.muteKey", "voice.deafenKey"} <= set(ours), ours
+    assert ours.get("key.zoom") == "C", "the boot binding of zoom isn't read"
+    found = _key_collisions(ours)
+    assert not found, f"default keys collide: {found}"
+    unbound = _unbound_vanilla()
+    assert unbound == {"key.friends": "O", "key.quickActions": "G", "key.saveToolbarActivator": "C"}, unbound
+    for name, key in unbound.items():
+        assert VANILLA_KEYS[name] == key, f"the boot unbinding of {name} expects {key}, vanilla has {VANILLA_KEYS[name]}"
+    # what the unbinding frees is used (otherwise it shouldn't unbind anything): G = fire mode, C = zoom (O = ping, later)
+    assert any(v == "G" for v in ours.values()) and ours.get("key.zoom") == "C"
+
+
+def test_the_collision_check_catches_a_clash():
+    """Mutation check of the test above: a key of ours put on X (vanilla's load-hotbar key), on another of ours, or on a
+    reserved cars key is found."""
+    ours = _our_default_keys()
+    assert ("key.smp.ping", "key.loadToolbarActivator", "X") in _key_collisions({**ours, "key.smp.ping": "X"})
+    assert any(c[2] == "B" and "key.smp.ping" in c for c in _key_collisions({**ours, "key.smp.ping": "B"}))
+    assert ("key.smp.ping", "cars.H", "H") in _key_collisions({**ours, "key.smp.ping": "H"})
+    assert not any(c[1] == "key.friends" for c in _key_collisions({**ours, "key.smp.ping": "O"})), "O is unbound on boot"
+
+
+def test_pinned_vanilla_keys_match_the_port():
+    """VANILLA_KEYS is what the pinned port's Options really binds (skipped without a webcraft checkout)."""
+    import os
+    import re
+    import pytest
+    tree = Path(os.environ.get("SMP_WEBCRAFT_TREE", Path.home() / "webcraft-build"))
+    opts = tree / "build" / "raw" / "net" / "minecraft" / "client" / "Options.java"
+    if not opts.is_file():
+        pytest.skip(f"no webcraft checkout at {tree}")
+    found = {}
+    for name, typ, code, cat in re.findall(
+            r'new (?:Toggle)?KeyMapping\("([^"]+)",\s*(?:Type\.(\w+),\s*)?(\d+),\s*Category\.(\w+)', opts.read_text()):
+        if cat != "DEBUG" and typ in ("", "KEYBOARD"):
+            found[name] = _SDL.get(int(code), code)
+    assert found == VANILLA_KEYS
