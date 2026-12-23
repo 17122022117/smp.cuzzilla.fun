@@ -23,7 +23,7 @@ class Conn:
         self.ws = ws
         self.writer: asyncio.StreamWriter | None = None
         self.name = name        # bound Minecraft name
-        self.server = server    # "smp", "museum", "kitpvp" or "fps": whose voice positions may speak for this player
+        self.server = server    # "smp", "museum", "kitpvp", "fps" or "race": whose voice positions may speak for this player
         self.ip = ""
 
     async def kill(self, reason: str) -> None:
@@ -49,11 +49,12 @@ def side_host(cfg, path: str) -> str | None:
     """The handshake host of a side server (/connect/season0, /connect/kitpvp), or None for the SMP itself. Side
     servers stay open while the launch gate keeps the SMP shut."""
     tail = path.rstrip("/").rsplit("/", 1)[-1]
-    return {"season0": cfg.museum_host, "kitpvp": cfg.kitpvp_host, "fps": cfg.fps_host}.get(tail)
+    return {"season0": cfg.museum_host, "kitpvp": cfg.kitpvp_host, "fps": cfg.fps_host,
+            "race": cfg.race_host}.get(tail)
 
 
 def server_of(path: str) -> str:
-    return {"season0": "museum", "kitpvp": "kitpvp", "fps": "fps"}.get(path.rstrip("/").rsplit("/", 1)[-1], "smp")
+    return {"season0": "museum", "kitpvp": "kitpvp", "fps": "fps", "race": "race"}.get(path.rstrip("/").rsplit("/", 1)[-1], "smp")
 
 
 async def handle_connect(request: web.Request) -> web.StreamResponse:

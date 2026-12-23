@@ -13,8 +13,8 @@
 
 	// 2. The only server: our own origin's /connect. Frozen so nothing can repoint it.
 	try {
-		// /season0/, /kitpvp/ and /fps/ are the same client pointed at a side server (its own Paper; the gateway routes it)
-		var side = /^\/(season0|kitpvp|fps)\//.exec(location.pathname);
+		// /season0/, /kitpvp/, /fps/ and /race/ are the same client pointed at a side server (its own Paper; the gateway routes it)
+		var side = /^\/(season0|kitpvp|fps|race)\//.exec(location.pathname);
 		var server = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + (side ? "/connect/" + side[1] : "/connect");
 		Object.defineProperty(window, "__minecraftWebServer", { value: server, writable: false, configurable: false, enumerable: true });
 	} catch (e) {}
@@ -168,7 +168,7 @@
 
 	// 9. Opening links (Server Links, chat links). The game opens them from its loop, a moment after the tap: desktop
 	//    browsers allow that, iOS Safari blocks it silently (the game then only copies the URL). The game's own pages
-	//    (the smp at / or /game/, kitpvp, the deathmatch, season 0) switch in THIS tab on every device: a second game tab
+	//    (the smp at / or /game/, kitpvp, the deathmatch, racing, season 0) switch in THIS tab on every device: a second game tab
 	//    kicked the first one ("newest tab wins") and piled tabs up (owner 12-22, "back to the smp" from the deathmatch);
 	//    on a phone it would also blow the memory. Anything else: a new tab on a PC, a "tap to open" button on a touch
 	//    screen (a real tap may open a tab).
@@ -224,7 +224,7 @@
 			var u;
 			try { u = new URL(url, location.href); } catch (e) { return false; }
 			if (u.protocol !== "https:" && u.protocol !== "http:") { return false; }
-			if (u.origin === location.origin && /^\/(?:$|(?:game|kitpvp|fps|season0)\/)/.test(u.pathname)) {
+			if (u.origin === location.origin && /^\/(?:$|(?:game|kitpvp|fps|race|season0)\/)/.test(u.pathname)) {
 				hop(u.href);
 				return true;
 			}

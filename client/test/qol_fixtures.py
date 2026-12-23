@@ -44,6 +44,9 @@ KITPVP_PLAYERS = [("555555555555555555", "smpfighter"), ("666666666666666666", "
 # The FPS deathmatch server (docs/GUNS-PLAN.md): started only when a test asks (start_fps); it needs no map, the plugin
 # builds its placeholder arena. Two players of its own.
 FPS_PLAYERS = [("777777777777777777", "smpgunner"), ("888888888888888888", "smpsniper")]
+# The racing server (docs/RACING-PLAN.md): started only when a test asks (start_race); a void world, the plugin builds
+# the lobby and the tracks. Two drivers of its own.
+RACE_PLAYERS = [("121212121212121212", "smpdriver"), ("343434343434343434", "smprivalcar")]
 KITPVP_BOX = "-1026 -176 -854 -4"
 # flat world: bedrock y=-64, dirt -63..-62, grass -61, so players stand at y=-60
 GROUND = -60
@@ -93,14 +96,15 @@ class QolStack(stack_mod.Stack):
         (paper / "server.properties").write_text(props)
         for suffix in ("", "_nether", "_the_end"):  # fresh, deterministic world every run
             shutil.rmtree(paper / f"{WORLD}{suffix}", ignore_errors=True)
-        self.members.write_text("\n".join(uid for uid, _ in PLAYERS + [MUSEUM_PLAYER] + KITPVP_PLAYERS + FPS_PLAYERS) + "\n")
+        self.members.write_text("\n".join(uid for uid, _ in PLAYERS + [MUSEUM_PLAYER] + KITPVP_PLAYERS + FPS_PLAYERS + RACE_PLAYERS) + "\n")
         self.write_museum()
         self.write_kitpvp()
         self.write_fps()
+        self.write_race()
         # RCON on every game server, like production (the bot relays chat through it; the cross-chat e2e runs the real bot)
         self.rcon_password = "rcon-" + self.forwarding
         self.rcon_ports = {}
-        for name, folder in (("smp", "paper"), ("museum", "museum"), ("kitpvp", "kitpvp"), ("fps", "fps")):
+        for name, folder in (("smp", "paper"), ("museum", "museum"), ("kitpvp", "kitpvp"), ("fps", "fps"), ("race", "race")):
             self.rcon_ports[name] = stack_mod.free_port()
             props = stack_mod.STACK / folder / "server.properties"
             if props.is_file():
@@ -297,6 +301,52 @@ class QolStack(stack_mod.Stack):
         self.fps = Console(self.procs["fps"])
         return self.fps
 
+    def write_race(self):
+        """The racing server like production (compose service race): a flat void world, cars on with the invented test
+        geometry (never the private one), the tracks from race/tracks."""
+        self.ports.setdefault("race", stack_mod.free_port())
+        v = stack_mod.STACK / "velocity" / "velocity.toml"
+        v.write_text(v.read_text().replace('race = "race:25565"', f'race = "127.0.0.1:{self.ports["race"]}"'))
+        k = stack_mod.STACK / "race"
+        shutil.rmtree(k, ignore_errors=True)
+        (k / "config").mkdir(parents=True)
+        (k / "eula.txt").write_text("eula=true\n")
+        void = '{"layers":[{"block":"minecraft:air","height":1}],"biome":"minecraft:the_void"}'
+        (k / "server.properties").write_text("\n".join([
+            f"server-port={self.ports['race']}", "server-ip=127.0.0.1", "online-mode=false", "enforce-secure-profile=false",
+            "level-name=race", "level-type=minecraft\\:flat", "generator-settings=" + void.replace(":", "\\:"),
+            "gamemode=adventure", "force-gamemode=true", "difficulty=peaceful", "pvp=false", "generate-structures=false",
+            "spawn-monsters=false", "spawn-animals=false", "spawn-npcs=false", "allow-nether=false", "view-distance=6",
+            "simulation-distance=4", "spawn-protection=0", "motd=race test", "max-players=5", "white-list=false",
+            "enforce-whitelist=false"]) + "\n")
+        glob = (SMP / "race" / "config" / "config" / "paper-global.yml").read_text()
+        (k / "config" / "paper-global.yml").write_text(glob.replace("${CFG_FORWARDING_SECRET}", self.forwarding))
+        (k / "help.yml").write_text((SMP / "race" / "config" / "help.yml").read_text())   # production: synced from /config
+        plugins = k / "plugins"
+        (plugins / "SmpPolish").mkdir(parents=True)
+        shutil.copy(stack_mod.build_polish(), plugins / "smp-polish.jar")
+        self.race_private = stack_mod.STACK / "race-polish.yml"
+        shutil.copy(SMP / "race" / "polish.yml", self.race_private)
+
+    def start_race(self):
+        """Lazily: only the racing tests pay for another Paper. Returns its Console."""
+        import os
+        if getattr(self, "race", None) is not None and self.procs["race"].p.poll() is None:
+            return self.race
+        self.procs["race"] = stack_mod.Proc(
+            "race", [stack_mod.JAVA, "-Xms512M", "-Xmx1536M", "-jar", str(stack_mod.STACK / "jars" / "paper.jar"), "--nogui"],
+            stack_mod.STACK / "race", env=dict(os.environ, SMP_POLISH_PRIVATE=str(self.race_private), SMP_POLISH_TEST="1",
+                                               SMP_CARS_GEOMETRY=str(SMP / "smp" / "polish" / "src" / "test" / "resources" / "cars-geometry-test.json"),
+                                               SMP_RACE_TRACKS=str(SMP / "race" / "tracks"),
+                                               SMP_BOT_URL=f"http://127.0.0.1:{self.ports['bot']}",
+                                               SMP_BOT_SECRET=self.bot_secret + "-race",
+                                               SMP_VOICE_URL=f"http://127.0.0.1:{self.ports['gateway']}/internal/voice/positions",
+                                               SMP_STATS_URL=f"http://127.0.0.1:{self.ports['gateway']}/internal/stats"),
+            stdin=True)
+        self.procs["race"].wait_for("Done (", timeout=600)
+        self.race = Console(self.procs["race"])
+        return self.race
+
     def start_kitpvp(self):
         import os
         if not KITPVP_FIXTURE.is_dir():
@@ -376,7 +426,7 @@ class QolStack(stack_mod.Stack):
         super().start()
         from smpgate.db import DB
         db = DB(str(stack_mod.STACK / "gateway.db"))
-        for uid, name in PLAYERS[1:] + [MUSEUM_PLAYER] + KITPVP_PLAYERS + FPS_PLAYERS:
+        for uid, name in PLAYERS[1:] + [MUSEUM_PLAYER] + KITPVP_PLAYERS + FPS_PLAYERS + RACE_PLAYERS:
             db.login(uid, name)
         self.museum = Console(self.procs["museum"]) if "museum" in self.procs else None
         self.kitpvp = Console(self.procs["kitpvp"]) if "kitpvp" in self.procs else None

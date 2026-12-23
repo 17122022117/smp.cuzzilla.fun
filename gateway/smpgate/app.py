@@ -485,6 +485,7 @@ def create_app(cfg: Config, discord: Discord | None = None, db: DB | None = None
     app.router.add_get("/connect/season0", handle_connect)   # Season 0 museum server (bridge picks the host)
     app.router.add_get("/connect/kitpvp", handle_connect)    # KitPvP arena server (bridge picks the host)
     app.router.add_get("/connect/fps", handle_connect)       # FPS deathmatch server (guns test range)
+    app.router.add_get("/connect/race", handle_connect)      # racing server (docs/RACING-PLAN.md)
     app.router.add_get("/voice", handle_voice)                # proximity voice (voice.py)
     app.router.add_post("/internal/voice/positions", handle_positions)  # smp-polish only (docker network)
     app.router.add_post("/internal/stats", stats_page.handle_post)      # smp-polish only (docker network)

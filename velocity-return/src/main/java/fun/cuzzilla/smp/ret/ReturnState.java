@@ -49,6 +49,7 @@ final class ReturnState {
         if ("season 0".equals(destination)) return "museum";
         if ("kitpvp".equals(destination)) return "kitpvp";
         if ("deathmatch".equals(destination)) return "fps";
+        if ("racing".equals(destination)) return "race";
         return null;
     }
 
@@ -58,9 +59,15 @@ final class ReturnState {
 
     /** ... plus "deathmatch" (/connect/fps, the guns test range). */
     static String destination(String host, String museumHost, String kitpvpHost, String fpsHost) {
+        return destination(host, museumHost, kitpvpHost, fpsHost, null);
+    }
+
+    /** ... plus "racing" (/connect/race, the racing server: docs/RACING-PLAN.md). */
+    static String destination(String host, String museumHost, String kitpvpHost, String fpsHost, String raceHost) {
         if (isHost(host, museumHost)) return "season 0";
         if (isHost(host, kitpvpHost)) return "kitpvp";
         if (isHost(host, fpsHost)) return "deathmatch";
+        if (isHost(host, raceHost)) return "racing";
         return null;
     }
 
