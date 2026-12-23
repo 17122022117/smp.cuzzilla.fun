@@ -1064,3 +1064,9 @@ time). Button menus cancel every click and hold no items. e2e: `test_menu_reopen
   would lose the camera view); on a phone a ping button in the top bar. Server-checked: 128 blocks, 1 per 1.5 s,
   6 per 30 s, relayed within 256 blocks to players who can see the pinger (the sender too). 8 s marker pinned to the
   screen edge when behind you (clear of the map and the bottom corners), a dot on both maps, a bell. FEATURES 256.
+- **Activity icons (#1):** the client sends only an id from its open screen (typing, container, crafting, book, map,
+  inventory; ≤ 4/s), never content; away is the server's own AFK state, a client can't claim it. Relayed within 32 blocks
+  to players who can see them (not invisible, vanished or spectating), non-zero ids repeated each second, forgotten by
+  the client after 3 s. Drawn by voice-hud's SmpNameMarks (a provider, so hidden whenever the name tag is); no arm pose
+  for now (the icon carries it, and the player model hook is voice-hud's). Config `qol4-client.activity` ships **off**
+  until the name marks are merged (a hint about an icon nobody can see would be wrong); FEATURES 512.
