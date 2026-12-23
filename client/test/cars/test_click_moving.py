@@ -157,14 +157,15 @@ def test_how_a_car_coasts_once_its_driver_got_out_at_speed(scene):
     a.page.keyboard.down("w")
     wait(lambda: car_of(state(a), car)["speed"] >= EXIT_AT, 30, every=0.03, why="the car never got up to speed")
     a.page.keyboard.up("w")
-    z0 = server_car(env, car)["z"]
+    z0 = car_of(state(a), car)["z"]                          # (A's client: a console sample takes 0.3-0.5 s under load, run 4)
     a.sneak(True)                                            # get_out's own steps, sampling the car all the while (run 3:
     rows = []                                                # sampled only after get_out returned, the first row was
     t0, out = time.monotonic(), False                        # already 9 blocks on at 8.8 m/s)
     while time.monotonic() - t0 < 15:
-        sv = server_car(env, car)
+        st = state(a)
+        sv = car_of(st, car)
         rows.append((round(sv["z"] - z0, 2), round(sv["speed"], 2)))
-        if not out and state(a)["car"] == 0 and state(a)["driving"] == 0:
+        if not out and st["car"] == 0 and st["driving"] == 0:
             out = True
             a.sneak(False)
         if sv["speed"] < 0.3:
@@ -178,7 +179,7 @@ def test_how_a_car_coasts_once_its_driver_got_out_at_speed(scene):
         coast[v] = round(d0 + (d1 - d0) * (v0 - v) / (v0 - v1), 2)          # (between the two samples about v)
     KNOWN["coast"] = coast
     assert rows[0][1] >= max(SPEEDS) + 0.5, f"the first sample is already below the click speeds: {rows}"
-    REPORT["coast"] = {"rows (blocks past the exit spot, m/s)": rows, "click spot past the exit spot (blocks)": coast}
+    REPORT["coast"] = {"rows (blocks past the exit spot, m/s)": rows[::5], "click spot past the exit spot (blocks)": coast}
 
 
 def pick_box(env, car: int) -> list[float]:
