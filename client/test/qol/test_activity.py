@@ -51,8 +51,10 @@ def two(qol):
 def test_screens_show_as_icons_to_a_friend_and_go_away(qol, two):
     a, b = two
     a.page.keyboard.press("t")                                      # typing: the open chat line (never its text)
-    wait_mark(b, A, 1, "typing")
-    a.close_screen()
+    try:
+        wait_mark(b, A, 1, "typing")
+    finally:
+        a.close_screen()
     wait_mark(b, A, None, "chat closed")
     a.aim(X, GROUND, Z, at=(X, GROUND, Z - 1))
     a.open_screen(lambda: a.use())
@@ -91,10 +93,12 @@ def test_invisible_players_show_nothing(qol, two):
     a, b = two
     qol.con.run(f"effect give {A} invisibility 30 0 true")
     a.page.keyboard.press("t")
-    b.page.wait_for_timeout(1500)
-    assert marks(b).get(A) is None, marks(b)
-    a.close_screen()
-    qol.con.run(f"effect clear {A}")
+    try:
+        b.page.wait_for_timeout(1500)
+        assert marks(b).get(A) is None, marks(b)
+    finally:
+        a.close_screen()                                             # chat isn't a server screen: close it here
+        qol.con.run(f"effect clear {A}")
 
 
 def test_away_comes_from_the_server(qol, two):
@@ -124,8 +128,12 @@ def test_forged_ids_and_spam(qol, two):
 def test_off_by_config(qol):
     b = qol.player(B)
     a = qol.player(A)
-    a.page.wait_for_timeout(1000)
+    a.key("3")                                                       # awake (an earlier test may leave them away)
+    a.key("1")
+    b.page.wait_for_timeout(3500)                                    # older marks are forgotten (3 s)
     a.page.keyboard.press("t")
-    b.page.wait_for_timeout(1500)
-    assert marks(b).get(A) is None, marks(b)                          # the default (off until the name marks land)
-    a.close_screen()
+    try:
+        b.page.wait_for_timeout(1500)
+        assert marks(b).get(A) is None, marks(b)                      # the default (off until the name marks land)
+    finally:
+        a.close_screen()

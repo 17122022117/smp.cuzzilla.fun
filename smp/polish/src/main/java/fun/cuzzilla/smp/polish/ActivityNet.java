@@ -59,7 +59,8 @@ final class ActivityNet implements Listener {
 
     /** What others see: away wins over the client's id. */
     int shown(Player p) {
-        if (!on(p) || p.getGameMode() == GameMode.SPECTATOR || p.isInvisible()) return 0;
+        if (!on(p) || p.getGameMode() == GameMode.SPECTATOR || p.isInvisible()
+                || p.hasPotionEffect(org.bukkit.potion.PotionEffectType.INVISIBILITY)) return 0;
         if (plugin.afk() != null && plugin.afk().isAfk(p)) return AWAY;
         return now.getOrDefault(p.getUniqueId(), 0);
     }

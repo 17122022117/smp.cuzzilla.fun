@@ -68,6 +68,7 @@ def test_the_ping_key_marks_a_spot_for_a_friend_for_8_seconds(qol, two):
 
 
 def test_rate_limit_and_distance(qol, two):
+    qol.con.clock(31)                                            # an empty 30 s window (the server's clock)
     before = qol.con.test("state", "pings", "")["refused"]
     raw_ping(qol, A, X, GROUND, Z + 5)
     raw_ping(qol, A, X, GROUND, Z + 5)                           # within 1.5 s
@@ -87,7 +88,7 @@ def test_nobody_far_away_sees_it(qol, two):
     far = qol.player(FAR)
     qol.con.run(f"tp {FAR} {X + 300.5} {GROUND} {Z + 0.5}")
     far.page.wait_for_timeout(1000)
-    time.sleep(32)                                               # the previous test filled the 30 s window
+    qol.con.clock(31)                                            # the previous test filled the 30 s window
     raw_ping(qol, A, X, GROUND, Z + 5)
     wait_pings(b, lambda l: l, "near: seen")
     far.page.wait_for_timeout(800)
