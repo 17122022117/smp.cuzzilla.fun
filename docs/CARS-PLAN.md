@@ -2000,6 +2000,57 @@ before that (links not timed yet, the other driver idle or late).
   rows, `twoPairsMeet` 6.48, and the cagouille's honest drive, new on 10 draws); the rough second after a frozen
   browser; the real-server tests on a site with a protocol-6 client (none yet); the real-server group-of-three test
   failed once in its set-up after the gentle-push tests (a container screen open at the third park: not found why).
+- **The cells never examined, frame by frame (netcode worker 5, 2026-12-23).** Probes were untracked test classes
+  (no hook in the rig); each verdict says what was measured.
+  - *A faked slow link of 0.45 s, +6.97 / +1.79 blocks per ramp on draws 3 and 7 against the sedan's 1:* **the
+    "bad news taken late" hole, not a second defect.** The cheat never takes the new values and claims 0.45 s more
+    lateness after each `S_MODS`; the server lets a report use an older record for the grace (0.85 s) plus the
+    lateness it can tell (up to 1 s). Draw 0 against draw 3, the server's car every 0.1 s: identical up to 7.7 s; the
+    first correction lands on both; on draw 0 the cheat answers it at 8.2 s, on draw 3 the server waits (`TAKEN`)
+    until 10.1 s, by when the ramp is going up again, and then accepts a report under the old record (17.5 → 21.9
+    m/s in one report: legal, the limit is back up) and the second correction comes 0.6 s later. So whether this
+    cheat gains depends on where its corrections land. What the grace is worth per ramp, printed now beside the
+    table (`FAKE | the grace is worth`): 11.29 to 11.56 blocks; the general assertion (at most that + 1) holds on
+    every draw; the sedan's own "≤ 1" holds only where the corrections land. Not fixable short of the step-stamped
+    `S_MODS` closure (Open, "Bad news taken late"), which takes the grace and the lateness credit away. The bar is
+    left as it is (a listed knife edge of draws 3 and 7, not in `check`'s draws 0 to 2): **asked**.
+  - *Three cars at ping 120, car 3 on driver 2's screen, 1.267 against the held 1.25 (sedan draw 4; thunderclap
+    6 draws of 10 up to 1.59, cagouille 1.37):* **the listed reason, at the size the ease gives it.** The worst frame
+    is at 9.18 s: car 3 brakes from full throttle at 9.00 s (true −18.6 m/s²); driver 2 holds car 3 at its last
+    known pedal until the news is in (9.17 s, a ping and a frame), the replay finds car 3 0.47 block behind where it
+    was drawn and 3.6 m/s slower, and `Blend` eases both out over 0.28 s along its cubic. The cubic's first
+    acceleration is 6·p/T² + 4·v/T = 36 + 51 = 87 m/s², 1.45 m/s in a 60 fps frame against a true 0.31: the 1.27.
+    The same arithmetic with the thunderclap's harder brake gives its 1.59. Not a defect of the replay; a limit of a
+    0.28 s ease for a velocity error, and so of every blend after another driver's pedal comes in late. A longer
+    ease for a velocity error (an ease that caps its own acceleration) would take it under the bar and leave the
+    error on screen longer: a design question, tried below if measured, not taken.
+  - *The quad's T-bone, "without jitter the result is the same at every ping" (10 draws of 10, every ping pair;
+    −14.4 at 20/20 against −3.7 to −7.1):* **the physics, not the network; the bar does not fit a light car.** No
+    network at all, two quads in one simulation from the start, idle 954 to 966 steps, the second pedal 4 steps
+    before, with or after the first: the midpoint after 8 s of pedals is −3.6 to −25.9 blocks (4 steps early: −3.6 to
+    −4.5; together: −13.1 to −21.6; 4 late: −24.0 to −25.9). The quad slides off the other's side or wedges under it by
+    whether a step falls one way. Every rig result lies inside that range. The bar (the result to 0.1 % + 0.01
+    block) was made for the sedan, whose idle is steady and whose T-bone is the same to the last digit. Re-derived
+    by the written rule (the lean table's own: "held to what the physics gives for pedals up to 4 steps apart"): for a
+    real pack car, the no-jitter rows are held to the physics alone, idle ± 12 steps and pedals ± 4 steps. **Asked;
+    the bound is not moved.** The head-on at 20/250 without jitter (quad 8/10, longhauler 7/10) is the same row
+    kind, not examined.
+  - *The quad's fence (9 draws of 10, stops at 79.4-79.7):* **a defect of the test scene, fixed.** The posts stood two
+    in every three blocks, 1.75 apart; the quad is 0.89 wide and went half into a gap with one corner on a post, its
+    nose 0.1 to 0.4 past the posts' face, by the ping. Posts now in every block (0.75 apart: narrower than every
+    car); every car stops on the face at every ping (quad 79.3, sedan 78.3; sedan, quad, longhauler, thunderclap,
+    cagouille, diplomat on draws 0, 3, 7: passed; red first on the quad draws 0 and 1).
+  - *The quad's "same push at every ping" (60 % leaning only: 11.05 to 12.49, 14.1 on draws 4 and 8; the other three
+    starts are the same to 0.01):* **mostly the physics.** No network, the parked quad settling for 0 to 60 steps,
+    the pedal 3 steps either way: 10.74 to 12.20 blocks. 60 % is at the edge of what moves a quad from leaning; the
+    rig's draw-0 spread (1.44) is the physics' (1.46). The 14.1 of draws 4 and 8 is outside the probed range and
+    NOT explained yet. Re-derivation as for the T-bone: **asked**.
+  - *The quad's group of four, "the cars that stay go there and back through the exit" 0.011 to 0.029 against 0.01
+    (rows 20/250/20/250 and 250/20/250/20):* **a physics scene, not the exit.** Frame by frame (draw 3, car 1 gets
+    out): from 5.5 s on, three quads on full throttle drive car 1 under car 2 against the wall; car 2's centre is
+    lifted from 0.375 to 1.34 blocks and car 1 pressed down to 0.19 by 9 s. Through the exit the wedge settles by a
+    few centimetres each way. A sedan has no nose lip and stays at 0.0023. Whether quads should wedge under each other
+    at all is a physics question (the lip, `PhysCar.contactBoxes`): **asked**.
 - **What the beat did to the draws, looked at frame by frame (netcode worker 4, 2026-12-23).** Every simulated
   network of a run draws from one random sequence, so four more messages a second to each driver moved every draw
   of every table: the 10 draws after protocol 6 are 10 other networks. Checked by sending the beat outside the drawn
