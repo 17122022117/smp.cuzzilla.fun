@@ -62,6 +62,13 @@ public final class Predictor {
         int planTo = Integer.MIN_VALUE, hold;
         /** A car that comes in at a later step of ours than the replay starts from (JOINT_FIRST): stepped from here. */
         int joinAt = Integer.MIN_VALUE;
+        /**
+         * Drawn from the snapshots for now (JOINT_FIRST with a report older than ours: its inputs since are a guess):
+         * simulated for our own car's contacts, drawn as the snapshots have it ({@link #shownHeld}) until the group's
+         * first real state, when its picture eases from there into the simulation.
+         */
+        boolean snapHeld, heldSeen;
+        final CarView heldShown = new CarView();
     }
 
     /** Told when a pushed car is no longer ours to simulate: its picture goes back to the snapshots from there. */
@@ -367,7 +374,11 @@ public final class Predictor {
         }
         Body b = bodies[i];
         if (handoff != null) {
-            bodyView(b, ba);
+            if (b.snapHeld && b.heldSeen) {
+                ba.set(b.heldShown);
+            } else {
+                bodyView(b, ba);
+            }
             handoff.released(b.car, ba);
         }
         System.arraycopy(bodies, i + 1, bodies, i, nBodies - i - 1);
@@ -394,6 +405,34 @@ public final class Predictor {
 
     public boolean pushes(int car) {
         return find(car) >= 0;
+    }
+
+    /** Is this car drawn from our simulation? (false while its picture is held on the snapshots: {@link #shownHeld}) */
+    public boolean draws(int car) {
+        int i = find(car);
+        return i >= 0 && !bodies[i].snapHeld;
+    }
+
+    /** The car as the snapshots draw it, this frame: where a held picture eases from when it is let go. */
+    public void shownHeld(int car, CarView shown) {
+        int i = find(car);
+        if (i >= 0 && bodies[i].snapHeld) {
+            bodies[i].heldShown.set(shown);
+            bodies[i].heldSeen = true;
+        }
+    }
+
+    private void unhold(Body o) {
+        if (!o.snapHeld) {
+            return;
+        }
+        o.snapHeld = false;
+        if (o.heldSeen) {
+            bodyView0(o, bb);
+            o.blend.clear();
+            o.blend.moved(o.heldShown, bb);
+            o.blend.stretch(M.clamp(Math.sqrt(o.blend.size() / 4), 0.5, 0.75));
+        }
     }
 
     // ------------------------------------------------------------------ the joint simulation
@@ -559,6 +598,11 @@ public final class Predictor {
             lead += ((cur.seq - n) - lead) * (leadKnown ? 0.1 : 1);     // how far ahead of the server's word we run
             leadKnown = true;
         }
+        if ((m.flags & Net.JOINT_FIRST) == 0) {
+            for (int k = 0; k < m.others; k++) {
+                unhold(listed[k]);                       // (the group's first real state: the guess is over)
+            }
+        }
         boolean same = sameSet && n <= cur.seq && n >= oldest && hashes[n & HIST - 1] == hash(m);
         for (int q = n + 1; same && q <= cur.seq; q++) {
             for (int k = 0; same && k < m.others; k++) {
@@ -600,6 +644,10 @@ public final class Predictor {
             }
             if (at > n) {
                 o.joinAt = at + 1;
+            }
+            if (at < n && (m.flags & Net.JOINT_FIRST) != 0 && !had) {
+                o.snapHeld = true;                       // (its inputs from at to now are a guess: drawn from the snapshots)
+                o.heldSeen = false;
             }
             o.sim.view(o.cur);
             o.cur.seq = Math.max(n, at) + o.seq;

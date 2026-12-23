@@ -2113,6 +2113,19 @@ before that (links not timed yet, the other driver idle or late).
     their own stream. `NetSimStallTest.aJointThatBeginsJustBeforeTheHitIsPredictedFromItsStart`: own car 3.55 / 3.62
     / 7.85 → 0.01 / 0.00 / 0.00 on draws 0 to 2; the 16 netcode classes hard on draws 0 to 2: 101 passed each.
     Joint groups of three and four (a car joining a running group) still wait for the group's state: not done.
+    **Follow-up (option (b), ruled):** the sweep showed the fast driver's picture of the slow driver's car worse on
+    "16 blocks apart, 100/100, ping 20/250" (0.33 to 0.42 → 1.14 to 1.36 on 6 draws of 10): the slow driver's last
+    report was from before their pedal (input 0, 28 steps before the receiver's step), so the other car was predicted
+    coasting and its picture jumped when its real inputs came. Now, while the other car's state in the start is older
+    than the receiver's step, it is simulated for the receiver's own contacts but DRAWN from the snapshots
+    (`Predictor.draws`, `shownHeld`) until the group's first real state, and eased from there (the newcomer's 0.5 to
+    0.75 s). Draws 0, 3, 5, 7, 8: 0.32 to 0.48; the reproduction still 0.01 / 0.00 / 0.00 (own car); the 16 classes
+    hard on draws 0 to 2: 101 passed each. *The sedan's draw-7 "idle driver pushed, ping 250, touching" 1.52 (bar
+    1.25), traced:* the worst frame is at 8.05 s, right after the joint simulation ENDS (7.9 s), when the pusher's
+    picture on the pushed driver's screen goes back to the snapshots with a 10-block ease; it is that frame both
+    before and after the start fix (0.98 before), and the two pictures differ there by 9 mm. A hand-back frame that
+    loses 1 to 1.5 m/s on a sub-centimetre difference: the joint END's hand-back, not the start, and listed as such
+    (named miss on draw 7).
   - *The 5 s dead line in a browser (the driving-client worker's protocol-6 build, site cars-p6, 16.5 m/s, W held)
     against the simulator's row (5.0 s, 16.7 m/s, pedal held):* during the stall the picture at most 1.4 blocks from
     the server's car (simulator 2.28 after the first second; bar 5); once back, furthest behind 1.3 (simulator 1.49 at
