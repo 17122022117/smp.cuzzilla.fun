@@ -511,7 +511,7 @@ cmd_watchdog_cron() {
 # Server logs name every player's IP (Paper, Velocity): kept 14 days (owner default, audit 2026-12-06), then deleted.
 cmd_prune_logs() {
   local d
-  for d in smp museum kitpvp fps velocity; do
+  for d in smp museum kitpvp fps race velocity; do
     [[ -d "$DATA/$d/logs" ]] && find "$DATA/$d/logs" -maxdepth 1 -type f -name '*.log.gz' -mtime +14 -delete
   done
   return 0
@@ -568,7 +568,7 @@ cmd_players() {
   local out rc=0 name s; out="$(docker compose exec -T gateway python -m smpgate.cli "$@")" || rc=$?; echo "$out"
   name="${out%% banned*}"
   if [[ $rc -eq 0 && "$name" =~ ^[A-Za-z0-9_]{3,16}$ ]]; then
-    for s in smp museum kitpvp fps; do docker compose exec -T "$s" rcon-cli kick "$name" "banned" >/dev/null 2>&1 || true; done
+    for s in smp museum kitpvp fps race; do docker compose exec -T "$s" rcon-cli kick "$name" "banned" >/dev/null 2>&1 || true; done
     echo "kicked $name everywhere (voice and any leftover sockets close at the next gateway recheck)"
   fi
   return $rc
@@ -669,11 +669,11 @@ cmd_backup() { docker compose exec backup backup now; ls -lh "$BACKUPS" | tail -
 cmd_secrets() {
   local k n=0
   # a side server's RCON password is its own: a compromised arena can't RCON the season server (review REG-13)
-  for k in BOT_EVENT_SECRET MUSEUM_EVENT_SECRET KITPVP_EVENT_SECRET FPS_EVENT_SECRET RCON_PASSWORD_MUSEUM RCON_PASSWORD_KITPVP RCON_PASSWORD_FPS; do
+  for k in BOT_EVENT_SECRET MUSEUM_EVENT_SECRET KITPVP_EVENT_SECRET FPS_EVENT_SECRET RACE_EVENT_SECRET RCON_PASSWORD_MUSEUM RCON_PASSWORD_KITPVP RCON_PASSWORD_FPS RCON_PASSWORD_RACE; do
     [[ -n "$(envval "$k")" ]] || { setenv "$k" "$(rand)"; echo "created $k"; n=$((n+1)); }
   done
   chmod 600 .env
-  echo "internal secrets: $n created (recreate the gateway, smp, museum, kitpvp, fps and bot to use new ones)"
+  echo "internal secrets: $n created (recreate the gateway, smp, museum, kitpvp, fps, race and bot to use new ones)"
 }
 
 # Real restores (DEPLOY.md § 7). Both keep what they replace and ask first (or pass --yes).

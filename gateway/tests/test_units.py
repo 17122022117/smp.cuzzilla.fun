@@ -496,3 +496,21 @@ def test_parallel_membership_checks_share_one_discord_lookup():
         assert await d.is_member("111") and asked == ["111"], "then the cache answers"
     asyncio.run(go())
 
+
+
+def test_race_server_route_and_secret_are_its_own():
+    """The racing server (docs/RACING-PLAN.md): /connect/race -> Velocity forced host race.track, voice server "race",
+    and its own event secret speaks only for itself (never for the smp or another side server)."""
+    from types import SimpleNamespace
+    from smpgate import bridge
+    from smpgate.config import internal_source
+    cfg = SimpleNamespace(museum_host="season0.museum", kitpvp_host="kitpvp.arena", fps_host="fps.arena",
+                          race_host="race.track", voice_secret="v" * 40, museum_secret="", kitpvp_secret="k" * 40,
+                          fps_secret="f" * 40, race_secret="r" * 40)
+    assert bridge.side_host(cfg, "/connect/race") == "race.track"
+    assert bridge.server_of("/connect/race") == "race"
+    assert bridge.side_host(cfg, "/connect") is None and bridge.server_of("/connect") == "smp"
+    assert internal_source(cfg, "r" * 40) == "race"
+    assert internal_source(cfg, "f" * 40) == "fps" and internal_source(cfg, "v" * 40) == "smp"
+    cfg.race_secret = ""
+    assert internal_source(cfg, "") is None, "an unset secret never matches an empty header"

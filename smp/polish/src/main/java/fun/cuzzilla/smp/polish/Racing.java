@@ -1,0 +1,359 @@
+package fun.cuzzilla.smp.polish;
+
+import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.tree.LiteralCommandNode;
+import fun.cuzzilla.smp.polish.core.CommandNames;
+import fun.cuzzilla.smp.polish.core.race.Lobby;
+import io.papermc.paper.command.brigadier.CommandSourceStack;
+import io.papermc.paper.command.brigadier.Commands;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
+import org.bukkit.Bukkit;
+import org.bukkit.GameMode;
+import org.bukkit.GameRules;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.World;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.block.Action;
+import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.entity.EntityPickupItemEvent;
+import org.bukkit.event.entity.FoodLevelChangeEvent;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
+import org.bukkit.event.inventory.InventoryOpenEvent;
+import org.bukkit.event.inventory.InventoryType;
+import org.bukkit.event.player.PlayerCommandPreprocessEvent;
+import org.bukkit.event.player.PlayerCommandSendEvent;
+import org.bukkit.event.player.PlayerDropItemEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerMoveEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerRespawnEvent;
+import org.bukkit.event.player.PlayerSwapHandItemsEvent;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryHolder;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.persistence.PersistentDataType;
+
+/**
+ * Racing (owner 2026-12-22/23, docs/RACING-PLAN.md): the cars' side server, its OWN small Paper (compose service
+ * "race", Server Links → /race/). Players stand in a lobby pad in the void with one hotbar item, the race menu (track →
+ * mode → car); they never type a command. The tracks, the timing, the sessions and the race cars come in later
+ * milestones (the pure logic in core/race/); this is the server around them: the lobby, the menu item, the welcome and
+ * hints, the side-server house rules (no SMP commands, nothing to drop, pick up, eat or hurt), and the ops' /race.
+ *
+ * Active only with {@code race.server: true} (race/polish.yml): everywhere else every handler returns at once and
+ * nothing is built, registered or changed.
+ */
+final class Racing implements Listener {
+    /** The lobby floor's top (feet) height: the world is a void, the lobby pad sits here around x 0, z 0. */
+    static final int LOBBY_Y = 64;
+
+    private final SmpPolish plugin;
+    private final NamespacedKey menuKey;
+    private Location lobby;
+    /** Last "fell off" note per player (the void rescue can fire on consecutive moves). */
+    private final Map<UUID, Long> lastNag = new HashMap<>();
+
+    Racing(SmpPolish plugin) {
+        this.plugin = plugin;
+        this.menuKey = new NamespacedKey(plugin, "race-menu");
+        if (!active()) return;
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            setUp(Bukkit.getWorlds().get(0));
+            for (Player p : Bukkit.getOnlinePlayers()) toLobby(p);
+            plugin.getLogger().info("race: lobby at " + LOBBY_Y + ", menu item " + menuMaterial().getKey().getKey());
+        });
+        plugin.testHooks().state("race", a -> {
+            Map<String, Object> players = new LinkedHashMap<>();
+            for (Player p : Bukkit.getOnlinePlayers()) {
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("x", p.getX());
+                m.put("y", p.getY());
+                m.put("z", p.getZ());
+                m.put("menuItem", slotOfMenuItem(p));
+                m.put("menuOpen", p.getOpenInventory().getTopInventory().getHolder() instanceof Menu);
+                m.put("mode", p.getGameMode().name());
+                players.put(p.getName(), m);
+            }
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("active", true);
+            out.put("lobby", List.of(lobby == null ? 0 : lobby.getX(), lobby == null ? 0 : lobby.getY(), lobby == null ? 0 : lobby.getZ()));
+            out.put("players", players);
+            return out;
+        });
+    }
+
+    boolean active() {
+        return plugin.settings().on("race.server");
+    }
+
+    private ConfigurationSection cfg() {
+        return plugin.settings().merged().getConfigurationSection("race");
+    }
+
+    // ------------------------------------------------------------------ the world
+
+    private void setUp(World w) {
+        w.setGameRule(GameRules.ADVANCE_TIME, false);
+        w.setGameRule(GameRules.ADVANCE_WEATHER, false);
+        w.setGameRule(GameRules.SPAWN_MOBS, false);
+        w.setGameRule(GameRules.MOB_GRIEFING, false);
+        w.setGameRule(GameRules.RANDOM_TICK_SPEED, 0);
+        w.setGameRule(GameRules.IMMEDIATE_RESPAWN, true);
+        w.setGameRule(GameRules.KEEP_INVENTORY, true);
+        w.setGameRule(GameRules.FALL_DAMAGE, false);
+        w.setGameRule(GameRules.SHOW_ADVANCEMENT_MESSAGES, false);
+        w.setGameRule(GameRules.SHOW_DEATH_MESSAGES, false);
+        w.setTime(cfg().getLong("time", 6000));
+        w.setStorm(false);
+        for (Lobby.Block b : Lobby.blocks()) {
+            Material m = Material.matchMaterial(b.type());
+            if (m == null) continue;
+            w.getBlockAt(b.x(), LOBBY_Y + b.y(), b.z()).setType(m, false);
+        }
+        lobby = new Location(w, 0.5, LOBBY_Y, 0.5, cfg().getInt("lobby-yaw", 0), 0);
+        w.setSpawnLocation(lobby);
+    }
+
+    Location lobby() {
+        return lobby != null ? lobby.clone() : Bukkit.getWorlds().get(0).getSpawnLocation();
+    }
+
+    /** Ops keep their own game mode and may roam (building, checking a track). */
+    private static boolean exempt(Player p) {
+        return p.hasPermission("smppolish.admin") && p.getGameMode() != GameMode.ADVENTURE;
+    }
+
+    /** On foot in the lobby: healed, fed, the race menu in the middle of the hotbar, nothing else. */
+    void toLobby(Player p) {
+        if (!exempt(p)) p.setGameMode(GameMode.ADVENTURE);
+        p.getInventory().clear();
+        p.setItemOnCursor(null);
+        var max = p.getAttribute(Attribute.MAX_HEALTH);
+        p.setHealth(max == null ? 20 : max.getValue());
+        p.setFoodLevel(20);
+        p.setSaturation(5f);
+        p.setFireTicks(0);
+        p.setFallDistance(0);
+        giveMenuItem(p);
+        p.teleport(lobby());
+    }
+
+    // ------------------------------------------------------------------ the race menu item
+
+    static final int MENU_SLOT = 4;
+
+    private Material menuMaterial() {
+        Material m = Material.matchMaterial(java.util.Objects.toString(cfg().getString("menu-item"), "clock"));
+        return m == null || !m.isItem() ? Material.CLOCK : m;
+    }
+
+    private void giveMenuItem(Player p) {
+        ItemStack it = new ItemStack(menuMaterial());
+        ItemMeta meta = it.getItemMeta();
+        Component name = plugin.messenger().render("race-menu-item", Messenger.Channel.ACTIONBAR);
+        meta.displayName((name == null ? Component.text("race menu") : name).decoration(TextDecoration.ITALIC, false));
+        meta.getPersistentDataContainer().set(menuKey, PersistentDataType.BYTE, (byte) 1);
+        it.setItemMeta(meta);
+        p.getInventory().setItem(MENU_SLOT, it);
+        p.getInventory().setHeldItemSlot(MENU_SLOT);
+    }
+
+    private boolean isMenuItem(ItemStack it) {
+        return it != null && it.hasItemMeta() && it.getItemMeta().getPersistentDataContainer().has(menuKey, PersistentDataType.BYTE);
+    }
+
+    private int slotOfMenuItem(Player p) {
+        for (int i = 0; i < 9; i++) if (isMenuItem(p.getInventory().getItem(i))) return i;
+        return -1;
+    }
+
+    /** The race menu's holder: a chest-style screen nothing can be taken from. */
+    static final class Menu implements InventoryHolder {
+        Inventory inv;
+
+        @Override
+        public Inventory getInventory() {
+            return inv;
+        }
+    }
+
+    /** Opens the race menu (the track list; modes and cars follow in later milestones). */
+    void openMenu(Player p) {
+        Menu m = new Menu();
+        Component title = plugin.messenger().render("race-menu-title", Messenger.Channel.ACTIONBAR);
+        m.inv = Bukkit.createInventory(m, 27, title == null ? Component.text("race menu") : title);
+        ItemStack none = new ItemStack(Material.BARRIER);
+        ItemMeta meta = none.getItemMeta();
+        Component nn = plugin.messenger().render("race-menu-no-tracks", Messenger.Channel.ACTIONBAR);
+        meta.displayName((nn == null ? Component.text("no tracks yet") : nn).decoration(TextDecoration.ITALIC, false));
+        none.setItemMeta(meta);
+        m.inv.setItem(13, none);
+        p.openInventory(m.inv);
+        plugin.hints().offerAfterScreen(p, "race-menu");
+        plugin.testHooks().log("SMPRACE", Map.of("event", "menu", "player", p.getName()));
+    }
+
+    @EventHandler(priority = EventPriority.HIGH)
+    void onUse(PlayerInteractEvent e) {
+        if (!active() || e.getHand() != EquipmentSlot.HAND) return;
+        if (isMenuItem(e.getItem()) && (e.getAction() == Action.RIGHT_CLICK_AIR || e.getAction() == Action.RIGHT_CLICK_BLOCK)) {
+            e.setCancelled(true);
+            openMenu(e.getPlayer());
+            return;
+        }
+        if (e.getAction() == Action.RIGHT_CLICK_BLOCK && !exempt(e.getPlayer())) e.setCancelled(true);   // nothing to use here
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    void onClick(InventoryClickEvent e) {
+        if (!active()) return;
+        if (e.getInventory().getHolder() instanceof Menu) {
+            e.setCancelled(true);
+            return;
+        }
+        if (isMenuItem(e.getCurrentItem()) || isMenuItem(e.getCursor())) e.setCancelled(true);   // the menu item stays put
+        if (e.getClick() == org.bukkit.event.inventory.ClickType.NUMBER_KEY && e.getWhoClicked() instanceof Player p
+                && isMenuItem(p.getInventory().getItem(e.getHotbarButton()))) e.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    void onDrag(InventoryDragEvent e) {
+        if (active() && e.getInventory().getHolder() instanceof Menu) e.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    void onOpen(InventoryOpenEvent e) {
+        if (!active() || e.getInventory().getHolder() instanceof Menu) return;
+        InventoryType t = e.getInventory().getType();
+        if (t != InventoryType.PLAYER && t != InventoryType.CRAFTING && e.getPlayer() instanceof Player p && !exempt(p))
+            e.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    void onSwap(PlayerSwapHandItemsEvent e) {
+        if (active() && (isMenuItem(e.getMainHandItem()) || isMenuItem(e.getOffHandItem()))) e.setCancelled(true);
+    }
+
+    // ------------------------------------------------------------------ join, leave, the void
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    void onJoin(PlayerJoinEvent e) {
+        if (!active()) return;
+        Player p = e.getPlayer();
+        toLobby(p);
+        // the whole welcome once per player, ever; every later join a single line (the deathmatch's rule, owner 12-22)
+        plugin.messenger().send(p, plugin.hints().firstTime(p, "race-welcome") ? "race-welcome" : "race-welcome-short", Messenger.Channel.CHAT);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    void onQuit(PlayerQuitEvent e) {
+        if (!active()) return;
+        lastNag.remove(e.getPlayer().getUniqueId());
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    void onRespawn(PlayerRespawnEvent e) {
+        if (!active()) return;
+        e.setRespawnLocation(lobby());
+        Player p = e.getPlayer();
+        Bukkit.getScheduler().runTask(plugin, () -> { if (p.isOnline()) toLobby(p); });
+    }
+
+    /** On foot below the lobby (walked off a ledge, an op's teleport gone wrong): back to the lobby, never a void death. */
+    @EventHandler(ignoreCancelled = true)
+    void onMove(PlayerMoveEvent e) {
+        if (!active() || !e.hasChangedPosition() || e.getPlayer().isInsideVehicle()) return;
+        if (!Lobby.fell(e.getTo().getY() - LOBBY_Y)) return;
+        Player p = e.getPlayer();
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            if (!p.isOnline()) return;
+            p.setFallDistance(0);
+            p.teleport(lobby());
+            long now = plugin.clock().millis();
+            Long last = lastNag.get(p.getUniqueId());
+            if (last == null || now - last > 3000) plugin.messenger().send(p, "race-fell", Messenger.Channel.ACTIONBAR);
+            lastNag.put(p.getUniqueId(), now);
+        });
+    }
+
+    // ------------------------------------------------------------------ house rules
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    void onHurt(EntityDamageEvent e) {
+        if (active() && e.getEntity() instanceof Player) e.setCancelled(true);   // nobody on foot gets hurt here
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    void onDrop(PlayerDropItemEvent e) {
+        if (active() && !exempt(e.getPlayer())) e.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    void onPickup(EntityPickupItemEvent e) {
+        if (active() && e.getEntity() instanceof Player p && !exempt(p)) e.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    void onFood(FoodLevelChangeEvent e) {
+        if (active()) e.setCancelled(true);
+    }
+
+    /** SMP-only commands answer with a line instead of "unknown command" (they exist in the jar, just not here). */
+    private static final Set<String> SMP_ONLY = Set.of("flair", "stats", "warp", "vault", "trade", "image", "go", "kit", "spawn");
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    void onCommandTree(PlayerCommandSendEvent e) {
+        if (active() && !e.getPlayer().hasPermission("smppolish.admin"))
+            e.getCommands().removeIf(c -> !CommandNames.sideServerShows(c, Set.of()));
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+    void onCommand(PlayerCommandPreprocessEvent e) {
+        if (!active() || e.getPlayer().hasPermission("smppolish.admin")) return;
+        if (SMP_ONLY.contains(CommandNames.base(e.getMessage()))) {
+            e.setCancelled(true);
+            plugin.messenger().send(e.getPlayer(), "race-not-here", Messenger.Channel.CHAT);
+        }
+    }
+
+    /** /race lobby [player] (ops; invisible to players: the node needs smppolish.admin and race mode). */
+    LiteralCommandNode<CommandSourceStack> adminNode() {
+        return Commands.literal("race")
+                .requires(s -> active() && s.getSender().hasPermission("smppolish.admin"))
+                .then(Commands.literal("lobby")
+                        .executes(c -> {
+                            if (!(c.getSource().getExecutor() instanceof Player p)) return 0;
+                            toLobby(p);
+                            return 1;
+                        })
+                        .then(Commands.argument("player", StringArgumentType.word()).executes(c -> {
+                            Player p = Bukkit.getPlayerExact(StringArgumentType.getString(c, "player"));
+                            if (p == null) {
+                                c.getSource().getSender().sendMessage(Component.text("not online", NamedTextColor.GRAY));
+                                return 0;
+                            }
+                            toLobby(p);
+                            return 1;
+                        })))
+                .build();
+    }
+}

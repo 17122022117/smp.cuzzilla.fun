@@ -1,0 +1,45 @@
+# Bukkit help: no plugin help topics on this side server (players see vanilla only; see CLAUDE.md hard constraints).
+# smp-polish's /help reads this file (HelpCommand); the racing welcome points to /help racing.
+ignore-plugins:
+  - All
+index-topics:
+  Default:
+    shortText: smp.cuzzilla.fun
+    permission: bukkit.command.help   # required: left out, Bukkit reads "" and no player can see the index
+    preamble: "racing: pick a track, a mode and a car from the race menu. Commands you have:"
+    commands:
+      - Racing
+      - Modes
+      - Driving
+      - /msg
+general-topics:
+  Racing:
+    shortText: how it works
+    permission: bukkit.command.help
+    fullText: |
+      the race menu in your hotbar: a track, a mode, then a car
+      the server times every lap: pass every checkpoint in order
+      all four wheels off the track to gain time: the lap doesn't count
+      stuck or upside down? R, then "reset to track" (or wait 3 s)
+      /help modes: time trial, races, sprints
+      /help driving: the keys
+      back to the smp: pause menu, Server Links, smp.cuzzilla.fun
+  Modes:
+    shortText: time trial, races, sprints
+    permission: bukkit.command.help
+    fullText: |
+      time trial: your own copy of the track, laps until you stop
+      race: join while it forms, ready up, go when the lights go out
+      moving before the lights go out: +3 s
+      sprint: from A to B, one run
+      one-make: everyone in the same car · class races: Sport, Road, Off-road, Heavy
+      your best laps and the track records: the stats page
+  Driving:
+    shortText: the keys
+    permission: bukkit.command.help
+    fullText: |
+      W/S drive, A/D steer, Space handbrake
+      R car menu (reset to track), F5 view, H horn, K lights
+      Left Shift gets out (in a race it asks first)
+      phones and controllers: the same as on the smp (/help devices there)
+      models: Immersive Vehicles by DonBruce64 and Mr_Mulle, used with permission
