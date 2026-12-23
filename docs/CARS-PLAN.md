@@ -2149,6 +2149,34 @@ before that (links not timed yet, the other driver idle or late).
     touch hand-back at 250/250 and 20/250 and diplomat draws 3 and 4 (side touch, idle push) gone; the thunderclap's
     60/60 side touch 0.519 against 0.5 stays (it was there before the start fix). 16 classes hard on draws 0 to 2:
     101 passed each.
+    *Item (3), the thunderclap's stall at the joint start, ping 60, traced (draw 3):* the stalled driver's car on the
+    other screen is held on its snapshots (its report in the start is older), which stall with the link and are
+    guessed (1.7 m/s drawn, 1.7 blocks behind the car at 8 m/s); at 2.65 s the group's first real state lets it go
+    and the 0.65 s cubic from (−1.7 blocks, −6.3 m/s) opens with 63 m/s² (1.1 m/s a frame; measured 67). Before the
+    start fix the same ease came at the group's first state from the same stalled picture (0.86 then). It is the
+    cubic ease's first acceleration, the class of "three cars at ping 120" (ruled: a capped ease is a later, separate
+    try). Named miss.
+    *Item (2), the browser that hung 1.4 s, quad draw 1, first look (not finished):* the overlap is not in the judged
+    way: before the start fix the server's least gap was −0.103 at 2.19 s (the judged way, as the pin's comment says);
+    now it is −0.164 at 2.70 s, 0.15 s INTO the joint simulation (began 2.55 s; the hung car came in alone for 21
+    steps in both), gone by 2.75 s. So the server's group meets the two cars deeper than before, from the reports it
+    started from; what in the reports the start state changed is not yet found. **Second look: nothing changed in the
+    physics; the measure samples it.** With and without the start state (a switch for the look, removed) the server's
+    group starts from the same reports (car 1 base 261, jS0 261; car 2 base 209, jS0 230, both on full throttle) and
+    steps the same inputs at the same group steps, so the two cars' path is the same, step for step. Only the wall
+    time of the group's steps moves (first step at 2.70 s instead of 2.75: the inputs come sooner), and the test's
+    least gap is read from the server's published states (`Rig.authority`, once per 50 ms tick), comparing whatever
+    each car was published at: it catches a transient touch of the group's first steps (−0.164 at 2.70, −0.017 by
+    2.75) in one timing and misses it in the other. So the pin 0.15 holds the sampling, not the physics; the deepest
+    overlap step by step is what it should hold (the lean test's `deepest`). Not changed; **asked**.
+  - *The cagouille's 2 to 3 soft misses on every draw (netcode worker 5, first look):* two rows, every draw: (a) the
+    honest drive's jerk ratio at every clean ping (1.6 to 1.9 against 1.25) and (b) "the driver's sendings held for
+    2 s: a watcher never sees the car jump" (1.7). (a) The drawn path's RMS jerk is about 210 at every ping (sedan 64
+    to 129, diplomat 52) against a true 116 to 131: the picture is rougher, not the car smoother. By second of the run
+    (ping 20, draw 0) the excess is almost all in 19 to 24 s, after the cagouille's wall hit at 18.08 s (the sedan's
+    wall comes at 23.39 s, near the end of the run): what the watcher draws while the small car is against or coming
+    off the wall, outside the 0.12 s the hit itself is left out for. Not traced further; (b) not looked at. Next: the
+    frames 18.2 to 21 s, drawn against true.
   - *The 5 s dead line in a browser (the driving-client worker's protocol-6 build, site cars-p6, 16.5 m/s, W held)
     against the simulator's row (5.0 s, 16.7 m/s, pedal held):* during the stall the picture at most 1.4 blocks from
     the server's car (simulator 2.28 after the first second; bar 5); once back, furthest behind 1.3 (simulator 1.49 at
