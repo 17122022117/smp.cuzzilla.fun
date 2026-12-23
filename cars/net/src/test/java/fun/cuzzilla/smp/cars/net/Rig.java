@@ -352,9 +352,9 @@ final class Rig implements CarServer.Host {
                         });
                     } else if (holdNews != null && holdNews.applyAsDouble(net.now) > 0 && pred != null && pred.car == m.car) {
                         Predictor to = pred;
-                        net.at(net.now + holdNews.applyAsDouble(net.now), () -> to.mods(m.version, m.blob));
+                        net.at(net.now + holdNews.applyAsDouble(net.now), () -> to.mods(m.version, m.from, m.blob));
                     } else if (pred != null && pred.car == m.car && !modified) {
-                        pred.mods(m.version, m.blob);
+                        pred.mods(m.version, m.from, m.blob);
                     }
                 }
                 case Net.S_BEAT -> {

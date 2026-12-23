@@ -196,7 +196,7 @@ public final class CarClient {
                 CarCodec.Mods m = new CarCodec.Mods();
                 CarCodec.readMods(in, m);
                 if (pred != null && pred.car == m.car) {
-                    pred.mods(m.version, m.blob);
+                    pred.mods(m.version, m.from, m.blob);
                 }
             }
             case Net.S_TOW -> {
