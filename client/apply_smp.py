@@ -599,6 +599,18 @@ PATCH_EDITS = [
         ("      return this.modifyFovBasedOnDeathOrFluid(partialTicks, 70.0F);\n",
          "      float hudFov = this.modifyFovBasedOnDeathOrFluid(partialTicks, 70.0F);\n"
          "      return webHudFov == null ? hudFov : (float)webHudFov.applyAsDouble(hudFov);\n"),
+        # cars (SmpCarNet, SmpCarCam): once a frame, after vanilla placed the camera and before the world is drawn, the
+        # driving client steps its car and puts the camera on the seat or behind the car (any rotation: a car leans)
+        ("   public static @Nullable DoubleUnaryOperator webHudFov; // SmpGuns: the gun model's own FOV\n",
+         "   public static @Nullable DoubleUnaryOperator webHudFov; // SmpGuns: the gun model's own FOV\n"
+         "   public static java.util.function.@Nullable BiConsumer<Camera, Float> webCar; // SmpCarNet\n\n"
+         "   public void webPlace(final double x, final double y, final double z, final Quaternionf turn, final float yRot, final float xRot) { // SmpCarCam\n"
+         "      this.xRot = xRot;\n      this.yRot = yRot;\n      this.rotation.set(turn);\n"
+         "      FORWARDS.rotate(this.rotation, this.forwards);\n      UP.rotate(this.rotation, this.up);\n      LEFT.rotate(this.rotation, this.left);\n"
+         "      this.matrixPropertiesDirty |= 3;\n      this.setPosition(x, y, z);\n   }\n"),
+        ("         this.alignWithEntity(partialTicks);\n",
+         "         this.alignWithEntity(partialTicks);\n"
+         "         if (webCar != null) { // SmpCarNet\n            webCar.accept(this, partialTicks);\n         }\n"),
     ]),
     ("com/mojang/renderpearl/backend/opengl/GlCommandEncoder", [
         ("                  GlApi.glTexBuffer(35882, GlConst.toGlInternalId(utb.format()), ((GlBuffer)slice.buffer()).handle());\n",
@@ -643,9 +655,20 @@ PATCH_EDITS = [
          "            instantAttack |= this.startAttack();\n"
          "         }\n\n"
          "         while (this.options.keyAttack.consumeClick()) {\n         }\n"),
+        # Cars (docs/CARS-PLAN.md § Driving client): whoever has the wheel attacks and uses nothing (owner: passengers
+        # may shoot and use items, the driver may not); the clicks are swallowed before guns or vanilla see them.
         # Guns (docs/GUNS-PLAN.md): with a gun in hand, attack = fire and use = aim; vanilla never sees those clicks
         # (no swing, no block breaking, no item use). SmpGuns gets the click counts and reads isDown() for full auto.
         ("      if (this.player.isUsingItem()) {\n         if (!this.options.keyUse.isDown()) {\n",
+         "      if (webCarDriver != null && webCarDriver.getAsBoolean()) { // SmpCarNet: both hands on the wheel\n"
+         "         boolean smpClicked = false;\n"
+         "         while (this.options.keyAttack.consumeClick()) {\n            smpClicked = true;\n         }\n"
+         "         while (this.options.keyUse.consumeClick()) {\n            smpClicked = true;\n         }\n"
+         "         while (this.options.keyPickItem.consumeClick()) {\n         }\n"
+         "         if (this.player.isUsingItem()) {\n            this.gameMode.releaseUsingItem(this.player);\n         }\n"
+         "         if (smpClicked && webCarArmedClick != null && webGunHeld != null && webGunHeld.getAsBoolean()) {\n"
+         "            webCarArmedClick.run(); // the server says why nothing fired\n         }\n"
+         "         return;\n      }\n\n"
          "      if (webGunHeld != null && webGunHeld.getAsBoolean()) { // SmpGuns\n"
          "         int smpAttacks = 0;\n         int smpUses = 0;\n"
          "         while (this.options.keyAttack.consumeClick()) {\n            smpAttacks++;\n         }\n"
@@ -656,7 +679,9 @@ PATCH_EDITS = [
          "      if (this.player.isUsingItem()) {\n         if (!this.options.keyUse.isDown()) {\n"),
         ("   private void handleKeybinds() {\n",
          "   public static java.util.function.@Nullable BooleanSupplier webGunHeld; // SmpGuns: a gun owns attack/use\n"
-         "   public static java.util.function.@Nullable BiConsumer<Integer, Integer> webGunClicks; // SmpGuns\n\n"
+         "   public static java.util.function.@Nullable BiConsumer<Integer, Integer> webGunClicks; // SmpGuns\n"
+         "   public static java.util.function.@Nullable BooleanSupplier webCarDriver; // SmpCarNet: the driver uses nothing\n"
+         "   public static @Nullable Runnable webCarArmedClick; // SmpCarNet: a driver's click with a weapon in hand, swallowed\n\n"
          "   private void handleKeybinds() {\n"),
     ]),
     ("net/minecraft/client/gui/Hud", [
@@ -861,6 +886,10 @@ PATCH_EDITS = [
         ("         if ((entity == cameraEntity && !cameraEntityVisible) || (entity instanceof LocalPlayer && cameraEntity != entity)) {\n",
          "         if ((entity == cameraEntity && !cameraEntityVisible) || (entity instanceof LocalPlayer && cameraEntity != entity)\n"
          "            || net.minecraft.client.web.smp.SmpCarRiders.hidden(entity)) { // SmpCarRiders: a stowaway in a closed trunk\n", TWIN),
+        # cars: the item display that stands in for a car on clients without our overlay isn't drawn here (SmpCarNet)
+        ("            || net.minecraft.client.web.smp.SmpCarRiders.hidden(entity)) { // SmpCarRiders: a stowaway in a closed trunk\n",
+         "            || net.minecraft.client.web.smp.SmpCarRiders.hidden(entity) // SmpCarRiders: a stowaway in a closed trunk\n"
+         "            || net.minecraft.client.web.smp.SmpCarNet.hidden(entity)) { // SmpCarNet: the car's vanilla stand-in\n", TWIN),
         ("      boolean cameraEntityVisible = camera.isDetached() || cameraEntity instanceof LivingEntity living && living.isSleeping();\n",
          "      boolean cameraEntityVisible = camera.isDetached() || cameraEntity instanceof LivingEntity living && living.isSleeping()\n"
          "         || net.minecraft.client.web.smp.SmpCarRiders.drawSelf(cameraEntity); // SmpCarRiders: the driver's own arms\n", TWIN),
@@ -998,6 +1027,9 @@ def replace_once(text: str, anchor: str, new: str, where: str) -> str:
     return text.replace(anchor, new)
 
 
+CAR_SOURCES = ("physics", "net", "check")
+
+
 def copy_overlay(root: Path) -> None:
     src = HERE / "overlay"
     count = 0
@@ -1008,6 +1040,19 @@ def copy_overlay(root: Path) -> None:
             shutil.copyfile(f, dest)
             count += 1
     print(f"apply_smp: overlay copied ({count} files)")
+    # cars (docs/CARS-PLAN.md): the physics core, the netcode and the determinism checker are the very sources
+    # smp-polish compiles; nothing is copied into the repo twice
+    count = 0
+    for part in CAR_SOURCES:
+        src = HERE.parent / "cars" / part / "src" / "main" / "java"
+        if not src.is_dir():
+            fail(f"cars sources missing: {src}")
+        for f in src.rglob("*.java"):
+            dest = root / "target_teavm_263" / "src" / "main" / "java" / f.relative_to(src)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(f, dest)
+            count += 1
+    print(f"apply_smp: cars sources copied ({count} files)")
 
 
 def apply_text_edits(root: Path) -> None:

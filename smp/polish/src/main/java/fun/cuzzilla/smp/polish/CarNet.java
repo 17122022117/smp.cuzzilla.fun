@@ -88,6 +88,8 @@ final class CarNet implements Listener, PluginMessageListener {
         final fun.cuzzilla.smp.polish.core.CarClickBoxes.Placed boxesAt;
         /** The click boxes' size as last sent (see place). */
         double boxWide, boxTall;
+        /** Tests only (see boxLag): before and after the last placing, and the speed then. */
+        double boxLagBefore, boxLagAfter, boxLagSpeed;
         final Set<Long> watchers = new HashSet<>();
         final CarView at = new CarView();
         boolean moved = true;
@@ -345,15 +347,104 @@ final class CarNet implements Listener, PluginMessageListener {
         Bukkit.getMessenger().registerIncomingPluginChannel(plugin, Net.CHANNEL, this);
         Bukkit.getMessenger().registerOutgoingPluginChannel(plugin, Net.CHANNEL);
         Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 1, 1);
+        // "car-spawn <player>": the generic sedan 4 blocks in front of the player. "car-spawn <player> <model> [ahead]":
+        // a launch car on its real pack geometry (SMP_CARS_GEOMETRY = the private cars-geometry.json), its seats the
+        // pack's, [ahead] blocks in front (default 6); the driving client's tests drive these.
         plugin.testHooks().state("car-spawn", a -> {
-            Player p = Bukkit.getPlayerExact(a.trim());
+            String[] arg = a.trim().split(" +");
+            Player p = Bukkit.getPlayerExact(arg[0]);
             if (p == null) {
                 return Map.of("error", "no such player");
             }
-            Location at = p.getLocation().add(p.getLocation().getDirection().setY(0).normalize().multiply(4));
-            Body b = spawn(at, p.getLocation().getYaw(), CarSpec.tier(2), "sedan", new double[][] {{0.45, 0.55, 0.1}, {-0.45, 0.55, 0.1}});
-            return Map.of("car", b.id, "entity", b.root.getEntityId());
+            if (arg.length == 1) {
+                Location at = p.getLocation().add(p.getLocation().getDirection().setY(0).normalize().multiply(4));
+                Body b = spawn(at, p.getLocation().getYaw(), CarSpec.tier(2), "sedan", new double[][] {{0.45, 0.55, 0.1}, {-0.45, 0.55, 0.1}});
+                return Map.of("car", b.id, "entity", b.root.getEntityId());
+            }
+            String file = System.getenv("SMP_CARS_GEOMETRY");
+            if (file == null || !new java.io.File(file).isFile()) {
+                return Map.of("error", "no SMP_CARS_GEOMETRY file");
+            }
+            try (java.io.Reader r = java.nio.file.Files.newBufferedReader(java.nio.file.Path.of(file))) {
+                Map<?, ?> all = (Map<?, ?>) new com.google.gson.Gson().fromJson(r, Map.class).get("cars");
+                @SuppressWarnings("unchecked") Map<String, ?> g = (Map<String, ?>) all.get(arg[1]);
+                if (g == null) {
+                    return Map.of("error", "no such car");
+                }
+                CarSpec spec = fun.cuzzilla.smp.cars.physics.CarGeometry.forCar(arg[1], g);
+                List<double[]> seats = new ArrayList<>();
+                for (Object o : (List<?>) g.get("seats")) {
+                    List<?> at = (List<?>) ((Map<?, ?>) o).get("pos");
+                    double[] v = {((Number) at.get(0)).doubleValue(), ((Number) at.get(1)).doubleValue(), ((Number) at.get(2)).doubleValue()};
+                    if (Boolean.TRUE.equals(((Map<?, ?>) o).get("driver"))) {
+                        seats.add(0, v);
+                    } else {
+                        seats.add(v);
+                    }
+                }
+                double ahead = arg.length > 2 ? Double.parseDouble(arg[2]) : 6;
+                Location at = p.getLocation().add(p.getLocation().getDirection().setY(0).normalize().multiply(ahead));
+                Body b = spawn(at, p.getLocation().getYaw(), spec, arg[1], seats.toArray(new double[0][]));
+                return Map.of("car", b.id, "entity", b.root.getEntityId(), "seats", seats.size());
+            } catch (java.io.IOException | RuntimeException e) {
+                return Map.of("error", String.valueOf(e));
+            }
         });
+        // "car-blocks <file>": what this server's world adapter answers for every block state there is, one line each
+        // ("state|surface fluid height boxes..." with the numbers as raw bits), each state set in turn at one place
+        // (8 200 8 of the main world; a shape that depends on the place depends on x and z). The driving client's
+        // parity test compares its own adapter's answers with these (docs/CARS-PLAN.md § Driving client).
+        plugin.testHooks().state("car-blocks", a -> {
+            World w = Bukkit.getWorlds().get(0);
+            org.bukkit.block.Block at = w.getBlockAt(8, 200, 8);
+            BlockData before = at.getBlockData();
+            PaperWorld pw = new PaperWorld(w);
+            double[] box = new double[6 * fun.cuzzilla.smp.cars.physics.World.MAX_BOXES];
+            int n = 0;
+            try (java.io.Writer out = java.nio.file.Files.newBufferedWriter(java.nio.file.Path.of(a.trim()))) {
+                for (org.bukkit.block.BlockType type : org.bukkit.Registry.BLOCK) {
+                    for (BlockData d : type.createBlockDataStates()) {
+                        at.setBlockData(d, false);
+                        int boxes = pw.shape(8, 200, 8, box);
+                        StringBuilder sb = new StringBuilder(d.getAsString()).append('|').append(pw.surface(8, 200, 8)).append(' ')
+                                .append(pw.fluid(8, 200, 8)).append(' ').append(Double.doubleToLongBits(pw.fluidHeight(8, 200, 8)))
+                                .append(' ').append(boxes);
+                        for (int k = 0; k < boxes * 6; k++) {
+                            sb.append(' ').append(Double.doubleToLongBits(box[k]));
+                        }
+                        out.write(sb.append('\n').toString());
+                        n++;
+                    }
+                }
+            } catch (java.io.IOException e) {
+                return Map.of("error", String.valueOf(e));
+            } finally {
+                at.setBlockData(before, false);
+            }
+            return Map.of("states", n);
+        });
+        // "car-clicks": every right-click on an entity this server saw since the last ask, after every handler ran
+        // (was it one of a car's entities, did a handler cancel it, was the player seated by then): the driving
+        // client's tests tell "the click never reached the server" from "the server refused it" with this.
+        if (plugin.testHooks().active()) {
+            List<Map<String, Object>> clicks = new ArrayList<>();
+            Bukkit.getPluginManager().registerEvents(new Listener() {
+                @EventHandler(priority = EventPriority.MONITOR)
+                public void seen(PlayerInteractEntityEvent e) {
+                    Body b = byEntity.get(e.getRightClicked().getEntityId());
+                    Location l = e.getPlayer().getLocation();
+                    clicks.add(Map.of("player", e.getPlayer().getName(), "type", e.getRightClicked().getType().name(), "car", b == null ? 0 : b.id,
+                            "cancelled", e.isCancelled(), "hand", e.getHand().name(), "seated", e.getPlayer().isInsideVehicle(),
+                            "tick", Bukkit.getCurrentTick(),
+                            "from centre", b == null ? -1 : Math.sqrt(l.distanceSquared(new Location(b.world, b.at.px, b.at.py, b.at.pz)))));
+                }
+            }, plugin);
+            plugin.testHooks().state("car-clicks", a -> {
+                List<Map<String, Object>> out = new ArrayList<>(clicks);
+                clicks.clear();
+                return Map.of("clicks", out);
+            });
+        }
         plugin.testHooks().state("cars", a -> {
             List<Map<String, Object>> out = new ArrayList<>();
             for (Body b : cars.values()) {
@@ -800,7 +891,15 @@ final class CarNet implements Listener, PluginMessageListener {
             }
             if (b.moved) {
                 b.moved = false;
+                boolean probe = plugin.testHooks().active();
+                if (probe) {
+                    b.boxLagBefore = boxLag(b);          // (how far the pose moved on since the boxes were last placed)
+                    b.boxLagSpeed = b.at.speed();
+                }
                 place(b);
+                if (probe) {
+                    b.boxLagAfter = boxLag(b);
+                }
                 ram(b, now);
             }
             if (cars.containsKey(b.id)) {
@@ -815,6 +914,26 @@ final class CarNet implements Listener, PluginMessageListener {
                 }
             }
         }
+    }
+
+    /**
+     * Tests only: how far the click boxes' row stands from where the pose the server holds now would put it, along the
+     * car's heading (blocks; negative: the boxes trail the pose).
+     */
+    double boxLag(Body b) {
+        CarView v = b.at;
+        var n = PhysCar.bodySpec(b.spec);
+        var want = new fun.cuzzilla.smp.polish.core.CarClickBoxes.Placed(b.boxes.length);
+        fun.cuzzilla.smp.polish.core.CarClickBoxes.place(new double[] {v.qx, v.qy, v.qz, v.qw}, new double[] {v.px, v.py, v.pz},
+                new double[] {n.cx, n.cy, n.cz}, new double[] {n.hx, n.hy, n.hz}, want);
+        double dx = 0, dz = 0;
+        for (int i = 0; i < b.boxes.length; i++) {
+            dx += (b.boxes[i].getX() - want.at[i][0]) / b.boxes.length;
+            dz += (b.boxes[i].getZ() - want.at[i][2]) / b.boxes.length;
+        }
+        double[] f = new double[3];
+        M.rotate(v.qx, v.qy, v.qz, v.qw, 0, 0, 1, f);
+        return dx * f[0] + dz * f[2];
     }
 
     private final double[] t3 = new double[3];
@@ -1115,8 +1234,13 @@ final class CarNet implements Listener, PluginMessageListener {
             return;
         }
         Body b = byEntity.get(e.getRightClicked().getEntityId());
+        // where the clicker's look meets the car's body as the server holds it now, along the body from its middle
+        // (blocks, + towards the nose; -99: the look misses the body), and the car's speed
+        Click at = b == null ? null : clicked(b, e.getPlayer());
+        double along = at == null ? -99 : at.point()[2] - b.spec.comZ - PhysCar.bodySpec(b.spec).cz;
         plugin.testHooks().log("SMPCAR", Map.of("event", "entity-click", "player", e.getPlayer().getName(), "entity", e.getRightClicked().getType().name(),
-                "car", b == null ? -1 : b.id, "hand", String.valueOf(e.getHand()), "sneaking", e.getPlayer().isSneaking(), "at", e instanceof org.bukkit.event.player.PlayerInteractAtEntityEvent));
+                "car", b == null ? -1 : b.id, "hand", String.valueOf(e.getHand()), "sneaking", e.getPlayer().isSneaking(), "at", e instanceof org.bukkit.event.player.PlayerInteractAtEntityEvent,
+                "along", along, "speed", b == null ? 0.0 : b.at.speed()));
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -1406,6 +1530,18 @@ final class CarNet implements Listener, PluginMessageListener {
     /** Players moving from one seat of a car to another: their dismount places nobody. */
     private final Set<UUID> changingSeat = new HashSet<>();
 
+    /**
+     * Someone who dies in a car is out of it at once. Vanilla keeps a dead player on what they rode until the body is
+     * gone, a second later: a dead driver held the wheel that long, and at 15 m/s the car was 17 blocks on before it
+     * began to brake (e2e 2026-12-23). After everyone else's say (the grave is made where they died).
+     */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onDeath(org.bukkit.event.entity.PlayerDeathEvent e) {
+        if (on && ridden(e.getPlayer()) != null) {
+            e.getPlayer().leaveVehicle();                // (the dismount handler frees the seat and the wheel)
+        }
+    }
+
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onDismount(EntityDismountEvent e) {
         Body b = on ? byEntity.get(e.getDismounted().getEntityId()) : null;
@@ -1414,7 +1550,7 @@ final class CarNet implements Listener, PluginMessageListener {
         }
         for (int i = 0; i < b.riders.length; i++) {
             if (b.riders[i] == p) {
-                if (!changingSeat.contains(p.getUniqueId())) {
+                if (!changingSeat.contains(p.getUniqueId()) && !p.isDead()) {      // (the dead are put nowhere)
                     Location to = exitSpot(b, i, p);
                     if (to != null) {
                         exits.put(p.getUniqueId(), to);

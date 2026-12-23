@@ -32,7 +32,11 @@ dependencies {
 // the server simulates and speaks exactly what the driver's client does. Their tests run here too.
 sourceSets {
     main { java.srcDir("../../cars/physics/src/main/java"); java.srcDir("../../cars/net/src/main/java") }
-    test { java.srcDir("../../cars/physics/src/test/java"); java.srcDir("../../cars/net/src/test/java") }
+    // cars/check: the determinism checker the browser client runs too (client/test/qol/test_car_determinism.py compares)
+    test {
+        java.srcDir("../../cars/physics/src/test/java"); java.srcDir("../../cars/net/src/test/java")
+        java.srcDir("../../cars/check/src/main/java"); java.srcDir("../../cars/check/src/test/java")
+    }
 }
 
 tasks.test {

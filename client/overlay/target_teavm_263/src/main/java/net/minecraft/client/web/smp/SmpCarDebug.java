@@ -1,0 +1,244 @@
+// SMP cars (docs/CARS-PLAN.md § Driving client). Part of the smp overlay, not upstream.
+
+package net.minecraft.client.web.smp;
+
+import fun.cuzzilla.smp.cars.net.CarClient;
+import fun.cuzzilla.smp.cars.net.CarView;
+import fun.cuzzilla.smp.cars.net.M;
+import fun.cuzzilla.smp.cars.physics.CarState;
+import net.minecraft.client.Minecraft;
+import org.teavm.jso.JSBody;
+
+/**
+ * What the car tests read (client/test/cars): window.__smpCar, a JSON text rewritten every frame, and, while
+ * window.__smpCarTrace is an array, one row per frame and car pushed onto it ([ms, car, x, y, z, yaw, speed, camera
+ * rel x, y, z, the controls as sampled this frame (throttle + 2 brake + 4 |steer| + 8 handbrake), the packed input of
+ * the car as drawn]). window.__smpCarAsk = "enter <car> <seat>" | "exit" | "menu" sends that request once (the tests' way
+ * to change seats without the server's menu). Only on a page served from this machine, like the car lab.
+ */
+final class SmpCarDebug {
+	private static final boolean HERE = local();
+
+	private SmpCarDebug() {
+	}
+
+	static void frame(final double now) {
+		if (!HERE) {
+			return;
+		}
+		String ask = asked();                          // a test's request: "enter <car> <seat>", "exit", "menu", "pitch <degrees>"
+		if (ask != null) {
+			String[] a = ask.trim().split(" ");
+			try {
+				switch (a[0]) {
+					case "enter" -> SmpCarNet.enter(Integer.parseInt(a[1]), Integer.parseInt(a[2]));
+					case "exit" -> SmpCarNet.exit();
+					case "menu" -> SmpCarNet.menu();
+					case "pitch" -> Minecraft.getInstance().player.setXRot(Float.parseFloat(a[1]));   // the outside views' angle
+					case "cam" -> {                              // "cam old" | "cam <tau seconds>": which chase view (pictures)
+						SmpCarCam.oldChase = "old".equals(a[1]);
+						if (!SmpCarCam.oldChase) {
+							SmpCarCam.tau = Double.parseDouble(a[1]);
+						}
+						SmpCarCam.yawStepMax = 0;
+					}
+					default -> {
+					}
+				}
+			} catch (RuntimeException e) {
+				System.out.println("[smp] cars test request " + ask + ": " + e);
+			}
+		}
+		watchSelf();
+		CarClient c = SmpCarNet.client();
+		if (c == null) {
+			return;
+		}
+		Minecraft mc = Minecraft.getInstance();
+		StringBuilder sb = new StringBuilder(512);
+		sb.append("{\"hello\":").append(SmpCarNet.serverSpeaks).append(",\"me\":").append(mc.player == null ? 0 : mc.player.getId())
+			.append(",\"car\":").append(SmpCarNet.myCar).append(",\"seat\":").append(SmpCarNet.mySeat)
+			.append(",\"driving\":").append(c.driving()).append(",\"corrections\":").append(c.corrections)
+			.append(",\"moved\":").append(c.predictor() == null ? 0 : c.predictor().corrections)       // (corrections that moved the picture, this drive)
+			.append(",\"confirmed\":").append(c.predictor() == null ? 0 : c.predictor().confirmed)
+			.append(",\"tows\":").append(c.tows).append(",\"joints\":").append(c.joints).append(",\"releases\":").append(c.releases)
+			.append(",\"sent\":").append(SmpCarNet.sent).append(",\"received\":").append(SmpCarNet.received)
+			.append(",\"malformed\":").append(SmpCarNet.malformed).append(",\"frames\":").append(SmpCarNet.frames)
+			.append(",\"stepMs\":").append(SmpCarNet.stepMs).append(",\"maxStepMs\":").append(SmpCarNet.maxStepMs)
+			.append(",\"asked\":").append(SmpCarWorld.asked)
+			.append(",\"cam\":{\"mode\":\"").append(SmpCarCam.mode).append("\",\"distance\":").append(num(SmpCarCam.distance))
+			.append(",\"yawOff\":").append(num(SmpCarCam.yawOff)).append(",\"slip\":").append(num(SmpCarCam.slip))
+			.append(",\"fovAdd\":").append(num(SmpCarCam.fovAdd)).append(",\"yawStepMax\":").append(num(SmpCarCam.yawStepMax))
+			.append(",\"tau\":").append(SmpCarCam.oldChase ? "\"old\"" : num(SmpCarCam.tau)).append(",\"height\":").append(num(SmpCarCam.height))
+			.append(",\"seatOff\":").append(num(SmpCarCam.seatOff)).append(",\"seatOffMax\":").append(num(SmpCarCam.seatOffMax))
+			.append(",\"relMoved\":").append(num(SmpCarCam.relMoved)).append(",\"relMovedMax\":").append(num(SmpCarCam.relMovedMax))
+			.append(",\"rel\":[").append(num(SmpCarCam.REL[0])).append(',').append(num(SmpCarCam.REL[1])).append(',').append(num(SmpCarCam.REL[2])).append("]}")
+			.append(",\"self\":{\"drawn\":").append(SmpCarNet.frames - selfFrame <= 1).append(",\"armsOnly\":").append(selfArms)
+			.append(",\"offSeat\":").append(num(selfOff)).append(",\"belowSeat\":").append(num(selfBelow)).append(",\"times\":").append(selfTimes).append('}')
+			.append(",\"input\":{\"throttle\":").append(SmpCarInput.throttle).append(",\"brake\":").append(SmpCarInput.brake)
+			.append(",\"steer\":").append(SmpCarInput.steer).append(",\"handbrake\":").append(SmpCarInput.handbrake)
+			.append(",\"lights\":").append(SmpCarInput.lights()).append("}");
+		sb.append(",\"hud\":{\"speed\":").append(SmpCarHud.shownSpeed).append(",\"gear\":\"").append(SmpCarHud.shownGear)
+			.append("\",\"revs\":").append(num(SmpCarHud.shownRevs)).append(",\"fuel\":").append(num(SmpCarHud.shownFuel))
+			.append(",\"health\":").append(num(SmpCarHud.shownHealth)).append(",\"tyres\":\"").append(SmpCarHud.shownTyres)
+			.append("\",\"radio\":").append(SmpCarHud.shownRadio).append(",\"note\":\"").append(SmpCarHud.shownNote).append("\"}");
+		sb.append(",\"fx\":{\"crash\":").append(SmpCarNet.fxCrash).append(",\"horn\":").append(SmpCarNet.fxHorn).append(",\"ram\":").append(SmpCarNet.fxRam)
+			.append(",\"armedClicks\":").append(SmpCarNet.armedClicks).append(",\"ownCrashes\":").append(SmpCarNet.ownCrashes).append(",\"rumbles\":").append(SmpCarInput.rumbles)
+			.append(",\"statuses\":").append(SmpCarNet.statuses).append("}");
+		sb.append(",\"menus\":").append(SmpCarNet.menus).append(",\"mine\":").append(SmpCarOwn.state()).append(",\"unloaded\":").append(SmpCarWorld.unloaded);
+		sb.append(",\"sound\":{\"loops\":").append(SmpCarSound.loops).append(",\"shots\":").append(SmpCarSound.shots)
+			.append(",\"asked\":").append(SmpCarSound.asked).append(",\"crashes\":").append(SmpCarSound.crashes)
+			.append(",\"lastCrash\":\"").append(SmpCarSound.lastCrash).append("\",\"engine\":\"").append(SmpCarSound.loudest)
+			.append("\",\"gain\":").append(num(SmpCarSound.loudestGain)).append(",\"rate\":").append(num(SmpCarSound.loudestRate)).append("}");
+		CarState own = c.ownState();
+		if (own != null) {
+			sb.append(",\"own\":{\"fuel\":").append(num(own.fuel)).append(",\"gear\":").append(own.gear).append(",\"rpm\":").append(num(own.rpm()))
+				.append(",\"steps\":").append(own.steps).append(",\"running\":").append(own.running).append("}");
+		}
+		if (c.predictor() != null) {
+			sb.append(",\"blend\":").append(num(c.predictor().blend.size()));
+		}
+		sb.append(",\"cars\":[");
+		boolean first = true;
+		boolean trace = tracing();
+		for (CarClient.Known k : c.cars()) {
+			CarView v = c.view(k.id);
+			if (v == null) {
+				continue;
+			}
+			if (!first) {
+				sb.append(',');
+			}
+			first = false;
+			double yaw = -Math.toDegrees(M.yaw(v.qx, v.qy, v.qz, v.qw));
+			SmpCarNet.Seen s = SmpCarNet.seen(k.id);
+			sb.append("{\"id\":").append(k.id).append(",\"entity\":").append(k.entity).append(",\"model\":\"").append(k.model)
+				.append("\",\"x\":").append(num(v.px)).append(",\"y\":").append(num(v.py)).append(",\"z\":").append(num(v.pz))
+				.append(",\"yaw\":").append(num(yaw)).append(",\"speed\":").append(num(v.speed())).append(",\"rpm\":").append(num(v.rpm))
+				.append(",\"gear\":").append(v.gear).append(",\"flags\":").append(v.flags).append(",\"input\":").append(v.input)
+				.append(",\"lights\":").append(fun.cuzzilla.smp.cars.net.CarInput.has(v.input, fun.cuzzilla.smp.cars.net.CarInput.LIGHTS))
+				.append(",\"horn\":").append(fun.cuzzilla.smp.cars.net.CarInput.has(v.input, fun.cuzzilla.smp.cars.net.CarInput.HORN))
+				// the physics body's lean (degrees from upright), and what the pack's own body animation adds on the model
+				.append(",\"tilt\":").append(num(Math.toDegrees(Math.acos(Math.max(-1, Math.min(1, 1 - 2 * (v.qx * v.qx + v.qz * v.qz)))))))
+				.append(",\"bodyRoll\":").append(num(packVar(s, "body_roll"))).append(",\"bodyPitch\":").append(num(packVar(s, "body_pitch")))
+				.append(",\"sideways\":").append(num(packVar(s, "sideways_movement_math"))).append(",\"accelMath\":").append(num(packVar(s, "acceleration_math")))
+				.append(",\"lateral\":").append(num(s != null && s.drawn != null && s.drawn.vars() != null ? s.drawn.vars().lateral : 0))
+				.append(",\"travel\":").append(list(s != null && s.drawn != null && s.drawn.vars() != null ? s.drawn.vars().wheelTravel : null))
+				.append(",\"wheelSteer\":").append(list(s != null && s.drawn != null && s.drawn.vars() != null ? s.drawn.vars().wheelSteer : null))
+				.append(",\"steerPhys\":").append(steerOf(c.driving() == k.id ? c.ownState() : null))
+				.append(",\"compression\":").append(list(v.compression)).append(",\"wheelOf\":").append(s == null || s.wheelOf == null ? "[]" : java.util.Arrays.toString(s.wheelOf))
+				.append(",\"loaded\":").append(s != null && s.drawn != null && s.drawn.def() != null)
+				.append(",\"riders\":").append(s == null ? 0 : s.riders.size())
+				.append(",\"seats\":\"").append(s == null ? "" : s.riders.toString().replace("\"", ""))
+				.append("\",\"paint\":\"").append(s != null && s.drawn != null && s.drawn.paint != null ? s.drawn.paint.replace("\"", "") : "");
+			if (s != null && s.status != null) {
+				sb.append("\",\"status\":{\"health\":").append(num(s.status.health)).append(",\"max\":").append(num(s.status.maxHealth))
+					.append(",\"flags\":").append(s.status.flags).append(",\"radio\":").append(s.status.radio).append(",\"flat\":").append(s.status.flatMask)
+					.append(",\"paint\":").append(s.status.paint).append(",\"fuel\":").append(s.status.fuel).append("}}");
+			} else {
+				sb.append("\"}");
+			}
+			if (trace) {
+				row(now * 1000, k.id, v.px, v.py, v.pz, yaw, v.speed(), k.id == SmpCarNet.myCar ? SmpCarCam.REL[0] : 0,
+					k.id == SmpCarNet.myCar ? SmpCarCam.REL[1] : 0, k.id == SmpCarNet.myCar ? SmpCarCam.REL[2] : 0,
+					SmpCarInput.throttle + 2 * SmpCarInput.brake + 4 * Math.abs(SmpCarInput.steer) + (SmpCarInput.handbrake ? 8 : 0), v.input);
+			}
+		}
+		sb.append("]}");
+		show(sb.toString());
+	}
+
+	private static String list(final double[] v) {
+		StringBuilder sb = new StringBuilder("[");
+		for (int i = 0; v != null && i < v.length; i++) {
+			sb.append(i == 0 ? "" : ",").append(num(v[i]));
+		}
+		return sb.append(']').toString();
+	}
+
+	/** The physics' own angle of each of its wheels (degrees to the right), for the car this client simulates. */
+	private static String steerOf(final CarState own) {
+		if (own == null) {
+			return "[]";
+		}
+		double[] d = new double[own.steerTan.length];
+		for (int i = 0; i < d.length; i++) {
+			d[i] = Math.toDegrees(Math.atan(own.steerTan[i]));
+		}
+		return list(d);
+	}
+
+	private static String num(final double v) {
+		return Double.isNaN(v) || Double.isInfinite(v) ? "null" : Double.toString(v);
+	}
+
+	@JSBody(script = "return /^(localhost|127\\.0\\.0\\.1)$/.test(location.hostname);")
+	private static native boolean local();
+
+	@JSBody(params = "s", script = "window.__smpCar = s;")
+	private static native void show(String s);
+
+	@JSBody(script = "var a = window.__smpCarAsk; window.__smpCarAsk = null; return typeof a === 'string' ? a : null;")
+	private static native String asked();
+
+	@JSBody(script = "return Array.isArray(window.__smpCarTrace);")
+	private static native boolean tracing();
+
+	// ---- is the camera's own player drawn, and where (the rider hook is the renderer's: the tests listen in on it)
+	private static net.minecraft.client.renderer.entity.player.AvatarRenderer.WebRide listening;
+	private static int selfFrame = -9, selfTimes, selfId = -1;
+	private static boolean selfArms;
+	private static double selfOff, selfBelow;
+	private static final double[] SEAT = new double[3];
+	private static final org.joml.Quaternionf SEAT_TURN = new org.joml.Quaternionf();
+
+	private static void watchSelf() {
+		net.minecraft.client.renderer.entity.player.AvatarRenderer.WebRide theirs = net.minecraft.client.renderer.entity.player.AvatarRenderer.webRide;
+		if (theirs == null || theirs == listening) {
+			return;
+		}
+		listening = new net.minecraft.client.renderer.entity.player.AvatarRenderer.WebRide() {
+			@Override
+			public void extract(final net.minecraft.world.entity.Avatar who, final net.minecraft.client.renderer.entity.state.AvatarRenderState state,
+				final float partial) {
+				theirs.extract(who, state, partial);
+				if (who != Minecraft.getInstance().player) {
+					return;
+				}
+				selfId = state.id;
+				selfArms = SmpCarRiders.selfDriving();
+				SmpCarNet.Seen seen = SmpCarNet.seen(SmpCarNet.myCar);
+				SmpCars.Car car = seen == null ? null : seen.drawn;
+				selfOff = selfBelow = Double.NaN;
+				if (car != null && car.seat(SmpCarNet.seatOf(car, SmpCarNet.mySeat), SEAT, SEAT_TURN)) {
+					// the body's root against the seat's point: how far below it along the seat's up, how far off to the side
+					org.joml.Vector3f up = SEAT_TURN.transform(new org.joml.Vector3f(0, 1, 0));
+					double dx = state.x - SEAT[0], dy = state.y - SEAT[1], dz = state.z - SEAT[2];
+					double along = dx * up.x + dy * up.y + dz * up.z;
+					selfBelow = -along;
+					selfOff = Math.sqrt(Math.max(0, dx * dx + dy * dy + dz * dz - along * along));
+				}
+			}
+
+			@Override
+			public boolean turn(final net.minecraft.client.renderer.entity.state.AvatarRenderState state, final com.mojang.blaze3d.vertex.PoseStack poseStack) {
+				if (state.id == selfId) {                    // the model is being put into the picture (not only looked up)
+					selfFrame = SmpCarNet.frames;
+					selfTimes++;
+				}
+				return theirs.turn(state, poseStack);
+			}
+		};
+		net.minecraft.client.renderer.entity.player.AvatarRenderer.webRide = listening;
+	}
+
+	private static double packVar(final SmpCarNet.Seen s, final String name) {
+		SmpCarVars v = s == null || s.drawn == null ? null : s.drawn.vars();
+		return v == null ? 0 : v.get(name, 0);
+	}
+
+	@JSBody(params = {"t", "id", "x", "y", "z", "yaw", "speed", "rx", "ry", "rz", "keys", "input"},
+		script = "if (window.__smpCarTrace.length < 200000) { window.__smpCarTrace.push([t, id, x, y, z, yaw, speed, rx, ry, rz, keys, input]); }")
+	private static native void row(double t, int id, double x, double y, double z, double yaw, double speed, double rx, double ry, double rz,
+		double keys, int input);
+}

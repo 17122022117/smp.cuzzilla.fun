@@ -142,6 +142,11 @@ public final class SmpLock {
 		} catch (Throwable t) {
 			System.out.println("[smp] cars: " + t);
 		}
+		try {
+			SmpCarCheck.frame();   // tests: the physics core's determinism in this browser (local pages only)
+		} catch (Throwable t) {
+			System.out.println("[smp] car check: " + t);
+		}
 	}
 
 	public static void install() {
@@ -159,6 +164,7 @@ public final class SmpLock {
 		SmpTv.install();     // TV spike (docs/TV-PLAN.md step 1)
 		SmpCars.install();   // cars: Immersive Vehicles models, lamps, riders (docs/CARS-PLAN.md § Client); after SmpTv
 		SmpGuns.install();   // guns: TaCZ models + animations, fire/aim input, smp:gun channel (docs/GUNS-PLAN.md)
+		SmpCarNet.install();   // cars you drive: the smp:car channel, prediction, cameras (§ Driving client); after SmpGuns (the payload hook chains)
 		net.minecraft.client.multiplayer.ClientPacketListener.webEffectFilter =   // 1.8 combat: no modern swing sounds
 				a -> SmpCombat.drop((String) a[0], (Double) a[1], (Double) a[2], (Double) a[3]);
 		net.minecraft.client.Minecraft.webBlockHit = SmpCombat::blockHit;   // 1.8 block-hit (COMBAT-11)

@@ -309,6 +309,21 @@ public final class SmpMapScreen extends Screen {
 				g.centeredText(this.font, label, x, y - 14, c);
 			}
 		}
+		// your own parked cars (only you are told where they are): a car mark + its name; off-screen ones at the edge
+		for (fun.cuzzilla.smp.cars.net.CarCodec.Own c : SmpCarOwn.all()) {
+			if (!SmpCarOwn.here(mc, c.world)) {
+				continue;
+			}
+			double wx = this.screenX(c.x + 0.5), wy = this.screenY(c.z + 0.5);
+			boolean inside = wx >= 6 && wy >= 18 && wx <= this.width - 6 && wy <= this.height - 30;
+			int x = (int) Math.max(6, Math.min(this.width - 6, wx)), y = (int) Math.max(18, Math.min(this.height - 30, wy));
+			SmpCarOwn.mark(g, x, y, c.flags);
+			if (inside) {
+				int lw = this.font.width(c.name);
+				g.fill(x - lw / 2 - 2, y - 16, x + lw / 2 + 2, y - 6, 0xA0050607);
+				g.centeredText(this.font, c.name, x, y - 15, 0xFFC8A24A);
+			}
+		}
 		// you: an arrow pointing where you look
 		double px = this.screenX(mc.player.getX()), pz = this.screenY(mc.player.getZ());
 		if (px >= 0 && pz >= 0 && px <= this.width && pz <= this.height) {
@@ -332,6 +347,14 @@ public final class SmpMapScreen extends Screen {
 			if (w.on && Math.abs(this.screenX(w.x + 0.5) - mouseX) <= 4 && Math.abs(this.screenY(w.z + 0.5) - mouseY) <= 4) {
 				double d = Math.sqrt(Math.pow(w.x + 0.5 - mc.player.getX(), 2) + Math.pow(w.z + 0.5 - mc.player.getZ(), 2));
 				hover = w.name + " · " + w.x + " " + w.y + " " + w.z + " · " + (int) d + " m";
+			}
+		}
+		for (fun.cuzzilla.smp.cars.net.CarCodec.Own c : SmpCarOwn.all()) {
+			if (SmpCarOwn.here(mc, c.world) && Math.abs(this.screenX(c.x + 0.5) - mouseX) <= 5 && Math.abs(this.screenY(c.z + 0.5) - mouseY) <= 5) {
+				double d = Math.sqrt(Math.pow(c.x + 0.5 - mc.player.getX(), 2) + Math.pow(c.z + 0.5 - mc.player.getZ(), 2));
+				hover = "your car: " + c.name + " · " + c.x + " " + c.y + " " + c.z + " · " + (int) d + " m"
+					+ ((c.flags & fun.cuzzilla.smp.cars.net.Net.OWN_WRECKED) != 0 ? " · wrecked" : "")
+					+ ((c.flags & fun.cuzzilla.smp.cars.net.Net.OWN_DRIVEN) != 0 ? " · someone is driving it" : "");
 			}
 		}
 		if (hover == null) {

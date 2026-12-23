@@ -49,6 +49,12 @@ def browser():
             if os.environ.get("SMP_GPU") == "1" else list(SOFTWARE_GL)
         if os.environ.get("SMP_UNCAP") in ("1", "2"):   # frame-time measurements (TV spike): no vsync (1: no frame cap either)
             gpu += ["--disable-gpu-vsync"] + (["--disable-frame-rate-limit"] if os.environ["SMP_UNCAP"] == "1" else [])
+        other = os.environ.get("SMP_BROWSER", "chromium")
+        if other in ("firefox", "webkit"):              # the car suites on the other engines; no Chromium flags there
+            b = getattr(p, other).launch()
+            yield b
+            b.close()
+            return
         b = p.chromium.launch(args=gpu + [
                                     # proximity voice tests: a fake microphone (a steady tone), no permission prompt
                                     "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"])

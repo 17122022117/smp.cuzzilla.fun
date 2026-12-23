@@ -2481,6 +2481,183 @@ The sources are silent here, so these are our own interpretation or design:
 - crocodile: the dash close-up still reads the same at idle and at 30 blocks/s (the hub objects are now hidden too);
   its width from ahead is 102 px against 103 (0.85 x the box).
 
+## § Driving client (worker D2: driving in the browser)
+
+The browser side of driving: the car you sit in is your own simulation, stepped in the frame it is drawn, with the very
+classes the server re-runs. Overlay classes `SmpCarNet` (channel, frame), `SmpCarInput`, `SmpCarCam`, `SmpCarHud`,
+`SmpCarSound`, `SmpCarOwn`, `SmpCarWorld`, `SmpCarCheck`, `SmpCarDebug`; the renderer (§ Client) draws what they hand it.
+
+### The core in the browser (the gate)
+- `cars/physics`, `cars/net` and `cars/check` are compiled into the client unchanged (`client/apply_smp.py`
+  `CAR_SOURCES`). `client/test/test_car_determinism.py` asks the built client (in a real browser) and a JVM the same
+  questions through `CarCheck`: the golden scenarios, `Cars.spec` for every car (its calibration runs the simulation),
+  36,000 steps per car over the mixed course on the real geometry with a hash every 600 steps, two-car pushes through
+  `PhysCar` + `Push`. All equal, bit for bit (Chromium 159, 2026-12-22: 7 goldens, 11 specs, 11 × 61 hashes, 3 pushes;
+  18 to 42 µs per step in wasm).
+- **What this compiler does differently from Java** (TeaVM's wasm backend and class library; found by the per-operation
+  probe, one hash per operation over the awkward numbers): unary minus is compiled as `0.0 - x` (so `-(+0.0)` is
+  `+0.0`); `Math.round` rounds halves away from zero and `0.49999999999999994` up; `Double.isInfinite` is true for NaN;
+  a `<`/`<=`/`>`/`>=` with a NaN operand can take the true branch (the compare-then-branch is folded into the plain
+  comparison). Sines and the like differ too (setup and picture only, one side computes them). The core therefore uses
+  none of these forms (its `M.neg`, `M.round`, `M.finite`/`M.nan`/`M.infinite`, no NaN ever reaches a comparison in the
+  step). The probe stays as a test in two parts: the operations the core may use must all be equal, and the known
+  differences must be exactly this list, so a new one, or one that went away with a compiler bump, both fail.
+- The client's `World` (`SmpCarWorld`) answers every block state as the server's does:
+  `client/test/cars/test_world_parity.py` compares shape boxes, surface, fluid and fluid height for every block state
+  the game has (the server writes its answers with the `car-blocks` test hook).
+
+### The frame
+`Camera.update` → `Camera.webCar` → `SmpCarNet.frame`, after vanilla placed the camera and before anything is drawn:
+payloads in (`CarClient.receive`), the controls sampled (`SmpCarInput.sample`), `CarClient.frame(now, input)` (its
+payloads out), every car's pose and variables to the renderer, then the camera placed from the car as drawn. So a key
+shows on the car in the frame that samples it: key to picture is at most one frame plus one 120 Hz step
+(`test_a_key_shows_on_the_car_within_a_frame_and_a_step`).
+
+### Controls
+As the table in § Survival. Keyboard: the game's own forward/back/left/right/jump bindings (rebinds drive too), H horn,
+K lights (our bindings, in Controls), R the car menu (`C_MENU`; a passenger holding a gun reloads with it instead),
+sneak gets out, F5 the views. The steering ramp, the lock that shrinks with speed and its return are the core's
+(`steerRate`, `steerSpeedRef`): keys feel the same on every client and the server agrees by construction. A screen
+open (chat, a menu) releases everything; the lights stay as they are. Gamepad: triggers are the pedals (analog), the
+left stick steers (curve 1.6), A handbrake, L3 horn, d-pad up lights, X car menu, d-pad right the view; it shakes on a
+crash where the browser can. Touch: the movement stick steers (curve 1.5), pedals under the right thumb, handbrake,
+horn, lights and car menu above them; sneak gets out. Measured on a phone-sized touch screen (844×390,
+`cars/test_touch.py`): one tap on Use seats in 0.45 s; throttle 74×120 CSS px, brake 87×74, the four round buttons
+and sneak 46×46; the stick gives 0.30 a little off centre and 1.0 at its edge; throttle and handbrake hold together
+(two fingers); "More → Camera view" goes seat, chase, front; walking controls come back on getting out, 0
+corrections; a drag on the free screen looks around from the seat (120 px turned the head 38°). Not there on touch:
+Use, attack and jump are hidden at the wheel, so a touch driver cannot eat (a keyboard driver can). A finding,
+nothing was built for it. Whoever has the wheel attacks and uses nothing (the clicks are
+swallowed before guns or vanilla see them), except with food or a drink in a hand: those clicks are vanilla's, a
+driver may eat; passengers keep everything (the server hides a car's click boxes from its own riders, so their
+right-click is a use of the held item). The front wheels are drawn at the physics' own angle, wheel by wheel (the
+inner one turns more; `SmpCarVars.wheelSteer`, from the snapshot's steer and the wheelbase as the core takes it), the
+steering wheel and handlebars from the rudder (±45 = full lock); the lean test holds the drawn angles to
+`CarState.steerTan` within half a degree at full lock, sign included, on the driver's and a watcher's screen.
+
+### Cameras
+Placed from the car as drawn this frame, never from the player entity (20 positions a second, a tick late). First
+person: the seat's point and eye height from the renderer, turned with the seat in every axis; the mouse looks around
+and the player's yaw is carried with the car. Chase (F5): behind where the car is GOING, not where it points: the
+view's target is the heading plus 0.6 × the slide angle (the angle between the nose and the velocity, low-passed
+0.12 s, capped at 45°, faded in between 3 and 6 blocks/s so a crawl never swings it, none in reverse), followed by a
+critically damped spring of time τ (0.22 s; 0.5 s for the swing behind the tail when reversing) and never more than
+28° behind. So a turn shows a little of the car's side (yaw rate × τ), a slide shows more of it and the road it is
+sliding toward, and at rest or on a straight the view is exactly still (measured: 0.000° frame to frame). From 60 % of
+the car's top speed to all of it the view eases (0.5 s) 0.7 blocks further back and up to 5° wider (times the game's
+"FOV effects" setting; chained after the guns' FOV hook). No turn-in lead from the wheel any more. The view goes
+round to the car's other end for reversing only once the car has travelled a block backwards (and back once it has
+travelled a block forwards: a shunt or a roll back leaves it alone), as a swing on a half-second spring, never a jump.
+τ was picked from strips of the same drives at 0.15, 0.22 and 0.30 against the old rigid view (a test switch,
+`cam old|<τ>` on the debug hook, keeps all four for pictures; players cannot reach it). Measured on the fastback on
+grass, degrees (how far round from behind the view got / the largest move of the view about the car in one frame):
+
+| drive | old view | τ 0.15 | τ 0.22 (shipped) | τ 0.30 |
+|---|---|---|---|---|
+| at rest, a straight launch to top speed | 0.0 / 0.000 | | 0.0 / 0.000 | |
+| a steady bend at 48°/s | | 7.2 | 10.6 | 14.6 |
+| slalom | 0.7 / 0.17 | 7.8 / 1.64 | 11.2 / 1.90 | 14.9 / 2.05 |
+| handbrake turn (slide followed: 44°) | 7.2 / 0.65 | 28 / 2.3 | 28 / 1.9 | 28 / 2.8 |
+| full circle | 0.3 / 0.38 | 8.7 / 0.56 | 11.1 / 0.81 | 15.0 / 0.98 |
+| jump, wall crash | 0.0 | 0.0 | 0.0 | 0.0 |
+
+0.15 barely shows the car's side in a plain bend, 0.30 sits far enough round to cover the inside of the bend. At top
+speed on a road (29.8 blocks/s) the view is 9.47 blocks back against 8.78 and 4.9° wider. The mouse orbits it and it comes back after 1.5 s of driving; a block pulls it in
+at once and lets it out smoothly; it never sits inside the car's own box (it rises over the roof, and with no room at
+all the view is the seat's). Front (F5 again): the same from the nose. The trunk place is first person only. Every
+view starts square to the car when F5 changes it, whatever the head did before. The camera runs before the frame is
+drawn, so it asks the renderer to work this frame's variables and parts out first (`Car.ready()`, once per frame at one
+clock value, the draw then uses the same): the tests hold the eyes on the seat as drawn (gap < 1e-6 blocks).
+Numbers for a later tuning (all in `SmpCarCam`): chase distance 3.2 + 0.9 × the car's length, around a point at the
+middle of the body at 85 % of its height, pitch 8° down at the start from behind (chosen from pictures at 8, 10 and
+14°: the most road, and the lowest look through a rear window) and 14° from the front, the game's FOV; a closed car
+hides most of its driver from behind (the head sits at the roof line: in the saloon only the top of the head shows in
+the rear window, behind the fastback's louvres nothing), so the front view is where players see their character: for
+the owner to judge hands-on. The eyes are the renderer's
+`eyes(seat)` (the pack's seat point + the rider's sitting eye height, no offset of ours). For the owner's judgement in
+game: in the saloon the A-pillar and the door mirror are large at the left of the driver's view, and the steering wheel
+and the hotbar cover the lower half of the gauges at FOV 70 (the HUD carries speed, gear, revs and fuel).
+
+**The body's lean: the physics', plus the packs' small motions on true values.** The drawn pose is the state's
+quaternion as is (the saloon rolls 2.4° in a turn at 12 m/s, sits 0.2° from upright at rest). On top, the packs move
+the body on its springs, sway the riders, whip aerials and swing an ornament through `body_roll` and `body_pitch`,
+which their modifiers compute from three variables; the driving client feeds those with true values every frame
+(decision 14, § Pack "modifiers"): `lateral_acceleration` = speed × yaw rate in m/s² (positive in a right turn),
+`acceleration` = the change of forward speed in blocks per tick per tick (m/s² ÷ 400, smoothed over a pack tick),
+`turn_indicator` = yaw rate in degrees per tick. A first attempt showed why the data needs its "delta" mark: one
+modifier sums its input for ever, so after one bend the body stayed leaning on the straight and at rest (measured: the
+sum at 2.3 standing still); with the mark it takes the change per tick and follows the acceleration. Tests: at rest
+and on a straight the packs' roll and pitch are within 0.05 of nothing; in a steady circle the roll is half a unit per
+m/s², short of the clamp, the same on the driver's and a watcher's screen; gone a second after straightening; a hard
+stop dips the nose a little and never lifts it; wheel travel is the physics' spring compression per wheel.
+
+### HUD
+Bottom right, brand colours, hides with F1: speed (km/h), gear, revs bar (gold from 82 %, red from 94 % of the limit),
+fuel bar; then the car's health and a dot per tyre (green, gold from 60 % wear, red when flat). A passenger sees the
+speed. Above it, only when there is something to say: the radio's channel, and one note (wrecked · out of fuel · the
+world ahead isn't loaded yet · too steep for this car: build a slab road · flat tyre).
+
+### Sounds
+The pack's own, by its own rules (public wiki semantics): each sound's `active` conditions, volume and pitch from the
+car's variables (engine loops cross-fade by revs exactly as the pack defines), inside and outside variants by whether
+you ride in first person, volume by distance from the pack's three distances, no doppler (owner). Loops glide, one-shots
+play when their conditions become true. Files are fetched and decoded on demand (a car's set is far too big to hold
+decoded) with a least-recently-used cache; nothing waits for a sound. Volume follows the game's sound sliders. The packs
+have no body-crash sound (the mod plays its own built-in one), so a crash plays the hardest thing they do have, the
+wheels' impact sounds by strength; the driver hears their own crash the frame it happens, everyone else on `S_FX`.
+The driver's own hit comes from `CarClient.takeOwnImpact` once a frame (every hit against blocks told once: the core's
+own `CarState.impact` lives one pack tick, shorter than a frame can be, and a correction that re-runs the crash must
+not sound again); a second sound within a quarter of a second of the last is dropped.
+
+### What the server tells beyond the netcode
+`S_SEAT` (who sits where; the seat after the model's seats is the trunk place), `S_STATUS` (health, wrecked, trunk lid,
+radio, flat tyres, paint = the index into the model's variants, fuel for those who don't drive), `S_OWN` (your own
+parked cars: marks on the minimap and the world map, name and state on hover; matched by the dimension key), `S_FX`.
+Getting in is vanilla's right-click on the car (a door takes its seat, the nose, the tail and the roof the wheel
+if it is free); `C_ENTER(car, seat)` is only a seat change from the car menu. The look-at panel on a car says what
+that click does: "right-click to get in", or with fuel in the hand "right-click to refuel · empty hand to get in";
+nothing about the car one sits in. A driver's attack or use click with a gun in the hand is swallowed by the client
+(no shot, no local effects) and told to the server with `C_NOTE(NOTE_ARMED_CLICK)`, at most one a second; the words
+are the server's (`car-hands-full`, once per drive), and the server refuses a driver's shot whatever the client does.
+
+### Tests (client/test)
+`test_car_determinism.py` (the gate), `cars/test_world_parity.py`, `cars/test_first_drive.py` (two browsers: get in,
+drive, views, get out; 0 corrections), `cars/test_driving.py` (input latency, passenger and the wheel changing hands
+while rolling, pushing a parked car, crashes into a wall and a parked car, the feel strips: launch, slalom, handbrake
+turn, slab road, kerb, night; the lean and the drawn wheel angles in a circle on both screens; a driver's click
+with a gun: one line from the server, no shot, no round, and the passenger shoots), `cars/test_link.py`
+(`SMP_CAR_LAG=1`: the same drive on three links through `cars/lagproxy.py`; a drive past 150 blocks fails with a
+quarter-second log of pedals, wheel, both sides' positions and the client's counters; a line dead for 5 s with the
+pedal down: the server parks the car, the driver's picture stays within 5 blocks of it, one correction, the held
+pedal drives on; a 300 ms hiccup shows nothing; the log and the debug object tell `corrections` (every one
+received) from `moved` (those that moved the picture, the core's `Predictor.corrections`) and `confirmed`),
+`cars/test_get_in.py` (one click seats, the moment a car appears,
+low and tall cars; from the nose, the tail and a corner the wheel, from a side a seat on that side, every passenger
+door of an empty car its own seat), `cars/test_views.py` (one's own body in the outside views, the chase angle
+pictures, twelve door clicks beside a seated driver, driver and passenger eat in their seats and the panel names
+nothing of their own car, and two pictures from every launch car's driver's seat at FOV 70, at rest and on
+full lock, for the owner to judge pillars, gauges and arms), `cars/test_touch.py` (a phone-sized touch player: get
+in, pedals, stick, handbrake, horn, lights, car menu, the views, out; a report of what is shown and how big),
+`cars/test_camera.py` (the chase view still at rest and on a straight, its lag in a
+steady bend, strips of eight drives through each view, how often and how fast it goes round to the car's other end),
+`cars/test_keep.py` (`SMP_CAR_KEEP=1`: not a test, the stack kept up with a window to
+drive by hand; with `SMP_CAR_KEEP_SECONDS` its own headless check). The harness gives the game the mouse BEFORE it
+aims a player (a first capture after aiming sometimes turned the view to the sky and the click met nothing: every
+"click that never reached the server" on record). They need the private pack and geometry and skip without them. Pictures go to `SMP_CAR_SHOTS`
+(private, never committed).
+
+### Open
+- Firefox (Playwright's Firefox 159 on Linux, WebGL2; `SMP_BROWSER=firefox`; not a real user's Firefox): the
+  determinism gate's hashes are the JVM's (goldens, the long drive, pairs: 4 of 5 cases pass); the fifth case pins
+  which setup-only operations agree with the JVM in Chromium, and in Firefox three more agree (`StrictMath.tan`,
+  `Math.acos`, `Math.atan`), so its list is per browser, not a difference in the core. The first drive cannot run:
+  from the first frame in the world every other frame fails with "Close the existing render pass before performing
+  additional commands" and the client leaves the server 2 to 3 s after joining (twice of two). Not looked into
+  further (whether it is the cars or the client as a whole in that Firefox is not known).
+- Safari: Linux WebKit (not iOS Safari either) does not start here: the host lacks libicu74, libharfbuzz-icu0,
+  libmanette-0.2-0, libenchant-2-2 and libhyphen0, and no system package was installed. iOS itself: not run; the
+  determinism test and the first drive must be run on a real iPhone before go-live.
+
 ## § Pack (worker B)
 **What:** `tools/cars_pack.py` builds `client/cars/smp-cars.zip` (gitignored) and the server's private
 `smp/private/cars-geometry.json` (gitignored) from the two pinned Immersive Vehicles (IV) packs.

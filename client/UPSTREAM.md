@@ -49,6 +49,14 @@ matches**, and the build stops with `apply_smp: anchor found 0x ...` (or `fix_te
      vanilla's entity_cutout_cull / entity_translucent_cull / eyes pipelines with a depth offset: compare them after a
      game update. webcraft's pack runtime picks the pack's program by the pipeline's name (translucent, eyes). It draws only
      terrain into the shadow map, so cars cast no shadow under packs: if upstream adds entities, revisit `SmpCarShadow`.
+   - Driving (docs/CARS-PLAN.md § Driving client): `cars/physics`, `cars/net` and `cars/check` are compiled into the
+     client as they are (apply_smp.py `CAR_SOURCES`; the same classes the server runs, proven bit-equal in the browser by
+     `client/test/test_car_determinism.py`: rerun it after any TeaVM or webcraft bump, its list of the compiler's known
+     arithmetic differences must still match). Hooks in Mojang classes: `Camera.webCar` (called in `Camera.update` right
+     after `alignWithEntity`: the car frame runs there, so the keys are sampled in the frame they are drawn) and
+     `Camera.webPlace` (puts the camera where the car's seat or the chase view is), `Minecraft.webCarDriver` (the
+     driver's attack/use clicks are swallowed in `handleKeybinds`), and in the browser twin `LevelExtractor` skips the
+     server's stand-in entity for a car we draw ourselves (`SmpCarNet.hidden`, beside D1's `SmpCarRiders.hidden`).
    - Branding touch points (docs/BRANDING.md): `index.html` (title, meta, wordmark instead of the Mojang boot logo,
      inlined `client/smp-brand.css`), `vendor/lwjgl/.../sdl/SDLBrowser.setDocumentTitle` (made a no-op so the tab keeps
      its title), `wasm-gc/minecraft-web-shell.js` (splash stays up until the vanilla loading overlay is gone), and

@@ -1994,6 +1994,9 @@ final class SurvivalCars implements Listener, CarNet.Rules {
             for (var bx : l.b.boxes) if (bx instanceof org.bukkit.entity.Interaction i)
                 clickBoxes.add(List.of(i.getX(), i.getY(), i.getZ(), (double) i.getInteractionWidth(), (double) i.getInteractionHeight()));
             m.put("clickBoxes", clickBoxes);
+            // the boxes against the server's pose: as placed in the last tick that moved it [before, after, speed then],
+            // and now (between ticks the pose runs ahead of the boxes by what the driver reported since)
+            m.put("boxLag", List.of(l.b.boxLagBefore, l.b.boxLagAfter, l.b.boxLagSpeed, net.boxLag(l.b)));
             m.put("overturned", l.state().overturned());
             m.put("offWheels", l.state().offItsWheels());
             m.put("exact", java.util.Base64.getEncoder().encodeToString(l.state().encode()));   // (every bit: repeatability checks)
