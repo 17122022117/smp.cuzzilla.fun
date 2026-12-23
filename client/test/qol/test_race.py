@@ -353,6 +353,7 @@ def shot(g, name):
 
 
 def test_a_two_player_race_counts_down_and_gives_results(race, driver, rival, built):
+    driver.close_any_screen()
     since = mark(race)
     bot_off(race, D)                                              # D: our real client drives (keys); R: CarBot
     bot(race, R, "on")
@@ -376,7 +377,8 @@ def test_a_two_player_race_counts_down_and_gives_results(race, driver, rival, bu
     lit = [e for e in events(race, since, "light") if e["on"] > 0]
     assert [e["on"] for e in lit][:5] == [1, 2, 3, 4, 5], lit
     pts = path(race, 0)["points"]
-    drivers = [KeyPursuit(race, D, driver.page, pts, v=12.0), Pursuit(race, R, pts, v=11.0)]
+    # R slower than D, so both finish inside the race's 60 s after the first finisher whatever our client's keys do
+    drivers = [KeyPursuit(race, D, driver.page, pts, v=12.0), Pursuit(race, R, pts, v=9.0)]
     deadline, shotted = time.time() + 300, False
     while not events(race, since, "results"):
         assert time.time() < deadline, game(race)["races"]
@@ -407,6 +409,7 @@ def test_shift_in_a_race_is_refused_without_flicker_and_twice_retires(race, driv
     refused Shift go to RACE_SHOTS for the eye."""
     wait_for(lambda: not [r for r in game(race)["races"] if r["track"] == TRACK and r["phase"] != "CLOSED"],
              "the last race on the track closed (results and the vote take 15 s)", 40)
+    driver.close_any_screen()                                     # the race-again vote: grab() must not click into it
     since = mark(race)
     bot_off(race, D)
     bot(race, R, "on")
