@@ -55,6 +55,7 @@ public final class Timing {
     private boolean wrongWay;           // said once until the next forward crossing
     private int missedSaid = -1;        // the gate a "missed" was said for (once per gate)
     private double lastDelta = Double.NaN;
+    private double[] lastLap;           // the last finished lap's splits ([finish gate] = the lap), null before one
 
     public Timing(Course course, boolean closeMissed) {
         this.course = course;
@@ -281,6 +282,8 @@ public final class Timing {
         boolean best = valid && (Double.isNaN(bestLap) || lap < bestLap);
         double d = Double.isNaN(bestLap) ? Double.NaN : lap - bestLap;
         laps++;
+        lastLap = split.clone();
+        lastLap[fin] = lap;
         out.add(new Event(Kind.LAP, t, fin, -1, laps, lap, d, valid, best, valid ? null : invalid == null ? "missed checkpoint" : invalid));
         if (best) {
             bestLap = lap;
@@ -302,6 +305,11 @@ public final class Timing {
         } else {
             passed = gates.length;                                 // done
         }
+    }
+
+    /** The last finished lap's splits (index = gate; the finish slot holds the lap), null before one: the records keep them. */
+    public double[] lastLapSplits() {
+        return lastLap == null ? null : lastLap.clone();
     }
 
     /** This lap's splits so far (index = gate, NaN = not passed): a new best keeps them for the next laps' deltas. */

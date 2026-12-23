@@ -2,6 +2,8 @@ package fun.cuzzilla.smp.polish.core.race;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -50,5 +52,32 @@ class ResetPosesTest {
         ResetPoses.Line p = ResetPoses.sampled(2, new double[] {0, 1, 2, 3}, false);
         assertEquals(3, p.lateral(50), 1e-9);
         assertEquals(0, p.lateral(-5), 1e-9);
+    }
+
+    @Test void theResetAfterTheLastGatePassed() {
+        BuiltTrack t = TrackBuildTest.loop;
+        assertEquals(t.resets.get(0), ResetPoses.after(t, 0), "past the line: the reset after the line");
+        int last = t.gates.stream().filter(g -> g.order() >= 0).mapToInt(BuiltTrack.Gate::order).max().orElseThrow();
+        assertEquals(t.resets.get(t.resets.size() - 1), ResetPoses.after(t, last));
+        for (int o = 0; o <= last; o++) {
+            BuiltTrack.Pose p = ResetPoses.after(t, o);
+            BuiltTrack.Gate g = t.gates.get(o);
+            double back = t.distanceAlong(p.x(), p.z()) - g.s();
+            if (back < -t.length / 2) back += t.length;
+            assertTrue(back > 0 && back < 80, "gate " + o + ": the reset is just past it (" + back + ")");
+        }
+        assertNull(ResetPoses.after(t, -1));
+    }
+
+    @Test void aFlyingLapStartsFarEnoughBeforeTheLine() {
+        BuiltTrack t = TrackBuildTest.loop;
+        BuiltTrack.Pose p = ResetPoses.flying(t, 40);
+        double back = t.length - t.distanceAlong(p.x(), p.z());
+        assertTrue(back >= 40, "at least 40 blocks: " + back);
+        for (BuiltTrack.Pose r : t.resets) {
+            double b = t.length - t.distanceAlong(r.x(), r.z());
+            assertTrue(b < 40 || b >= back, "the nearest one that far");
+        }
+        assertNotNull(ResetPoses.flying(t, 1e9), "none that far: the farthest");
     }
 }

@@ -42,4 +42,45 @@ public final class ResetPoses {
         if (!t.onTrack(x, z)) return reset;
         return new BuiltTrack.Pose(x, t.surfaceY(x, z), z, reset.yaw());
     }
+
+    /**
+     * The track's reset pose for a car whose last lap gate passed is {@code gateOrder} (Course index = BuiltTrack order):
+     * the one just past the latest reset gate at or before it (resets sit after every {@code reset.each}-th lap gate,
+     * never the finish). Null before the first reset gate (the caller uses the start).
+     */
+    public static BuiltTrack.Pose after(BuiltTrack t, int gateOrder) {
+        BuiltTrack.Pose best = null;
+        int k = 0;
+        for (BuiltTrack.Gate g : t.gates) {
+            if (g.order() < 0 || g.kind() == BuiltTrack.GateKind.FINISH || g.order() % t.spec.resetEach != 0) continue;
+            if (k >= t.resets.size()) break;
+            if (g.order() <= gateOrder) best = t.resets.get(k);
+            k++;
+        }
+        return best;
+    }
+
+    /**
+     * Where a flying lap starts on a circuit (the time trial's "restart lap · flying"): the reset pose nearest before the
+     * line that is at least {@code minBack} blocks from it, so the car is up to speed when it crosses; the farthest one
+     * when none is that far. Null on a track without resets.
+     */
+    public static BuiltTrack.Pose flying(BuiltTrack t, double minBack) {
+        BuiltTrack.Pose best = null, far = null;
+        double bestBack = Double.MAX_VALUE, farBack = -1;
+        for (BuiltTrack.Pose p : t.resets) {
+            double s = t.distanceAlong(p.x(), p.z());
+            double back = t.spec.closed() ? t.length - s : -s;
+            if (back <= 0) continue;
+            if (back >= minBack && back < bestBack) {
+                best = p;
+                bestBack = back;
+            }
+            if (back > farBack) {
+                far = p;
+                farBack = back;
+            }
+        }
+        return best != null ? best : far;
+    }
 }

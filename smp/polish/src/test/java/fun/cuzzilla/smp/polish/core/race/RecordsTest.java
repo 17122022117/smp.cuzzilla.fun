@@ -110,4 +110,35 @@ class RecordsTest {
         Files.writeString(f, "{\"format\": 1, \"best\": {\"t\": {\"vandal\": {\"u\": {\"lap\": -1, \"splits\": []}}}}}");
         assertNotNull(Records.load(f, 44).broken(), "a nonsense lap");
     }
+
+    @Test void aNewLayoutArchivesTheBoardAndStartsAFreshOne(@TempDir Path dir) throws Exception {
+        Path f = dir.resolve("race-records.json");
+        Records r = Records.load(f, 0);
+        assertFalse(r.layout("harbour", "vandal", "h1:v1", 0), "the first key: nothing to archive");
+        r.submit("harbour", "vandal", CLS, "u1", "amy", 62.0, S, 1, "AAAA");
+        r.submit("harbour", "diplomat", CLS, "u1", "amy", 70.0, S, 1);
+        assertFalse(r.layout("harbour", "vandal", "h1:v1", 5), "same layout: kept");
+        assertEquals(62.0, r.carRecord("harbour", "vandal").lap());
+        assertEquals("AAAA", r.carRecord("harbour", "vandal").trace());
+        assertTrue(r.layout("harbour", "vandal", "h2:v1", 10), "the track changed: archived");
+        assertNull(r.carRecord("harbour", "vandal"), "a fresh board on the new layout");
+        assertEquals(70.0, r.carRecord("harbour", "diplomat").lap(), "the other car's board isn't touched");
+        assertEquals(1, r.archive().size());
+        Records.Archived a = r.archive().get(0);
+        assertEquals("h1:v1", a.layout());
+        assertEquals(62.0, a.board().get("u1").lap());
+        r.save();
+        Records back = Records.load(f, 20);
+        assertEquals("h2:v1", back.layoutOf("harbour", "vandal"));
+        assertEquals(1, back.archive().size());
+        assertEquals("AAAA", back.archive().get(0).board().get("u1").trace());
+    }
+
+    @Test void recordsFromBeforeLayoutsAreAdoptedByTheFirstKey() {
+        Records r = Records.memory();
+        r.submit("harbour", "vandal", CLS, "u1", "amy", 62.0, S, 1);
+        assertFalse(r.layout("harbour", "vandal", "h1:v1", 0));
+        assertEquals(62.0, r.carRecord("harbour", "vandal").lap());
+        assertNull(r.carRecord("harbour", "vandal").trace());
+    }
 }
