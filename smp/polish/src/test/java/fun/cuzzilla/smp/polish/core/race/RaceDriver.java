@@ -34,13 +34,16 @@ final class RaceDriver {
     final boolean closed;
     // the line
     final double[] lx, lz, ls, lv, lmax;               // position, distance along the track, planned speed, lateral room
+    final double[] le;                                 // the line's sideways offset from the centerline (left +)
     final int n;
     /** Brakes this many blocks late for every corner (sizing the run-off: a missed braking point); 0 = on the plan. */
     double late;
     /**
      * A keyboard driver (car-game review 12-23): steering only -1 / 0 / +1 and the pedals only on or off, as A / D and
-     * W / S give them (SmpCarInput); the analog wish becomes a key pattern by sigma-delta at the tick rate (20 Hz), each
-     * key press or release held at least {@link #KEY_MIN} ticks (a quick human tap, 0.1 s).
+     * W / S give them (SmpCarInput), decided at the tick rate (20 Hz), each key press or release held at least
+     * {@link #KEY_MIN} ticks (a quick human tap, 0.1 s). Steering taps the way a player holds a turn: the key is down
+     * while the wheels turn less than wanted and up once they turn as much (the core swings the wheels at a limited
+     * rate, so a key held down turns them on and a key let go brings them back); the pedals by sigma-delta.
      */
     boolean keys;
     static final int KEY_MIN = 2;
@@ -85,6 +88,7 @@ final class RaceDriver {
                 }
             }
         }
+        le = e;
         for (int i = 0; i < n; i++) {
             Sample s = smp.get(i);
             lx[i] = s.x() + s.hz() * e[i];
@@ -120,6 +124,27 @@ final class RaceDriver {
         }
     }
 
+    /**
+     * The racing line as sideways offsets from the centerline (left +, TrackBuild's pose convention), every {@code step}
+     * blocks of s: from the start line on a circuit (s = i × step, up to the lap), from the first sample on a sprint
+     * (s = samples[0].s + i × step); linear between the line's points.
+     */
+    double[] lineLateral(double step) {
+        double s0 = closed ? 0 : ls[0], end = closed ? t.length : ls[n - 1];
+        int m = (int) Math.floor((end - s0) / step + 1e-9) + (closed ? 0 : 1);
+        double[] out = new double[m];
+        int j = 0;
+        for (int i = 0; i < m; i++) {
+            double s = s0 + i * step;
+            while (j < n - 1 && ls[j + 1] <= s) j++;
+            int k = closed ? (j + 1) % n : Math.min(n - 1, j + 1);
+            double a = ls[j], b = closed && k == 0 ? t.length : ls[k];
+            double f = b > a ? Math.max(0, Math.min(1, (s - a) / (b - a))) : 0;
+            out[i] = Math.round((le[j] + (le[k] - le[j]) * f) * 100) / 100.0;
+        }
+        return out;
+    }
+
     /** The default speed the off-road cars take a whole-block step up at (b/s). */
     static final double STEP_UP_SPEED = 5;
 
@@ -152,7 +177,7 @@ final class RaceDriver {
         double minUp = 1, maxSpeed, maxRoll, maxPitch;
         String failure;
         double cap = Double.MAX_VALUE;                  // a speed cap from the car ahead (grid starts)
-        double accSteer, accPedal;                      // keyboard: what the keys still owe the analog wish
+        double accPedal;                      // keyboard: what the keys still owe the analog wish
         int keySteer, keyPedal, heldSteer, heldPedal;
         final List<double[]> trace = new ArrayList<>();
 
@@ -192,12 +217,17 @@ final class RaceDriver {
 
         /** The analog input as keys: -1 / 0 / +1 steering, pedals on or off (sigma-delta, presses held KEY_MIN ticks). */
         CarInput keyboard(CarInput a) {
-            accSteer += a.steer11();
-            int ks = accSteer > 0.5 ? 1 : accSteer < -0.5 ? -1 : 0;
+            double v = Math.abs(s.velocity().dot(s.rotation().rotate(Vec3.FORWARD)));
+            double tmax = spec.maxSteerTan * spec.steerSpeedRef / (spec.steerSpeedRef + v);
+            double want = a.steer11(), now = s.steer / tmax, db = 0.08;
+            int ks;
+            if (Math.abs(want) < db && Math.abs(now) < 2 * db) ks = 0;
+            else if (want * now < 0 || Math.abs(want) > Math.abs(now) + db) ks = want > 0 ? 1 : -1;   // turn more (or the other way)
+            else if (Math.abs(now) > Math.abs(want) + 2 * db) ks = 0;                                 // turning too much: let go
+            else ks = keySteer;                                                                         // about right: as it is
             if (ks != keySteer && heldSteer < KEY_MIN) ks = keySteer;
             heldSteer = ks == keySteer ? heldSteer + 1 : 1;
             keySteer = ks;
-            accSteer = Math.max(-2, Math.min(2, accSteer - ks));
             accPedal += a.throttle01() - a.brake01();
             int kp = accPedal > 0.5 ? 1 : accPedal < -0.5 ? -1 : 0;
             if (kp != keyPedal && heldPedal < KEY_MIN) kp = keyPedal;

@@ -177,7 +177,10 @@ line's curvature and the steady speed each car holds on measured circles (radius
 with speed, so tight corners are slower than the lateral grip says); the reference is its fastest clean lap over
 margins 1.0–2.0 (and step-up speeds 3.5–8 b/s on off-road tracks). A clean lap: every wheel stays on road/kerb, no
 climb-block on slab tracks, never tipped more than 35° sideways (the quad's tip angle), never stuck or overturned.
-Each car's row also has `avgOfTop` (average speed / top speed), `maxRoll` and `maxPitch`. It is a decent driver,
+Each car's row also has `avgOfTop` (average speed / top speed), `maxRoll` and `maxPitch`. A keyboard driver (steering only −1 / 0 / +1
+and the pedals on or off, as A / D and W / S give them; the analog wish turned into key taps by sigma-delta at 20 Hz,
+each press held at least 0.1 s) must lap every car cleanly within 5 % of the analog reference (`TrackLapTest`); the
+car-game rules for circuits are checked by `TrackRulesTest`. It is a decent driver,
 not a perfect one: braking 12 blocks late was faster for the cagouille on Foundry. Humans will beat it, so anti-cheat
 must not flag at 0.9 × reference on its own (see Timing).
 
