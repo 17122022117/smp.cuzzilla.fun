@@ -743,7 +743,7 @@ suspension and spin, rpm, gear, flags).
 | 13 | `S_UNTOW` | server → driver | car | the pushed car is left behind, or its own driver took it back |
 | 16 | `S_JOINT` | server → each driver in it | car, epoch, flags, seq; start: the other cars' ids (from your report `seq` on you are in a joint simulation with these); state: your car's exact state at `seq`, the number of other cars (1 to 3) and for each its id, step, input and exact state at the same instant and its driver's inputs known beyond it; end: your car's exact state, it is yours again, then the number of cars (0 to 3) that stay with you as pushed cars from that step (a driver got out of a car the joint held against yours) and for each its id, step, held input and exact state: `S_TOW` in the same message, at the joint's last step | driven cars meet (see "Two driven cars meeting", up to `JOINT_MAX` 4 in one): start once per car, then every tick while they move, end once per car. A state that names one car more or fewer than the last is how the others learn that a car came in or left |
 | 17 | `S_TIME` | server → driver | the server's clock (ms, 32 bits) | while another driven car is within 128 blocks: every tick until 32 answers, then once a second |
-| 18 | `S_BEAT` | server → driver | whose the car is (u8): 0 the driver's (its reports decide), 1 the server stands in for a silent driver or waits for the answer to a correction, 2 the server is stopping the car (a takeover, until it is answered) | every 250 ms, and at once (the same tick) when what it says changes. It asks for no answer. A lone driver hears nothing else from the server, so without it silence means nothing (see "A driver's line silent for seconds") |
+| 18 | `S_BEAT` | server → driver | whose the car is (u8): 0 the driver's (its reports decide), 1 the server stands in for a silent driver or waits for the answer to a correction, 2 the server is stopping the car (a takeover, until it is answered); then the round trip the server measured for this driver (u8, steps of 4 ms, the fastest of its samples): the client takes a silence for a dead line after a beat + 2.5 of it + 0.1 s (`Predictor.link`: 0.6 s up to ping 140, 0.8 at 250, at most 1.2) | every 250 ms, and at once (the same tick) when what it says changes. It asks for no answer. A lone driver hears nothing else from the server, so without it silence means nothing (see "A driver's line silent for seconds") |
 
 The horn: the server sends `S_FX` horn on the rising edge of the driver's horn bit in accepted input, at most once a
 second, to everyone but the driver, whose client plays its own at the key press and keeps the same second.
@@ -762,7 +762,7 @@ teleport.
 | Clock | a report may be 0.1 s ahead of real time, the allowance grows 2 %/s; time not used is lost after 1.5 s, except for steps with nothing pressed, which may use up to 1.25 s more of it within 1.5 s (`clockLadder`, `ladderMs`) | a client cannot run its car faster than time, nor save driving up; a client whose line was silent sends what the server's own stand-in ran, and that is no driving saved up |
 | One stall, one correction | a `rate` correction puts the client's clock on the server's step: the time it was ahead by is gone with that one correction | replayed to its own step the client stayed ahead and was corrected for every report (55 to 60 times in the 4 s after a 2 s stall, until the 2 % a second had made it up) |
 | Reports | 45 a second, bank of 150 | a flood is dropped unread |
-| Silent driver | after 150 ms while moving the server stands in (held controls 500 ms, then coasting); after 2.5 s it takes the car and stops it. The driver's client does the same by its own measure of the silence (`S_BEAT`, `Predictor.heard`), and after a takeover drives nothing until a beat says the car is its own again | watchers never see a car freeze in mid-air; the driver's picture stays with the server's car through a dead line |
+| Silent driver | after 150 ms while moving the server stands in (held controls 500 ms, then coasting); after 2.5 s it takes the car and stops it. The driver's client does the same by its own measure of the silence (`S_BEAT`, `Predictor.heard`; a silence that one lost packet explains at the line's round trip is not one: `Predictor.link`), and after a takeover drives nothing until a beat says the car is its own again | watchers never see a car freeze in mid-air; the driver's picture stays with the server's car through a dead line |
 | A car nobody controls | `CarInput.stop`: the foot brake, full, above 1 m/s along its gear, then the handbrake (a taken car; a moving car whose driver is gone) | it stops as a careful driver would: sedan from 25 m/s in 17 blocks (53 on the handbrake alone), and straight (the handbrake alone spun every car in a bend, 74° to 199°) |
 | A takeover heard late | a takeover over a second old by the client's clock is taken at the client's present step, no replay; the server re-simulates that report over the steps it carries (`clockJumps`) | a pedal held through a dead line drove nothing: replayed, it carried the car 76 blocks on from where the server had parked it |
 | Driving nobody reported | a report more than 3 s past the last one, without inputs for it, is refused | the car's limits allow 144 blocks in 3 s; a wall in between would not have been looked at |
@@ -1853,7 +1853,16 @@ before that (links not timed yet, the other driver idle or late).
   state again every 500 ms while the car moves, as a `motion` correction until it brakes and a `takeover` from
   then; the client takes each and drives on with its own keys in between, so the driver sees a correction every
   half second for 5 s. When the hold ends the answer to the newest of them is taken and the keys bite; if that one
-  was a takeover, after the beat that says so. Read from the code, not measured as a row of its own.
+  was a takeover, after the beat that says so. **Measured (2026-12-23,
+  `NetSimStallTest.whatADriverSeesWhileTheServerHoldsTheCarForItsClock`: ping 60, flat out, the driver's sendings
+  held 6 to 8 s and 9.5 to 11.5 s while the server's word arrives, the one honest way in):** the hold begins with the
+  second stall's rate correction, 12.0 blocks, drawn as a jump (over the 12 a blend slides); then 5 corrections half
+  a second apart, 0.22, 0.13, 0.26, 0.36 and 0.53 block, while the server runs the car as a silent driver's; 2.6 s
+  in the car is braked to a stop and stands, keys dead, until the 5 s are over; then the keys bite and nothing
+  further is corrected (25 m/s again 8.6 s after the hold began). So for a driver it is: a jump, half-second
+  twitches for 2.5 s, a stop, 2.5 s standing. **No run without a clock cheat meets it:** the simulator rig fails any
+  run in which `rateHolds` moves unless a client of that run cheats its clock (`Rig.tick`): the honest grid, every
+  stall, hang and burst row, every sweep row of all six cars on 10 draws.
 - **A watcher's picture through another driver's stall (2026-12-23, two defects older than the beat, fixed in
   `RemoteCar.snap`).** A stall's reports come back oldest first over a frame or two: the first replaced the server's
   stand-in line and the car was drawn where the stall began until the rest were in (40.5 blocks back for one frame
@@ -1863,6 +1872,26 @@ before that (links not timed yet, the other driver idle or late).
   word. Both read 0.00 to 0.01 block now (`NetSimStallTest.aStallUnderTheTakeoverCostsAtMostOneCorrection`, the
   watcher's column). Tried first and taken back: blending once per frame instead of once per snapshot (it broke the
   hand-overs of a joint simulation: hundreds of m/s in a frame).
+  **The passing-over had no end, fixed 2026-12-23 (netcode worker 4).** It waited until the driver's line came up to
+  the picture, and two honest lines never do: a new driver's (its clock starts a round trip after the step it was
+  handed, so it is that far behind the stand-in for good) and a driver's whose browser froze for over a second (the
+  client makes up one second at most). At a handover at ping 250 the car eased to a stop for 0.4 s on the first
+  driver's screen until the playback's clock had slewed over ("no visible kink" 1.97 / 2.63 / 2.55 against 1.5 on
+  draws 2, 3, 5: this, not the beat); after a 2 s freeze at 26 m/s the car stood still on a watcher's screen from
+  0.6 s after the freeze while it drove on (54 blocks behind 3.5 s later, further every second). Now only while the
+  stand-in line still has snapshots to draw (the picture runs `delay()` behind the newest, so for that long passing
+  costs nothing). The handover table's 40 cells over 10 draws are what they were before the rule (worst 1.42).
+  `NetSimMoreTest.aNewDriversLineIsNotWaitedFor`, `NetSimStallTest.aWatcherFindsACarAgainWhoseDriversBrowserFroze`
+  (from 2 s after the freeze the picture is on the car, 7.4 blocks behind the server's: ping + 250 ms of lag).
+  That bound brought an older defect out, also fixed: **the blend is made once per frame** (`RemoteCar.settle`),
+  from what was drawn to what the news leaves. A line gives back all it held at one instant; blended snapshot by
+  snapshot, a guess nobody ever saw (half a second past an old snapshot, the turn rate held, a third of a turn round)
+  was taken for a teleport (over 1.6 rad) and dropped the offset: 1.7 to 1.9 blocks in one frame (frame Δv excess
+  97 to 113 m/s at ping 250 with 5 % loss on draws 1, 2, 7). This is not the once-per-frame blending that was tried
+  and taken back above: every pair, group and stall test holds its bars with it on draws 0 to 2, and the
+  sedan's 10 draws have no new miss in them. **Left, older than all of this, not fixed:** after a freeze of over a second the second
+  that follows is rough on a watcher's screen (the picture goes back 21 to 25 blocks: a slide if under 12, else a
+  jump; its clock needs 20 late snapshots to find the car's new zero and guesses meanwhile).
 - **Hand-over of netcode worker 3 (2026-12-23, protocol 6; the tables below "Honest drive" are NOT regenerated: they
   are from before the beat, which moved every draw).** Sedan, 10 draws on e123b83, the six simulator classes: no
   hard failure; soft misses per draw 1 0 1 1 1 2 3 2 0 0 (3 cells in 10 draws before the beat). None examined:
