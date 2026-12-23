@@ -218,7 +218,7 @@ public final class SmpInvBar implements AbstractContainerScreen.WebBar {
 			g.item(shown, sx + 1, sy + 1);
 			g.itemDecorations(s.getFont(), shown, sx + 1, sy + 1);
 		} else {
-			g.text(s.getFont(), TRASH, sx + 5, sy + 5, 0xFF555555, false);
+			g.text(s.getFont(), Component.literal(TRASH).withStyle(ICONS), sx + 5, sy + 5, 0xFF555555, false);
 		}
 		if (hover) {
 			g.fill(sx + 1, sy + 1, sx + 17, sy + 17, 0x80FFFFFF);
