@@ -247,3 +247,38 @@ reset: a private group, then back. With this, time trial no longer needs instanc
 
 ## Open
 - Elimination and drift modes (drift after the cars' physics can hold one); events (track of the week).
+
+## Car-game review (2026-12-23, accepted by the supervisor; research: racing-notes/CAR-NERD-RESEARCH.md, private)
+Binding for the workers; numbers are the reviewer's. M = before go-live, S = should, L = later.
+- **Starts:** no jump-start penalty at all (M): the car is held with the **engine running** + brake, so holding or
+  revving during the lights gains nothing; release at GO on one server step, the same for ping 20 and 250 (NetSim proof,
+  cars review). 3-2-1 "get ready" before light 1, crisp titles (fade 0), a tick per light, a higher note at GO (S).
+- **Track limits:** time trial/records: lap invalid when all four wheels off AND saved > 0.2 s; the timer greys out for
+  the rest of the lap (M). Races: time-gained rule at 0.5 s, 3 warnings then +5 s, shown on the sidebar ("+5"), the
+  action bar ("track limits 2/3") and in the results (S). Log saved values in the test phase before trusting 0.5 s.
+- **Wrong way in a race:** auto-reset after 3 s (S).
+- **Restart loop (M):** time trial "restart lap" (flying start ~2 s before the line, or standing on it) and "reset to
+  checkpoint" are the first two car-menu entries (a single key comes with the phase-2 client).
+- **Reset placement in races (M):** reset poses at the track edge off the racing line; place only when no car arrives
+  within ~2 s (time to arrival); capped wait with "waiting for a gap"; hold 1 s. Auto-reset when stuck only at < 1 b/s
+  for 3 s and not touching another car for 1 s (S).
+- **Lazy flow (M):** "Quick race" and "Time trial (last track)" at the top of the menu: one click to sitting in the car
+  on the grid/start. "Race again" after results keeps the group (vote same/next track). Forming 30 s, early when all
+  ready; a "[race] someone opened a race on <track>" line only when RACE_LIVE (S).
+- **HUD (M/S):** per-checkpoint delta on the action bar ("1:12.4  -0.31", green/red) (M); sector colours purple/green/
+  yellow + theoretical best (S); boss bar "Lap 3/5 · P2", red + "FINAL LAP" on the last lap; sidebar gaps in seconds;
+  action bar gap ahead/behind; fastest lap in results (S); sounds per event (S).
+- **Records (M):** keyed by (track id, BuiltTrack hash, car, physics/balance version); old boards archived as "previous
+  layout". Store each PB/record lap's pose trace (10 Hz, quantised) so phase-2 ghosts have phase-1 records (S). Discord
+  record post only after validity + server checks; ref ratio kept for ops.
+- **Cars:** race-only balance per class (≤ 3 % spread per track, via RaceMods) after G3; menu shows class + 1-5 bars
+  (speed/grip/accel); one-make default car per track chosen for fun (S).
+- **Phones/gamepad (M):** every race action without chat or keys (menu item, car menu, sneak twice to retire); HUD
+  checked on the 844×390 touch layout. Bot references also with keyboard-quantised steering: every corner drivable
+  within ~5 % of analog (S, tracks).
+- **Leaving mid-race (S):** car removed at once, DNF, back to the lobby on rejoin.
+- **Pit lane:** no pit rules (no wear/fuel). Keep only if used as the time-trial start/exit.
+- **Spectating (S, after G4):** lobby players can follow a car in a running race.
+- **Later:** night series points, pursuit/handicap start, speed traps/zones with boards, track of the week.
+- **Owner questions (via the coordinator):** default grid (reverse of best lap recommended / random / qualifying);
+  medals per track × car from the reference lap (recommended yes).
