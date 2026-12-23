@@ -6,7 +6,10 @@ import org.bukkit.OfflinePlayer;
 
 import java.time.Instant;
 
-/** %smppolish_deaths%, %smppolish_playtime%, %smppolish_flair%, %smppolish_day% for TAB. Reads caches only. */
+/**
+ * %smppolish_deaths%, %smppolish_playtime%, %smppolish_flair%, %smppolish_day% for TAB; on the race server
+ * %smppolish_race_best% (the player's best lap on the track they picked, "" without one). Reads caches only.
+ */
 final class PolishExpansion extends PlaceholderExpansion {
     private final SmpPolish plugin;
 
@@ -23,6 +26,7 @@ final class PolishExpansion extends PlaceholderExpansion {
     public String onRequest(OfflinePlayer p, String params) {
         if (params.equals("day")) return plugin.settings().season().label(Instant.now());
         if (p == null) return "";
+        if (params.equals("race_best")) return plugin.racing().active() ? plugin.racing().bestLapLabel(p.getUniqueId()) : "";
         Stats.Snap s = plugin.stats().get(p.getUniqueId());
         return switch (params) {
             case "afk" -> p instanceof org.bukkit.entity.Player pl && plugin.afk() != null && plugin.afk().isAfk(pl)

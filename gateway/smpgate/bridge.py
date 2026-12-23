@@ -75,6 +75,8 @@ async def handle_connect(request: web.Request) -> web.StreamResponse:
     side = side_host(cfg, request.path)
     if side is None and gate_shut(cfg, player.discord_id):
         return web.Response(status=403, text="the season isn't open yet")
+    if request.path == "/connect/race" and not getattr(cfg, "race_live", False):
+        return web.Response(status=403, text="racing isn't open yet")
     try:
         if not await app["discord"].is_member(player.discord_id):
             return web.Response(status=403, text="not in the Discord server")

@@ -1,7 +1,9 @@
 package fun.cuzzilla.smp.polish;
 
+import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import fun.cuzzilla.smp.polish.core.race.RaceBoards;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.OfflinePlayer;
@@ -25,6 +27,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * people who aren't online are included; load-test bots are left out.
  */
 final class StatsExport {
+    private static final Gson GSON = new Gson();
     private static final List<Statistic> TRAVEL = List.of(Statistic.WALK_ONE_CM, Statistic.SPRINT_ONE_CM,
             Statistic.SWIM_ONE_CM, Statistic.FLY_ONE_CM, Statistic.BOAT_ONE_CM, Statistic.HORSE_ONE_CM,
             Statistic.MINECART_ONE_CM, Statistic.AVIATE_ONE_CM, Statistic.WALK_UNDER_WATER_ONE_CM,
@@ -52,7 +55,7 @@ final class StatsExport {
             plugin.getLogger().info("stats export: off (SMP_STATS_URL / SMP_BOT_SECRET not set)");
             return;
         }
-        long minutes = Math.max(1, plugin.settings().merged().getLong(plugin.season0().active() ? "stats.museum-minutes" : plugin.kitpvp().active() || plugin.deathmatch().active() ? "stats.kitpvp-minutes" : "stats.minutes"));
+        long minutes = Math.max(1, plugin.settings().merged().getLong(plugin.season0().active() ? "stats.museum-minutes" : plugin.kitpvp().active() || plugin.deathmatch().active() || plugin.racing().active() ? "stats.kitpvp-minutes" : "stats.minutes"));
         Bukkit.getScheduler().runTaskTimer(plugin, this::send, 20 * 30, 20 * 60 * minutes);
         plugin.getLogger().info("stats export: on -> " + endpoint + " (every " + minutes + " min)");
     }
@@ -98,6 +101,9 @@ final class StatsExport {
                 o.addProperty("bounties", 0);
                 players.add(o);
             });
+        } else if (plugin.racing().active()) {               // racing: its own records (best laps, wins, km)
+            Racing r = plugin.racing();
+            for (Map<String, Object> m : RaceBoards.players(r.records())) players.add(GSON.toJsonTree(m));
         } else for (OfflinePlayer p : Bukkit.getOfflinePlayers()) {
             String name = p.getName();
             if (name == null && plugin.season0().active()) name = plugin.season0().oldName(p.getUniqueId());
@@ -140,6 +146,10 @@ final class StatsExport {
         plugin.store().firsts.forEach(firsts::addProperty);
         root.add("firsts", firsts);
         root.add("players", players);
+        if (plugin.racing().active()) {
+            Racing r = plugin.racing();
+            root.add("tracks", GSON.toJsonTree(RaceBoards.tracks(r.records(), r.statsTracks(), r.classes())));
+        }
         return root.toString();
     }
 

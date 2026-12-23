@@ -305,6 +305,22 @@ def test_gateway_booting_keeps_the_site_checks_quiet(box):
     assert box.tick() == []
 
 
+def test_racing_is_never_checked_until_race_live(box):
+    """RACE_LIVE (race/README.md), off by default: the race service, its /race/ page and its RCON are not checked at
+    all, so deploying before the race server runs is silent. With RACE_LIVE=1 a missing race server alerts."""
+    box.down.add("race")
+    box.rcon_down.add("race")
+    box.site["/race/"] = 0
+    for _ in range(4):
+        assert box.tick() == []
+    assert box.dms == [], "off by default: nothing about racing"
+    box.env["RACE_LIVE"] = "1"
+    for _ in range(3):
+        box.tick()
+    text = "\n".join(box.dms)
+    assert "race is exited" in text and "/race/ answered 0" in text and "the race doesn't answer RCON" in text
+
+
 def test_a_plugin_that_failed_to_load_is_reported(tmp_path):
     """Review OPS-8: RCON answers, but smp-polish (combat, drops, the season end) isn't running."""
     box = Box(tmp_path)

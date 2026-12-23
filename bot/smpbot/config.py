@@ -26,6 +26,7 @@ class Config:
     rcon_password_kitpvp: str = ""
     rcon_password_fps: str = ""
     rcon_password_race: str = ""
+    race_live: bool = False          # RACE_LIVE=1 (race/README.md): only then is racing in cross chat and /online
     rcon_host: str = "smp"
     rcon_port: int = 25575
     teaser_url: str = "https://smp.cuzzilla.fun"
@@ -59,6 +60,7 @@ class Config:
             rcon_password_kitpvp=env("RCON_PASSWORD_KITPVP", ""),
             rcon_password_fps=env("RCON_PASSWORD_FPS", ""),
             rcon_password_race=env("RCON_PASSWORD_RACE", ""),
+            race_live=env("RACE_LIVE", "0").strip().lower() in ("1", "true", "yes"),
             rcon_host=env("RCON_HOST", "smp"),
             rcon_port=int(env("RCON_PORT", "25575")),
             teaser_url=env("TEASER_URL", "https://smp.cuzzilla.fun").rstrip("/"),

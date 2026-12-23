@@ -46,6 +46,12 @@ def _plain(template: str, **values) -> str:
     return re.sub(r"</?[a-z]+>", "", out)
 
 
+def race_live_text(line: str, live: bool) -> str:
+    """smp-polish core.race.Live.text: [[race:...]] parts of a help line only while RACE_LIVE is on."""
+    import re
+    return re.sub(r"\[\[race:(.*?)]]", (lambda m: m.group(1)) if live else "", line)
+
+
 def test_chat_wrap_matches_what_the_client_drew():
     """Calibration against screenshots of the real client (the first-join walkthrough): these lines wrapped exactly so."""
     assert chat_px("smptester joined the game") == 134
@@ -64,10 +70,14 @@ def test_every_help_page_fits_closed_chat_as_drawn():
         topics = yaml.safe_load((SMP / server / "config" / "help.yml").read_text())["general-topics"]
         for name, page in topics.items():
             rendered = chat_wrap(_plain(m["help-topic-header"], topic=name.lower(), short=page["shortText"]))
-            for line in page["fullText"].strip().splitlines():
-                rendered += chat_wrap(_plain(m["help-topic-line"], head=line.strip(), rest=""))
-            rendered += chat_wrap(_plain(m["help-back"]))
-            assert len(rendered) <= CLOSED_CHAT_LINES, f"{server} /help {name.lower()} is {len(rendered)} lines on screen:\n" + "\n".join(rendered)
+            for live in (False, True):
+                shown = list(rendered)
+                for line in page["fullText"].strip().splitlines():
+                    line = race_live_text(line, live).strip()
+                    if line:
+                        shown += chat_wrap(_plain(m["help-topic-line"], head=line, rest=""))
+                shown += chat_wrap(_plain(m["help-back"]))
+                assert len(shown) <= CLOSED_CHAT_LINES, f"{server} /help {name.lower()} is {len(shown)} lines on screen:\n" + "\n".join(shown)
 
 
 def test_every_help_page_can_be_reached_by_clicking():
@@ -372,7 +382,7 @@ def test_race_server_is_wired_like_fps():
     for loc in ("location /race/ {", "location = /connect/race {", "location = /race { return 301 /race/; }"):
         assert loc in nginx, loc
     page = nginx[nginx.index("location /race/ {"):]
-    assert page.index("auth_request /_auth;") < page.index("}"), "the racing page is behind the login like /game/"
+    assert page.index("auth_request /_auth_race;") < page.index("}"), "the racing page is behind the login like /game/"
     ops = (SMP / "ops.sh").read_text()
     assert "RACE_EVENT_SECRET" in ops and "RCON_PASSWORD_RACE" in ops, "./ops.sh secrets makes its own"
     assert "smp museum kitpvp fps race; do docker compose exec" in ops, "a ban kicks them off the race server too"
@@ -381,7 +391,7 @@ def test_race_server_is_wired_like_fps():
     assert "game|kitpvp|fps|race|season0" in guard, "a Server Link to /race/ switches in this tab"
     assert "\\/race" in (SMP / "client" / "smp-voice.js").read_text(), "voice from the /race/ page"
     links = yaml.safe_load((SMP / "smp" / "polish" / "src" / "main" / "resources" / "config.yml").read_text())["server-links"]
-    assert {"label": "racing", "url": "https://play.smp.cuzzilla.fun:8443/race/"} in links
+    assert {"label": "racing", "url": "https://play.smp.cuzzilla.fun:8443/race/", "live": "race"} in links
     t = yaml.safe_load((SMP / "race" / "config" / "help.yml").read_text())
     assert "Racing" in t["general-topics"] and "Racing" in t["index-topics"]["Default"]["commands"]
     assert "Immersive Vehicles by DonBruce64 and Mr_Mulle" in t["general-topics"]["Driving"]["fullText"], "the credit"
@@ -1002,7 +1012,10 @@ def test_every_static_file_is_behind_the_login_the_gun_pack_too():
     static = [(n, b) for n, b in blocks if re.search(r"^\s*(root|alias)\s", b, re.M)]
     assert {"/game/", "/fps/", "/race/", "/kitpvp/", "/season0/", "/download/"} <= {n for n, _ in static}, [n for n, _ in static]
     for name, body in static:
-        assert "auth_request /_auth;" in body.split("location ", 1)[0], f"location {name} serves files without the login"
+        head = body.split("location ", 1)[0]
+        # /_auth_race is the same login check, asked as "race" (test_racing_stays_hidden_until_race_live)
+        assert "auth_request /_auth;" in head or name == "/race/" and "auth_request /_auth_race;" in head, \
+            f"location {name} serves files without the login"
     for name in names:
         assert not name.startswith(("~", "^~")), f"a regex location ({name}) could answer before the guarded prefixes"
     pack = "/game/smp-packs/resourcepacks/smp-guns.zip"
@@ -1035,6 +1048,43 @@ def test_the_deathmatch_has_the_help_page_its_welcome_points_to():
     for page in pages:
         assert page.capitalize() in t["general-topics"], f"/help {page} doesn't exist on the fps server"
     assert t["index-topics"]["Default"]["commands"], "the fps /help index lists its pages"
+
+
+def test_racing_stays_hidden_until_race_live():
+    """Coordinator rule: merging or deploying racing never shows friends a dead link. One operator switch, RACE_LIVE in
+    .env (default 0), reaches everything outside the race server that points at it; off by default everywhere."""
+    import re
+    env_example = (SMP / ".env.example").read_text()
+    assert re.search(r"(?m)^RACE_LIVE=0$", env_example), "off by default"
+    compose = yaml.safe_load((SMP / "docker-compose.yml").read_text())["services"]
+    for svc in ("smp", "museum", "kitpvp", "fps", "race", "velocity"):
+        assert compose[svc]["environment"]["RACE_LIVE"] == "${RACE_LIVE:-0}", svc
+    for svc in ("gateway", "bot"):
+        assert compose[svc]["env_file"] in (".env", [".env"]), f"{svc} reads RACE_LIVE from .env"
+    # the Server Link: left out unless live (smp-polish core.race.Live.links)
+    links = yaml.safe_load((SMP / "smp" / "polish" / "src" / "main" / "resources" / "config.yml").read_text())["server-links"]
+    assert [l["label"] for l in links if l.get("live") == "race"] == ["racing"]
+    # the smp's /help: every racing word sits in a [[race:...]] part, so none shows while off
+    help_smp = (SMP / "smp" / "config" / "help.yml").read_text()
+    off = "\n".join(race_live_text(l, False) for l in help_smp.splitlines())
+    on = "\n".join(race_live_text(l, True) for l in help_smp.splitlines())
+    assert not re.search(r"(?i)\bracing\b|\[race\]", off), "a racing line on the smp's /help while it's shut"
+    assert "racing" in on and "[race]" in on
+    for side in ("kitpvp", "museum", "fps"):
+        t = (SMP / side / "config" / "help.yml").read_text()
+        assert not re.search(r"(?i)\bracing\b|\[race\]", race_live_text(t, False)), side
+    # nginx: /race/ asks the gateway as "race"; a 403 (not live) shows the gateway's not-open-yet page
+    nginx = (SMP / "nginx" / "mc.conf").read_text()
+    auth = nginx[nginx.index("location = /_auth_race {"):]
+    auth = auth[:auth.index("}")]
+    assert "internal;" in auth and "proxy_pass http://smp_gateway/_auth;" in auth and "X-SMP-Area race;" in auth
+    page = nginx[nginx.index("location /race/ {"):]
+    page = page[:page.index("location /race/objects/")]
+    assert "auth_request /_auth_race;" in page and "error_page 403 = @race_closed;" in page
+    closed = nginx[nginx.index("location @race_closed {"):]
+    assert closed[:closed.index("}")].count("proxy_pass http://smp_gateway/race-closed;") == 1
+    readme = (SMP / "race" / "README.md").read_text()
+    assert "RACE_LIVE" in readme and "Order:" in readme, "the switch and the go-live order are written down"
 
 
 def test_the_racing_welcome_is_three_lines_and_points_to_real_pages():

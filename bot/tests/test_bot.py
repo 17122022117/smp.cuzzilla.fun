@@ -669,7 +669,7 @@ def test_game_chat_crosses_to_every_other_server():
             return self.reply
 
     smp, kit, museum, fps, race = Fake("smp"), Fake("kitpvp"), Fake("museum"), Fake("fps"), Fake("race")
-    bot = SimpleNamespace(rcon=smp, kitpvp_rcon=kit, museum_rcon=museum, fps_rcon=fps, race_rcon=race)
+    bot = SimpleNamespace(rcon=smp, kitpvp_rcon=kit, museum_rcon=museum, fps_rcon=fps, race_rcon=race, race_live=True)
     bot.servers = lambda: SmpBot.servers(bot)
     bot.relay = lambda r, who, msg, command=None: SmpBot.relay(bot, r, who, msg, command)
     seen = []
@@ -707,6 +707,47 @@ def test_game_chat_crosses_to_every_other_server():
                        'smppolish fromserver season_0 "bob" old world', lap]
     assert race.got == ['smppolish fromserver smp "bob" anyone up for a 1v1?', 'smppolish fromserver arena "a\\"l" gg',
                         'smppolish fromserver season_0 "bob" old world', 'smppolish fromserver deathmatch "bob" 1 more round']
+
+
+def test_racing_stays_out_of_cross_chat_and_online_until_race_live(monkeypatch):
+    """RACE_LIVE (race/README.md), off by default: until racing is open (and its RCON is set up) the bot sends nothing to
+    the race server, takes nothing from it into the others, and /online has no racing line."""
+    from types import SimpleNamespace
+    from smpbot.main import SmpBot, racing_open
+    from smpbot.config import Config
+    for k, v in {"DISCORD_BOT_TOKEN": "t", "DISCORD_BRIDGE_CHANNEL_ID": "7", "BOT_EVENT_SECRET": "s" * 40, "RCON_PASSWORD": "p"}.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.delenv("RACE_LIVE", raising=False)
+    monkeypatch.delenv("RCON_PASSWORD_RACE", raising=False)
+    cfg = Config.from_env()
+    assert cfg.race_live is False and not racing_open(cfg), "off by default"
+    monkeypatch.setenv("RACE_LIVE", "1")
+    assert not racing_open(Config.from_env()), "live but no RCON password of its own: still out"
+    monkeypatch.setenv("RCON_PASSWORD_RACE", "rp")
+    assert racing_open(Config.from_env())
+
+    class Fake:
+        def __init__(self, host):
+            self.host, self.got = host, []
+
+        async def command(self, cmd):
+            self.got.append(cmd)
+            return ""
+
+    smp, race = Fake("smp"), Fake("race")
+    bot = SimpleNamespace(rcon=smp, kitpvp_rcon=Fake("k"), museum_rcon=Fake("m"), fps_rcon=Fake("f"), race_rcon=race,
+                          race_live=False)
+    bot.servers = lambda: SmpBot.servers(bot)
+    bot.relay = lambda r, who, msg, command=None: SmpBot.relay(bot, r, who, msg, command)
+    assert "racing" not in bot.servers()
+    run(SmpBot.mirror(bot, None, "bob", "hi"))
+    run(SmpBot.mirror(bot, "racing", "bob", "lap"))
+    assert race.got == [], "nothing sent to a race server that isn't open"
+    assert smp.got == [], "nothing from it either"
+    bot.race_live = True
+    assert bot.servers()["racing"] == ("race", race)
+    run(SmpBot.mirror(bot, None, "bob", "hi"))
+    assert race.got == ['smppolish fromserver smp "bob" hi']
 
 
 def test_a_relayed_line_echoed_back_is_not_logged_as_refused(caplog):
@@ -779,6 +820,37 @@ def test_lucky_is_not_for_side_servers():
             r = await c.post("/event", json={"type": "lucky", "player": "a", "outcome": "totem"}, headers={"X-SMP-Secret": "k" * 32})
             assert r.status == 403
     run(go())
+
+
+def test_track_records_come_from_the_racing_server_only():
+    """Racing (owner 12-23): a new track record posts one line in #general, sent by the race server's own secret; no
+    other server (the smp's main secret included) may post one, and a bad record is refused."""
+    posted = []
+    async def post(m, everyone=False): posted.append((everyone, m))
+
+    async def go():
+        race, kit = "r" * 40, "k" * 40
+        app = make_app(SECRET, Outbox(lambda m: None), post, side_secrets={race: "racing", kit: "kitpvp"})
+        async with TestClient(TestServer(app)) as c:
+            rec = {"type": "record", "player": "b*b", "track": "Harbour Loop", "car": "diplomat_estate", "class": "road", "lap": 62.3456}
+            assert (await c.post("/event", json=rec, headers={"X-SMP-Secret": race})).status == 204
+            assert (await c.post("/event", json={**rec, "class": None, "lap": 59}, headers={"X-SMP-Secret": race})).status == 204
+            assert (await c.post("/event", json=rec, headers={"X-SMP-Secret": kit})).status == 403
+            assert (await c.post("/event", json=rec, headers={"X-SMP-Secret": SECRET})).status == 403
+            assert (await c.post("/event", json={"type": "announce", "text": "x"}, headers={"X-SMP-Secret": race})).status == 403
+            for bad in ({**rec, "lap": 0}, {**rec, "lap": True}, {**rec, "lap": "1"}, {**rec, "car": "Diplomat Estate"},
+                        {**rec, "player": ""}, {**rec, "track": 5}, {**rec, "class": "Road!"}):
+                assert (await c.post("/event", json=bad, headers={"X-SMP-Secret": race})).status == 400, bad
+            for i in range(4):
+                await c.post("/event", json={**rec, "lap": 50 - i}, headers={"X-SMP-Secret": race})
+            assert (await c.post("/event", json={**rec, "lap": 40}, headers={"X-SMP-Secret": race})).status == 429, "6 an hour each"
+            await asyncio.sleep(0.05)
+    run(go())
+    assert posted[0] == (False, "▚ **b\\*b** set the road record on **Harbour Loop** · diplomat estate · **1:02.346**")
+    assert posted[1][1] == "▚ **b\\*b** set the track record on **Harbour Loop** · diplomat estate · **59.000**"
+    assert len(posted) == 6
+    from smpbot import voice
+    assert "the off-road record" in voice.track_record("amy", "Dunes", "quad", 75.5, "off-road")
 
 
 async def stuck_rcon(password, seen, stuck):

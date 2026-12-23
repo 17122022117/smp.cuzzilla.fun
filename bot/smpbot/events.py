@@ -69,6 +69,11 @@ GALLERY_PER_NAME, GALLERY_PER_HOUR = 3, 12
 LUCKY_ODD_PER_NAME, LUCKY_ODD_PER_HOUR = 2, 8
 LUCKY_JACKPOTS = {"netherite", "totem"}
 LUCKY_ODD = {"sheep", "confetti", "dead-bush"}
+# racing (race/): a new track record posts one line (owner 12-23, records only); the plugin only sends a record that beats
+# the old one by the server's clock, this is the backstop against a flood (per driver / in all, per hour)
+RECORD_PER_NAME, RECORD_PER_HOUR = 6, 20
+CAR_ID = re.compile(r"^[a-z][a-z0-9_]{0,23}$")
+CLASS_ID = re.compile(r"^[a-z][a-z0-9_-]{0,23}$")      # sport, road, off-road, heavy
 
 
 class Throttle:
@@ -101,6 +106,7 @@ def make_app(secret: str, outbox: Outbox, post: Callable[[str], Awaitable[None]]
     background: set[asyncio.Task] = set()        # kept: an unreferenced task can be garbage collected mid-run
     gallery_throttle = Throttle(GALLERY_PER_NAME, GALLERY_PER_HOUR)
     lucky_throttle = Throttle(LUCKY_ODD_PER_NAME, LUCKY_ODD_PER_HOUR)
+    record_throttle = Throttle(RECORD_PER_NAME, RECORD_PER_HOUR)
 
     def keep(coro) -> None:
         t = asyncio.get_running_loop().create_task(coro)
@@ -152,8 +158,10 @@ def make_app(secret: str, outbox: Outbox, post: Callable[[str], Awaitable[None]]
         try:
             d = await req.json()
             kind = d["type"]
-            if where is not None and kind not in ("chat", "admin"):
+            if where is not None and kind not in ("chat", "admin") and not (where == "racing" and kind == "record"):
                 return web.Response(status=403)    # side servers: their chat + owner notes, never posts/pings/gallery
+            if kind == "record" and where != "racing":
+                return web.Response(status=403)    # track records come from the racing server only
             if kind == "chat":
                 name, msg = str(d["name"])[:32], str(d["msg"])[:512]
                 flair = str(d["flair"])[:32] if d.get("flair") else None
@@ -206,6 +214,19 @@ def make_app(secret: str, outbox: Outbox, post: Callable[[str], Awaitable[None]]
                 if outcome in LUCKY_ODD and not lucky_throttle.allow(player.lower()):
                     return web.Response(status=429)
                 keep(post_retrying("lucky", [voice.lucky(outcome, player)]))
+            elif kind == "record":
+                # racing: a new track record (the plugin's own clock); one line, the words are ours
+                player, track, car, lap = d.get("player"), d.get("track"), d.get("car"), d.get("lap")
+                cls = d.get("class")
+                if not isinstance(player, str) or not player.strip() or not isinstance(track, str) or not track.strip() \
+                        or not isinstance(car, str) or not CAR_ID.match(car) or isinstance(lap, bool) \
+                        or not isinstance(lap, (int, float)) or not 0 < lap < 100000 \
+                        or (cls is not None and (not isinstance(cls, str) or not CLASS_ID.match(cls))):
+                    return web.Response(status=400)
+                player = player[:16]
+                if not record_throttle.allow(player.lower()):
+                    return web.Response(status=429)
+                keep(post_retrying("record", [voice.track_record(player, track[:40], car, float(lap), cls)]))
             elif kind == "gallery":
                 # from the gateway (gallery.py): who posted, the caption; the link is rebuilt here from the id
                 shot_id, name, caption = str(d["id"]), str(d["name"])[:16], str(d.get("caption") or "")[:100]

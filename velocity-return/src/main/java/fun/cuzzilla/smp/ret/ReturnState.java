@@ -71,6 +71,16 @@ final class ReturnState {
         return null;
     }
 
+    /**
+     * The race server's handshake host while racing is live (env RACE_LIVE "1"/"true"/"yes", race/README.md), else null
+     * (nothing is ever called "racing" before it opens).
+     */
+    static String raceHost(String raceLive, String host) {
+        if (raceLive == null) return null;
+        String v = raceLive.strip().toLowerCase(java.util.Locale.ROOT);
+        return v.equals("1") || v.equals("true") || v.equals("yes") ? host : null;
+    }
+
     /** The handshake host the gateway uses for a side server (any case, port or trailing dot ignored). */
     static boolean isHost(String host, String museumHost) {
         if (host == null || museumHost == null || museumHost.isEmpty()) return false;

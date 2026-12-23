@@ -23,6 +23,7 @@ server-links:
     url: "https://play.smp.cuzzilla.fun:8443/fps/"
   - label: "racing"
     url: "https://play.smp.cuzzilla.fun:8443/race/"
+    live: race                # only once the operator sets RACE_LIVE=1 (race/README.md): never a dead link
   - label: "stats (leaderboards)"
     url: "https://play.smp.cuzzilla.fun:8443/stats"
   - label: "screenshot gallery"
@@ -628,6 +629,11 @@ race:
   menu-item: clock            # the hotbar item that opens the race menu (players never type /race)
   lobby-yaw: 0
   record-posts: true          # a new track record posts one line to Discord through the bot (records only)
+  classes:                    # class races (docs/RACING-PLAN.md § Car selection), in the order the stats page shows them
+    sport: [thunderclap, vandal]
+    road: [diplomat, diplomat_estate, highwayman, cagouille]
+    off-road: [quad, crocodile, prospector]
+    heavy: [hippo, longhauler]
   time: 6000
 
 trade:
@@ -1251,6 +1257,8 @@ messages:
   race-menu-no-tracks: "<iron>no tracks yet · they're being built</iron>"
   race-fell: "<iron>back to the lobby</iron>"
   hint-race-menu: "<glow>▚</glow> <text>a track, then a mode, then a car</text> <iron>· your best times show on each</iron>"
+  race-jump-start: "<blood>jump start +3 s</blood>"     # action bar at lights out (core.race.RaceSession JUMP_START)
+  hint-race-lights: "<glow>▚</glow> <text>wait for the lights to go out</text> <iron>· pressing W while they're on: +3 s</iron>"
   kitpvp-welcome: "<glow>▚</glow> <text>kitpvp arena.</text> <iron>1.8 combat: click fast, right-click a sword to block, shields stop arrows · right-click the compass (or /kit) for a kit · walk out of spawn to fight · kill streaks earn golden apples + effects, 5 in a row puts a bounty on you · /spawn resets your kit · your numbers are on the stats page · <credit></iron>"
   kitpvp-need-kit: "<ember>pick a kit first</ember> <iron>· right-click the compass</iron>"
   kitpvp-no-hiding: "<ember>no hiding in spawn</ember> <iron>· /spawn takes you back (and resets your kit)</iron>"
