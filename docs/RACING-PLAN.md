@@ -58,8 +58,8 @@ Everything below is the plan; "Open" at the end lists what needs the owner or th
 1. **Time trial** (solo, any time): pick track + car, start through a flying or standing start, laps timed
    until you stop; sector splits with green/red deltas to your best; personal best and track record per car and per
    class; a **ghost** of your best lap (and optionally the record's). Other players on the same track can't touch you
-   in time trial (collision groups, see "Needs from the cars team") and are shown as ghosts, so ten people can hot-lap
-   at once.
+   in time trial: each trialist drives a private copy of the track (instances, see "Needs" item 5) until collision
+   groups exist; later they share one copy and see each other as ghosts.
 2. **Circuit race** (2-8 players, N laps): join through the menu while a race is "forming" (60 s, starts early when
    everyone readies), grid by qualifying (best time trial lap) or reverse/random (owner question), standing start with
    5 red lights → out, jump-start = +3 s. Live positions, lap counter, gap ahead/behind, final results with podium.
@@ -161,21 +161,34 @@ colours, a track minimap with the other cars, a translucent ghost car).
 - **Real server (e2e)**: `client/test/qol/test_race.py`: the cars' CarBot drives a scripted lap on the test stack; a
   lap time comes out, a cut is caught, a reset works, a two-player race runs the countdown and gives results.
 
-## Needs from the cars team (to agree with the cars supervisor; we don't change cars code under them)
-1. **CarNet on the race server**: today `CarNet.on` needs season worlds; it must also be on when `race.server: true`
-   (SurvivalCars stays off there). One reviewed condition.
-2. **Rules from the race module**: `Racing` implements `CarNet.Rules` on the race server (spawn/remove/mods, seat,
-   click → false/refuse, crash/impact without damage, voided/stuck → reset).
-3. **Placing a car at a pose with its driver** (reset, grid): a supported `place(Body, CarState)` that sends the driver
-   a correction (today `nudge` is for tests).
-4. **Hold at the start**: engine/pedal locked until green (`CarModifiers` "engine allowed" off, handbrake held) and a
-   way to see a jump start (pedal down during the lights).
-5. **Collision groups**: cars in different groups don't touch (time trial, the 3 s after a reset), and optionally are
-   not shown to each other (or shown as ghosts).
-6. **Pose feed**: each authoritative pose with its physics step index (for 1/120 s gate timing) and wheel contact
-   points (track limits).
-7. **Dismount veto**: Shift out of a race car asks first.
-8. **Later, client**: a translucent ghost car from a pose stream (no physics), and a race panel in the overlay.
+## Needs from the cars team (answered by the cars supervisor 2026-12-23)
+General rule: we may write the OK'd items on `racing`, each as a **separate commit that changes nothing when
+`race.server` is off**; the cars supervisor reviews every one before it goes near `cars`. Physics goldens are never
+touched. Never pull from `cars` mid-merge (green tip 30afeb8; next tips are announced).
+1. **CarNet on the race server** (OK, ours): `CarNet.on` also when `race.server: true`. Tests: the survival server is
+   unchanged, SurvivalCars stays off on the race server, survival car items are still refused there.
+2. **Rules from the race module** (OK): `Racing` implements `CarNet.Rules`. A new hook = a default method with no
+   behaviour change.
+3. **`place(Body, CarState)`** (OK, ours, netcode-reviewed by the cars' netcode worker): only through the existing
+   correction path, no new wire message. NetSim tests: a placed car costs exactly one correction on the driver's screen,
+   no rate hold, watchers see one jump (no blend through the scenery).
+4. **Grid hold** (OK): existing modifiers (engine off + handbrake). Jump starts from the server's own received inputs,
+   never a client claim. All S_MODS use behind ONE small adapter (`RaceMods`): S_MODS is about to become step-stamped.
+5. **Collision groups: NOT now** (clients predict contacts; groups need a wire field). We write a spec here (below);
+   the cars team staffs it later. Until then **time trial runs one car per track instance**: the plugin builds each
+   track N times (slots in the void world, N = `race.instances`, default 4); a time trialist gets a free copy to
+   themselves; other trialists are invisible (hideEntity) on other copies. Races use the main copy.
+6. **Pose feed** (OK, ours): a read-only listener per server step (body, step index, wheel contacts). Nothing in the
+   step may change; cost stays under the server-time bar (`bandwidthAndServerTime` green, ≤ 10 physics steps per report).
+7. **Dismount veto** (OK): `Rules.mayLeave(Player, Body)` default true, a test that survival is unchanged; the player can
+   always leave when the race ends.
+8. **Ghost car** (later): a new overlay class that only reads a pose stream; no change to the renderer or SmpCarNet.
+
+### Collision groups (spec for the cars team, later)
+Each car gets a group byte (0 = everyone). Two cars touch only if their groups are equal or one is 0. Carried in the
+car's add/spec message so every client's prediction and joint grouping uses the same rule as the server; a group change
+is a server event both clients hear before it applies. Races: one group; time trial: one group per player; 3 s after a
+reset: a private group, then back. With this, time trial no longer needs instances.
 
 ## Work split
 - Gamemode worker: the server (`race/`), routing wiring, `Racing.java` + `core/race/*` (track model, generator,
