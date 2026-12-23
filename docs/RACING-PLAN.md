@@ -62,7 +62,8 @@ Everything below is the plan; "Open" at the end lists what needs the owner or th
    groups exist; later they share one copy and see each other as ghosts.
 2. **Circuit race** (2-8 players, N laps): join through the menu while a race is "forming" (60 s, starts early when
    everyone readies), grid by qualifying (best time trial lap) or reverse/random (owner question), standing start with
-   5 red lights → out, jump-start = +3 s. Live positions, lap counter, gap ahead/behind, final results with podium.
+   3-2-1 "get ready", 5 red lights → out, no jump start (car-game review: the car is held with the engine running until
+   GO; see "Named limit: the launch step" below). Live positions, lap counter, gap ahead/behind, final results with podium.
 3. **Sprint** (point-to-point A → B): same flow as a circuit race, one run, or solo against the clock.
 4. **Elimination** (knockout, later): last car over the line each lap is out.
 5. **Drift** (later): needs the cars' holdable drift, which is not achieved yet (CARS-PLAN § Physics wave 3, the power
@@ -282,3 +283,14 @@ Binding for the workers; numbers are the reviewer's. M = before go-live, S = sho
 - **Later:** night series points, pursuit/handicap start, speed traps/zones with boards, track of the week.
 - **Owner questions (via the coordinator):** default grid (reverse of best lap recommended / random / qualifying);
   medals per track × car from the reference lap (recommended yes).
+  Until answered both are config switches: `race.races.grid` (default `reverse`) and `race.medals` (default on).
+
+### Named limit: the launch step (phase 1, cars ruling 2026-12-23)
+The grid hold (engine running + brake + handbrake, no jump-start penalty) lives in one adapter, `RaceMods`; at GO the
+server releases every held car on the same server step. The release still reaches each driver's client after their
+own one-way latency, so a driver at ping 250 starts pulling away about half the ping difference later than one at
+ping 20 (the NetSim test in G3.4 prints the effective launch step for both; the measured numbers go here). **Not compensated, on purpose:** staggering the release by
+measured latency was refused by the cars supervisor because latency is client-influenced (beat replies can be held
+back), so a driver could fake a high ping and get an earlier, invisible jump start. No latency-based compensation of
+any kind. **The fix** is the cars team's step-stamped S_MODS (N6): a release stamped with a future server step that
+every client applies on that step. RaceMods is the single place that changes when it lands.
