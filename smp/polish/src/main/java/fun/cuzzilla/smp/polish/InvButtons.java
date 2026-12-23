@@ -62,6 +62,16 @@ final class InvButtons implements Listener {
                 | (on(p, "craft-buttons") ? QolNet.F_CRAFT : 0) | (on(p, "trash") ? QolNet.F_TRASH : 0));
         TestHooks th = plugin.testHooks();
         th.state("inv-buttons", a -> lastOp);
+        // the ledger counts players' inventories and cursors; the crafting grid buttons move items in and out of the
+        // open crafting grid, so count what lies there too (world null = always counted, like an inventory)
+        th.ledgerExtra(() -> {
+            List<TestHooks.Held> out = new ArrayList<>();
+            for (Player p : Bukkit.getOnlinePlayers()) {
+                if (!(p.getOpenInventory().getTopInventory() instanceof CraftingInventory ci)) continue;
+                for (ItemStack it : ci.getMatrix()) if (it != null && !it.isEmpty()) out.add(new TestHooks.Held(null, 0, 0, 0, it));
+            }
+            return out;
+        });
         th.state("trash-kept", a -> {
             Player p = Bukkit.getPlayerExact(a.trim());
             ItemStack it = p == null ? null : kept.get(p.getUniqueId());

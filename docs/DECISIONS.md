@@ -614,7 +614,8 @@ saving from the world, pasting). Config `mods:` (each has `enabled`). Season wor
   Options.webExtraKeys (Options patch), registered at WebMain boot before Options is built. Key codes must be the port's
   InputConstants (webcraft's codes aren't GLFW's: 66 came out as F9).
 - **Vanilla keys that clash with ours are unbound once (owner, 2026-12-23):** 26.3 binds Friends to O (our ping) and
-  Quick Actions to G (gun fire mode). SmpLock.unbindVanilla clears both on the first boot with the rule (localStorage
+  Quick Actions to G (gun fire mode), and creative's Save Hotbar to C, where our boot binds zoom (owner kept zoom on C:
+  no saving hotbars on the test plot). SmpLock.unbindVanilla clears all three on the first boot with the rule (localStorage
   `smp.vanilla-keys-unbound`), only while they're still on vanilla's default; a key the player sets later stays theirs.
   `test_configs.py::test_no_two_default_keys_collide` checks that no default key of ours meets another of ours, a vanilla key
   (outside F3 combos, pinned and checked against the port's Options) or a key another branch reserved (cars: H, K).

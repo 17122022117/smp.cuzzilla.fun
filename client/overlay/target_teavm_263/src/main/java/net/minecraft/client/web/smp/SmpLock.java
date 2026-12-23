@@ -310,18 +310,21 @@ public final class SmpLock {
 
 	/**
 	 * Vanilla 26.3 keys that clash with ours, unbound once (owner 12-23, DECISIONS § Keys): Friends on O (our ping) and
-	 * Quick Actions on G (gun fire mode); both open screens nobody needs here. Only while the key is still on vanilla's
+	 * Quick Actions on G (gun fire mode), both screens nobody needs here; creative's Save Hotbar on C (zoom, which
+	 * SmpHud.bootOptions binds to C: owner 12-23 kept zoom and gave up saving hotbars on the test plot). Only while the key is still on vanilla's
 	 * default, and only once (localStorage flag): a key the player sets later stays theirs.
 	 * client/test/test_configs.py reads this table (no default key collides).
 	 */
-	static final String[][] UNBIND_VANILLA = {{"key.friends", "key.keyboard.o"}, {"key.quickActions", "key.keyboard.g"}};
+	static final String[][] UNBIND_VANILLA = {{"key.friends", "key.keyboard.o"}, {"key.quickActions", "key.keyboard.g"},
+		{"key.saveToolbarActivator", "key.keyboard.c"}};
 
 	static boolean unbindVanilla(final Minecraft mc) {
 		if (vanillaUnbound()) {
 			return false;
 		}
 		boolean changed = false;
-		for (net.minecraft.client.KeyMapping k : new net.minecraft.client.KeyMapping[] {mc.options.keyFriends, mc.options.keyQuickActions}) {
+		for (net.minecraft.client.KeyMapping k : new net.minecraft.client.KeyMapping[] {mc.options.keyFriends, mc.options.keyQuickActions,
+			mc.options.keySaveHotbarActivator}) {
 			for (String[] u : UNBIND_VANILLA) {
 				if (k.getName().equals(u[0]) && k.saveString().equals(u[1])) {
 					k.setDown(false);

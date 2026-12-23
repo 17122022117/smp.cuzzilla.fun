@@ -1003,12 +1003,6 @@ VANILLA_KEYS = {
 }
 # keys other branches take that aren't merged here yet (cars: H, K)
 RESERVED_KEYS = {"cars.H": "H", "cars.K": "K"}
-# PENDING OWNER DECISION (QoL4, 12-23): zoom (bound to C by SmpHud.bootOptions) vs vanilla's creative save-hotbar key
-# C. Proposed: unbind key.saveToolbarActivator via SmpLock.UNBIND_VANILLA. Remove this entry once decided: the test must
-# have no exceptions.
-PENDING_KEY_COLLISIONS = {("key.zoom", "key.saveToolbarActivator")}
-
-
 # vanilla keys our client unbinds once on boot (SmpLock.UNBIND_VANILLA, owner 12-23): they are free for ours
 def _unbound_vanilla() -> dict[str, str]:
     import re
@@ -1057,16 +1051,14 @@ def test_no_two_default_keys_collide():
     ours = _our_default_keys()
     assert {"key.smp.waypoint", "key.smp.reload", "voice.pttKey", "voice.muteKey", "voice.deafenKey"} <= set(ours), ours
     assert ours.get("key.zoom") == "C", "the boot binding of zoom isn't read"
-    found = [c for c in _key_collisions(ours) if (c[0], c[1]) not in PENDING_KEY_COLLISIONS]
+    found = _key_collisions(ours)
     assert not found, f"default keys collide: {found}"
-    stale = PENDING_KEY_COLLISIONS - {(c[0], c[1]) for c in _key_collisions(ours)}
-    assert not stale, f"no longer collide, take them off PENDING_KEY_COLLISIONS: {stale}"
     unbound = _unbound_vanilla()
-    assert unbound == {"key.friends": "O", "key.quickActions": "G"}, unbound
+    assert unbound == {"key.friends": "O", "key.quickActions": "G", "key.saveToolbarActivator": "C"}, unbound
     for name, key in unbound.items():
         assert VANILLA_KEYS[name] == key, f"the boot unbinding of {name} expects {key}, vanilla has {VANILLA_KEYS[name]}"
-    # what the unbinding frees is used (otherwise it shouldn't unbind anything): G = fire mode (O = ping, later)
-    assert any(v == "G" for v in ours.values())
+    # what the unbinding frees is used (otherwise it shouldn't unbind anything): G = fire mode, C = zoom (O = ping, later)
+    assert any(v == "G" for v in ours.values()) and ours.get("key.zoom") == "C"
 
 
 def test_the_collision_check_catches_a_clash():
