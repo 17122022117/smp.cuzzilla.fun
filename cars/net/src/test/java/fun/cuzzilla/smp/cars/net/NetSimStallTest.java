@@ -606,6 +606,8 @@ class NetSimStallTest {
         });
         d.hitchAt = at;
         d.hitchLen = len;
+        double[] speed = new double[1];
+        rig.net.at(at, () -> speed[0] = rig.server.car(1).now.vz);
         double[] worst = new double[2];
         worst[1] = Double.MAX_VALUE;
         CarView o = new CarView();
@@ -620,10 +622,11 @@ class NetSimStallTest {
         System.out.println(f("FROZEN BROWSER from 2 s after it: the watcher's picture at most %.2f blocks from the server's car, slowest %.2f m/s; corrections %d", worst[0], worst[1], rig.server.corrected));
         assertEquals(0, rig.server.corrected, "an honest report: the car is where its driver's client has it");
         assertEquals(0, rig.server.rateHolds);
-        assertTrue(worst[1] > 20, "the picture drives on with the car: slowest " + worst[1] + " m/s");
+        // by the car's own speed at the freeze (the sedan's 26.7 m/s: 20 m/s and 9 blocks; a quad tops out at 17)
+        assertTrue(worst[1] > 0.75 * speed[0], "the picture drives on with the car: slowest " + worst[1] + " m/s of " + speed[0]);
         // (a picture may run ping + 250 ms behind, and does after a clock that went back; the server's car is a report
         // old: 0.03 + 0.25 + 0.05 s at 26.7 m/s are 8.8 blocks. Measured 7.38)
-        assertTrue(worst[0] < 9, "and is on the car: " + worst[0] + " blocks from the server's");
+        assertTrue(worst[0] < 0.33 * speed[0] + 0.2, "and is on the car: " + worst[0] + " blocks from the server's");
     }
 
     /**
