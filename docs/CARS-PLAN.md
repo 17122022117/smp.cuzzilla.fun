@@ -1973,8 +1973,10 @@ before that (links not timed yet, the other driver idle or late).
   60-block lap reads 3892-3897 ms on the race clock at every ping, no correction; a release announced 0.1 s ahead at
   ping 250: one correction. Bad news: the cheat that takes each lower limit 0.75 s late is now 0.07 blocks behind
   an honest driver after the minute (was 62.7 ahead), the old row's cheat 268 behind: both held to `MINUTE_AHEAD`.
-  The claimed-lateness rows read +24.8 and +44.7: what the clock rule lets a car clock run ahead (1 s once at ~25
-  m/s; 0.12 s every 4 s), not the news, which was +47 and +49 of their old +73 and +94 (asked).
+  The claimed-lateness rows read +24.8 and +44.7: what the clock rule lets a car clock run ahead, not the news,
+  which was +47 and +49 of their old +73 and +94. Ruled: held to that allowance by its formula + `MINUTE_AHEAD` (each
+  claim as far as the rule allows it at its instant, clockLead + (clockSlack − 1) × the seconds since the last, at the
+  scene's 27 m/s top speed: 27.0 and 51.8 blocks), so the news part is held at about nothing.
   **Inherent: a true-time early start.** The server knows a client's step clock only by its reports' arrival. A client
   that holds its reports back by d looks d later than it is, so on its own screen it starts up to d sooner (1.5 s at
   most, the clock rule); one that lets its clock drift ahead within the rule (2 % a second) runs ahead of the race
@@ -1984,6 +1986,16 @@ before that (links not timed yet, the other driver idle or late).
   longer (held back 1.5 s until the release: 4220 ms against 3894; held back 0.75 s: 4052).
   **Racing's rule:** race timing (start, splits, finish) uses the car's step on the race clock (`serverMs`), or
   arrival, never a time a client states.
+  **Racing's lead:** announce a release with the smallest lead that works, the round trip + one retransmission
+  (max(200 ms, 1.5 RTT)) + 0.15 s, capped at 2 s: a clock drifting ahead within the rule runs 2 % of the lead ahead
+  of the race clock (held to T − (clockSlack − 1) × lead in the test; ruled).
+- **The clock rule's allowance against racing with collisions (open, for a ruling with racing; 2026-12-23).** A car
+  whose clock runs ahead within the rule sits ahead in space in server view at the same instant. Lap times on the
+  race clock do not change (its steps are stamped that much later), but blocking and contacts do. By the rule
+  (clockLead 0.1 s, clockSlack 1.02, clockBehind 1.5 s): 0.1 s ahead at any time = 2.5 m at 25 m/s; the allowance grows
+  by 0.02 s for every second since the clock's reference, 0.5 m a second at 25 m/s (after a minute up to 1.3 s, 32.5
+  m, if the reference is never reset; the MINUTE rows' 1 s claim was worth 25 blocks); and a client 1.5 s behind may
+  catch up in a burst. clockSlack is not changed now.
 - **A clock that runs fast (2026-12-23).** A second `rate` correction within 5 s of the last holds the car on the
   server for 5 s whatever the client answers (`rateAgainMs`, `rateHoldMs`). With the client's clock put back by a
   rate correction (see "One stall, one correction" in the rules), a clock running × 1.5 was accepted again for a

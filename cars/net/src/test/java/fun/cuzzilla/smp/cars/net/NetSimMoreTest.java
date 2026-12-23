@@ -610,17 +610,38 @@ class NetSimMoreTest {
             double worth = 7 * (27 - 12) * (0.85 + 0.1);
             System.out.println(f("MINUTE | %d | misses the bar of %.0f block a minute by %.1f; held to what the grace is worth, %.0f |", k, MINUTE_AHEAD, Math.max(0, ahead - MINUTE_AHEAD), worth));
             assertTrue(ahead <= worth, names[k] + ": ahead of an honest driver after a minute of seven ramps: " + ahead + ", the grace is worth " + worth);
-            if (k < 2) {
-                // since the step-stamped records (protocol 7) there is no grace: the ruled bar holds for these rows.
-                // The two with a claimed lateness keep the pin above: what is left of them is the car clock the clock
-                // rule lets run ahead (1 s once: 25 blocks; 0.12 s every 4 s: 45), not the news (asked, 2026-12-23)
-                assertTrue(ahead <= MINUTE_AHEAD, names[k] + ": ahead of an honest driver after a minute: " + ahead);
-            }
+            // Since the step-stamped records (protocol 7) there is no grace: the ruled bar holds, and for the two rows
+            // with a claimed lateness on top of what the clock rule lets a car clock run ahead (ruled 2026-12-23):
+            // each claim as far as the rule allows it then (clockLead + (clockSlack - 1) × the seconds since the last),
+            // at the scene's top speed. What the news is worth is held at about nothing either way.
+            double allowance = k < 2 ? 0 : clockAllowance(k == 2 ? new double[] {82} : claims(82, 145.9, 4), k == 2 ? 1 : 0.12, rig.server.tune) * 27;
+            System.out.println(f("MINUTE | %d | the clock rule's allowance %.1f blocks; ahead %.2f |", k, allowance, ahead));
+            assertTrue(ahead <= allowance + MINUTE_AHEAD, names[k] + ": ahead of an honest driver after a minute: " + ahead + " (the clock rule allows " + allowance + ")");
         }
         out("");
     }
 
-    /** The bar the supervisor set (2026-12-23): at most this far ahead of an honest driver after a minute. NOT MET, see the test. */
+    /** The instants a claim toggled every {@code every} seconds starts at, from {@code from} to {@code to}. */
+    private static double[] claims(double from, double to, double every) {
+        int n = (int) Math.floor((to - from) / every) + 1;
+        double[] at = new double[n];
+        for (int i = 0; i < n; i++) {
+            at[i] = from + i * every;
+        }
+        return at;
+    }
+
+    /** Seconds of car clock the clock rule lets these claims run ahead: each as far as allowed at its instant. */
+    private static double clockAllowance(double[] at, double claim, CarServer.Tuning tune) {
+        double sum = 0, last = 0;
+        for (double t : at) {
+            sum += Math.min(claim, tune.clockLead + (tune.clockSlack - 1) * (t - last));
+            last = t;
+        }
+        return sum;
+    }
+
+    /** The bar the supervisor set (2026-12-23): at most this far ahead of an honest driver after a minute (plus, with a claimed lateness, what the clock rule allows). */
     static final double MINUTE_AHEAD = 1;
 
     private static Rig minute(double fakeLate, double hold, int claim) {
