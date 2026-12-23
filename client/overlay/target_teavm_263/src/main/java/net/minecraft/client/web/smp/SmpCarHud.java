@@ -63,8 +63,12 @@ final class SmpCarHud {
 		edgeSince = edge ? edgeSince < 0 ? now : edgeSince : -1;
 		double tank = own != null && seen.spec.fuelCapacity > 0 ? own.fuel / seen.spec.fuelCapacity : st != null ? st.fuel / 255.0 : 1;
 		int flat = own != null ? own.flatMask : st != null ? st.flatMask : 0;
+		// a car whose spec (the server's, from S_ADD) burns nothing or wears nothing has no fuel bar or tyre dots: the
+		// race server's cars (racing: fuel use and tyre wear 0)
+		boolean fuels = seen.spec.fuelIdle > 0 || seen.spec.fuelPerBlock > 0;
+		boolean wears = seen.spec.wearPerMeter > 0 || seen.spec.wearPerSlipMeter > 0 || flat != 0;
 		String note = st != null && (st.flags & Net.STATUS_WRECKED) != 0 ? "wrecked: a repair kit gets it going"
-			: driver && tank <= 0 ? "out of fuel: coal or charcoal"
+			: driver && fuels && tank <= 0 ? "out of fuel: coal or charcoal"
 			: edge && now - edgeSince > 0.4 ? "the world ahead isn't loaded yet"
 			: steep && now - steepSince > 0.6 ? "too steep for this car: build a slab road"
 			: driver && flat != 0 ? "flat tyre: swap it at the workshop" : "";
@@ -118,15 +122,17 @@ final class SmpCarHud {
 		}
 		// the fuel
 		double fuel = Math.max(0, Math.min(1, tank));
-		shownFuel = fuel;
+		shownFuel = fuels ? fuel : -1;
 		int fy = y0 + 35;
-		g.text(mc.font, "F", bx, fy - 2, fuel < 0.12 ? RED : GREY, false);
-		g.fill(bx + 9, fy, bx + bw, fy + 3, TRACK);
-		g.fill(bx + 9, fy, bx + 9 + (int) Math.round((bw - 9) * fuel), fy + 3, fuel < 0.12 ? RED : fuel < 0.25 ? GOLD : DARK);
+		if (fuels) {
+			g.text(mc.font, "F", bx, fy - 2, fuel < 0.12 ? RED : GREY, false);
+			g.fill(bx + 9, fy, bx + bw, fy + 3, TRACK);
+			g.fill(bx + 9, fy, bx + 9 + (int) Math.round((bw - 9) * fuel), fy + 3, fuel < 0.12 ? RED : fuel < 0.25 ? GOLD : DARK);
+		}
 		// the car's health (once the server said: a test car has none), and a dot per tyre
 		int hy = y0 + 44;
-		int wheels = Math.min(8, v.wheels);
-		int dotsW = wheels * 5 - 1;
+		int wheels = wears ? Math.min(8, v.wheels) : 0;
+		int dotsW = wheels > 0 ? wheels * 5 - 1 : -5;
 		double health = st != null && st.maxHealth > 0 ? Math.max(0, Math.min(1, st.health / st.maxHealth)) : -1;
 		shownHealth = health;
 		if (health >= 0) {

@@ -464,6 +464,7 @@ public final class SmpCarNet {
 			v.fuel = s.spec.fuelCapacity > 0 ? Math.max(0, Math.min(1, own.fuel / s.spec.fuelCapacity)) : 1;
 			// our own crash: every hit against blocks once, from the netcode's latch (the core's own record lasts one
 			// pack tick, less than a frame can be; and a correction that re-runs the crash must not sound again)
+			SmpCarInput.capped(own.rollCapped, now);
 			double hit = client.takeOwnImpact(HIT);
 			if (hit > 1.5) {
 				if (now - s.impactAt >= 0.25) {

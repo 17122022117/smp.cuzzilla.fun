@@ -734,6 +734,16 @@ def test_an_owed_car_a_hopper_collects_is_no_longer_owed_and_no_mob_takes_one(ca
         q.con.run(f"tp {A} {X - 30.5} {GROUND} {Z + 0.5}")
 
 
+def _hover(p, xy):
+    """The mouse over a slot, and two of the game's own frames drawn since: a container screen takes the hovered slot
+    from the mouse position when it draws, so a key pressed at once went to the slot under the last click (hotbar 0:
+    the off-hand key swapped the box back there, a move no trunk rule sees; e2e 2026-12-23 under load)."""
+    p.g.js("() => { if (!window.__smpGf) window.__smpGf = []; }")
+    p.page.mouse.move(*xy)
+    n = p.g.js("() => window.__smpGf.length")
+    wait(lambda: p.g.js("() => window.__smpGf.length") >= n + 2, "two frames drawn with the mouse over the slot", timeout=10, step=0.02)
+
+
 def test_saves_are_one_a_tick_and_a_trunk_takes_a_megabyte_at_most(cars):
     """Audit hole 5 (2026-12-22): every trunk click and every hit wrote the whole cars.yml (a click: synchronously, with
     an fsync, on the main thread). Changes now mark, and the next tick writes once: 40 hits in one tick are one write.
@@ -769,7 +779,7 @@ def test_saves_are_one_a_tick_and_a_trunk_takes_a_megabyte_at_most(cars):
         assert q.con.inv(A)["slots"].get("0", {}).get("type") == "shulker_box", f"{how}: the box is still A's, where it was"
     p.click(box_xy, shift=True)                              # shift-click
     refused("shift-click", 1)
-    p.page.mouse.move(*trunk0)                               # the number key over a trunk slot
+    _hover(p, trunk0)                                        # the number key over a trunk slot
     p.key("1")
     refused("number key", 2)
     p.click(box_xy)                                          # picked up, put down on a trunk slot
@@ -783,7 +793,7 @@ def test_saves_are_one_a_tick_and_a_trunk_takes_a_megabyte_at_most(cars):
     q.con.run(f"item replace entity {A} weapon.offhand from entity {A} hotbar.0")
     q.con.run(f"item replace entity {A} hotbar.0 with air")
     wait(lambda: q.con.inv(A)["slots"].get("40", {}).get("type") == "shulker_box", f"the box in A's off hand ({list(q.con.inv(A)['slots'])})")
-    p.page.mouse.move(*trunk0)
+    _hover(p, trunk0)
     p.key("f")
     try:
         wait(lambda: len(hows()) >= 4, "the off-hand key is answered")

@@ -857,6 +857,18 @@ the driver, once per 0.5 s. The car does not slow: a player is 80 kg against 120
   a trench: one correction each, taken, nothing after it.
 - **A block changes in front of the car.** The server knows first. Up to the ping's worth of driving the client may be
   wrong and get one correction (table below).
+- **A driver the client did not know the car of** (racing's e2e, 2026-12-23). A client takes `S_DRIVE` only for a car
+  it was shown (`S_ADD`). A plugin that places a car far away and seats a player in it in the same tick (racing) sent
+  the `S_DRIVE` before Paper tracked the car for them: the client dropped it and the player sat at the wheel with no
+  wheel while the server kept them as the driver. Now the host (`CarNet.watch`), when it shows a car to the player
+  who drives it, sends the car, its seats, then `CarServer.redrive`: the takeover a new driver gets, with the same
+  driver (`S_RELEASE`, a new epoch, `S_DRIVE`; the old run's reports drop by their epoch). And a car is never
+  unwatched for one of its own riders (`CarNet.onUntrack`): Paper untracks and tracks again around a long teleport,
+  and the `S_REMOVE` would have taken the car (and the seat) from their client; they keep it until they are out of
+  it (`onDismount` unwatches then if Paper no longer tracks it for them). Tests: `RedriveTest` (the real `CarClient`
+  on the real server: seated before the car was shown, untracked and tracked again at speed, the picture never jumps
+  more than a driving frame), `qol/test_cars_retrack.py` (real server: a car placed 1500 blocks away and the driver
+  seated in one tick drives; a seated driver taken 1500 blocks in one jump gets no `S_REMOVE` and drives on).
 
 ### Simulator results (the real physics core, tier-2 sedan)
 
@@ -3153,6 +3165,19 @@ aims a player (a first capture after aiming sometimes turned the view to the sky
 - Safari: Linux WebKit (not iOS Safari either) does not start here: the host lacks libicu74, libharfbuzz-icu0,
   libmanette-0.2-0, libenchant-2-2 and libhyphen0, and no system package was installed. iOS itself: not run; the
   determinism test and the first drive must be run on a real iPhone before go-live.
+
+### Leftovers checked (worker D4, 2026-12-23)
+- **Gear-lever sound order (both readings, ours kept).** The diplomat's pack plays its lever sound while
+  `engine_clutch_upshift` is 1 with `engine_gear` in -1..1 (and `_downshift` with -1..0). The public variable list
+  (IV wiki, "Pack Making JSON Animation Variables") says the clutch variables hold for the engine's `clutchTime` but not
+  whether `engine_gear` reads the old or the new gear meanwhile. Ours (SmpCarVars): the gear changes first, then the
+  clutch window, so the lever clicks on N->1, R->1 and into reverse, not on 1->2 or higher. The other reading (clutch
+  first, old gear) would also click 1->2 (and R->N). No public source settles it; we keep ours. Browser check:
+  cars/test_leftovers.py (one sound per lever shift, none past first).
+- **Race HUD.** A car whose spec (the server's, in S_ADD) has no fuel use has no fuel bar or "out of fuel" note; no
+  wear, no tyre dots (unless one is flat). Server hook `car-spawn <player> <model> <ahead> race`.
+- **Pad buzz on the roll cap.** One short buzz (0.3 strong, 70 ms) as the cap starts holding the wheel back, at most
+  every 0.6 s.
 
 ## § Pack (worker B)
 **What:** `tools/cars_pack.py` builds `client/cars/smp-cars.zip` (gitignored) and the server's private

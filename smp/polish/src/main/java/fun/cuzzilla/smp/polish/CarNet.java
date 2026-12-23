@@ -399,6 +399,10 @@ final class CarNet implements Listener, PluginMessageListener {
                     }
                 }
                 double ahead = arg.length > 2 ? Double.parseDouble(arg[2]) : 6;
+                if (arg.length > 3 && "race".equals(arg[3])) {     // "... race": the race server's spec (no fuel use, no wear)
+                    spec.fuelIdle = spec.fuelPerBlock = 0;
+                    spec.wearPerMeter = spec.wearPerSlipMeter = 0;
+                }
                 Location at = p.getLocation().add(p.getLocation().getDirection().setY(0).normalize().multiply(ahead));
                 Body b = spawn(at, p.getLocation().getYaw(), spec, arg[1], seats.toArray(new double[0][]));
                 return Map.of("car", b.id, "entity", b.root.getEntityId(), "seats", seats.size());
@@ -472,6 +476,13 @@ final class CarNet implements Listener, PluginMessageListener {
                 CarServer.Car c = server.car(b.id);
                 Map<String, Object> row = new HashMap<>(Map.of("car", b.id, "x", b.at.px, "y", b.at.py, "z", b.at.pz, "speed", b.at.speed(), "mode", c.mode, "driver", c.driver,
                         "watchers", b.watchers.size(), "uuid", b.root.getUniqueId().toString(), "exact", java.util.HexFormat.of().formatHex(b.sim.save())));
+                List<String> by = new ArrayList<>(), serverBy = new ArrayList<>();   // who is kept posted, here and in the netcode
+                players.forEach((id, pl) -> {
+                    if (b.watchers.contains(id)) by.add(pl.getName());
+                    if (server.watches(id, b.id)) serverBy.add(pl.getName());
+                });
+                row.put("watchedBy", by);
+                row.put("serverWatchedBy", serverBy);
                 double[] lo = new double[3], hi = new double[3];                // the pick box (CarPick), in the model's frame (as the seats)
                 fun.cuzzilla.smp.cars.net.CarPick.box(PhysCar.bodySpec(b.spec), lo, hi);
                 row.put("pickBox", List.of(lo[0] + b.spec.comX, lo[1] + b.spec.comY, lo[2] + b.spec.comZ, hi[0] + b.spec.comX, hi[1] + b.spec.comY, hi[2] + b.spec.comZ));
@@ -678,6 +689,11 @@ final class CarNet implements Listener, PluginMessageListener {
     /** Moves the car softly to a state of ours (the driver's picture blends over). */
     void nudge(Body b, CarView to) {
         server.nudge(b.id, to, now());
+    }
+
+    /** Puts the car somewhere at once, its riders with it (a jump for every picture of it). */
+    void jump(Body b, CarView to) {
+        server.teleport(b.id, to, now());
     }
 
     /** People push a car nobody drives: the force (N, world axes) for the coming tick; zero ends it. */
@@ -1197,12 +1213,20 @@ final class CarNet implements Listener, PluginMessageListener {
         if (b == null || !b.watchers.add(player)) {
             return;
         }
+        CarServer.Car c = server.car(b.id);
+        boolean drives = c != null && c.driver == player;
         server.watch(player, b.id);
         Player p = players.get(player);
         for (int i = 0; p != null && i < b.riders.length; i++) {
             if (b.riders[i] != null) {
                 send(p, CarCodec.seat(b.id, i, b.riders[i].getEntityId()));
             }
+        }
+        if (drives) {
+            // Its client takes S_DRIVE only for a car it knows: the wheel went to it before this (a car placed far away
+            // and the driver seated at once, before Paper tracked it for them), so it is handed over again, after the
+            // car and its seats as on any way in (racing's e2e 2026-12-23: seated, no wheel).
+            server.redrive(b.id, now());
         }
     }
 
@@ -1248,9 +1272,24 @@ final class CarNet implements Listener, PluginMessageListener {
         if (t != null) {
             t.remove(b.id);
         }
+        if (rides(b, e.getPlayer())) {
+            // Never for one of its own riders: Paper untracks and tracks again around a long teleport or a view
+            // distance edge, and the S_REMOVE would take the driver's wheel (and a rider's seat) on their client while
+            // the server keeps them seated. They keep the car until they are out of it (onDismount).
+            return;
+        }
         if (b.watchers.remove(id)) {
             server.unwatch(id, b.id);
         }
+    }
+
+    private static boolean rides(Body b, Player p) {
+        for (Player r : b.riders) {
+            if (r == p) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @EventHandler
@@ -1717,6 +1756,11 @@ final class CarNet implements Listener, PluginMessageListener {
                 rules.seat(b, i, p, false);
                 if (i == 0 && cars.containsKey(b.id)) {
                     server.setDriver(b.id, 0, now());    // the car rolls on by itself from here
+                }
+                long id = pid(p);
+                if (!changingSeat.contains(p.getUniqueId()) && !tracked.getOrDefault(id, Set.of()).contains(b.id)
+                        && b.watchers.remove(id)) {
+                    server.unwatch(id, b.id);            // kept while they rode it (onUntrack): Paper no longer shows it them
                 }
             }
         }

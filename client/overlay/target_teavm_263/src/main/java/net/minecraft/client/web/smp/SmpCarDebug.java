@@ -89,7 +89,7 @@ final class SmpCarDebug {
 			.append("\",\"revs\":").append(num(SmpCarHud.shownRevs)).append(",\"fuel\":").append(num(SmpCarHud.shownFuel))
 			.append(",\"health\":").append(num(SmpCarHud.shownHealth)).append(",\"tyres\":\"").append(SmpCarHud.shownTyres)
 			.append("\",\"radio\":").append(SmpCarHud.shownRadio).append(",\"note\":\"").append(SmpCarHud.shownNote).append("\"}");
-		sb.append(",\"fx\":{\"crash\":").append(SmpCarNet.fxCrash).append(",\"horn\":").append(SmpCarNet.fxHorn).append(",\"ram\":").append(SmpCarNet.fxRam)
+		sb.append(",\"fx\":{\"capRumbles\":").append(SmpCarInput.capRumbles).append(",\"crash\":").append(SmpCarNet.fxCrash).append(",\"horn\":").append(SmpCarNet.fxHorn).append(",\"ram\":").append(SmpCarNet.fxRam)
 			.append(",\"armedClicks\":").append(SmpCarNet.armedClicks).append(",\"ownCrashes\":").append(SmpCarNet.ownCrashes).append(",\"rumbles\":").append(SmpCarInput.rumbles)
 			.append(",\"statuses\":").append(SmpCarNet.statuses).append("}");
 		sb.append(",\"pick\":{\"use\":").append(SmpCarPick.sentUse).append(",\"attack\":").append(SmpCarPick.sentAttack)
@@ -97,7 +97,7 @@ final class SmpCarDebug {
 			.append(",\"refusedLate\":").append(SmpCarPick.refusedLate)
 			.append(",\"last\":").append(SmpCarPick.lastSent.isEmpty() ? "null" : SmpCarPick.lastSent).append('}');
 		sb.append(",\"menus\":").append(SmpCarNet.menus).append(",\"mine\":").append(SmpCarOwn.state()).append(",\"unloaded\":").append(SmpCarWorld.unloaded);
-		sb.append(",\"sound\":{\"loops\":").append(SmpCarSound.loops).append(",\"shots\":").append(SmpCarSound.shots)
+		sb.append(",\"sound\":{\"loops\":").append(SmpCarSound.loops).append(",\"shifts\":").append(SmpCarSound.shifts).append(",\"shots\":").append(SmpCarSound.shots)
 			.append(",\"asked\":").append(SmpCarSound.asked).append(",\"crashes\":").append(SmpCarSound.crashes)
 			.append(",\"lastCrash\":\"").append(SmpCarSound.lastCrash).append("\",\"engine\":\"").append(SmpCarSound.loudest)
 			.append("\",\"gain\":").append(num(SmpCarSound.loudestGain)).append(",\"rate\":").append(num(SmpCarSound.loudestRate)).append("}");

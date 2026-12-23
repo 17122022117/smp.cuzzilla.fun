@@ -111,6 +111,24 @@ final class SmpCarInput {
 
 	static int rumbles;
 
+	/**
+	 * The roll cap held the wheel back (CarState.rollCapped: the car would tip over at this lock and speed): a short,
+	 * light buzz in the hands where a pad can shake, once as it starts and at most every 0.6 s, so a pad driver feels why
+	 * the car will not turn tighter (no pad connected: nothing happens; capRumbles counts the cue for the tests).
+	 */
+	static void capped(final boolean capped, final double now) {
+		if (capped && !wasCapped && now - cappedAt >= 0.6) {
+			cappedAt = now;
+			capRumbles++;
+			shake(0, 0.3, 70);
+		}
+		wasCapped = capped;
+	}
+
+	private static boolean wasCapped;
+	private static double cappedAt = Double.NEGATIVE_INFINITY;
+	static int capRumbles;
+
 	@org.teavm.jso.JSBody(params = {"strong", "weak", "ms"}, script = "try { var pads = navigator.getGamepads ? navigator.getGamepads() : [];"
 		+ " for (var i = 0; i < pads.length; i++) { var a = pads[i] && pads[i].vibrationActuator;"
 		+ " if (a && a.playEffect) { a.playEffect('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak }).catch(function () {}); } } }"

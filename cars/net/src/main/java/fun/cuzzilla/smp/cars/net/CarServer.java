@@ -441,7 +441,8 @@ public final class CarServer {
     private final CarView[] gClaim = {new CarView(), new CarView()};
     public int tows, untows;
 
-    private boolean watches(long player, int car) {
+    /** Whether this player's client is kept posted about the car (also for the host's checks and tests). */
+    public boolean watches(long player, int car) {
         Car c = cars.get(car);
         return c != null && c.watchers.contains(player);
     }
@@ -542,6 +543,27 @@ public final class CarServer {
             host.send(player, CarCodec.status(c.status));
         }
     }
+
+    /**
+     * The driver's client gets the wheel again from the car as it is now: the takeover a new driver gets (S_RELEASE of
+     * the old run, a new epoch, S_DRIVE), with the same driver; reports of the old run are dropped by their epoch. For
+     * the host, right after it shows a driver the car ({@link #watch}): a client takes S_DRIVE only for a car it knows,
+     * so a driver seated in a car their client did not know yet (placed far away and seated at once, before Paper
+     * tracked it for them) sat with no wheel while the server kept them as the driver (racing's e2e, 2026-12-23).
+     */
+    public void redrive(int id, long nowMs) {
+        Car c = cars.get(id);
+        if (c == null || c.driver == 0) {
+            return;
+        }
+        long driver = c.driver;
+        setDriver(id, 0, nowMs);
+        setDriver(id, driver, nowMs);
+        redrives++;
+    }
+
+    /** How many times a driver was handed the wheel again by {@link #redrive} (for the tests). */
+    public int redrives;
 
     /**
      * The car's status for everyone who sees it: sent when a watcher could tell the difference (health in steps of 1 %),

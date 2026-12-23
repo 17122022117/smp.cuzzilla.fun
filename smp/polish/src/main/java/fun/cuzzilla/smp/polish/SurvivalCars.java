@@ -2163,7 +2163,28 @@ final class SurvivalCars implements Listener, CarNet.Rules {
             net.nudge(l.b, to);
             return show(l.e);
         });
-        t.state("garage-pose", a -> {                              // `state garage-pose <id> <x> <y> <z> <yaw> <pitch> <roll>`: dropped there, turned so
+        t.state("garage-jump", a -> {                              // `state garage-jump <id> <x> <y> <z>`: a hard teleport, riders along
+            String[] v = a.trim().split("\\s+");
+            Live l = live.get(Integer.parseInt(v[0]));
+            if (l == null) return Map.of("error", "not standing");
+            CarView to = l.b.at.copy();
+            to.px = Double.parseDouble(v[1]);
+            to.py = Double.parseDouble(v[2]);
+            to.pz = Double.parseDouble(v[3]);
+            to.vx = to.vy = to.vz = 0;
+            net.jump(l.b, to);
+            return show(l.e);
+        });
+        t.state("garage-seat", a -> {                              // `state garage-seat <player> <id> <seat>`: to the car and into
+            String[] v = a.trim().split("\\s+");                  // the seat in one tick, as a plugin seats someone in a car
+            Player p = Bukkit.getPlayerExact(v[0]);               // placed far away (racing): their client knows no car there yet
+            Live l = live.get(Integer.parseInt(v[1]));
+            if (p == null || l == null) return Map.of("error", "no");
+            p.teleport(new Location(l.b.world, l.b.at.px, l.b.at.py, l.b.at.pz + 2.5));
+            net.enter(p, l.b, Integer.parseInt(v[2]));
+            return show(l.e);
+        });
+        t.state("garage-pose", a -> {                            // `state garage-pose <id> <x> <y> <z> <yaw> <pitch> <roll>`: dropped there, turned so
             String[] v = a.trim().split("\\s+");                  // (degrees: pitch + = nose down, roll + = onto its right side)
             Live l = live.get(Integer.parseInt(v[0]));
             if (l == null) return Map.of("error", "not standing");
