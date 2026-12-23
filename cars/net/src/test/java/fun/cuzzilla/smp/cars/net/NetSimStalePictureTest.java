@@ -39,7 +39,7 @@ class NetSimStalePictureTest {
         rig.server.teleport(car, v, rig.ms());
     }
 
-    @ParameterizedTest(name = "rtt {0} ms, jitter {1}, loss {2}, the pusher's frames hitch {3} s at {4} s, server stall {5} s")
+    @ParameterizedTest(name = "rtt {0} ms, jitter {1}, loss {2}, the pusher frames hitch {3} s at {4} s, server stall {5} s")
     @CsvSource({
         "60, 0.3, 0, 0, 0, 0",
         "60, 0.3, 0.02, 0, 0, 0",
