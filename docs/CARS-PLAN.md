@@ -1976,7 +1976,8 @@ before that (links not timed yet, the other driver idle or late).
   The claimed-lateness rows read +24.8 and +44.7: what the clock rule lets a car clock run ahead, not the news,
   which was +47 and +49 of their old +73 and +94. Ruled: held to that allowance by its formula + `MINUTE_AHEAD` (each
   claim as far as the rule allows it at its instant, clockLead + (clockSlack − 1) × the seconds since the last, at the
-  scene's 27 m/s top speed: 27.0 and 51.8 blocks), so the news part is held at about nothing.
+  honest car's speed then: sedan 26.7 and 46.8 blocks, thunderclap 29.8 and 53.0, whose top speed is its own), so the
+  news part is held at about nothing.
   **Inherent: a true-time early start.** The server knows a client's step clock only by its reports' arrival. A client
   that holds its reports back by d looks d later than it is, so on its own screen it starts up to d sooner (1.5 s at
   most, the clock rule); one that lets its clock drift ahead within the rule (2 % a second) runs ahead of the race

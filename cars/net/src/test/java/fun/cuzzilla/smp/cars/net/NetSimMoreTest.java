@@ -592,7 +592,9 @@ class NetSimMoreTest {
         out("");
         out("| the cheat | ahead after the minute (blocks) | per ramp | corrections |");
         out("|---|---|---|---|");
-        double honest = reach(minute(0, 0, 0));
+        Rig honestRig = minute(0, 0, 0);
+        double honest = reach(honestRig);
+        List<Rig.Frame> honestBody = honestRig.clients.get(1L).body;
         String[] names = {"never takes new values, holds its reports back 0.45 s after each (the row above)", "takes each lower limit 0.75 s late, each higher one at once",
                 "the same and a claimed lateness: clock 1 s ahead for half a second at 82 s, each lower limit 1.70 s late at first, less as the claim wears off",
                 "claimed lateness toggled every 4 s (clock 0.12 s ahead for half a second, as often as the clock rule allows), each lower limit 0.85 s late"};
@@ -613,8 +615,9 @@ class NetSimMoreTest {
             // Since the step-stamped records (protocol 7) there is no grace: the ruled bar holds, and for the two rows
             // with a claimed lateness on top of what the clock rule lets a car clock run ahead (ruled 2026-12-23):
             // each claim as far as the rule allows it then (clockLead + (clockSlack - 1) × the seconds since the last),
-            // at the scene's top speed. What the news is worth is held at about nothing either way.
-            double allowance = k < 2 ? 0 : clockAllowance(k == 2 ? new double[] {82} : claims(82, 145.9, 4), k == 2 ? 1 : 0.12, rig.server.tune) * 27;
+            // at the speed an honest driver has then (a pack car's top speed is its own). What the news is worth is
+            // held at about nothing either way.
+            double allowance = k < 2 ? 0 : clockAllowance(k == 2 ? new double[] {82} : claims(82, 145.9, 4), k == 2 ? 1 : 0.12, rig.server.tune, honestBody);
             System.out.println(f("MINUTE | %d | the clock rule's allowance %.1f blocks; ahead %.2f |", k, allowance, ahead));
             assertTrue(ahead <= allowance + MINUTE_AHEAD, names[k] + ": ahead of an honest driver after a minute: " + ahead + " (the clock rule allows " + allowance + ")");
         }
@@ -631,11 +634,17 @@ class NetSimMoreTest {
         return at;
     }
 
-    /** Seconds of car clock the clock rule lets these claims run ahead: each as far as allowed at its instant. */
-    private static double clockAllowance(double[] at, double claim, CarServer.Tuning tune) {
+    /** Blocks the clock rule lets these claims run a car ahead: each as far as allowed at its instant, at the honest speed then (over the claim's half second, the fastest). */
+    private static double clockAllowance(double[] at, double claim, CarServer.Tuning tune, List<Rig.Frame> honest) {
         double sum = 0, last = 0;
         for (double t : at) {
-            sum += Math.min(claim, tune.clockLead + (tune.clockSlack - 1) * (t - last));
+            double v = 0;
+            for (Rig.Frame fr : honest) {
+                if (fr.t >= t && fr.t <= t + 0.5) {
+                    v = Math.max(v, Math.hypot(fr.vx, fr.vz));
+                }
+            }
+            sum += Math.min(claim, tune.clockLead + (tune.clockSlack - 1) * (t - last)) * v;
             last = t;
         }
         return sum;
