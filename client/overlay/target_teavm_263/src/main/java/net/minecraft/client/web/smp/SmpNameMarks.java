@@ -49,7 +49,9 @@ public final class SmpNameMarks {
 			return null;
 		}
 		Minecraft mc = Minecraft.getInstance();
-		if (mc.level == null) {
+		// F1: vanilla's shouldShowName checks it too, but the name-tag pass can still hand us a state extracted before
+		// the toggle (e2e 12-23: the mark stayed up under F1); one explicit check here covers every provider
+		if (mc.level == null || mc.gui.hud.isHidden()) {
 			return null;
 		}
 		Entity e = mc.level.getEntity(a.id);

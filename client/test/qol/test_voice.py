@@ -190,6 +190,7 @@ def test_the_mic_beside_a_name_tag_follows_the_tags_own_rules(qol, pair):
     wait(lambda: dbg(pb)["state"] == "muted", "B muted")
     time.sleep(1)
     pb.aim(X + 10, GROUND, Z, at=(X, GROUND + 1, Z), dy=0.8)    # ... then near: the gateway tells A (state_sync)
+    f1 = False
     try:
         wait(lambda: marks(pa).get(B) == "muted", f"B's struck mic on A's screen: {dbg(pa).get('tags')}")
         pb.page.keyboard.down("Shift")
@@ -201,8 +202,11 @@ def test_the_mic_beside_a_name_tag_follows_the_tags_own_rules(qol, pair):
         qol.con.run(f"effect clear {B} minecraft:invisibility")
         wait(lambda: marks(pa).get(B) == "muted", "visible again")
         pa.page.keyboard.press("F1")
+        f1 = True
         wait(lambda: B not in marks(pa), f"F1: no mark: {dbg(pa).get('tags')}")
+        pa.screenshot("voice-tag-f1")
         pa.page.keyboard.press("F1")
+        f1 = False
         wait(lambda: marks(pa).get(B) == "muted", "F1 off")
         pa.page.keyboard.press("m")                              # A muted too, looking at itself in third person
         pa.page.keyboard.press("F5")
@@ -213,6 +217,8 @@ def test_the_mic_beside_a_name_tag_follows_the_tags_own_rules(qol, pair):
         pa.page.keyboard.press("m")
         no_glyph_in_names(qol, A)
     finally:
+        if f1:                                                   # never leave the next test without a HUD
+            pa.page.keyboard.press("F1")
         pb.page.keyboard.up("Shift")
         qol.con.run(f"effect clear {B}")
         pb.page.keyboard.press("m")

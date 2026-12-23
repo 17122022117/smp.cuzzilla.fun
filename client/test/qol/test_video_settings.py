@@ -41,7 +41,7 @@ def test_options_screens_hide_the_browser_settings_and_pair_up(qol):
             assert not shown, f"{cls} shows hidden settings: {shown} (all: {got})"
             for k in KEEP.get(name, []):
                 assert any(l.startswith(k) for l in got), f"{cls} lost {k!r}: {got}"
-            half = [r for r in st["rows"] if len(r) == 1 and r[0] < 200]
+            half = [r for r in st["rows"] if len(r) == 1 and r[0] < 200]   # rows of buttons only (headers left out)
             assert not half, f"{cls} has a half row (a lone small button): {st['rows']}"
             p.close_screen()
             p.g.wait_until(lambda: (p.g.screens or ["-"])[-1] == "-", f"{cls} closed", 5000)

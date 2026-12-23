@@ -307,7 +307,8 @@ public final class SmpHud {
 						b.append(b.length() > 1 ? "," : "").append('[');
 						int n = 0;
 						for (net.minecraft.client.gui.components.events.GuiEventListener k : row.children()) {
-							if (k instanceof net.minecraft.client.gui.components.AbstractWidget w) {
+							if (k instanceof net.minecraft.client.gui.components.AbstractWidget w
+								&& !(k instanceof net.minecraft.client.gui.components.AbstractStringWidget)) {   // not section headers
 								b.append(n++ > 0 ? "," : "").append(w.getWidth());
 							}
 						}
