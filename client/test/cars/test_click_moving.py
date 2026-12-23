@@ -63,7 +63,15 @@ def scene(cars):
     for d in (a, b):
         d.close_any_screen()
         wait(lambda: state(d) and state(d)["hello"], why=f"{d.name}: the car channel never came up")
+    # the watcher's frame record (supervisor rule 2026-12-23: a run counts if it starts at load < 20 and its frames
+    # have a median of 25 fps or more; a go counts if the frames around its press are 50 ms apart or less)
+    b.g.js("""() => { if (window.__smpFr) return; window.__smpFr = []; const f = (t) => { const r = window.__smpFr;
+        r.push(t); if (r.length > 20000) r.splice(0, 10000); requestAnimationFrame(f); }; requestAnimationFrame(f); }""")
     yield env, a, b
+    fr = b.g.js("() => window.__smpFr || []")
+    gaps = [fr[i] - fr[i - 1] for i in range(1, len(fr))]
+    REPORT["frame rate"] = {"frames": len(fr), "median fps": round(1000 / statistics.median(gaps), 1) if gaps else None,
+                            "share of frames over 50 ms": round(sum(g > 50 for g in gaps) / len(gaps), 3) if gaps else None}
     env.lag.set(0, 0, 0, 0)
     (STACK / "car-click-moving.json").write_text(json.dumps(REPORT, indent=1))
     print("\nCAR CLICK MOVING " + json.dumps(REPORT, indent=1))
@@ -307,6 +315,17 @@ def test_one_click_on_the_car_as_it_is_drawn_passing(scene, target, link, speed,
         stop(a, car)                                         # (a driverless car that nobody took rolls on: the next go has its own lane)
     if state(b)["car"]:
         get_out(b)
+    fr = b.g.js("() => window.__smpFr || []")
+    tp = used.get("t")
+    around = None
+    if tp is not None and fr:
+        i = next((k for k, t in enumerate(fr) if t >= tp), len(fr) - 1)
+        win = fr[max(0, i - 2):i + 2]
+        around = round(max((win[k] - win[k - 1] for k in range(1, len(win))), default=0), 1)
+    row["frame interval around the press (ms)"] = around
+    if around is None or around > 50:
+        REPORT.setdefault("invalid frame", []).append({"target": target, "link": link, "speed": speed, **row})
+        pytest.skip(f"INVALID FRAME: {target}, {link}, {speed} m/s, go {go}: frames around the press {around} ms apart: {row}")
     want = expected(target)
     if air and row["notes taken (with a car under the crosshair)"][1] > 0:
         # the premise does not hold: at the press the drawn car WAS under the crosshair; a set-up miss, not counted
