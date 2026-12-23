@@ -179,6 +179,13 @@ public final class SmpQolNet {
 		return key == gotKey ? got : null;
 	}
 
+	/** Drops the last answer (the block under it changed: its old lines must not show for the new one). */
+	public static void forgetLook() {
+		gotKey = lookSentKey = Long.MIN_VALUE;
+		got = List.of();
+		lookVersion++;
+	}
+
 	/** Changes with every answer: part of the panel's cache key. */
 	public static int lookVersion() {
 		return lookVersion;

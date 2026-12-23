@@ -94,13 +94,12 @@ def test_many_kinds_show_nine_and_the_rest_as_a_count(qol, me):
 
 
 def test_double_chest_counts_both_halves(qol, me):
-    qol.scene.set(X, GROUND, Z + 2, "chest[type=right,facing=north]")
-    qol.scene.set(X + 1, GROUND, Z + 2, "chest[type=left,facing=north]")
+    qol.scene.set(X, GROUND, Z + 2, "chest[type=left,facing=north]")
+    qol.scene.set(X + 1, GROUND, Z + 2, "chest[type=right,facing=north]")
     put(qol, C, 0, "dirt", 10)
     put(qol, (X + 1, GROUND, Z + 2), 0, "dirt", 7)
     look_at_chest(me)
-    lines = wait_lines(me, lambda l: any("Dirt" in x for x in l), "the double chest")
-    assert "17 × Dirt" in lines, lines
+    wait_lines(me, lambda l: "17 × Dirt" in l, "the double chest's total")
 
 
 def test_what_can_not_be_opened_shows_nothing(qol, me):
@@ -111,9 +110,11 @@ def test_what_can_not_be_opened_shows_nothing(qol, me):
     assert not any("Diamond" in x for x in lookat(me).get("lines", [])), lookat(me)
     assert net(qol)["refused"].get("locked", 0) >= 1, net(qol)
     # a solid block on top: vanilla won't open it either
+    qol.scene.set(*C, "air")                                      # (setblock onto the same block keeps its lock)
     qol.scene.set(*C, "chest")
     put(qol, C, 0, "diamond", 5)
     qol.scene.set(C[0], C[1] + 1, C[2], "stone")
+    assert qol.con.test("state", "peek", ME, *C)["why"] == "blocked", qol.con.test("state", "peek", ME, *C)
     me.page.wait_for_timeout(1500)
     assert not any("Diamond" in x for x in lookat(me).get("lines", [])), lookat(me)
     assert net(qol)["refused"].get("blocked", 0) >= 1, net(qol)
@@ -129,6 +130,7 @@ def test_forged_requests_get_no_lines(qol, me):
     me.aim(X, GROUND, Z, at=(X, GROUND, Z + 9))                  # looking straight at the far one
     before = dict(net(qol)["refused"])
     raw_look(qol, 1, 0, *far)
+    time.sleep(0.3)                                              # the server's 150 ms gap between two looks
     raw_look(qol, 1, 0, *behind)
     after = net(qol)
     assert after["refused"].get("aim", 0) - before.get("aim", 0) == 2, after

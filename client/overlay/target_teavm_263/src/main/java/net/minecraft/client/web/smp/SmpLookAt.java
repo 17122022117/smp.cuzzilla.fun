@@ -67,6 +67,8 @@ public final class SmpLookAt {
 
 	/** What the server is asked about (Long.MIN_VALUE = nothing): animals and pets, chests the server may peek into. */
 	private static long serverKey = Long.MIN_VALUE;
+	private static BlockState askedState;
+	private static BlockPos askedPos;
 
 	private static void ask(final Minecraft mc) {
 		serverKey = Long.MIN_VALUE;
@@ -83,6 +85,12 @@ public final class SmpLookAt {
 			if (blk instanceof net.minecraft.world.level.block.ChestBlock || blk instanceof net.minecraft.world.level.block.BarrelBlock
 				|| blk instanceof net.minecraft.world.level.block.ShulkerBoxBlock) {
 				BlockPos p = b.getBlockPos();
+				BlockState st = mc.level.getBlockState(p);
+				if (st != askedState && p.equals(askedPos)) {
+					SmpQolNet.forgetLook();                          // a chest became a barrel: never its old contents
+				}
+				askedState = st;
+				askedPos = p.immutable();
 				serverKey = SmpQolNet.lookKey(1, 0, p.getX(), p.getY(), p.getZ());
 				SmpQolNet.wantLook(1, 0, p.getX(), p.getY(), p.getZ());
 			}
