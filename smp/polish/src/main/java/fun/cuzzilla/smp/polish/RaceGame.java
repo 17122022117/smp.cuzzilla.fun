@@ -385,26 +385,36 @@ final class RaceGame {
         runs.put(p.getUniqueId(), r);
         world.world().getChunkAtAsync(loc).thenAccept(c -> {
             if (runs.get(p.getUniqueId()) != r || r.ending || !p.isOnline()) return;
-            p.teleportAsync(loc).thenAccept(ok -> arrive(r, loc, at, ready, 0));
+            p.teleportAsync(loc).thenAccept(ok -> arrive(r, loc, at, ready, 0, 0));
         });
         return r;
     }
 
-    /** The car once the player is really there (checked each tick, up to 2 s), then the seat (retried behind, logged). */
-    private void arrive(RaceRun r, Location loc, BuiltTrack.Pose at, java.util.function.Consumer<RaceRun> ready, int ticks) {
+    /**
+     * Ticks the player stays at the target before the car comes: Paper re-runs the player's entity tracking just after
+     * a long teleport (untrack, track again), and CarNet then sends the car to its own seated driver again WITHOUT
+     * S_DRIVE (e2e 2026-12-23: ADD, DRIVE, REMOVE, ADD, SEAT, so no wheel). Reported to the cars team; until then the
+     * car only exists once that refresh is over. WORKAROUND for that cars bug (RACING-PLAN § Workarounds): remove it
+     * (spawn on the first tick there) once CarNet resends S_DRIVE on a re-watch by the seated driver.
+     */
+    static final int SETTLE_TICKS = 10;
+
+    /** The car once the player is really there and settled (checked each tick, up to 3 s), then the seat (retried behind, logged). */
+    private void arrive(RaceRun r, Location loc, BuiltTrack.Pose at, java.util.function.Consumer<RaceRun> ready, int ticks, int settled) {
         Player p = r.player;
         if (runs.get(p.getUniqueId()) != r || r.ending || !p.isOnline()) return;
         boolean there = p.getWorld() == loc.getWorld() && p.getLocation().distanceSquared(loc) < 1
                 && loc.getWorld().isChunkLoaded(loc.getBlockX() >> 4, loc.getBlockZ() >> 4);
-        if (!there) {
-            if (ticks == 0 || ticks == 20) p.teleport(loc);
-            if (ticks >= 40) {
+        if (!there || settled < SETTLE_TICKS) {
+            if (!there && (ticks == 0 || ticks == 20)) p.teleport(loc);
+            if (ticks >= 60) {
                 plugin.getLogger().warning("race: " + p.getName() + " never arrived at the track (" + p.getLocation() + ")");
                 plugin.messenger().send(p, "race-seat-failed", Messenger.Channel.CHAT);
                 end(r, true);
                 return;
             }
-            Bukkit.getScheduler().runTaskLater(plugin, () -> arrive(r, loc, at, ready, ticks + 1), 1L);
+            int next = there ? settled + 1 : 0;
+            Bukkit.getScheduler().runTaskLater(plugin, () -> arrive(r, loc, at, ready, ticks + 1, next), 1L);
             return;
         }
         CarNet.Body b = cars.spawn(p, r.car, world.world(), at.x(), at.y(), at.z(), (float) at.yaw());
