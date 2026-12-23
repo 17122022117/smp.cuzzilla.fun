@@ -341,9 +341,53 @@ class NetSimLeanTest {
                 // ping gives the engines a different number of idle steps before the pedal (891 to 903 here): the two
                 // cars are the same as each other to the last bit, the launch is not the same from ping to ping
                 // (0.0004 to 0.009 block of 56). The tier-2 sedan idles steadily: there the result is the same digit for digit.
-                assertEquals(first, mid, RealPack.MODEL == null ? 1e-9 : 0.001 * Math.abs(first) + 0.01, names[k] + ", 100 % against 60 %, ping " + ping[0] + "/" + ping[1] + ": without jitter the result is the same at every ping");
+                if (RealPack.MODEL == null) {
+                    assertEquals(first, mid, 1e-9, names[k] + ", 100 % against 60 %, ping " + ping[0] + "/" + ping[1] + ": without jitter the result is the same at every ping");
+                } else {
+                    // A real car's idle hunts, so each ping is a different launch, and for a light car that launch
+                    // decides the outcome: two quads in a T-bone end -3.6 to -25.9 blocks by pedals 4 steps apart and
+                    // idles of 954 to 966 steps, with no network at all (netcode worker 5, 2026-12-23; the rig's results
+                    // -3.7 to -14.4 lie inside). Ruled (supervisor, 2026-12-23): held to what the physics alone gives
+                    // for idles within 12 steps of the rows' and pedals up to 4 steps apart; the network may not widen it.
+                    double[] alone = idleRange(k, z2);
+                    assertTrue(mid >= alone[0] - 0.03 * Math.abs(alone[0]) - 0.3 && mid <= alone[1] + 0.03 * Math.abs(alone[1]) + 0.3,
+                            names[k] + ", 100 % against 60 %, ping " + ping[0] + "/" + ping[1] + ": without jitter the result is one the physics alone gives (" + alone[0] + " to " + alone[1] + "): " + mid);
+                }
             }
         }
+    }
+
+    /**
+     * The no-jitter rows with no network: both cars in one simulation from the start, the first pedal after an idle of
+     * 885 to 909 steps (the rows' 891 to 903, give or take), the second up to 4 steps before or after it, 8 s of pedals.
+     * {least, most} of the midpoint then.
+     */
+    private static double[] idleRange(int k, double z2) {
+        CarSpec s = PhysCar.netSpec(Bench.sedan());
+        boolean side = k == 1;
+        int pa = pedal(1), pb = pedal(0.6);
+        double lo = Double.MAX_VALUE, hi = -Double.MAX_VALUE;
+        CarView va = new CarView(), vb = new CarView();
+        for (int idle = 885; idle <= 909; idle += 2) {
+            for (int dd = -4; dd <= 4; dd++) {
+                Bench.World w = new Bench.World();
+                PhysCar a = Bench.car(w, 0, 0, 0), b = Bench.car(w, 0, z2, side ? Math.PI / 2 : Math.PI);
+                a.engine(true);
+                b.engine(true);
+                Push push = new Push();
+                int end = idle + 8 * Net.STEP_HZ;
+                for (int i = 1; i <= end; i++) {
+                    int ia = i > idle ? pa : 0, ib = i > idle + dd ? pb : 0;
+                    push.step(new CarSim[] {a, b}, new CarSpec[] {s, s}, new int[] {ia, ib}, 2, ia);
+                }
+                a.view(va);
+                b.view(vb);
+                double mid = (va.pz + vb.pz) / 2 - z2 / 2;
+                lo = Math.min(lo, mid);
+                hi = Math.max(hi, mid);
+            }
+        }
+        return new double[] {lo, hi};
     }
 
     private static double turnsAt(List<Rig.Frame> f, double from, double by) {

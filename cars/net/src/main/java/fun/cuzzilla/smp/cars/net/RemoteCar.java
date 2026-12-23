@@ -388,6 +388,10 @@ public final class RemoteCar {
         lastArrival = now;
         play = drawn.seq * Net.STEP;
         shift = Double.NaN;
+        // (from here the playback runs at real time and falls back by the slew below: a rate left over from the
+        // playback before, often 0.9 or so, made the first frame after a hand-back lose a tenth of its way, 1.5 m/s
+        // in one frame at 20 m/s: NetSimLeanTest "idle driver pushed", the pusher's car on the pushed driver's screen)
+        rate = 1;
         lastView = now;
         shown.set(drawn);
         blend.clear();

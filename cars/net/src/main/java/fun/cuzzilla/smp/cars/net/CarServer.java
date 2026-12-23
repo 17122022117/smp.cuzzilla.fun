@@ -2084,6 +2084,39 @@ public final class CarServer {
         }
         first = null;
         host.send(c.driver, start);
+        if (g.cars.size() == 2) {
+            // A new pair: each driver hears the other car's state at once (JOINT_FIRST). The group's own first state
+            // comes only when it first steps, and it steps once both drivers' inputs since the start are in: a round
+            // trip after they heard of it. Until then the client had nothing of the other car to predict, and a start
+            // a quarter of a second before the hit drew the own car through the other one and then back
+            // (NetSimStallTest.aJointThatBeginsJustBeforeTheHitIsPredictedFromItsStart). Each car is sent as its last
+            // report has it, exactly; the two reports are of different instants, so the message says at which step
+            // of the receiver's the other car's state holds (by the group's own lining-up, see above), and its client
+            // brings the car in there. Nothing is run forward here.
+            for (int i = 0; i < 2; i++) {
+                firstState(g.cars.get(i), g.cars.get(1 - i));
+            }
+        }
+    }
+
+    private void firstState(Car to, Car o) {
+        int at = to.base.seq + (o.base.seq - o.jS0) - (to.base.seq - to.jS0);
+        if (to.driver == 0 || Math.abs(at - to.base.seq) > Net.STEP_HZ) {
+            return;                                      // (it waits for the group's first state, as before)
+        }
+        jmsg.car = to.id;
+        jmsg.epoch = to.epoch;
+        jmsg.flags = Net.JOINT_FIRST;
+        jmsg.seq = to.base.seq;
+        jmsg.exact = to.baseExact;
+        jmsg.others = 1;
+        jmsg.other[0] = o.id;
+        jmsg.otherSeq[0] = o.base.seq;
+        jmsg.otherInput[0] = o.base.input;
+        jmsg.otherExact[0] = o.baseExact;
+        jmsg.runs[0] = 0;
+        jmsg.otherAt[0] = at;
+        host.send(to.driver, CarCodec.joint(jmsg));
     }
 
     private Car first;

@@ -300,7 +300,7 @@ public final class CarClient {
             double px = k.shown.px, py = k.shown.py, pz = k.shown.pz, at = k.shownAt;
             if (pred != null && k.id == pred.car) {
                 pred.view(k.shown);
-            } else if (pred != null && pred.pushes(k.id)) {
+            } else if (pred != null && pred.draws(k.id)) {
                 for (int i = 0; i < pred.pushed(); i++) {
                     if (pred.pushedCar(i) == k.id) {
                         pred.pushedView(i, k.shown);
@@ -310,6 +310,7 @@ public final class CarClient {
                 k.remote.view(now, k.shown);
                 if (pred != null) {
                     pred.keepOff(k.remote, k.shown);
+                    pred.shownHeld(k.id, k.shown);
                 }
                 if (!M.nan(at) && now - at > 1e-4 && now - at < 0.1) {
                     k.shown.vx = (k.shown.px - px) / (now - at);
