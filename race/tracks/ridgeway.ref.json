@@ -1,0 +1,14 @@
+{
+  "id": "ridgeway",
+  "hash": "89e23f1d44050e095320f67761b2deef49e4dbd68f50e337f6916e49e47d1ae4",
+  "length": 1755.79,
+  "note": "bot reference: racing line, pure pursuit, the fastest clean lap over grip margins (flying lap); written by TrackLapTest on the pack geometry",
+  "cars": {
+    "cagouille": {"lap": 83.73, "sectors": [26.02, 28.61, 29.10], "top": 21.70, "min": 8.82, "margin": 1.60},
+    "diplomat": {"lap": 68.60, "sectors": [21.19, 23.44, 23.97], "top": 26.81, "min": 11.42, "margin": 1.60},
+    "diplomat_estate": {"lap": 72.82, "sectors": [22.45, 24.92, 25.44], "top": 24.86, "min": 10.83, "margin": 1.60},
+    "highwayman": {"lap": 68.52, "sectors": [21.18, 23.38, 23.96], "top": 26.80, "min": 11.79, "margin": 1.60},
+    "thunderclap": {"lap": 60.86, "sectors": [18.55, 20.90, 21.42], "top": 29.91, "min": 14.55, "margin": 1.60},
+    "vandal": {"lap": 61.61, "sectors": [18.89, 21.03, 21.69], "top": 29.82, "min": 13.73, "margin": 1.60}
+  }
+}

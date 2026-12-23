@@ -1,0 +1,221 @@
+package fun.cuzzilla.smp.polish.core.race;
+
+import com.google.gson.Gson;
+import fun.cuzzilla.smp.cars.net.CarBlocks;
+import fun.cuzzilla.smp.cars.physics.CarGeometry;
+import fun.cuzzilla.smp.cars.physics.CarInput;
+import fun.cuzzilla.smp.cars.physics.CarSim;
+import fun.cuzzilla.smp.cars.physics.CarSpec;
+import fun.cuzzilla.smp.cars.physics.CarState;
+import fun.cuzzilla.smp.cars.physics.Cars;
+import fun.cuzzilla.smp.cars.physics.GridWorld;
+import fun.cuzzilla.smp.cars.physics.Shapes;
+import fun.cuzzilla.smp.cars.physics.Surfaces;
+import fun.cuzzilla.smp.cars.physics.Vec3;
+import fun.cuzzilla.smp.cars.physics.World;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Headless racing on the real cars physics core (read only): the cars' specs (the private pack geometry when
+ * SMP_CARS_GEOMETRY / -Dcars.geometry / smp/private/cars-geometry.json is there, else the generic launch cars), a
+ * {@link World} over a {@link BuiltTrack}'s blocks, a racing line and a pure-pursuit driver.
+ */
+final class RaceRig {
+    private RaceRig() {
+    }
+
+    // ------------------------------------------------------------------ cars
+
+    static final Map<String, List<String>> CLASS_CARS = Map.of(
+            "sport", List.of("thunderclap", "vandal"),
+            "road", List.of("diplomat", "diplomat_estate", "highwayman", "cagouille"),
+            "offroad", List.of("quad", "crocodile", "prospector"),
+            "heavy", List.of("hippo", "longhauler"));
+
+    /** The cars a track allows: every car of its classes (one-make adds none by itself), in the launch table's order. */
+    static List<String> carsFor(TrackSpec spec) {
+        List<String> out = new ArrayList<>();
+        for (String id : Cars.IDS) {
+            for (String c : spec.classes) {
+                if (CLASS_CARS.getOrDefault(c, List.of()).contains(id) && !out.contains(id)) out.add(id);
+            }
+        }
+        return out;
+    }
+
+    private static Map<String, ?> pack;
+    private static boolean looked;
+    private static final Map<String, byte[]> SPECS = new LinkedHashMap<>();
+
+    static Path geometryFile() {
+        String env = System.getenv("SMP_CARS_GEOMETRY");
+        if (env != null && !env.isBlank() && Files.isRegularFile(Path.of(env))) return Path.of(env);
+        String prop = System.getProperty("cars.geometry");
+        if (prop != null && Files.isRegularFile(Path.of(prop))) return Path.of(prop);
+        for (Path d = Path.of("").toAbsolutePath(); d != null; d = d.getParent()) {
+            Path p = d.resolve("smp/private/cars-geometry.json");
+            if (Files.isRegularFile(p)) return p;
+        }
+        return null;
+    }
+
+    /** True when the private pack geometry is loaded (the cars players drive), false for the generic cars. */
+    @SuppressWarnings("unchecked")
+    static synchronized boolean real() {
+        if (!looked) {
+            looked = true;
+            Path f = geometryFile();
+            if (f != null) {
+                try {
+                    Map<String, ?> root = new Gson().fromJson(Files.readString(f), Map.class);
+                    pack = (Map<String, ?>) root.get("cars");
+                } catch (Exception e) {
+                    throw new IllegalStateException("can't read " + f + ": " + e, e);
+                }
+            }
+        }
+        return pack != null;
+    }
+
+    /** A copy of the car's spec: the server's (CarGeometry.forCar on the pack) or the generic one. */
+    @SuppressWarnings("unchecked")
+    static synchronized CarSpec spec(String id) {
+        byte[] b = SPECS.get(id);
+        if (b == null) {
+            b = (real() ? CarGeometry.forCar(id, (Map<String, ?>) pack.get(id)) : Cars.spec(id)).encode();
+            SPECS.put(id, b);
+        }
+        return CarSpec.decode(b);
+    }
+
+    /** Body extent in the model frame: {halfWidth, front (ahead of the model origin), rear (behind it, positive)}. */
+    static double[] extent(CarSpec s) {
+        double hw = 0, front = -1e9, rear = 1e9;
+        for (int i = 0; i < s.body.length; i += 6) {
+            hw = Math.max(hw, Math.max(Math.abs(s.body[i]), Math.abs(s.body[i + 3])));
+            rear = Math.min(rear, s.body[i + 2]);
+            front = Math.max(front, s.body[i + 5]);
+        }
+        // body boxes are in the car frame around the centre of mass: back to the model origin
+        return new double[]{hw, front + s.comZ, -(rear + s.comZ)};
+    }
+
+    static double wheelbase(CarSpec s) {
+        double lo = 1e9, hi = -1e9;
+        for (CarSpec.Wheel w : s.wheels) {
+            lo = Math.min(lo, w.z);
+            hi = Math.max(hi, w.z);
+        }
+        return hi - lo;
+    }
+
+    // ------------------------------------------------------------------ the world
+
+    /** The track's blocks as the cars see them (void elsewhere): full cubes, bottom slabs and carpets. */
+    static final class TrackWorld implements World {
+        final BuiltTrack t;
+
+        TrackWorld(BuiltTrack t) { this.t = t; }
+
+        @Override
+        public int shape(int x, int y, int z, double[] out) {
+            String id = t.blockAt(x, y, z);
+            double[] sh = id == null ? Shapes.EMPTY : id.endsWith("_slab") ? Shapes.BOTTOM_SLAB : id.endsWith("_carpet") ? Shapes.CARPET : Shapes.FULL;
+            System.arraycopy(sh, 0, out, 0, sh.length);
+            return sh.length / 6;
+        }
+
+        @Override
+        public int surface(int x, int y, int z) {
+            String id = t.blockAt(x, y, z);
+            return id == null ? Surfaces.GROUND : CarBlocks.surface(id);
+        }
+
+        @Override
+        public int fluid(int x, int y, int z) { return FLUID_NONE; }
+
+        @Override
+        public double fluidHeight(int x, int y, int z) { return 0; }
+    }
+
+    // ------------------------------------------------------------------ the car's grip, measured
+
+    /** What one car can do, measured on flat road with this driver: steady lateral (m/s²) and braking (m/s²). */
+    record Grip(double lateral, double braking, double top) {
+    }
+
+    private static final Map<String, Grip> GRIP = new LinkedHashMap<>();
+
+    /**
+     * Measures the car on a flat road: the most lateral it holds on a 30-block circle (speed raised until it can't
+     * keep within 1.5 blocks of the circle) and its straight braking from 20 b/s to rest.
+     */
+    static synchronized Grip grip(String id) {
+        Grip g = GRIP.get(id);
+        if (g != null) return g;
+        CarSpec spec = spec(id);
+        GridWorld flat = new GridWorld(Surfaces.ROAD);
+        double radius = 30, best = 0;
+        for (double v = 6; v < spec.topSpeed; v += 1) {
+            CarSim sim = new CarSim(spec, Surfaces.standard());
+            CarState s = CarState.spawn(spec, new Vec3(radius, 0, 0), 0, spec.fuelCapacity);
+            boolean held = true;
+            double vv = v;
+            for (int tick = 0; tick < 20 * 14; tick++) {
+                Vec3 o = origin(spec, s), f = s.rotation().rotate(Vec3.FORWARD);
+                // pure pursuit on the circle (centre 0,0; driving with the centre on the left: counter-clockwise from +z)
+                double ang = Math.atan2(o.z, o.x) + 8.0 / radius;
+                double tx = Math.cos(ang) * radius, tz = Math.sin(ang) * radius;
+                CarInput in = pursue(spec, s, o, f, tx, tz, tick < 20 * 6 ? Math.min(vv, 4 + tick * 0.3) : vv);
+                sim.tick(s, in, flat);
+                if (tick > 20 * 8 && Math.abs(Math.hypot(o.x, o.z) - radius) > 1.5) {
+                    held = false;
+                    break;
+                }
+            }
+            if (!held) break;
+            best = v;
+        }
+        double lateral = best * best / radius;
+        // braking: 20 b/s straight, full brake
+        CarSim sim = new CarSim(spec, Surfaces.standard());
+        CarState s = CarState.spawn(spec, new Vec3(0, 0, 0), 0, spec.fuelCapacity);
+        int tick = 0;
+        while (s.speed() < 20 && tick++ < 400) sim.tick(s, CarInput.of(1, 0, 0, false), flat);
+        double v0 = s.speed(), z0 = s.pz;
+        for (int k = 0; k < 400 && s.speed() > 0.3; k++) sim.tick(s, CarInput.of(0, 1, 0, false), flat);
+        double braking = v0 * v0 / (2 * Math.max(1, s.pz - z0));
+        g = new Grip(lateral, braking, spec.topSpeed);
+        GRIP.put(id, g);
+        return g;
+    }
+
+    /** The model origin (rear axle centre, hub height) in the world. */
+    static Vec3 origin(CarSpec spec, CarState s) {
+        return s.position().sub(s.rotation().rotate(spec.comOffset()));
+    }
+
+    /** Steering toward (tx, tz) (pure pursuit from the rear axle) and pedals toward a target speed. */
+    static CarInput pursue(CarSpec spec, CarState s, Vec3 o, Vec3 f, double tx, double tz, double vTarget) {
+        double dx = tx - o.x, dz = tz - o.z;
+        double fl = Math.hypot(f.x, f.z), fx = f.x / fl, fz = f.z / fl;
+        double lx = fz, lz = -fx;                                      // left of the heading
+        double ahead = dx * fx + dz * fz, left = dx * lx + dz * lz, d2 = dx * dx + dz * dz;
+        double k = 2 * left / Math.max(1, d2);                          // curvature to the target, left +
+        double tanWanted = -k * wheelbase(spec);                        // the car's steer: right +
+        double v = s.velocity().dot(f);
+        double tmax = spec.maxSteerTan * spec.steerSpeedRef / (spec.steerSpeedRef + Math.abs(v));
+        double steer = Math.max(-1, Math.min(1, tanWanted / tmax));
+        if (ahead < 0) steer = left > 0 ? -1 : 1;
+        double throttle = 0, brake = 0;
+        if (v < vTarget - 0.4) throttle = Math.min(1, 0.35 + (vTarget - v) * 0.5);
+        else if (v > vTarget + 0.4) brake = Math.min(1, (v - vTarget) * 0.35);
+        else throttle = 0.3;
+        return CarInput.of(throttle, brake, steer, false);
+    }
+}

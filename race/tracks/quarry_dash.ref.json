@@ -1,0 +1,11 @@
+{
+  "id": "quarry_dash",
+  "hash": "f6a1d2ad8568d282b5a045b65c73a851f5420bbdff425f0064c2b16e8262c571",
+  "length": 1113.03,
+  "note": "bot reference: racing line, pure pursuit, the fastest clean lap over grip margins (from the green light); written by TrackLapTest on the pack geometry",
+  "cars": {
+    "quad": {"lap": 84.26, "sectors": [29.43, 29.43, 25.39], "top": 16.66, "min": 0.42, "margin": 1.30},
+    "crocodile": {"lap": 79.66, "sectors": [28.28, 27.73, 23.65], "top": 17.70, "min": 0.37, "margin": 1.60},
+    "prospector": {"lap": 67.11, "sectors": [23.98, 24.29, 18.84], "top": 21.88, "min": 0.51, "margin": 1.30}
+  }
+}

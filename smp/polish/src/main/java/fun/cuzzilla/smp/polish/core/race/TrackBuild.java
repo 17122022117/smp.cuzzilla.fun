@@ -231,6 +231,17 @@ public final class TrackBuild {
             }
         }
 
+        // whole-block steps only where the road runs along x or z: a step across a diagonal road is a jagged staircase
+        // of cell corners, which stops even the best climbers (measured: TrackLapTest, the rally sprint)
+        if (spec.elevation == TrackSpec.Elevation.BLOCKS) {
+            for (int i = 1; i < count; i++) {
+                if (Math.floor(sy[i] + 0.5) != Math.floor(sy[i - 1] + 0.5) && Math.max(Math.abs(hx[i]), Math.abs(hz[i])) < 0.9995) {
+                    throw bad(spec, String.format(java.util.Locale.ROOT,
+                            "a whole-block step at s=%.0f on a road that doesn't run along x or z: put the height change on a straight along an axis", ss[i]));
+                }
+            }
+        }
+
         // --- the pit lane region (lap distances)
         TrackSpec.Pit pit = spec.pit;
         double pitFrom = pit == null ? 0 : pit.from() * length, pitTo = pit == null ? 0 : pit.to() * length;
@@ -372,7 +383,13 @@ public final class TrackBuild {
             for (int z = p.z0(); z <= p.z1(); z++) {
                 for (int x = p.x0(); x <= p.x1(); x++) {
                     int c = (z - minZ) * sizeX + (x - minX);
-                    if (KINDS[kinds[c]].allowed() || kinds[c] == Kind.PITWALL.ordinal()) continue;
+                    if ((KINDS[kinds[c]].allowed() || kinds[c] == Kind.PITWALL.ordinal()) && !padBlock.containsKey(c)) continue;
+                    if (p.hole()) {
+                        kinds[c] = (byte) Kind.NONE.ordinal();
+                        hgt[c] = Float.NaN;
+                        padBlock.remove(c);
+                        continue;
+                    }
                     kinds[c] = (byte) Kind.ROAD.ordinal();
                     hgt[c] = (float) p.y();
                     padBlock.put(c, p.block());

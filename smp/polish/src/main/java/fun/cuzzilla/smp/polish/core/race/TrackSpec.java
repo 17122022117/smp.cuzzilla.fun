@@ -40,8 +40,12 @@ public final class TrackSpec {
     public record Line(String name, double at) {
     }
 
-    /** A flat paved area beside the track (proving ground pads, paddock), cells x0..x1 × z0..z1 inclusive, surface y. */
-    public record Pad(String name, int x0, int z0, int x1, int z1, double y, String block) {
+    /**
+     * A flat paved area beside the track (proving ground pads, paddock, paint, ramp steps), cells x0..x1 × z0..z1
+     * inclusive, surface y. Later pads cover earlier ones (never the track); a {@code hole} removes earlier pads'
+     * cells (they become barrier where they touch an allowed cell: walls along a ramp).
+     */
+    public record Pad(String name, int x0, int z0, int x1, int z1, double y, String block, boolean hole) {
     }
 
     /** A painted ring on a pad (skidpad): centre, centre radius, width. */
@@ -356,7 +360,8 @@ public final class TrackSpec {
         if (cl.size() < min) throw r.bad("centerline", "needs at least " + min + " points");
         for (int i = 0; i < cl.size(); i++) {
             R p = new R(file + ".centerline[" + i + "]", cl.get(i));
-            double x = p.num("x", null, -4000, 4000), z = p.num("z", null, -4000, 4000), y = p.num("y", 0.0, -64, 128);
+            double x = p.num("x", null, -4000, 4000), z = p.num("z", null, -4000, 4000);
+            double y = p.num("y", i == 0 ? 0.0 : b.centerline.get(i - 1).y(), -64, 128);
             double w = p.num("w", i == 0 ? null : b.centerline.get(i - 1).w(), 3, 40);
             double l = defRo, rr = defRo;
             Object ro = p.raw("ro");
@@ -450,7 +455,8 @@ public final class TrackSpec {
             if (x1 < x0 || z1 < z0 || (long) (x1 - x0 + 1) * (z1 - z0 + 1) > 250_000) throw s.bad("rect", "x1 ≥ x0, z1 ≥ z0, at most 250000 cells");
             double y = s.num("y", 0.0, -64, 128);
             if (y * 2 != Math.rint(y * 2)) throw s.bad("y", "must be a whole or half block");
-            b.pads.add(new Pad(s.str("name", null), x0, z0, x1, z1, y, block(s, "block", b.surface, true)));
+            boolean hole = s.bool("hole", false);
+            b.pads.add(new Pad(s.str("name", null), x0, z0, x1, z1, y, hole ? null : block(s, "block", b.surface, true), hole));
             s.done();
         }
         for (Object o : r.list("rings")) {

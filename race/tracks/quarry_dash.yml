@@ -1,0 +1,95 @@
+# Quarry Dash: an off-road rally sprint, point to point (smp.cuzzilla.fun racing, our own design). For the quad, the
+# crocodile and the prospector (the "best" climbers): a coarse-dirt road with a grass stretch and a gravel stretch,
+# whole-block steps up and down three hills (steps only on straights along an axis) (crawl onto a step: at speed a block is a wall), a tight left, a
+# hairpin right, sand run-off and hay-bale walls.
+id: quarry_dash
+name: "Quarry Dash"
+kind: sprint
+classes: [offroad, one-make]
+surface: coarse_dirt
+elevation: blocks
+kerbs: 0
+runoff: {width: 5, block: red_sand}
+barrier: {block: hay_block, height: 2}
+ground: {block: grass_block, fill: dirt, margin: 12}
+sectors: [0.33, 0.66]
+checkpoints: 14
+grid: {slots: 4, spacing: 9, stagger: 3, pole: left}
+surfaces:
+  - {from: 360, to: 520, block: grass_block}
+  - {from: 820, to: 1000, block: gravel}
+limits: {off-track: all-wheels, cut-seconds: 1.0, warn-after: 3}
+reset: {each: 1}
+centerline:
+  - {x: 0, z: 0, w: 9, ro: [5, 5]}
+  - {x: 30, z: 0}
+  - {x: 60, z: 0}
+  - {x: 90, z: 0}
+  - {x: 100.4, z: 1.4}
+  - {x: 110, z: 5.4}
+  - {x: 118.3, z: 11.7}
+  - {x: 124.6, z: 20}
+  - {x: 128.6, z: 29.6}
+  - {x: 130, z: 40, ro: [8, 4]}
+  - {x: 130, z: 55, y: 0}
+  - {x: 130, z: 80, y: 1}
+  - {x: 130, z: 105, y: 2}
+  - {x: 130, z: 120, y: 2, ro: [5, 5]}
+  - {x: 132.9, z: 131}
+  - {x: 141, z: 139.1}
+  - {x: 152, z: 142, ro: [4, 9]}
+  - {x: 182, z: 142}
+  - {x: 212, z: 142, ro: [5, 5]}
+  - {x: 223.7, z: 143.2}
+  - {x: 235, z: 146.6}
+  - {x: 245.3, z: 152.1}
+  - {x: 254.4, z: 159.6, ro: [8, 4]}
+  - {x: 264.2, z: 166.1}
+  - {x: 275.6, z: 168.4}
+  - {x: 287.1, z: 166.1}
+  - {x: 296.9, z: 159.6}
+  - {x: 303.4, z: 149.8}
+  - {x: 305.6, z: 138.4, ro: [4, 8]}
+  - {x: 305.6, z: 123.4, y: 2}
+  - {x: 305.6, z: 83.4, y: 1}
+  - {x: 305.6, z: 43.4, y: 0}
+  - {x: 305.6, z: 28.4, y: 0, ro: [5, 3]}
+  - {x: 309.1, z: 17.8}
+  - {x: 318.1, z: 11.2}
+  - {x: 329.2, z: 11.2}
+  - {x: 338.2, z: 17.8}
+  - {x: 341.6, z: 28.4, ro: [10, 3]}
+  - {x: 341.6, z: 43.4, y: 0}
+  - {x: 341.6, z: 73.4, y: 1.5}
+  - {x: 341.6, z: 103.4, y: 3}
+  - {x: 341.6, z: 118.4, y: 3, ro: [5, 3]}
+  - {x: 342.9, z: 129.5}
+  - {x: 346.6, z: 140.1}
+  - {x: 352.5, z: 149.5}
+  - {x: 360.5, z: 157.5}
+  - {x: 369.9, z: 163.4}
+  - {x: 380.5, z: 167.1}
+  - {x: 391.6, z: 168.4, ro: [4, 8]}
+  - {x: 400.7, z: 169.6}
+  - {x: 409.1, z: 173}
+  - {x: 416.4, z: 178.6}
+  - {x: 422, z: 185.9, ro: [8, 4]}
+  - {x: 427.5, z: 193.1}
+  - {x: 434.8, z: 198.7}
+  - {x: 443.2, z: 202.2}
+  - {x: 452.3, z: 203.4, ro: [4, 8]}
+  - {x: 467.3, z: 203.4, y: 3}
+  - {x: 507.3, z: 203.4, y: 2.3}
+  - {x: 547.3, z: 203.4, y: 1.7}
+  - {x: 587.3, z: 203.4, y: 1}
+  - {x: 602.3, z: 203.4, y: 1, ro: [5, 5]}
+  - {x: 612.6, z: 202}
+  - {x: 622.3, z: 198}
+  - {x: 630.5, z: 191.6}
+  - {x: 636.9, z: 183.4}
+  - {x: 640.9, z: 173.7}
+  - {x: 642.3, z: 163.4, ro: [4, 8]}
+  - {x: 642.3, z: 128.4}
+  - {x: 642.3, z: 93.4}
+  - {x: 642.3, z: 58.4}
+  - {x: 642.3, z: 23.4, ro: [5, 5]}
