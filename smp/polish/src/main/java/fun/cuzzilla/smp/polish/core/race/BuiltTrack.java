@@ -88,6 +88,18 @@ public final class BuiltTrack {
     public record Marker(String name, int x, int z) {
     }
 
+    /**
+     * A corner of the centerline (TrackBuild: bending tighter than radius 130 one way): from, to, its apex and its
+     * turn-in (the first point bending half its tightest) as distances along the lap, its direction (left +1, right
+     * −1) and its tightest radius as the generator measures it (over ±2 blocks).
+     */
+    public record Corner(double from, double to, double apex, double turnIn, int sign, double radius) {
+    }
+
+    /** A braking board (3, 2 or 1) at distance {@code s}, before the corner turning in at {@code corner}; its 5 cells (x, z). */
+    public record Board(int number, double s, double corner, int[][] cells) {
+    }
+
     private static final Kind[] KINDS = Kind.values();
 
     public final TrackSpec spec;
@@ -101,6 +113,12 @@ public final class BuiltTrack {
     public final List<int[]> startLights;     // gantry lamp cells (x, y, z), the 5 start lights left to right; empty = none
     /** The boundaries as polylines (x, z): on track (road + kerbs) and allowed (inside the barriers), right and left edges. */
     public final List<double[]> trackRight, trackLeft, allowedRight, allowedLeft;
+    /** The corners in lap order, the braking boards, the chevron wall cells (x, z, 1 = red at the bottom). */
+    public final List<Corner> corners;
+    public final List<Board> boards;
+    public final List<int[]> chevrons;
+    /** Per sample: 1 = a kerb on the left, 2 = on the right (a white edge line elsewhere). */
+    final int[] kerbs;
     final double startS;                      // the start line's distance along the samples (sprint), 0 on a circuit
     final double finishS;                     // the finish line's distance along the samples (sprint)
 
@@ -118,7 +136,7 @@ public final class BuiltTrack {
 
     BuiltTrack(TrackSpec spec, double length, double startS, double finishS, List<Sample> samples, List<Gate> gates,
                List<Pose> resets, List<Pose> grid, PitLane pit, List<Marker> markers, List<int[]> startLights,
-               List<double[]>[] edges, int minX, int minZ, int sizeX, int sizeZ, byte[] kinds, float[] surfaceY,
+               List<double[]>[] edges, List<Corner> corners, List<Board> boards, List<int[]> chevrons, int[] kerbs, int minX, int minZ, int sizeX, int sizeZ, byte[] kinds, float[] surfaceY,
                int[] nearest, List<String> palette, int[] bx, int[] by, int[] bz, int[] bid) {
         this.spec = spec;
         this.length = length;
@@ -135,6 +153,10 @@ public final class BuiltTrack {
         this.trackLeft = List.copyOf(edges[1]);
         this.allowedRight = List.copyOf(edges[2]);
         this.allowedLeft = List.copyOf(edges[3]);
+        this.corners = List.copyOf(corners);
+        this.boards = List.copyOf(boards);
+        this.chevrons = List.copyOf(chevrons);
+        this.kerbs = kerbs;
         this.minX = minX;
         this.minZ = minZ;
         this.sizeX = sizeX;
@@ -358,7 +380,26 @@ public final class BuiltTrack {
         for (int i = 0; i < samples.size(); i++) {
             Sample s = samples.get(i);
             if (i > 0) sb.append(',');
-            sb.append('[').append(f(s.x)).append(',').append(f(s.y)).append(',').append(f(s.z)).append(',').append(f(s.s)).append(']');
+            sb.append('[').append(f(s.x)).append(',').append(f(s.y)).append(',').append(f(s.z)).append(',').append(f(s.s))
+                    .append(',').append(f(s.width)).append(',').append(String.format(Locale.ROOT, "%.4f", s.curvature)).append(',').append(kerbs[i]).append(']');
+        }
+        sb.append("],\"corners\":[");
+        for (int i = 0; i < corners.size(); i++) {
+            Corner c = corners.get(i);
+            sb.append(i > 0 ? "," : "").append('[').append(f(c.from)).append(',').append(f(c.to)).append(',').append(f(c.apex)).append(',')
+                    .append(f(c.turnIn)).append(',').append(c.sign).append(',').append(f(c.radius)).append(']');
+        }
+        sb.append("],\"boards\":[");
+        for (int i = 0; i < boards.size(); i++) {
+            Board b = boards.get(i);
+            sb.append(i > 0 ? "," : "").append("{\"n\":").append(b.number).append(",\"s\":").append(f(b.s)).append(",\"cells\":[");
+            for (int j = 0; j < b.cells.length; j++) sb.append(j > 0 ? "," : "").append('[').append(b.cells[j][0]).append(',').append(b.cells[j][1]).append(']');
+            sb.append("]}");
+        }
+        sb.append("],\"chevrons\":[");
+        for (int i = 0; i < chevrons.size(); i++) {
+            int[] c = chevrons.get(i);
+            sb.append(i > 0 ? "," : "").append('[').append(c[0]).append(',').append(c[1]).append(',').append(c[2]).append(']');
         }
         sb.append("]}");
         return sb.toString();

@@ -91,6 +91,10 @@ public final class TrackSpec {
     public final List<Ring> rings;
     public final List<Markers> markers;
     public final boolean gantry;
+    /** Braking boards before every slow corner: their distances before the turn-in, farthest first (board 3, 2, 1). */
+    public final List<Double> boards;
+    /** Chevron walls (red/white barrier, a block higher) outside the tight corners. */
+    public final boolean chevrons;
 
     private TrackSpec(B b) {
         id = b.id; name = b.name; file = b.file; kind = b.kind; classes = List.copyOf(b.classes); laps = b.laps;
@@ -100,7 +104,7 @@ public final class TrackSpec {
         startAt = b.startAt; finishAt = b.finishAt; sectors = List.copyOf(b.sectors); checkpoints = b.checkpoints;
         grid = b.grid; pit = b.pit; limits = b.limits; resetEach = b.resetEach; surfaces = List.copyOf(b.surfaces);
         lines = List.copyOf(b.lines); pads = List.copyOf(b.pads); rings = List.copyOf(b.rings);
-        markers = List.copyOf(b.markers); gantry = b.gantry;
+        markers = List.copyOf(b.markers); gantry = b.gantry; boards = List.copyOf(b.boards); chevrons = b.chevrons;
     }
 
     public boolean closed() { return kind == Kind.CIRCUIT; }
@@ -207,6 +211,8 @@ public final class TrackSpec {
         List<Ring> rings = new ArrayList<>();
         List<Markers> markers = new ArrayList<>();
         boolean gantry = true;
+        List<Double> boards = new ArrayList<>();
+        boolean chevrons;
     }
 
     /** Reads checked keys of one map; every key not asked for is an error at {@link #done}. */
@@ -474,6 +480,22 @@ public final class TrackSpec {
             s.done();
         }
         b.gantry = r.bool("gantry", b.kind != Kind.PROVING);
+        // readability (car-game review 12-23): 3/2/1 boards before the slow corners, chevrons outside the tight ones
+        if (r.has("boards")) {
+            double prev = Double.MAX_VALUE;
+            List<?> bl = r.list("boards");
+            if (bl.size() > 3) throw r.bad("boards", "at most 3 boards (3, 2, 1)");
+            for (Object o : bl) {
+                if (!(o instanceof Number n) || !(n.doubleValue() >= 8 && n.doubleValue() <= 150 && n.doubleValue() < prev)) {
+                    throw r.bad("boards", "must be distances before the corner, 8 to 150 blocks, farthest first");
+                }
+                prev = n.doubleValue();
+                b.boards.add(prev);
+            }
+        } else if (b.kind != Kind.PROVING) {
+            b.boards.addAll(List.of(60.0, 40.0, 20.0));
+        }
+        b.chevrons = r.bool("chevrons", b.kind != Kind.PROVING);
         // free-form decoration list, kept for later (the generator ignores it for now)
         r.list("scenery");
         r.done();

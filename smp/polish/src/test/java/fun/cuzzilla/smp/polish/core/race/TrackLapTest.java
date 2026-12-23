@@ -23,9 +23,10 @@ import org.junit.jupiter.api.TestFactory;
  * Every track in race/tracks, driven headlessly on the real cars physics core (docs/RACING-PLAN.md § How tracks are
  * built and tested): a bot laps it in every car its classes allow, cleanly (never outside the barriers, never all four
  * wheels off the road, never climb-blocked on a slab track, every gate in order); braking 12 blocks late for every
- * corner it still stays inside the barriers; a full grid of the class's widest and longest car launches side by side
+ * corner it still stays inside the barriers; a keyboard driver (steering -1/0/+1, pedals on/off) laps cleanly within 5 % of
+ * the analog lap; a full grid of the class's widest and longest car launches side by side
  * into the first corner without touching; every car fits its grid slot behind the line. With the private pack geometry
- * the reference laps go to race/tracks/&lt;id&gt;.ref.json; without it the generic cars drive and no reference is written.
+ * the reference laps (and a mid-field car's racing line, for the reset placement) go to race/tracks/&lt;id&gt;.ref.json; without it the generic cars drive and no reference is written.
  */
 class TrackLapTest {
     static final Path DIR = Path.of("../../race/tracks");
@@ -33,6 +34,10 @@ class TrackLapTest {
     /** Safety margins on the measured grip tried for the reference lap (the fastest clean one counts). */
     static final double[] SAFETY = {1.0, 1.15, 1.3, 1.45, 1.6, 1.8, 2.0};
     static final double LATE = 12;
+    /** The reference line's spacing in ref.json ("line": lateral offsets every LINE_STEP blocks). */
+    static final double LINE_STEP = 2.0;
+    /** A keyboard driver (steering -1/0/+1, pedals on or off) laps within this much of the analog one (car-game review). */
+    static final double KEYS_SLOWER = 0.05;
     /** Whole-block steps (off-road tracks): the speeds tried for taking a step up (b/s). */
     static final double[] STEP_UP = {3.5, 5, 6.5, 8};
 
@@ -89,6 +94,28 @@ class TrackLapTest {
                     assertTrue(fastest.lap() > 5 && Double.isFinite(fastest.lap()));
                     assertEquals(t.spec.sectors.size() + 1, fastest.sectors().length, "a time for every sector");
                     best.put(car, fastest);
+                }));
+                tests.add(DynamicTest.dynamicTest(car + " on a keyboard laps cleanly within " + Math.round(KEYS_SLOWER * 100) + " % of the analog lap", () -> {
+                    RaceDriver.Lap analog = best.get(car);
+                    assertNotNull(analog, t.spec.id + " " + car + ": no analog lap to compare with");
+                    RaceDriver.Lap fastest = null;
+                    StringBuilder tried = new StringBuilder();
+                    double[] steps = t.spec.elevation == TrackSpec.Elevation.BLOCKS ? STEP_UP : new double[]{RaceDriver.STEP_UP_SPEED};
+                    for (double up : steps) {
+                        for (double s : SAFETY) {
+                            RaceDriver d = new RaceDriver(t, car, Double.NaN, s, up);
+                            d.keys = true;
+                            RaceDriver.Lap l = d.lap();
+                            tried.append(String.format(Locale.ROOT, " %.2f%s:%s", s, steps.length > 1 ? "/" + up : "",
+                                    l.ok() ? String.format(Locale.ROOT, "%.2f", l.lap()) : l.why()));
+                            if (l.ok() && (fastest == null || l.lap() < fastest.lap())) fastest = l;
+                        }
+                    }
+                    System.out.println(t.spec.id + " " + car + " keyboard:" + tried);
+                    assertNotNull(fastest, t.spec.id + " " + car + ": no clean keyboard lap (" + tried + ")");
+                    System.out.println(String.format(Locale.ROOT, "%s %s keyboard %.2f vs analog %.2f: %+.1f %%", t.spec.id, car, fastest.lap(), analog.lap(),
+                            100 * (fastest.lap() / analog.lap() - 1)));
+                    assertTrue(fastest.lap() <= analog.lap() * (1 + KEYS_SLOWER), t.spec.id + " " + car + ": keyboard " + fastest.lap() + " vs analog " + analog.lap());
                 }));
                 tests.add(DynamicTest.dynamicTest(car + " braking " + (int) LATE + " blocks late stays inside the barriers", () -> {
                     RaceDriver d = new RaceDriver(t, car, Double.NaN, 0.9);
@@ -190,7 +217,14 @@ class TrackLapTest {
                     .append(", \"maxRoll\": ").append(f2(l.maxRoll())).append(", \"maxPitch\": ").append(f2(l.maxPitch()))
                     .append(", \"margin\": ").append(f2(safety.get(e.getKey()))).append('}').append(++i < best.size() ? ",\n" : "\n");
         }
-        sb.append("  }\n}\n");
+        // the racing line of a mid-field car (the median reference lap), for the gamemode's reset placement (12-23)
+        List<Map.Entry<String, RaceDriver.Lap>> byLap = new ArrayList<>(best.entrySet());
+        byLap.sort((a, b) -> Double.compare(a.getValue().lap(), b.getValue().lap()));
+        String mid = byLap.get((byLap.size() - 1) / 2).getKey();
+        double[] lat = new RaceDriver(t, mid, Double.NaN, 1.0).lineLateral(LINE_STEP);
+        sb.append("  },\n  \"line\": {\"car\": \"").append(mid).append("\", \"step\": ").append(LINE_STEP).append(", \"lateral\": [");
+        for (int k = 0; k < lat.length; k++) sb.append(k > 0 ? ", " : "").append(String.format(Locale.ROOT, "%.2f", lat[k]));
+        sb.append("]}\n}\n");
         Path out = DIR.resolve(t.spec.id + ".ref.json");
         if (!Files.isRegularFile(out) || !Files.readString(out).equals(sb.toString())) Files.writeString(out, sb.toString());
     }
