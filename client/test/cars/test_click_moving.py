@@ -4,7 +4,7 @@ entities the client moves every third tick. The client therefore picks a passing
 and the point (C_PICK); the server checks the point and the reach and seats by it.
 
 First a measurement: how far the boxes lead the picture at 5, 10 and 15 m/s on three links (it also learns where the
-car does 10, 11, 15 and 16 m/s). Then the pin, at no added delay, ping 60 and ping 250, the car at 10 and at 15 m/s,
+car does 10, 11, 15 and 16 m/s), and how far a car coasts once its driver got out at 16 m/s. Then the pin, at no added delay, ping 60 and ping 250, the car at 10 and at 15 m/s,
 four goes each, one use click on the very frame the drawn car's spot is on the crosshair (the client's test request
 "useat"; the client judges the click on the picture on screen when the button went down):
  - the visible rear door (passenger side, the car driven): that seat, 4 of 4;
@@ -21,6 +21,7 @@ tried again.
 import json
 import os
 import statistics
+import time
 
 import pytest
 
@@ -40,8 +41,9 @@ KNOWN: dict = {}                                            # what the first dri
 LINKS = {"no added delay": (0, 0, 0.0, 0), "ping 60 ms": (30, 0, 0.0, 0), "ping 250 ms": (125, 0, 0.0, 0)}
 SPEEDS = (10, 15)
 RUN_SPEEDS = (10, 11, 15, 16)
-EXIT_OVER = 1.0                                             # a driver who gets out at speed does so this much over the click's speed
-COAST = 6.0                                                 # ... and the click is this many blocks further on
+EXIT_AT = 16                                                # a driver who gets out at speed does so at 16 m/s (one of RUN_SPEEDS);
+                                                            # the car then coasts on its gentle driverless brake (CarSpec), and the
+                                                            # click is where the coast run of the third test had it at the click's speed
 
 pytestmark = pytest.mark.skipif(not LAG, reason="needs the delay relay: SMP_CAR_LAG=1")
 
@@ -145,6 +147,34 @@ def test_how_far_the_click_boxes_lead_the_drawn_car(scene, n, link):
         assert out[f"at {v} m/s"]["frames"] >= 3, f"too few frames at {v} m/s: {out}"
 
 
+def test_how_a_car_coasts_once_its_driver_got_out_at_speed(scene):
+    """Where (blocks from the spot the driver got out at EXIT_AT) the driverless car has slowed to each click speed:
+    the driverless targets (the tail, the driver's door) are clicked there. The first run took 1 m/s over 6 blocks and
+    the car stopped short of the 10 m/s spot: the driverless brake takes about 5 m/s off in those 6 blocks."""
+    env, a, b = scene
+    x, z = 11000.5, 4000.5                                 # (its own lane: the passing tests use 12000.5 + 200 n)
+    car = start(env, a, b, x, z, z + 45, side=-8, pitch=6)
+    a.page.keyboard.down("w")
+    wait(lambda: car_of(state(a), car)["speed"] >= EXIT_AT, 30, every=0.03, why="the car never got up to speed")
+    a.page.keyboard.up("w")
+    z0 = server_car(env, car)["z"]
+    get_out(a)
+    rows = []
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < 15:
+        sv = server_car(env, car)
+        rows.append((round(sv["z"] - z0, 2), round(sv["speed"], 2)))
+        if sv["speed"] < 0.3:
+            break
+    coast = {}
+    for v in SPEEDS:
+        at = next((d for d, sp in rows if sp <= v + 0.5), None)
+        assert at is not None, f"the car never slowed to {v} m/s: {rows}"
+        coast[v] = at
+    KNOWN["coast"] = coast
+    REPORT["coast"] = {"rows (blocks past the exit spot, m/s)": rows[::3], "click spot past the exit spot (blocks)": coast}
+
+
 def pick_box(env, car: int) -> list[float]:
     """The car's pick box in the model's frame (left, up, forward from the model origin): lo xyz, hi xyz."""
     return server_car(env, car)["pickBox"]
@@ -207,7 +237,8 @@ def test_one_click_on_the_car_as_it_is_drawn_passing(scene, target, link, speed,
     fwd = {"the visible rear door": rear, "the visible front door": front + (front - rear) / 2,
            "the visible tail": lo[2], "the air 0.75 ahead of the visible nose": lo[5] + 0.75,
            "the driver's door": next(s[2] for s in seats if s[0] > 0 and s[2] == max(p[2] for p in seats if p[0] > 0))}[target]
-    run = KNOWN["run"][speed] if t["driven"] else KNOWN["run"][speed + EXIT_OVER] + COAST
+    assert t["driven"] or "coast" in KNOWN, "the coast test did not run first"
+    run = KNOWN["run"][speed] if t["driven"] else KNOWN["run"][EXIT_AT] + KNOWN["coast"][speed]
     T = oz + run + fwd                                       # where (z) the target point is when the click goes
     if target == "the visible tail":
         # from behind and beside the lane, 0.8 off the car's passenger side, 1.2 blocks behind where the tail will be;
@@ -233,7 +264,7 @@ def test_one_click_on_the_car_as_it_is_drawn_passing(scene, target, link, speed,
     kb.down("w")
     exited = None
     if not t["driven"]:                                      # A gets out at speed: the server rolls the car on, the wheel is free
-        wait(lambda: car_of(state(a), car)["speed"] >= speed + EXIT_OVER, 30, every=0.03, why="the car never got up to speed")
+        wait(lambda: car_of(state(a), car)["speed"] >= EXIT_AT, 30, every=0.03, why="the car never got up to speed")
         kb.up("w")
         exited = round(car_of(state(a), car)["speed"], 1)
         get_out(a)
