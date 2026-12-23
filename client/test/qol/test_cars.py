@@ -1265,6 +1265,158 @@ def test_a_driver_who_disconnects_at_speed_leaves_a_car_that_brakes_and_is_saved
     assert car(q, cid)["riders"][0] == "", "C comes back on foot, not at the wheel"
 
 
+def test_a_driver_who_dies_at_speed_leaves_a_car_that_brakes_and_keeps_their_things_where_they_died(cars):
+    """As the disconnect, for a driver killed at the wheel (someone else's car, flat out): the seat is empty at once, the
+    car brakes as under a driver's foot and is saved where it stops, what the driver carried is in their grave where they died (the
+    usual rule, not in the car or back with them), they respawn on foot, and the owner reads `car-left` once."""
+    q = cars
+    cid = build(q, model="cagouille")                        # A's car, C drives it
+    park(q)
+    start = car(q, cid)
+    mark = q.con.mark
+    seat_in(q, C, cid)
+    wait(lambda: msgs(q, mark, A, "car-stolen"), "A told who drives it")
+    _flat_out(q, C, cid)
+    at = car(q, cid)
+    t0 = time.time()
+    bot(q, C, "drive", 0, 0, 1)                              # the measure: the driver's own foot brake
+    end, foot, trace = _stop(q, cid, at, t0)
+    bot(q, C, "drive", 0, 0, 0)
+    bot(q, C, "out")
+    wait(lambda: C not in car(q, cid)["riders"], "C out")
+    q.con.test("state", "garage-pose", cid, start["x"], start["y"] + 0.05, start["z"], -90, 0, 0)
+    settled(q, cid, "the car back at the start")
+    q.scene.give(C, "emerald", 7)
+    wait(lambda: any(it["type"] == "emerald" for it in q.con.inv(C)["slots"].values()), "C carries emeralds")
+    mark = q.con.mark
+    seat_in(q, C, cid)
+    _flat_out(q, C, cid)
+    q.con.run(f"kill {C}")
+    t0 = time.time()
+    at = None
+    while time.time() - t0 < 10:
+        c = car(q, cid)
+        if C not in c["riders"]:
+            at = c
+            break
+        time.sleep(0.03)
+    assert at, "the dead driver still sits at the wheel"
+    noticed = time.time() - t0
+    assert noticed < 0.5, f"the dead driver held the wheel for {noticed:.2f} s (vanilla keeps the dead seated for a second)"
+    end, way, trace = _stop(q, cid, at, time.time())
+    print(f"DRIVER DIED AT SPEED: seat empty {noticed:.2f} s after the kill, at {at['speed']:.2f} m/s; "
+          f"stopped {way:.2f} blocks on, {trace[-1][0]:.2f} s later (the driver's foot: {foot:.2f}); mode {end['mode']}; trace {trace[::4]}")
+    assert at["speed"] > 12, f"it was still fast when the seat emptied: {at['speed']:.2f}"
+    assert way <= foot + 2.0, f"it braked as a driver would: {way:.2f} blocks from {at['speed']:.2f} m/s (the driver's foot: {foot:.2f})"
+    assert not end["overturned"] and end["upY"] > 0.95, "and stayed on its wheels"
+    assert abs(end["z"] - at["z"]) < 1.0, f"and straight: {end['z'] - at['z']:.2f} blocks sideways"
+    assert q.con.player(C).get("dead"), "C is on the death screen"
+    assert all(r == "" for r in car(q, cid)["riders"]), car(q, cid)["riders"]
+    # their things: the usual grave, where they died (on the road, between where they were killed and where the car
+    # stopped), with the one stack they carried
+    made = wait(lambda: [g for g in q.con.logs("SMPGRAVE", mark) if g.get("event") == "created" and g.get("owner") == C], "C's grave")
+    assert len(made) == 1, made
+    g = next(g for g in q.con.test("state", "graves") if g["owner"] == C)
+    assert at["x"] - 8 <= g["x"] <= end["x"] + 1 and abs(g["z"] - at["z"]) <= 2, f"the grave is on the road where C died: {g}, the car {at['x']:.0f}..{end['x']:.0f}"
+    assert g["stacks"] == 1, g
+    assert car(q, cid)["trunk"] == 0, "none of it went into the car"
+    wait(lambda: car(q, cid)["mode"] == "ASLEEP", "it sleeps", timeout=15)
+    wait(lambda: abs(car(q, cid)["saved_x"] - car(q, cid)["x"]) < 0.05 and abs(car(q, cid)["saved_z"] - car(q, cid)["z"]) < 0.05,
+         "saved where it stopped", timeout=10)
+    assert car(q, cid)["state"] == "PLACED"
+    q.con.test("state", "garage-respawn", C)
+    wait(lambda: not q.con.player(C).get("dead"), "C respawned")
+    time.sleep(1.0)
+    assert q.con.player(C)["vehicle"] is None and car(q, cid)["riders"][0] == "", "on foot, not back at the wheel"
+    assert not any(it["type"] == "emerald" for it in q.con.inv(C)["slots"].values()), "and without what is in the grave"
+    wait(lambda: [m["key"] for m in msgs(q, mark, C) if m["key"].startswith("death-")] == ["death-grave"],
+         f"C reads where the grave is, once ({[m['key'] for m in msgs(q, mark, C)]})")
+    left = msgs(q, mark, A, "car-left")
+    assert len(left) == 1, f"the owner reads where it was left, once: {len(left)} lines"
+    assert len(msgs(q, mark, A, "car-stolen")) <= 1
+    q.con.test("reset", "graves")
+
+
+def test_the_click_boxes_are_placed_from_the_pose_of_the_same_tick(cars):
+    """Are the click boxes behind a moving car? Measured inside the server's tick: before placing, the boxes stand
+    where the last tick put them (one tick of travel behind the pose: speed / 20); after placing, on the pose. At 5, 10
+    and 15 m/s and in a turn. (Read between ticks, as the garage state is, the pose has run on by what the driver
+    reported since: that is the reader's moment, not the boxes'.)"""
+    q = cars
+    cid = build(q, model="cagouille")
+    park(q)
+    seat_in(q, C, cid)
+    rows = []
+    for want, steer in ((5, 0), (10, 0), (15, 0), (8, 0.6)):
+        deadline = time.time() + 25
+        while time.time() < deadline:                        # a bot has no cruise control: pedal under, none over
+            v = car(q, cid)["speed"]
+            if abs(v - want) < 0.6:
+                break
+            bot(q, C, "drive", 1.0 if v < want else 0, steer, 0 if v < want + 1.5 else 0.3)
+            time.sleep(0.05)
+        worst_after, befores, nows = 0.0, [], []
+        for _ in range(20):
+            before, after, speed, now = car(q, cid)["boxLag"]
+            worst_after = max(worst_after, abs(after))
+            befores.append(before * 20 / max(speed, 0.1))    # in ticks of travel
+            nows.append(now * 20 / max(speed, 0.1))
+            bot(q, C, "drive", 1.0 if speed < want else 0, steer)
+            time.sleep(0.05)
+        rows.append((want, steer, worst_after, min(befores), max(befores), min(nows), max(nows)))
+        assert worst_after < 0.01, f"at {want} m/s (steer {steer}) the boxes are {worst_after:.3f} blocks off the tick's own pose"
+        assert -2.5 <= min(befores) and max(befores) <= 0.05, f"before placing they are the last tick's: {befores}"
+    bot(q, C, "drive", 0, 0, 1)
+    for want, steer, after, b0, b1, n0, n1 in rows:
+        print(f"BOX LAG at {want} m/s steer {steer}: after placing {after:.4f} blocks; before placing {b0:.2f}..{b1:.2f} ticks of travel; "
+              f"read between ticks {n0:.2f}..{n1:.2f} ticks")
+    wait(lambda: car(q, cid)["speed"] < 0.3, "stopped", timeout=20)
+    bot(q, C, "drive", 0, 0, 0)
+
+
+def test_a_held_click_at_a_car_passing_at_ten_lands_on_it(cars):
+    """Someone at the roadside holds right-click with the crosshair on the road, at the height of a car's middle; a car
+    passes at 10 m/s. The click lands on the car (its click boxes are where the car is on the watcher's screen, near
+    enough), the server's own ray from their eye meets the car's body too, and they ride."""
+    q = cars
+    cid = build(q, model="cagouille")
+    park(q)
+    c0 = car(q, cid)
+    seat_in(q, A, cid)
+    px = c0["x"] + 70
+    p = aim_exact(q, C, (px, GROUND, c0["z"] + 2.6), (px, c0["y"], c0["z"]))
+    net = c0["net"]
+    mark = q.con.mark
+    held = False
+    deadline = time.time() + 40
+    try:
+        while time.time() < deadline:
+            c = car(q, cid)
+            if C in c["riders"] or c["x"] > px + 12:
+                break
+            if not held and c["x"] > px - 25:                # the button goes down well before the car is there
+                p.grab()
+                p.page.mouse.down(button="right")
+                held = True
+            bot(q, A, "drive", 1.0 if c["speed"] < 10 else 0, 0)
+            time.sleep(0.05)
+    finally:
+        if held:
+            p.page.mouse.up(button="right")
+        bot(q, A, "drive", 0, 0, 1)
+    clicks = [e for e in events(q, mark, "entity-click") if e["player"] == C and e["car"] == net]
+    half = car(q, cid)["outline"][4]
+    print(f"PASSING CLICK: {[(round(e['along'], 2), round(e['speed'], 1)) for e in clicks]} (blocks from the body's middle towards the nose, m/s; "
+          f"the body is {half:.2f} either way); riders {car(q, cid)['riders']}")
+    assert clicks, "the held click never landed on the passing car"
+    first = clicks[0]
+    assert 8 <= first["speed"] <= 12, f"it passed at about 10 m/s: {first['speed']:.1f}"
+    assert abs(first["along"]) <= half, f"the server's ray from C's eye meets the body too: {first['along']:.2f}"
+    wait(lambda: C in car(q, cid)["riders"], "C rides")
+    wait(lambda: car(q, cid)["speed"] < 0.3, "stopped", timeout=20)
+    bot(q, A, "drive", 0, 0, 0)
+
+
 @pytest.mark.parametrize("server", ["museum", "kitpvp"])
 def test_cars_are_off_on_the_side_servers(cars, server):
     """Owner: survival only. The side servers run the same plugin (with the geometry file next to their private config
