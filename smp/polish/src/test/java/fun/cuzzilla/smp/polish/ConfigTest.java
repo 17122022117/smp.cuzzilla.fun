@@ -59,6 +59,8 @@ class ConfigTest {
         assertEquals("https://play.smp.cuzzilla.fun:8443/fps/", links.get(4).get("url"));
         assertEquals("https://play.smp.cuzzilla.fun:8443/race/", links.get(5).get("url"));
         assertEquals("racing", links.get(5).get("label"));
+        assertEquals("race", links.get(5).get("live"), "racing's link waits for RACE_LIVE (core.race.Live)");
+        assertEquals(1, links.stream().filter(l -> l.containsKey("live")).count(), "only racing's");
         assertEquals("https://play.smp.cuzzilla.fun:8443/stats", links.get(6).get("url"));
         assertEquals("https://play.smp.cuzzilla.fun:8443/gallery", links.get(7).get("url"));
         assertEquals("https://play.smp.cuzzilla.fun:8443/schematics", links.get(8).get("url"));

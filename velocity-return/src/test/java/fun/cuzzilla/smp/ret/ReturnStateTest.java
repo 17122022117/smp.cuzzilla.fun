@@ -60,6 +60,13 @@ class ReturnStateTest {
         assertEquals("racing", ReturnState.destination("Race.Track:25565", "season0.museum", "kitpvp.arena", "fps.arena", "race.track"));
         assertNull(ReturnState.destination("race.track", "season0.museum", "kitpvp.arena", "fps.arena"), "no race host configured");
         assertEquals("race", ReturnState.serverFor("racing"));
+        // RACE_LIVE off (the default): no race host, so nothing is ever "racing" before it opens
+        assertNull(ReturnState.raceHost(null, "race.track"));
+        assertNull(ReturnState.raceHost("0", "race.track"));
+        assertNull(ReturnState.destination("race.track", "season0.museum", "kitpvp.arena", "fps.arena",
+                ReturnState.raceHost(null, "race.track")));
+        assertEquals("race.track", ReturnState.raceHost("1", "race.track"));
+        assertEquals("race.track", ReturnState.raceHost(" TRUE ", "race.track"));
         assertEquals("racing opened in another tab", ReturnState.replacedLines("racing", true)[0]);
     }
 

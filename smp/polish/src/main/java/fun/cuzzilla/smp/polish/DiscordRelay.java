@@ -106,6 +106,22 @@ final class DiscordRelay implements Listener {
         return o.toString();
     }
 
+    /** Racing: a new track record by the server's clock (records only, owner 12-23); the bot words it. */
+    void record(String player, String track, String car, String cls, double lap) {
+        if (enabled()) post(recordPayload(player, track, car, cls, lap));
+    }
+
+    static String recordPayload(String player, String track, String car, String cls, double lap) {
+        JsonObject o = new JsonObject();
+        o.addProperty("type", "record");
+        o.addProperty("player", player);
+        o.addProperty("track", track);
+        o.addProperty("car", car);
+        if (cls != null) o.addProperty("class", cls);
+        o.addProperty("lap", Math.round(lap * 1000) / 1000.0);
+        return o.toString();
+    }
+
     /** Signal Drops (event: detected / claimed / gone). player: who claimed it, or null. */
     void drop(String event, int x, int z, int unlockMinutes, String player) {
         if (enabled()) post(dropPayload(event, x, z, unlockMinutes, player));

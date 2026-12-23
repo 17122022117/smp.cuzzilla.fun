@@ -69,6 +69,7 @@ services:
     logging: *logging
     environment:
       TYPE: VELOCITY
+      RACE_LIVE: ${RACE_LIVE:-0}                    # smp-return calls the race server "racing" only once it is open
       VELOCITY_VERSION: ${VELOCITY_VERSION:-4.3.2-SNAPSHOT}
       VELOCITY_BUILD_ID: ${VELOCITY_BUILD_ID:-53}
       MEMORY: 512m
@@ -94,6 +95,7 @@ services:
       - "127.0.0.1:${MAP_PORT:-8124}:8080"   # squaremap web map; only nginx (/map/, Discord-gated) talks to it
     environment:
       EULA: "TRUE"
+      RACE_LIVE: ${RACE_LIVE:-0}                    # racing open to players? (race/README.md): its Server Link + /help line
       TYPE: PAPER
       VERSION: ${SMP_VERSION:-26.3}       # bump when Paper/webcraft move to a newer release
       PAPER_BUILD: ${PAPER_BUILD:-277}
@@ -180,6 +182,7 @@ services:
       - "127.0.0.1:${MUSEUM_MAP_PORT:-8125}:8080"   # Season 0 web map; only nginx (/season0-map/, Discord-gated)
     environment:
       EULA: "TRUE"
+      RACE_LIVE: ${RACE_LIVE:-0}                    # racing open to players? (race/README.md): its Server Link + /help line
       TYPE: PAPER
       VERSION: ${SMP_VERSION:-26.3}
       PAPER_BUILD: ${PAPER_BUILD:-277}
@@ -233,6 +236,7 @@ services:
     stdin_open: true
     environment:
       EULA: "TRUE"
+      RACE_LIVE: ${RACE_LIVE:-0}                    # racing open to players? (race/README.md): its Server Link + /help line
       TYPE: PAPER
       VERSION: ${SMP_VERSION:-26.3}
       PAPER_BUILD: ${PAPER_BUILD:-277}
@@ -285,6 +289,7 @@ services:
     stdin_open: true
     environment:
       EULA: "TRUE"
+      RACE_LIVE: ${RACE_LIVE:-0}                    # racing open to players? (race/README.md): its Server Link + /help line
       TYPE: PAPER
       VERSION: ${SMP_VERSION:-26.3}
       PAPER_BUILD: ${PAPER_BUILD:-277}
@@ -339,6 +344,7 @@ services:
     stdin_open: true
     environment:
       EULA: "TRUE"
+      RACE_LIVE: ${RACE_LIVE:-0}                    # racing open to players? (race/README.md): its Server Link + /help line
       TYPE: PAPER
       VERSION: ${SMP_VERSION:-26.3}
       PAPER_BUILD: ${PAPER_BUILD:-277}

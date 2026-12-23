@@ -232,12 +232,17 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         return settings().on("fps.server") || settings().on("kitpvp.server") || settings().on("race.server") || settings().on("season0.server");
     }
 
+    /** Racing is open to players (operator env RACE_LIVE, off by default): only then does anything point at it. */
+    boolean raceLive() {
+        return fun.cuzzilla.smp.polish.core.race.Live.on(System.getenv("RACE_LIVE"));
+    }
+
     /** Pause menu → "Server Links…" (vanilla dialog). https only; anything else in the config is refused loudly. */
     private void addServerLinks() {
         // a side server (deathmatch, arena, season 0) puts the way back first: from there the smp was nowhere in the menu
         var lists = new java.util.ArrayList<java.util.Map<?, ?>>();
         if (sideServer()) lists.addAll(publicConfig().getMapList("side-server-links"));
-        lists.addAll(publicConfig().getMapList("server-links"));
+        lists.addAll(fun.cuzzilla.smp.polish.core.race.Live.links(publicConfig().getMapList("server-links"), raceLive()));
         var added = new java.util.ArrayList<java.util.Map<String, String>>();
         testHooks().state("server-links", a -> java.util.Map.of("links", java.util.List.copyOf(added)));
         for (var entry : lists) {

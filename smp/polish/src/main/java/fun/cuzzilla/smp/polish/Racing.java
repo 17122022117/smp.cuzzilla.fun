@@ -4,6 +4,9 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.tree.LiteralCommandNode;
 import fun.cuzzilla.smp.polish.core.CommandNames;
 import fun.cuzzilla.smp.polish.core.race.Lobby;
+import fun.cuzzilla.smp.polish.core.race.Records;
+import java.io.File;
+import java.io.IOException;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.command.brigadier.Commands;
 import java.util.HashMap;
@@ -71,11 +74,20 @@ final class Racing implements Listener {
     private Location lobby;
     /** Last "fell off" note per player (the void rescue can fire on consecutive moves). */
     private final Map<UUID, Long> lastNag = new HashMap<>();
+    /** Personal bests, track records, race counts (race-records.json in the plugin's folder). */
+    private Records records = Records.memory();
+    /** Track id → display name, for the tracks built on this server. */
+    private final Map<String, String> trackNames = new LinkedHashMap<>();
+
+    static final String RECORDS_FILE = "race-records.json";
 
     Racing(SmpPolish plugin) {
         this.plugin = plugin;
         this.menuKey = new NamespacedKey(plugin, "race-menu");
         if (!active()) return;
+        records = Records.load(new File(plugin.getDataFolder(), RECORDS_FILE).toPath(), plugin.clock().millis());
+        if (records.broken() != null)
+            plugin.getLogger().warning("race: the records file was unreadable, set aside as " + records.broken() + "; starting empty");
         Bukkit.getScheduler().runTask(plugin, () -> {
             setUp(Bukkit.getWorlds().get(0));
             for (Player p : Bukkit.getOnlinePlayers()) toLobby(p);
@@ -103,6 +115,88 @@ final class Racing implements Listener {
 
     boolean active() {
         return plugin.settings().on("race.server");
+    }
+
+    // ------------------------------------------------------------------ records
+
+    Records records() {
+        return records;
+    }
+
+    /** Class id → its cars (config race.classes), in order. */
+    Map<String, List<String>> classes() {
+        Map<String, List<String>> out = new LinkedHashMap<>();
+        ConfigurationSection c = cfg() == null ? null : cfg().getConfigurationSection("classes");
+        if (c != null) for (String k : c.getKeys(false)) out.put(k, List.copyOf(c.getStringList(k)));
+        return out;
+    }
+
+    /** Car id → its class. */
+    Map<String, String> classOf() {
+        Map<String, String> out = new HashMap<>();
+        classes().forEach((cls, cars) -> cars.forEach(car -> out.put(car, cls)));
+        return out;
+    }
+
+    /** Track id → display name for the stats page: the built tracks first, then any other track with records. */
+    Map<String, String> statsTracks() {
+        Map<String, String> out = new LinkedHashMap<>(trackNames);
+        for (String id : records.tracks().keySet()) out.putIfAbsent(id, id);
+        return out;
+    }
+
+    /** Track each player last picked in the race menu (the tab list's best lap is on that one). Main thread. */
+    private final Map<UUID, String> pickedTrack = new HashMap<>();
+    /**
+     * The tab list's best lap per player, worked out on the main thread whenever it can change (a pick, a lap), so TAB's
+     * placeholder thread reads a finished string and never the records while they change.
+     */
+    private final Map<UUID, String> bestLabel = new java.util.concurrent.ConcurrentHashMap<>();
+
+    void picked(Player p, String track) {
+        pickedTrack.put(p.getUniqueId(), track);
+        refreshBest(p.getUniqueId());
+    }
+
+    private void refreshBest(UUID id) {
+        String track = pickedTrack.get(id);
+        Records.Best b = track == null ? null : records.personalOnTrack(track, id.toString());
+        if (b == null) bestLabel.remove(id);
+        else bestLabel.put(id, fun.cuzzilla.smp.polish.core.race.LapTime.format(b.lap()));
+    }
+
+    /** %smppolish_race_best%: this player's best lap on the track they picked (any car), "" without one. */
+    String bestLapLabel(UUID id) {
+        return bestLabel.getOrDefault(id, "");
+    }
+
+    void trackName(String id, String name) {
+        trackNames.put(id, name);
+    }
+
+    /**
+     * A valid lap by the server's clock (time trial or race): kept if it is a best, saved, and a new track record (for
+     * the car's class when it is one, else for the car) posts one line to Discord when race.record-posts is on.
+     */
+    Records.Result lap(Player p, String track, String car, double lap, double[] splits) {
+        Records.Result r = records.submit(track, car, classOf(), p.getUniqueId().toString(), p.getName(), lap, splits,
+                plugin.clock().millis());
+        if (r.any()) {
+            save();
+            refreshBest(p.getUniqueId());
+        }
+        if ((r.classRecord() || r.carRecord()) && cfg().getBoolean("record-posts", true) && plugin.relay() != null)
+            plugin.relay().record(p.getName(), trackNames.getOrDefault(track, track), car,
+                    r.classRecord() ? classOf().get(car) : null, lap);
+        return r;
+    }
+
+    void save() {
+        try {
+            records.save();
+        } catch (IOException e) {
+            plugin.getLogger().warning("race: could not save the records: " + e.getMessage());
+        }
     }
 
     private ConfigurationSection cfg() {
@@ -268,6 +362,8 @@ final class Racing implements Listener {
     void onQuit(PlayerQuitEvent e) {
         if (!active()) return;
         lastNag.remove(e.getPlayer().getUniqueId());
+        pickedTrack.remove(e.getPlayer().getUniqueId());
+        bestLabel.remove(e.getPlayer().getUniqueId());
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)

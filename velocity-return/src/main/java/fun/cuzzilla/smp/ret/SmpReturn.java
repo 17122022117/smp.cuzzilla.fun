@@ -58,7 +58,8 @@ public final class SmpReturn {
     private final String museumHost = System.getenv().getOrDefault("SMP_RETURN_MUSEUM_HOST", "season0.museum");
     private final String kitpvpHost = System.getenv().getOrDefault("SMP_RETURN_KITPVP_HOST", "kitpvp.arena");
     private final String fpsHost = System.getenv().getOrDefault("SMP_RETURN_FPS_HOST", "fps.arena");
-    private final String raceHost = System.getenv().getOrDefault("SMP_RETURN_RACE_HOST", "race.track");
+    private final String raceHost = ReturnState.raceHost(System.getenv("RACE_LIVE"),
+            System.getenv().getOrDefault("SMP_RETURN_RACE_HOST", "race.track"));
     static final long REPLACE_WAIT_MS = 3000, REPLACE_POLL_MS = 50;
     private final ReturnState state = new ReturnState(2);
     static final int HANG_PINGS = 3;                                  // x TICK_MS: about ten seconds of silence

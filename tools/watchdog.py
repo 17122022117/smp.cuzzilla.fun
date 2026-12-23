@@ -68,6 +68,12 @@ STARTUP_GRACE = 180     # a container (re)started on purpose this recently is bo
                         # they raise RestartCount)
 
 
+def race_live(c: Ctx) -> bool:
+    """Racing's checks only once the operator opened it (.env RACE_LIVE=1, race/README.md): a deploy before the race
+    service is up must never alert."""
+    return c.env.get("RACE_LIVE", "0").strip().lower() in ("1", "true", "yes")
+
+
 def check_services(c: Ctx, out: dict) -> None:
     rc, ps = c.run(["docker", "compose", "ps", "--format", "{{.Service}} {{.State}}"])
     if rc != 0:
@@ -90,6 +96,9 @@ def check_services(c: Ctx, out: dict) -> None:
                 except ValueError:
                     pass
     for s in SERVICES:
+        if s == "race" and not race_live(c):
+            out[f"service:{s}"] = None
+            continue
         st = states.get(s, "missing")
         reason = None if st.startswith("running") else f"{s} is {st}"
         crashed = False
@@ -108,7 +117,8 @@ def check_services(c: Ctx, out: dict) -> None:
 
 
 def check_site(c: Ctx, out: dict) -> None:
-    paths = (("/", 200), ("/healthz", 200), ("/season0/", 302), ("/kitpvp/", 302), ("/fps/", 302), ("/race/", 302), ("/map/", 302), ("/gallery", 302))
+    paths = tuple(p for p in (("/", 200), ("/healthz", 200), ("/season0/", 302), ("/kitpvp/", 302), ("/fps/", 302), ("/race/", 302),
+                              ("/map/", 302), ("/gallery", 302)) if p[0] != "/race/" or race_live(c))
     if "gateway" in c.booting:
         for path, _ in paths:
             out[f"site:{path}"] = None
@@ -122,7 +132,7 @@ def check_rcon(c: Ctx, out: dict) -> None:
     """RCON on every game server, and smp-polish loaded on the smp (review OPS-8: a plugin that failed to enable left
     RCON answering and every check green, while combat, drops, the season end and museum mode all live in it)."""
     for s in ("smp", "museum", "kitpvp", "fps", "race"):
-        if s in c.booting:
+        if s in c.booting or s == "race" and not race_live(c):
             out[f"{s}:rcon"] = None
             continue
         rc, lst = c.run(["docker", "compose", "exec", "-T", s, "rcon-cli", "list"])

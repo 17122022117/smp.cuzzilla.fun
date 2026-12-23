@@ -312,6 +312,7 @@ def test_side_server_route_sends_its_host_same_identity(tmp_path, path, host):
     required."""
     async def fn(client, vel, discord, db, vport):
         db.login("111", "steve")
+        client.app["cfg"].race_live = True       # racing's route only once it's open (test_racing_is_shut_until_race_live)
         try:
             await client.ws_connect(path, headers={"Origin": ORIGIN})
             raise AssertionError("no login must fail")
@@ -432,6 +433,85 @@ def test_kitpvp_stats_tab(tmp_path):
         assert 'class=on>kitpvp' in t
     run(tmp_path, fn)
 
+
+
+def test_racing_is_shut_until_race_live(tmp_path):
+    """RACE_LIVE (race/README.md), off by default: /race/ gets the "not open yet" page (nginx asks /_auth with
+    X-SMP-Area: race, a 403 shows /race-closed), /connect/race refuses, /stats has no racing tab and ?s=race is the
+    season page. With RACE_LIVE=1 all of it opens."""
+    async def fn(client, vel, discord, db, vport):
+        cfg = client.server.app["cfg"]
+        db.login("111", "steve")
+        assert cfg.race_live is False, "off by default"
+        race = {**session_header("111"), "X-SMP-Area": "race"}
+        assert (await client.get("/_auth", headers=race)).status == 403
+        assert (await client.get("/_auth", headers=session_header("111"))).status == 204, "the other pages don't care"
+        assert (await client.get("/_auth", headers={"X-SMP-Area": "race"})).status == 401, "logged out: the login first"
+        r = await client.get("/race-closed")
+        t = await r.text()
+        assert r.status == 404 and "isn't open yet" in t and "Server Links" in t
+        try:
+            await client.ws_connect("/connect/race", headers=session_header("111"))
+            raise AssertionError("racing's socket must refuse while it's shut")
+        except aiohttp.WSServerHandshakeError as e:
+            assert e.status == 403
+        for url in ("/stats", "/stats?s=race"):
+            t = await (await client.get(url, headers=session_header("111"))).text()
+            assert "s=race" not in t and ">racing<" not in t, url
+            assert "class=on>this season" in t, url
+        cfg.race_live = True
+        assert (await client.get("/_auth", headers=race)).status == 204
+        t = await (await client.get("/stats", headers=session_header("111"))).text()
+        assert 'href="/stats?s=race">racing<' in t
+        t = await (await client.get("/stats?s=race", headers=session_header("111"))).text()
+        assert "class=on>racing" in t
+    run(tmp_path, fn)
+
+
+@pytest.mark.parametrize("value,live", [(None, False), ("0", False), ("", False), ("1", True), ("true", True)])
+def test_race_live_comes_from_the_env_off_by_default(monkeypatch, value, live):
+    from smpgate.config import Config
+    for k, v in {"PUBLIC_URL": "https://play.example:8443", "SESSION_SECRET": "s" * 40, "DISCORD_CLIENT_ID": "1",
+                 "DISCORD_CLIENT_SECRET": "x", "DISCORD_BOT_TOKEN": "t", "GUILD_ID": "2"}.items():
+        monkeypatch.setenv(k, v)
+    if value is None:
+        monkeypatch.delenv("RACE_LIVE", raising=False)
+    else:
+        monkeypatch.setenv("RACE_LIVE", value)
+    assert Config.from_env().race_live is live
+
+
+def test_race_stats_tab(tmp_path):
+    """Racing's numbers (Racing → StatsExport, server "race"): best laps per track and class by the server's clock,
+    then wins, podiums, races, km. Only the race server's own secret may post them; every value is escaped."""
+    async def fn(client, vel, discord, db, vport):
+        cfg = client.server.app["cfg"]
+        db.login("111", "steve")
+        cfg.race_secret, cfg.fps_secret = "r" * 40, "f" * 40
+        cfg.race_live = True
+        r = await client.get("/stats?s=race", headers=session_header("111"))
+        t = await r.text()
+        assert r.status == 200 and "No laps yet" in t and 'href="/race/"' in t and "class=on>racing" in t
+        snap = {"server": "race", "players": [
+            {"name": "steve", "wins": 2, "podiums": 3, "races": 5, "raceKm": 12.34},
+            {"name": "lucky", "wins": 0, "podiums": 1, "races": 1, "raceKm": 1.5}],
+            "tracks": [{"name": "Harbour <Loop>", "boards": [
+                {"label": "sport", "rows": [{"name": "steve", "car": "vandal", "lap": 62.3456},
+                                            {"name": "lucky", "car": "thunderclap", "lap": 64.0},
+                                            {"name": "bad", "car": "x", "lap": -1}, {"name": "bad2", "lap": True}]},
+                {"label": "road", "rows": []}]}, "not a track"]}
+        assert (await client.post("/internal/stats", json=snap, headers={"X-SMP-Secret": cfg.fps_secret})).status == 403, \
+            "the deathmatch's secret must not post racing's numbers"
+        assert (await client.post("/internal/stats", json=snap, headers={"X-SMP-Secret": cfg.race_secret})).status == 204
+        t = await (await client.get("/stats?s=race", headers=session_header("111"))).text()
+        assert "Harbour &lt;Loop&gt;" in t, "escaped"
+        assert "1:02.346" in t and "1:04.000" in t and "steve · vandal" in t
+        assert "bad" not in t, "a nonsense lap is dropped"
+        for label in ("wins", "podiums", "races", "distance raced"):
+            assert f"<h3>{label}</h3>" in t, label
+        assert "12.3 km" in t
+        assert "playtime" not in t and "K/D" not in t
+    run(tmp_path, fn)
 
 
 def test_logout_needs_a_same_origin_post_and_sessions_can_be_ended_server_side(tmp_path):

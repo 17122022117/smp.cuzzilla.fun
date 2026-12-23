@@ -39,6 +39,7 @@ class Config:
     kitpvp_secret: str = ""    # the arena's smp-polish (KITPVP_EVENT_SECRET): same, for kitpvp
     fps_secret: str = ""       # the deathmatch server's smp-polish (FPS_EVENT_SECRET): same, for fps
     race_secret: str = ""      # the racing server's smp-polish (RACE_EVENT_SECRET): same, for race
+    race_live: bool = False    # RACE_LIVE=1: racing is open (race/README.md); until then /race/, /connect/race and the stats tab are shut
     backup_dir: str = ""       # gateway self-backup (backup.py); empty = off
     opens_at: float = 0.0      # SMP_OPENS_AT (tools/launch.py): while set, the SMP is shut (Season 0 stays open)
     bot_url: str = "http://bot:8090"   # BOT_URL: the bot's internal /event (gallery posts in its channel)
@@ -110,6 +111,7 @@ class Config:
             kitpvp_secret=env("KITPVP_EVENT_SECRET", ""),
             fps_secret=env("FPS_EVENT_SECRET", ""),
             race_secret=env("RACE_EVENT_SECRET", ""),
+            race_live=env("RACE_LIVE", "0").strip().lower() in ("1", "true", "yes"),
             backup_dir=env("BACKUP_DIR", ""),
             opens_at=float(env("SMP_OPENS_AT", "") or 0),
             owner_id=env("DISCORD_OWNER_ID", "").strip(),

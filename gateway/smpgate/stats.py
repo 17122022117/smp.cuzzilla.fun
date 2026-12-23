@@ -15,10 +15,10 @@ from pathlib import Path
 from aiohttp import web
 
 log = logging.getLogger("smpgate.stats")
-SERVERS = ("smp", "museum", "kitpvp", "fps")
+SERVERS = ("smp", "museum", "kitpvp", "fps", "race")
 ARENAS = ("kitpvp", "fps")   # kill/death boards (the deathmatch server exports the same shape as the arena)
 NUMBERS = ("playMinutes", "deaths", "mobKills", "playerKills", "travelKm", "diamonds", "fish", "trades", "dragon",
-           "kills", "bestStreak", "bounties", "drops")
+           "kills", "bestStreak", "bounties", "drops", "wins", "podiums", "races", "raceKm")
 BOARDS = [("playMinutes", "playtime"), ("deaths", "deaths"), ("mobKills", "mobs killed"), ("playerKills", "players killed"),
           ("travelKm", "distance"), ("diamonds", "diamonds mined"), ("fish", "fish caught"), ("trades", "villager trades"),
           ("drops", "signal drops claimed")]
@@ -26,6 +26,8 @@ BOARDS = [("playMinutes", "playtime"), ("deaths", "deaths"), ("mobKills", "mobs 
 KITPVP_BOARDS = [("kills", "kills"), ("kd", "K/D (10+ kills)"), ("bestStreak", "best streak"), ("bounties", "bounties claimed"),
                  ("deaths", "deaths")]
 KD_MIN_KILLS = 10
+# racing (race/): the server's own clock; best laps per track and class come as their own boards ("tracks")
+RACE_BOARDS = [("wins", "wins"), ("podiums", "podiums"), ("races", "races"), ("raceKm", "distance raced")]
 FIRSTS = {"death": "first death", "nether": "first in the nether", "end": "first in the end", "diamond": "first diamond",
           "dragon": "dragon slayer"}
 
@@ -63,8 +65,33 @@ def clean(d: dict) -> dict | None:
     firsts = {str(k)[:32]: str(v)[:16] for k, v in (d.get("firsts") or {}).items()} if isinstance(d.get("firsts"), dict) else {}
     day = d.get("day") if isinstance(d.get("day"), int) else 0
     length = d.get("length") if isinstance(d.get("length"), int) else 0
-    return {"server": d["server"], "at": str(d.get("at", ""))[:40], "day": day, "length": length,
-            "firsts": dict(list(firsts.items())[:20]), "players": players}
+    out = {"server": d["server"], "at": str(d.get("at", ""))[:40], "day": day, "length": length,
+           "firsts": dict(list(firsts.items())[:20]), "players": players}
+    if d["server"] == "race":
+        out["tracks"] = _clean_tracks(d.get("tracks"))
+    return out
+
+
+def _clean_tracks(raw) -> list:
+    """Racing's best-lap boards: [{name, boards: [{label, rows: [{name, car, lap}]}]}], capped and typed."""
+    tracks = []
+    for t in (raw if isinstance(raw, list) else [])[:20]:
+        if not isinstance(t, dict) or not isinstance(t.get("name"), str):
+            continue
+        boards = []
+        for b in (t.get("boards") if isinstance(t.get("boards"), list) else [])[:12]:
+            if not isinstance(b, dict) or not isinstance(b.get("label"), str):
+                continue
+            rows = []
+            for r in (b.get("rows") if isinstance(b.get("rows"), list) else [])[:10]:
+                lap = r.get("lap") if isinstance(r, dict) else None
+                if not isinstance(r, dict) or not isinstance(r.get("name"), str) or not isinstance(lap, (int, float)) \
+                        or isinstance(lap, bool) or not 0 < lap < 1e6:
+                    continue
+                rows.append({"name": r["name"][:16], "car": str(r.get("car", ""))[:24], "lap": float(lap)})
+            boards.append({"label": b["label"][:32], "rows": rows})
+        tracks.append({"name": t["name"][:40], "boards": boards})
+    return tracks
 
 
 async def handle_post(request: web.Request) -> web.Response:
@@ -112,6 +139,8 @@ def _fmt(key: str, v) -> str:
         return f"{v:.1f} km"
     if key == "kd":
         return f"{v:.2f}"
+    if key == "raceKm":
+        return f"{v:.1f} km"
     return f"{int(v):,}".replace(",", " ")
 
 
@@ -120,7 +149,7 @@ def boards(snap: dict, me: str, which=None) -> str:
     players = snap["players"]
     if snap.get("server") in ARENAS:
         players = [dict(p, kd=(p["kills"] / max(1, p["deaths"]) if p["kills"] >= KD_MIN_KILLS else 0)) for p in players]
-    for key, label in (KITPVP_BOARDS if snap.get("server") in ARENAS else BOARDS):
+    for key, label in (KITPVP_BOARDS if snap.get("server") in ARENAS else RACE_BOARDS if snap.get("server") == "race" else BOARDS):
         if snap.get("server") == "fps" and key == "bounties":
             continue   # no bounties in deathmatch
         rows = sorted((p for p in players if p.get(key, 0) > 0), key=lambda p: -p[key])[:10]
@@ -136,13 +165,40 @@ def boards(snap: dict, me: str, which=None) -> str:
     return "".join(out)
 
 
+def lap_time(v: float) -> str:
+    """1:02.345 (minutes only when there are any)."""
+    ms = int(round(v * 1000))
+    m, rest = divmod(ms, 60000)
+    return f"{m}:{rest // 1000:02d}.{rest % 1000:03d}" if m else f"{rest // 1000}.{rest % 1000:03d}"
+
+
+def laps(snap: dict, me: str) -> str:
+    out = []
+    for t in snap.get("tracks", []):
+        out.append(f'<h2 class="track">{html.escape(t["name"])}</h2><div class="board-grid">')
+        for b in t["boards"]:
+            out.append(f'<section class="board"><h3>{html.escape(b["label"])}</h3><ol>')
+            if not b["rows"]:
+                out.append('<li class="empty"><span class="n">nobody yet</span></li>')
+            for i, r in enumerate(b["rows"], 1):
+                cls = ' class="me"' if r["name"].lower() == me.lower() else ""
+                car = f' · {html.escape(r["car"])}' if r["car"] else ""
+                out.append(f'<li{cls}><span class="n">{i}. {html.escape(r["name"])}{car}</span>'
+                           f'<span class="v">{html.escape(lap_time(r["lap"]))}</span></li>')
+            out.append("</ol></section>")
+        out.append("</div>")
+    return "".join(out)
+
+
 def render(app, me: str, which: str) -> str:
     stats = app.get("stats", {})
+    race_tab = f'<a href="/stats?s=race"{" class=on" if which == "race" else ""}>racing</a>' \
+        if getattr(app["cfg"], "race_live", False) else ""
     tabs = ('<nav class="tabs">'
             f'<a href="/stats"{" class=on" if which == "smp" else ""}>this season</a>'
             f'<a href="/stats?s=0"{" class=on" if which == "museum" else ""}>season 0</a>'
             f'<a href="/stats?s=kitpvp"{" class=on" if which == "kitpvp" else ""}>kitpvp</a>'
-            f'<a href="/stats?s=fps"{" class=on" if which == "fps" else ""}>deathmatch</a></nav>')
+            f'<a href="/stats?s=fps"{" class=on" if which == "fps" else ""}>deathmatch</a>{race_tab}</nav>')
     snap = stats.get(which)
     if which == "smp":
         if snap is None or snap["day"] <= 0:
@@ -160,6 +216,11 @@ def render(app, me: str, which: str) -> str:
     elif which == "fps":
         body = '<p class="lead">Deathmatch, all time. Pause menu → Server Links → <a href="/fps/">fps deathmatch</a>.</p>' \
             + (boards(snap, me) if snap and snap["players"] else '<p class="lead">No fights yet.</p>')
+    elif which == "race":
+        body = '<p class="lead">Racing, all time: best laps by the server\'s clock. Pause menu → Server Links → ' \
+               '<a href="/race/">racing</a>.</p>'
+        body += (laps(snap, me) + boards(snap, me)) if snap and (snap["players"] or snap.get("tracks")) \
+            else '<p class="lead">No laps yet.</p>'
     else:
         body = boards(snap, me) if snap else '<p class="lead">Season 0\'s numbers aren\'t in yet.</p>'
         body = '<p class="lead">Last year, as it ended. Walk through it any time: <a href="/season0/">season 0</a>.</p>' + body
