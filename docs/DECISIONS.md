@@ -1145,3 +1145,26 @@ Chat + the F3+X key every frame). The owner ticked them from an audit:
   tagsuffix is empty, `voice.name-tags` is gone, the old `smpv.*` teams a saved scoreboard kept are removed at start.
 - The 12-09 client-drawn icon over heads lagged because it was a separate overlay; this one is the name tag's own pass.
 
+## No setting may freeze the game; browser-tuned presets (owner, 2026-12-23)
+Owner: "the player should not be able to crash the game just by changing their settings." The Fabulous! freeze (Improved
+Transparency + water or stained glass in view) was an upstream webcraft bug: a buffer upload inside the open OIT render
+pass threw, and RenderPass.close() then left the encoder "in a pass" forever, so every later frame failed (picture frozen,
+sound and clicks alive, the saved choice back after a reload). Fixed at the cause (upload before the pass) and made
+structurally impossible to repeat (close releases the encoder first: an exception inside any pass costs one frame).
+- Safety net (overlay `SmpRecover`, WebMain's frame loop): after 3 failed frames in a row, roll back the video options and
+  the active shader pack to the last state that drew 90 frames in a row; if that changes nothing or doesn't help, switch
+  the shader pack off; then the Low preset. Persisted, one calm chat line each, never for a single transient failure.
+  The first failed frame's real cause is logged (`[smp] frame failed: ...`). Chosen over hiding settings alone: it also
+  covers what we didn't think of.
+- Presets (overlay `SmpPresets`, owner pick "browser-tuned presets"): the same slider and slots, reading Low / Medium /
+  High; vanilla's values were desktop ones (8/16/32 chunks, Fabulous! = OIT). Low is exactly webcraft's first-run fast
+  defaults, so a new player starts on a named preset (seeded), not "Custom". No preset turns on Improved Transparency.
+  High's render distance follows the smp's per-player cap (view-distance branch: normal 12). The Render Distance slider
+  itself is unchanged. Measured 12-23 in Season 0 (4 views, server sending 16, uncapped, frames per second):
+  real GPU (desktop, WebGL2): Low 1560-2190, Medium 1570-1970, High 1360-1680 (at 16: 1450-1600), nothing near a limit;
+  no GPU at all (SwiftShader, the worst case): Low 88-159, Medium 42-125, High at 10 21-71, at 12 11-34, at 16 13-21.
+  So High = 12 (an opt-in for real GPUs), Medium = 6 holds even without a GPU, and everyone starts on Low.
+- The label never flips to Custom by itself: values we force (V-Sync: with it off and the game faster than the monitor,
+  mouse input breaks; webcraft's chunk-update priority) are applied under vanilla's preset guard (`Options.webQuietly`)
+  and again after every preset (`Options.webAfterPreset`), so no preset can turn V-Sync off either. Before, the Fast
+  preset became Custom on every reload (webcraft forced chunk priority at boot).

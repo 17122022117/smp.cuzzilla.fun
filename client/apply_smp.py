@@ -109,6 +109,23 @@ EDITS = [
      "\t\t\t\tminecraft.options.cloudStatus().set(net.minecraft.client.CloudStatus.OFF);\n\t\t\t}\n",
      "\t\t\tif (firstRun && !com.mojang.blaze3d.webgpu.WebGpuBackend.live()) { // SmpLock: off by default on WebGL (cost),\n"
      "\t\t\t\tminecraft.options.cloudStatus().set(net.minecraft.client.CloudStatus.OFF); // but a player's choice now sticks\n\t\t\t}\n"),
+    # --- settings safety (owner 12-23): webcraft forces chunk-update priority at every boot, which turned the Fast
+    #     preset into "Custom" on every reload; forced quietly now (and kept under every preset: SmpLock.forced)
+    ("target_teavm_263/src/main/java/net/minecraft/client/web/WebMain.java",
+     "\t\t\tminecraft.options.prioritizeChunkUpdates().set(net.minecraft.client.PrioritizeChunkUpdates.PLAYER_AFFECTED);\n",
+     "\t\t\tminecraft.options.webQuietly(() -> minecraft.options.prioritizeChunkUpdates().set(net.minecraft.client.PrioritizeChunkUpdates.PLAYER_AFFECTED)); // SmpLock\n"),
+    #     a new player starts on the Low preset (SmpPresets: exactly these fast defaults), not "Custom"
+    ("target_teavm_263/src/main/java/net/minecraft/client/web/WebMain.java",
+     "\t\t\t+ \"weatherRadius:5\\n\";\n",
+     "\t\t\t+ \"weatherRadius:5\\n\"\n\t\t\t+ \"graphicsPreset:\\\"fast\\\"\\n\"; // SmpLock: the Low preset\n"),
+    #     the frame loop's safety net: SmpRecover rolls back what broke rendering instead of a frozen picture
+    ("target_teavm_263/src/main/java/net/minecraft/client/web/WebMain.java",
+     "\t\t\tconsecutiveFrameFailures = 0;\n\t\t} catch (Throwable e) {\n",
+     "\t\t\tconsecutiveFrameFailures = 0;\n\t\t\tnet.minecraft.client.web.smp.SmpRecover.frameOk(); // SmpLock\n\t\t} catch (Throwable e) {\n"),
+    ("target_teavm_263/src/main/java/net/minecraft/client/web/WebMain.java",
+     "\t\t\tif (inWindow >= MAX_FAILURES_PER_WINDOW) {\n",
+     "\t\t\tnet.minecraft.client.web.smp.SmpRecover.frameFailed(consecutiveFrameFailures, e); // SmpLock\n"
+     "\t\t\tif (inWindow >= MAX_FAILURES_PER_WINDOW) {\n"),
     # --- boot: install the lock before any webcraft feature installs itself
     ("target_teavm_263/src/main/java/net/minecraft/client/web/WebMain.java",
      "\t\t\tWebProfile.install();\n\t\t\tWebRelayAuth.restore();\n\t\t\tWebPacks.install();\n",
@@ -506,6 +523,40 @@ INDEX_EDITS = [
 # Mojang-class patch edits: (manifest family, [(anchor, replacement), ...]) applied to the generated source.
 TWIN = "target_teavm_263/"   # an edit for a class's browser twin only (it can reference our classes)
 PATCH_EDITS = [
+    # --- Fabulous! froze the game (owner 12-23): with Improved Transparency (Fabulous!, F3+X) and water or stained glass
+    #     in view, webcraft's OIT terrain pass reached DrawSeparate's lazy section-info upload (a buffer write) inside the
+    #     open render pass: FrontendCommandEncoder threw "Close the existing render pass before performing additional
+    #     commands". The section infos are uploaded before the pass now. (Upstream bug: its multidraw path, used for the
+    #     classic passes, never needs them; OIT's pipeline override skips multidraw.)
+    ("net/minecraft/client/renderer/chunk/ChunkSectionsToRender", [
+        ("   public void setShadowSections(final @Nullable ChunkSectionsToRender shadowSections) {\n"
+         "      this.shadowSections = shadowSections;\n   }\n",
+         "   public void setShadowSections(final @Nullable ChunkSectionsToRender shadowSections) {\n"
+         "      this.shadowSections = shadowSections;\n   }\n\n"
+         "   /** SmpLock: uploads what the draws will need, while no render pass is open (OIT, wireframe, shader packs:\n"
+         "    *  their shadow pass draws the shadow sections). */\n"
+         "   public void web263PrepareSectionInfos() {\n"
+         "      if (this.shadowSections != null && this.shadowSections != this) {\n"
+         "         this.shadowSections.web263PrepareSectionInfos();\n      }\n   }\n", TWIN),
+        ("      private GpuBufferSlice[] ensureChunkSectionInfos() {\n",
+         "      @Override\n      public void web263PrepareSectionInfos() { // SmpLock\n"
+         "         super.web263PrepareSectionInfos();\n"
+         "         if (this.web263SecX != null || this.web263SectionInfos != null) {\n"
+         "            this.ensureChunkSectionInfos();\n         }\n      }\n\n"
+         "      private GpuBufferSlice[] ensureChunkSectionInfos() {\n", TWIN),
+    ]),
+    #     ... and why it never came back: the exception skipped popDebugGroup, so RenderPass.close() threw "debug groups
+    #     left open" BEFORE releasing the encoder, which then believed a pass was open forever: every later frame failed
+    #     (picture frozen, sound and clicks still working). Close releases the encoder first now, so an exception inside
+    #     any render pass costs that one frame (SmpRecover handles a cause that repeats).
+    ("com/mojang/renderpearl/frontend/FrontendRenderPass", [
+        ("         if (this.pushedDebugGroups > 0) {\n"
+         "            throw new IllegalStateException(\"Render pass had debug groups left open!\");\n         }\n",
+         "         if (this.pushedDebugGroups > 0) {\n"
+         "            this.pushedDebugGroups = 0; // SmpLock: release the encoder first, or every later frame fails\n"
+         "            this.onFinish.run();\n"
+         "            throw new IllegalStateException(\"Render pass had debug groups left open!\");\n         }\n"),
+    ]),
     # thermal sights (SmpThermal): a heat source's outline colour carries a mark in its alpha byte (vanilla's glow is always
     # opaque): 0x01 = only hot, 0xFE = glowing and hot. SubmitNodeCollection sends hot submits to their own phase (white),
     # glowing ones to the outline phase as before; LevelRenderer has that phase drawn into SmpThermal's mask.
@@ -626,6 +677,16 @@ PATCH_EDITS = [
          "      public void executeTranslucentAfterTerrain(final RenderPass renderPass) {\n"),
     ]),
     ("net/minecraft/client/renderer/LevelRenderer", [
+        # Fabulous! freeze (see ChunkSectionsToRender above)
+        ("            this.prepareTranslucents();\n"
+         "            this.gameRenderer.lighting().setupFor(com.mojang.blaze3d.platform.Lighting.Entry.LEVEL);\n",
+         "            this.prepareTranslucents();\n"
+         # every path that can fall back to per-section draws inside an open pass: OIT, wireframe, and a shader pack
+         # whose world programs aren't multidraw-ready (a pack without its own terrain programs: same freeze)
+         "            if (useImprovedTransparency || this.levelRenderState.renderWireframeTerrain\n"
+         "               || net.minecraft.client.web.shaderpack.ShaderPacks.isActive()) { // SmpLock: no upload inside a pass\n"
+         "               chunkSectionsToRender.web263PrepareSectionInfos();\n            }\n"
+         "            this.gameRenderer.lighting().setupFor(com.mojang.blaze3d.platform.Lighting.Entry.LEVEL);\n", TWIN),
         ("            this.executeOutline(featureFrame);\n",
          "            this.executeOutline(featureFrame);\n"
          "            net.minecraft.client.web.smp.SmpThermal.drawMask(featureFrame, mainTarget); // thermal sights\n", TWIN),
@@ -826,6 +887,30 @@ PATCH_EDITS = [
          '      boolean canHurt = this.minecraft.gameMode.canHurtPlayer();\n'),
     ]),
     ("net/minecraft/client/Options", [
+        # settings safety (owner 12-23): values we force (V-Sync, chunk priority) must not flip the player's preset to
+        # Custom, a preset must not undo them, and SmpRecover rolls back the video options that broke rendering
+        ("   public void applyGraphicsPreset(final GraphicsPreset value) {\n"
+         "      this.isApplyingGraphicsPreset = true;\n      value.apply(this.minecraft);\n",
+         "   public static @Nullable Consumer<Options> webAfterPreset; // SmpLock: forced values, kept under every preset\n\n"
+         "   /** SmpLock: change options without turning the graphics preset to Custom (values we force, not the player). */\n"
+         "   public void webQuietly(final Runnable change) {\n"
+         "      boolean was = this.isApplyingGraphicsPreset;\n      this.isApplyingGraphicsPreset = true;\n"
+         "      try {\n         change.run();\n      } finally {\n         this.isApplyingGraphicsPreset = was;\n      }\n   }\n\n"
+         "   /** SmpRecover: every video option by its options.txt name. */\n"
+         "   public void webVisitVideo(final java.util.function.BiConsumer<String, OptionInstance<?>> visitor) {\n"
+         "      this.processDumpedOptions(new Options.OptionAccess() {\n"
+         "         @Override\n         public <T> void process(final String name, final OptionInstance<T> option) {\n"
+         "            visitor.accept(name, option);\n         }\n      });\n   }\n\n"
+         "   public void applyGraphicsPreset(final GraphicsPreset value) {\n"
+         "      this.isApplyingGraphicsPreset = true;\n      value.apply(this.minecraft);\n"
+         "      if (webAfterPreset != null) {\n         webAfterPreset.accept(this);\n      }\n"),
+        # browser-tuned presets (SmpPresets): the slider's Fast / Fancy / Fabulous! slots read Low / Medium / High
+        ("      (caption, value) -> genericValueLabel(caption, Component.translatable(value.getKey())),\n"
+         "      new SliderableEnum<>(List.of(GraphicsPreset.values()), GraphicsPreset.CODEC),\n",
+         "      (caption, value) -> genericValueLabel(caption, switch (value) { // SmpLock: browser-tuned presets\n"
+         "         case FAST -> Component.literal(\"Low\");\n         case FANCY -> Component.literal(\"Medium\");\n"
+         "         case FABULOUS -> Component.literal(\"High\");\n         default -> Component.translatable(value.getKey());\n      }),\n"
+         "      new SliderableEnum<>(List.of(GraphicsPreset.values()), GraphicsPreset.CODEC),\n"),
         ('   public final KeyMapping[] keyMappings = Stream.of(',
          '   public static KeyMapping[] webExtraKeys = new KeyMapping[0]; // SmpLock: our keys (set before Options is built)\n   public final KeyMapping[] keyMappings = Stream.of('),
         ('         this.keyHotbarSlots,\n         this.debugKeys\n      )\n',

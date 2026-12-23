@@ -58,20 +58,38 @@ public final class SmpOptions {
 	/** Puts every pinned value back; true when something changed (the caller saves). */
 	public static boolean enforce(final Minecraft mc) {
 		Options op = mc.options;
-		boolean dirty = false;
-		dirty |= pin(op.framerateLimit(), Options.UNLIMITED_FRAMERATE_CUTOFF);
-		dirty |= pin(op.inactivityFpsLimit(), InactivityFpsLimit.AFK);
-		dirty |= pin(op.getSoundSourceOptionInstance(SoundSource.VOICE), 1.0);
-		dirty |= pin(op.narrator(), NarratorStatus.OFF);
-		dirty |= pin(op.highContrast(), false);
-		dirty |= frameFixes(op);
+		boolean[] dirty = {false};
+		op.webQuietly(() -> {   // a pin is ours, not the player's: it never turns the graphics preset into "Custom"
+			dirty[0] |= video(op);
+			dirty[0] |= pin(op.inactivityFpsLimit(), InactivityFpsLimit.AFK);
+			dirty[0] |= pin(op.getSoundSourceOptionInstance(SoundSource.VOICE), 1.0);
+			dirty[0] |= pin(op.narrator(), NarratorStatus.OFF);
+			dirty[0] |= pin(op.highContrast(), false);
+			dirty[0] |= frameFixes(op);
+		});
+		return dirty[0];
+	}
+
+	/**
+	 * The hidden video settings a graphics preset can touch. Also run by SmpLock.forced after every preset (SmpPresets),
+	 * which can run inside Minecraft's constructor: only plain option values here, nothing that needs a running game.
+	 */
+	public static boolean video(final Options op) {
+		boolean dirty = pin(op.framerateLimit(), Options.UNLIMITED_FRAMERATE_CUTOFF);
+		dirty |= pin(op.improvedTransparency(), false);
 		return dirty;
 	}
 
 	/** Every frame (SmpHud.frame): F3+X or a preset can turn Improved Transparency on without a screen. */
 	public static void frame(final Minecraft mc) {
-		if (mc.options != null && frameFixes(mc.options)) {
-			mc.options.save();
+		Options op = mc.options;
+		if (op == null) {
+			return;
+		}
+		boolean[] dirty = {false};
+		op.webQuietly(() -> dirty[0] = frameFixes(op));
+		if (dirty[0]) {
+			op.save();
 		}
 	}
 

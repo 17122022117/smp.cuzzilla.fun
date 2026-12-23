@@ -22,6 +22,23 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
 - Other players' voice mic is drawn beside their name tag in the game's name-tag pass (SmpVoiceTags), no longer a glyph in
   the name (it showed in chat); follows every vanilla tag rule. Gateway: late-comers learn a speaker's state
   (state_sync). DECISIONS "Voice mic beside the name tag".
+## 2026-12-23: settings can't freeze the game (branch shader-switch-fix)
+Owner: switching shader packs in game froze the picture (clicks + sounds alive), Fabulous! alone froze it, reloading
+showed "Custom", "the player should not be able to crash the game just by changing their settings".
+- Root cause (upstream webcraft 7852f0e, client/UPSTREAM.md § Settings safety): with Improved Transparency (Fabulous!,
+  F3+X) and translucent terrain in view, ChunkSectionsToRender.DrawSeparate uploaded its section infos lazily from inside
+  the open OIT render pass; the encoder threw, the exception skipped popDebugGroup, and FrontendRenderPass.close() threw
+  before releasing the encoder, so every later frame failed ("frame attempt N failed"), for good, and after a reload too
+  (saved). Shader packs hide OIT, so switching a pack off under Fabulous! hit it; a pack without multidraw-ready
+  world programs (the test pack) took the same per-section path. Fixed: section infos (and a pack's shadow sections)
+  uploaded before the pass; close() releases the encoder before it reports.
+- Safety net `SmpRecover` (WebMain's frame loop): 3 failed frames in a row roll back the video options + shader pack to
+  the last state that drew 90 frames, then pack off, then Low; persisted; one calm chat line; first cause logged.
+- Browser presets `SmpPresets` (owner pick): Low / Medium / High (4 / 6 / 12 chunks; High follows the smp's per-player
+  normal cap from the view-distance branch), never Improved Transparency; new players start on Low; forced values
+  (V-Sync, chunk priority) applied under the preset guard, so the label stays (Fast became Custom on every reload).
+- e2e `qol/test_settings_safety.py`: every option at its extremes after a reload, every preset switch live + GUI scale +
+  F3+X, every shader pack x preset, presets survive a reload, first run = Low, the safety net live and at boot.
 
 ## 2026-12-23: deployed the same tab menu on every server (main cf58689)
 - ~16:00 (GMT+4), nobody online, backup first: build-return + build-polish, old data/smp/plugins/TAB/{config,groups}.yml
