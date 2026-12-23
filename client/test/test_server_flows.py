@@ -90,7 +90,7 @@ def test_proxy_down_then_back_auto_reconnects(player, stack):
 def test_backend_stop_moves_player_to_limbo_not_menus(player, stack):
     player.open()
     player.wait_until(lambda: player.in_world, "being in the world")
-    mark = len(player.screens)
+    mark, chat = len(player.screens), len(player.console)
     stack.procs["paper"].stop("stop", timeout=120)
     try:
         # Velocity fails over to NanoLimbo: still "in a world" (the limbo), or on SmpScreen; never a vanilla menu
@@ -100,6 +100,7 @@ def test_backend_stop_moves_player_to_limbo_not_menus(player, stack):
         assert_no_forbidden(player)
         assert player.in_world or "SmpScreen" in player.screens[mark:]
         assert any("smptester" in l and "limbo" in l for l in stack.procs["velocity"].lines), "failed over to limbo"
+        assert_no_kicked_line(player, chat)
     finally:
         since = len(stack.procs["velocity"].lines)
         stack.start_paper()
@@ -115,6 +116,18 @@ def _shot(player, name):
         player.page.screenshot(path=os.path.join(os.environ["SMP_SHOTS"], name + ".png"))
 
 
+def _chat(player, since=0):
+    return [c.split("[CHAT] ", 1)[1] for c in player.console[since:] if "[CHAT] " in c]
+
+
+def assert_no_kicked_line(player, since):
+    """The waiting room is calm: Velocity's red "You were kicked from smp: ..." redirect line (a friend reads it as
+    "I got kicked") is gone; the waiting room's own line says what is going on."""
+    chat = _chat(player, since)
+    assert not any("kicked" in c.lower() or "internal server" in c.lower() for c in chat), chat
+    assert any("restarting" in c for c in chat), f"the waiting room's own line is missing: {chat}"
+
+
 def _in_limbo(stack, since):
     return any("smptester" in l and "limbo" in l for l in stack.procs["velocity"].lines[since:])
 
@@ -126,7 +139,7 @@ def test_a_crashed_smp_moves_the_player_to_the_waiting_room(player, stack):
     player.open()
     player.wait_until(lambda: player.in_world, "being in the world")
     player.page.wait_for_timeout(2000)
-    mark, since = len(player.screens), len(stack.procs["velocity"].lines)
+    mark, since, chat = len(player.screens), len(stack.procs["velocity"].lines), len(player.console)
     stack.procs["paper"].p.kill()
     stack.procs["paper"].p.wait(30)
     try:
@@ -139,6 +152,7 @@ def test_a_crashed_smp_moves_the_player_to_the_waiting_room(player, stack):
         assert player.in_world, f"not in the waiting room: screens {player.screens[mark:]}"
         assert_no_forbidden(player)
         _shot(player, "crash-waiting-room")
+        assert_no_kicked_line(player, chat)
     finally:
         since = len(stack.procs["velocity"].lines)
         stack.start_paper()

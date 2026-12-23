@@ -424,8 +424,12 @@ def test_an_armored_elytra_combines_flies_and_splits_without_losing_anything(qol
     qol.con.run(f"item replace entity {n} inventory.2 with elytra[enchantments={{unbreaking:1,mending:1}},damage=100]")
     qol.scene.set(X + 2, GROUND, Z, "smithing_table")
     p.aim(X, GROUND, Z, at=(X + 2, GROUND, Z), stand_y=GROUND, dy=0.5)
+    qol.con.test("hints", n)
     mark = qol.con.mark
     p.open_screen(p.use, name="SmithingScreen")
+    # owner 12-22: the ingot's slot (vanilla's template slot) was missed: opening a smithing table with an elytra says how, once
+    how = lambda: [m for m in qol.con.logs("SMPMSG", mark) if m["to"] == n and m["key"] == "hint-armored-elytra-how"]
+    wait(lambda: how(), "the how-to hint", 5)
     for i in range(3):                                                   # shift-click: each goes to its own slot
         p.click(p.screen_xy(8 + i * 18, 84), shift=True)
         p.page.wait_for_timeout(250)
@@ -434,6 +438,12 @@ def test_an_armored_elytra_combines_flies_and_splits_without_losing_anything(qol
     p.click(p.screen_xy(98, 48), shift=True)                             # the result
     wait(lambda: qol.con.logs("SMPARMORED", mark), "combined")
     p.close_screen()
+    qol.con.run(f"item replace entity {n} inventory.20 with elytra")    # ... and only once, elytra in hand again
+    p.open_screen(p.use, name="SmithingScreen")
+    p.page.wait_for_timeout(800)
+    p.close_screen()
+    qol.con.run(f"item replace entity {n} inventory.20 with air")
+    assert len(how()) == 1, how()
     slots = qol.con.inv(n)["slots"]
     assert [v["type"] for v in slots.values()] == ["diamond_chestplate"], slots   # one item; ingot + elytra used
     at = next(iter(slots))
@@ -493,3 +503,57 @@ def test_an_armored_elytra_combines_flies_and_splits_without_losing_anything(qol
     assert re.search(rf"damage\W+{worn}\b|damage\W+{worn + 1}\b", items["elytra"]), items["elytra"]
     qol.scene.set(X + 2, GROUND, Z, "air")
     qol.scene.clear_inv(n)
+
+
+def test_an_armored_elytra_keeps_its_wings_when_moved_in_creative_on_the_test_plot(qol, modder):
+    """Owner 12-22: in creative on the test plot the glide stopped mid-air. The creative client sends every moved item
+    back as a new copy, and the test plot's clean-up rebuilt it as a plain chestplate (wings gone). An item the server
+    really had a moment ago now keeps its data; a made-up one is still cleaned."""
+    from qol_fixtures import WORLD
+    p = modder
+    n = p.name
+    qol.scene.clear_inv(n)
+    qol.con.run(f"item replace entity {n} inventory.0 with netherite_ingot")
+    qol.con.run(f"item replace entity {n} inventory.1 with iron_chestplate")
+    qol.con.run(f"item replace entity {n} inventory.2 with elytra")
+    qol.scene.set(X + 2, GROUND, Z, "smithing_table")
+    p.aim(X, GROUND, Z, at=(X + 2, GROUND, Z), stand_y=GROUND, dy=0.5)
+    mark = qol.con.mark
+    p.open_screen(p.use, name="SmithingScreen")
+    for i in range(3):
+        p.click(p.screen_xy(8 + i * 18, 84), shift=True)
+        p.page.wait_for_timeout(250)
+    p.page.wait_for_timeout(400)
+    p.click(p.screen_xy(98, 48), shift=True)
+    wait(lambda: qol.con.logs("SMPARMORED", mark), "combined")
+    p.close_screen()
+    qol.scene.set(X + 2, GROUND, Z, "air")
+    at = int(next(iter(qol.con.inv(n)["slots"])))
+    where = f"hotbar.{at}" if at < 9 else f"inventory.{at - 9}"
+    qol.con.run(f"item replace entity {n} hotbar.0 from entity {n} {where}")
+    if where != "hotbar.0":
+        qol.con.run(f"item replace entity {n} {where} with air")
+    qol.con.test("state", "test-guard", WORLD)
+    qol.con.run(f"gamemode creative {n}")
+    try:
+        p.page.wait_for_timeout(500)
+        p.open_screen(lambda: p.key("e"), name="CreativeModeInventoryScreen")
+        p.page.wait_for_timeout(500)
+        hot = lambda i: p.screen_xy(9 + i * 18, 112, w=195, h=136)        # the hotbar row, shown on every tab
+        p.click(hot(0))                                                    # pick it up ...
+        p.page.wait_for_timeout(400)
+        p.click(hot(1))                                                    # ... and put it down: a creative copy each time
+        p.page.wait_for_timeout(600)
+        p.close_screen()
+        slots = qol.con.inv(n)["slots"]
+        assert list(slots) == ["1"], slots
+        qol.con.run(f"item replace entity {n} armor.chest from entity {n} hotbar.1")
+        qol.con.run(f"item replace entity {n} hotbar.1 with air")
+        st = qol.con.test("state", "armored", n)
+        assert st["armored"] and st["canGlide"], st                       # the wings are still inside
+        # (a made-up item, never in this inventory, is still cleaned: RecentlyHeldTest; a browser can't forge one)
+    finally:
+        p.close_any_screen()
+        qol.con.test("reset", "test-guard")
+        qol.con.run(f"gamemode survival {n}")
+        qol.scene.clear_inv(n)

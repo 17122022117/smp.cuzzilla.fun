@@ -104,6 +104,9 @@ final class Deathmatch implements Listener {
     private final Map<UUID, java.util.function.Consumer<Player>> reopen = new HashMap<>();
     /** Waiting to deploy: the time they deploy by themselves. Hidden, frozen, the loadout menu open. */
     private final Map<UUID, Long> waiting = new HashMap<>();
+    /** No clock on the pick screen: joining (until the world shows) or held for being idle (see present). */
+    private static final long NO_CLOCK = Long.MAX_VALUE;
+    private final Map<UUID, Long> lastInput = new HashMap<>(), waitStart = new HashMap<>();
     /** Where a death leaves its camera (the respawn puts them there). */
     private final Map<UUID, Location> camera = new HashMap<>();
     /** The DEPLOY row: six green slots across the bottom (the attachment buttons keep 45/46). Wide so nobody misses it,
@@ -149,6 +152,7 @@ final class Deathmatch implements Listener {
                 m.put("health", p.getHealth());
                 m.put("waiting", isWaiting(p));
                 m.put("deployS", isWaiting(p) ? Math.min(deploySeconds(), DeathmatchRules.deployLeft(waiting.get(p.getUniqueId()), plugin.clock().millis())) : -1);
+                m.put("held", held(p));
                 m.put("seenBy", Bukkit.getOnlinePlayers().stream().filter(o -> !o.equals(p) && o.canSee(p)).map(Player::getName).toList());
                 m.put("flying", p.isFlying());
                 players.put(p.getName(), m);
@@ -270,6 +274,38 @@ final class Deathmatch implements Listener {
         return Math.max(1, cfg().getLong("deploy-seconds", 10));
     }
 
+    /** On the pick screen with no clock running because they haven't touched anything (not: still loading in). */
+    private boolean held(Player p) {
+        Long d = waiting.get(p.getUniqueId());
+        return d != null && d == NO_CLOCK && !menuOnLoad.contains(p.getUniqueId());
+    }
+
+    private boolean present(Player p, long now) {
+        UUID id = p.getUniqueId();
+        return DeathmatchRules.present(lastInput.get(id), waitStart.getOrDefault(id, now), now,
+                Math.max(0, cfg().getLong("idle-seconds", 30)) * 1000L);
+    }
+
+    /** The deadline for a wait starting now: the deploy clock for someone who is there, none for an idle player. */
+    private long clockFor(Player p, long now) {
+        return present(p, now) ? now + deploySeconds() * 1000L : NO_CLOCK;
+    }
+
+    /**
+     * The player did something (a key, a click, a look around). Held on the pick screen for being idle, their clock
+     * starts now, the full deploy time, like a fresh wait.
+     */
+    private void touched(Player p) {
+        if (!active()) return;
+        UUID id = p.getUniqueId();
+        long now = plugin.clock().millis();
+        lastInput.put(id, now);
+        if (held(p)) {
+            waiting.put(id, now + deploySeconds() * 1000L);
+            plugin.testHooks().log("SMPFPS", Map.of("event", "clock", "player", p.getName()));
+        }
+    }
+
     /** Somewhere to wait when there's no death to stay at (joining, a fall out of the map): a spawn point, facing in. */
     private Location fallbackCamera() {
         Point s = spawns.get(Math.floorMod(rotate++, spawns.size()));
@@ -279,9 +315,13 @@ final class Deathmatch implements Listener {
     }
 
     /** Hidden, frozen at `cam`, nothing in hand but the loadout compass; `page` (the menu, or the page they died on) opens. */
+    private final java.util.Set<UUID> welcomed = new java.util.HashSet<>();   // got the welcome this tick: no deploy hint on top
+
     private void enterWaiting(Player p, Location cam, java.util.function.Consumer<Player> page) {
         UUID id = p.getUniqueId();
-        waiting.put(id, plugin.clock().millis() + deploySeconds() * 1000L);
+        long now = plugin.clock().millis();
+        waitStart.put(id, now);
+        waiting.put(id, clockFor(p, now));
         protectedUntil.remove(id);
         if (cam != null && (cam.getWorld() != p.getWorld() || cam.distanceSquared(p.getLocation()) > 0.01)) p.teleport(cam);
         p.setGameMode(GameMode.ADVENTURE);
@@ -298,7 +338,10 @@ final class Deathmatch implements Listener {
         for (Player o : Bukkit.getOnlinePlayers()) if (!o.equals(p)) o.hidePlayer(plugin, p);
         sidebar(p);
         if (page != null) page.accept(p);
-        plugin.hints().offerChat(p, "fps-deploy", "hint-fps-deploy", Placeholder.unparsed("s", Long.toString(deploySeconds())));
+        // not on top of the welcome, which says the same thing two lines above it (walkthrough 2026-12-22: 8 chat lines
+        // at once on a first join): the hint is for the first time they wait without having just read the welcome
+        if (!welcomed.remove(p.getUniqueId()))
+            plugin.hints().offerChat(p, "fps-deploy", "hint-fps-deploy", Placeholder.unparsed("s", Long.toString(deploySeconds())));
         plugin.testHooks().log("SMPFPS", Map.of("event", "waiting", "player", p.getName()));
     }
 
@@ -328,15 +371,16 @@ final class Deathmatch implements Listener {
     private static boolean isDeploySlot(int raw) { return raw >= DEPLOY_FROM && raw <= DEPLOY_TO; }
 
     private ItemStack deployButton(Player p, long now) {
-        boolean rest = resting();
+        boolean rest = resting(), held = !rest && held(p);
         long left = rest ? Math.max(1, (restUntil - now + 999) / 1000)
-                : Math.min(deploySeconds(), DeathmatchRules.deployLeft(waiting.getOrDefault(p.getUniqueId(), now), now));
+                : held ? 1 : Math.min(deploySeconds(), DeathmatchRules.deployLeft(waiting.getOrDefault(p.getUniqueId(), now), now));
         ItemStack it = new ItemStack(rest ? Material.GRAY_CONCRETE : Material.LIME_CONCRETE, (int) Math.max(1, Math.min(64, left)));
         String a = primary.getOrDefault(p.getUniqueId(), cfg().getString("default-primary", "m4a1"));
         String b = secondary.getOrDefault(p.getUniqueId(), cfg().getString("default-secondary", "glock_17"));
-        Component name = plugin.messenger().render(rest ? "fps-deploy-rest" : "fps-deploy-name", Messenger.Channel.ACTIONBAR,
-                Placeholder.unparsed("s", Long.toString(left)));
-        Component lore = plugin.messenger().render(rest ? "fps-deploy-lore-rest" : "fps-deploy-lore", Messenger.Channel.ACTIONBAR,
+        Component name = plugin.messenger().render(rest ? "fps-deploy-rest" : held ? "fps-deploy-name-held" : "fps-deploy-name",
+                Messenger.Channel.ACTIONBAR, Placeholder.unparsed("s", Long.toString(left)));
+        Component lore = plugin.messenger().render(rest ? "fps-deploy-lore-rest" : held ? "fps-deploy-lore-held" : "fps-deploy-lore",
+                Messenger.Channel.ACTIONBAR,
                 Placeholder.unparsed("primary", plugin.guns().name(a)), Placeholder.unparsed("sidearm", plugin.guns().name(b)),
                 Placeholder.unparsed("s", Long.toString(left)));
         it.editMeta(m -> {
@@ -352,7 +396,7 @@ final class Deathmatch implements Listener {
         if (menu) deployRow(((Menu) p.getOpenInventory().getTopInventory().getHolder()).inv, p, now);
         // the action bar too (visible under the menu on tall screens): the countdown and what to click, spelled out
         if (!resting() && (menu || p.getOpenInventory().getType() == InventoryType.CRAFTING) && !plugin.hints().holdsActionBar(p))
-            plugin.messenger().send(p, menu ? "fps-wait-menu" : "fps-wait", Messenger.Channel.ACTIONBAR,
+            plugin.messenger().send(p, (menu ? "fps-wait-menu" : "fps-wait") + (held(p) ? "-held" : ""), Messenger.Channel.ACTIONBAR,
                     Placeholder.unparsed("s", Long.toString(Math.min(deploySeconds(), DeathmatchRules.deployLeft(waiting.get(p.getUniqueId()), now)))));
     }
 
@@ -367,14 +411,22 @@ final class Deathmatch implements Listener {
     @EventHandler(priority = EventPriority.HIGH)
     void onInput(PlayerInputEvent e) {
         var i = e.getInput();
+        touched(e.getPlayer());
         if (active() && isWaiting(e.getPlayer())) plugin.testHooks().log("SMPFPS", Map.of("event", "input", "player", e.getPlayer().getName(),
                 "input", i.toString(), "open", e.getPlayer().getOpenInventory().getType().name()));
         if (active() && (i.isForward() || i.isBackward() || i.isLeft() || i.isRight() || i.isJump() || i.isSneak() || i.isSprint()))
             nudge(e.getPlayer());
     }
 
+    /** Closing a screen (Escape, the inventory key) is a key press too. */
+    @EventHandler(priority = EventPriority.MONITOR)
+    void onCloseScreen(org.bukkit.event.inventory.InventoryCloseEvent e) {
+        if (e.getReason() == org.bukkit.event.inventory.InventoryCloseEvent.Reason.PLAYER && e.getPlayer() instanceof Player p) touched(p);
+    }
+
     @EventHandler(priority = EventPriority.HIGH)
     void onHeld(PlayerItemHeldEvent e) {
+        touched(e.getPlayer());
         if (!active() || !isWaiting(e.getPlayer())) return;
         e.setCancelled(true);
         nudge(e.getPlayer());
@@ -382,6 +434,7 @@ final class Deathmatch implements Listener {
 
     @EventHandler(priority = EventPriority.HIGH)
     void onSwap(PlayerSwapHandItemsEvent e) {
+        touched(e.getPlayer());
         if (!active() || !isWaiting(e.getPlayer())) return;
         e.setCancelled(true);
         nudge(e.getPlayer());
@@ -389,6 +442,7 @@ final class Deathmatch implements Listener {
 
     @EventHandler(priority = EventPriority.HIGH)
     void onFlight(PlayerToggleFlightEvent e) {
+        touched(e.getPlayer());
         if (!active() || !isWaiting(e.getPlayer())) return;
         e.setCancelled(true);                                         // double-tapping jump doesn't drop them
         nudge(e.getPlayer());
@@ -396,6 +450,8 @@ final class Deathmatch implements Listener {
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     void onMove(PlayerMoveEvent e) {
+        // turning the head is the player (a push or a fall is not)
+        if (e.getFrom().getYaw() != e.getTo().getYaw() || e.getFrom().getPitch() != e.getTo().getPitch()) touched(e.getPlayer());
         if (!active() || !isWaiting(e.getPlayer()) || !e.hasChangedPosition()) return;
         Location keep = e.getFrom().clone();                          // looking around is fine, moving isn't
         keep.setYaw(e.getTo().getYaw());
@@ -448,6 +504,7 @@ final class Deathmatch implements Listener {
     @EventHandler(priority = EventPriority.HIGH)
     void onUse(PlayerInteractEvent e) {
         if (!active()) return;
+        touched(e.getPlayer());
         if (isWaiting(e.getPlayer())) {                               // waiting touches nothing; any click brings the menu
             e.setCancelled(true);
             nudge(e.getPlayer());
@@ -496,6 +553,7 @@ final class Deathmatch implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST)
     void onClick(InventoryClickEvent e) {
         if (!active()) return;
+        if (e.getWhoClicked() instanceof Player clicker) touched(clicker);
         if (e.getInventory().getHolder() instanceof Menu) {
             e.setCancelled(true);
             if (!(e.getWhoClicked() instanceof Player p) || e.getClickedInventory() != e.getInventory()) return;
@@ -674,8 +732,13 @@ final class Deathmatch implements Listener {
         for (Player p : Bukkit.getOnlinePlayers()) {
             Long deadline = waiting.get(p.getUniqueId());
             if (deadline == null) continue;
-            if (DeathmatchRules.autoDeploy(deadline, now, resting())) deploy(p);
-            else waitingTick(p, now);
+            if (!DeathmatchRules.autoDeploy(deadline, now, resting())) waitingTick(p, now);
+            else if (present(p, now)) deploy(p);
+            else {                                                    // nobody there: no free kill, they stay out of sight
+                waiting.put(p.getUniqueId(), NO_CLOCK);
+                plugin.testHooks().log("SMPFPS", Map.of("event", "held", "player", p.getName()));
+                waitingTick(p, now);
+            }
         }
         for (Player p : Bukkit.getOnlinePlayers()) {
             if (p.isDead() || isWaiting(p)) continue;
@@ -751,7 +814,11 @@ final class Deathmatch implements Listener {
         for (Player p : Bukkit.getOnlinePlayers()) {
             p.clearTitle();
             streaks.get(p.getUniqueId()).streak = 0;
-            if (isWaiting(p)) deploy(p);                              // everyone onto the map at once
+            if (isWaiting(p) && present(p, roundStart)) deploy(p);    // everyone who is there onto the map at once
+            else if (isWaiting(p)) {                                  // an idle player stays out of sight, no clock
+                waiting.put(p.getUniqueId(), NO_CLOCK);
+                plugin.testHooks().log("SMPFPS", Map.of("event", "held", "player", p.getName()));
+            }
             else spawn(p);
         }
     }
@@ -796,8 +863,10 @@ final class Deathmatch implements Listener {
             Player j = e.getPlayer();
             if (!j.isOnline()) return;
             for (Player o : Bukkit.getOnlinePlayers()) if (!o.equals(j) && isWaiting(o)) j.hidePlayer(plugin, o);
-            plugin.messenger().send(j, "fps-welcome", Messenger.Channel.CHAT,
+            // the whole welcome once per player, ever; every later join a single line (owner 12-22: 5 lines each time)
+            plugin.messenger().send(j, plugin.hints().firstTime(j, "fps-welcome") ? "fps-welcome" : "fps-welcome-short", Messenger.Channel.CHAT,
                     Placeholder.unparsed("s", Long.toString(deploySeconds())));
+            welcomed.add(j.getUniqueId());
             enterWaiting(j, fallbackCamera(), null);                 // the first spawn goes through the menu too ...
             waiting.put(j.getUniqueId(), Long.MAX_VALUE);            // ... and the clock starts once they can see it
             menuOnLoad.add(j.getUniqueId());
@@ -815,7 +884,7 @@ final class Deathmatch implements Listener {
 
     private void loaded(Player p) {
         if (!menuOnLoad.remove(p.getUniqueId()) || !isWaiting(p)) return;
-        waiting.put(p.getUniqueId(), plugin.clock().millis() + deploySeconds() * 1000L);
+        waiting.put(p.getUniqueId(), clockFor(p, plugin.clock().millis()));   // a fresh join: no clock until they touch something
         if (!resting() && p.getOpenInventory().getType() == InventoryType.CRAFTING) openMenu(p);
     }
 
@@ -830,6 +899,8 @@ final class Deathmatch implements Listener {
         camera.remove(id);
         menuOnLoad.remove(id);
         loadedEarly.remove(id);
+        lastInput.remove(id);                                         // a rejoin starts idle: no clock until they touch
+        waitStart.remove(id);
         if (waiting.remove(id) != null) {                             // hidden-by lists outlive a rejoin: undo them
             free(e.getPlayer());
             for (Player o : Bukkit.getOnlinePlayers()) o.showPlayer(plugin, e.getPlayer());

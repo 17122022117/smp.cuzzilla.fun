@@ -111,9 +111,9 @@ def test_the_lava_ring_stays_put_next_to_a_hole(qol, opener):
 
 # ------------------------------------------------------------------ the pit and what is built into the floor
 
-def test_the_pit_never_deletes_what_players_built_into_the_floor(qol, opener):
-    """The shaft is 3x3x9 of `setType(AIR)`: a dragon egg, diamond blocks or a beacon base in it were gone for good
-    (TNT at least drops them). Ground vanishes; anything else comes out as items."""
+def test_the_pit_deletes_what_is_built_into_the_floor(qol, opener):
+    """Harsh traps anywhere is the design (owner 12-22): the 3x3x9 shaft deletes whatever is in it, built or not.
+    The skeptic pass had made it drop non-ground blocks as items; the owner wants them gone like before."""
     p = opener
     bx, y, bz = site(qol, 1, platform=12)
     fx, fz = bx - 2, bz
@@ -129,8 +129,10 @@ def test_the_pit_never_deletes_what_players_built_into_the_floor(qol, opener):
     for k, v in got["inv"].items():
         have[k] = have.get(k, 0) + v
     for item in ("dragon_egg", "diamond_block", "gold_block"):
-        assert have.get(item) == 1, f"the pit deleted a {item}: {have}"
-    assert not any(k in have for k in ("stone", "cobblestone")), f"plain ground must vanish, not litter the pit: {have}"
+        assert item not in have, f"the pit handed a {item} back instead of deleting it: {have}"
+    assert qol.con.block(fx + 1, y - 3, fz)["type"] == "air"
+    assert qol.con.block(fx, y - 4, fz + 1)["type"] == "air"
+    assert qol.con.block(fx - 1, y - 2, fz - 1)["type"] == "air"
     assert count(qol, fx - 1, y - 10, fz - 1, fx + 1, y - 10, fz + 1, "water") == 9
     qol.con.run(f"kill @e[type=item,x={fx - 8},y={y - 14},z={fz - 8},dx=16,dy=20,dz=16]")
     qol.scene.clear_inv(p.name)

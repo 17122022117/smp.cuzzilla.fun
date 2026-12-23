@@ -44,7 +44,8 @@ final class HelpCommand {
                 .executes(c -> { index(c.getSource().getSender()); return SINGLE_SUCCESS; })
                 .then(Commands.argument("topic", StringArgumentType.greedyString())
                         .suggests((c, b) -> {
-                            for (String t : topics(helpYml()).keySet()) b.suggest(t.toLowerCase(Locale.ROOT));
+                            CommandSender who = c.getSource().getSender();
+                            topics(helpYml()).forEach((t, sec) -> { if (visible(who, sec)) b.suggest(t.toLowerCase(Locale.ROOT)); });
                             return b.buildFuture();
                         })
                         .executes(c -> { topic(c.getSource().getSender(), StringArgumentType.getString(c, "topic")); return SINGLE_SUCCESS; }))
@@ -56,6 +57,13 @@ final class HelpCommand {
         ConfigurationSection g = y.getConfigurationSection("general-topics");
         if (g != null) for (String k : g.getKeys(false)) if (g.isConfigurationSection(k)) out.put(k, g.getConfigurationSection(k));
         return out;
+    }
+
+    /** A page marked {@code only: test-plot} (how /gamemode works there) is for players on the test plot (and the
+     *  console); elsewhere it isn't listed, suggested or opened. */
+    private boolean visible(CommandSender to, ConfigurationSection topic) {
+        if (!"test-plot".equals(topic.getString("only", ""))) return true;
+        return !(to instanceof org.bukkit.entity.Player p) || plugin.settings().testPlot(p.getWorld());
     }
 
     private void line(CommandSender to, String key, String run, net.kyori.adventure.text.minimessage.tag.resolver.TagResolver... v) {
@@ -79,6 +87,7 @@ final class HelpCommand {
         ConfigurationSection desc = plugin.settings().merged().getConfigurationSection("help.descriptions");
         for (String e : entries) {
             ConfigurationSection t = topics.get(e);
+            if (t != null && !visible(to, t)) continue;
             if (t != null) {
                 String cmd = "/help " + e.toLowerCase(Locale.ROOT);
                 line(to, "help-line", cmd, Placeholder.unparsed("cmd", cmd), Placeholder.unparsed("text", t.getString("shortText", "")));
@@ -95,18 +104,11 @@ final class HelpCommand {
 
     void topic(CommandSender to, String name) {
         YamlConfiguration y = helpYml();
-        for (Map.Entry<String, ConfigurationSection> e : topics(y).entrySet()) {
+        Map<String, ConfigurationSection> topics = topics(y);
+        topics.values().removeIf(t -> !visible(to, t));
+        for (Map.Entry<String, ConfigurationSection> e : topics.entrySet()) {
             if (!e.getKey().equalsIgnoreCase(name.trim())) continue;
-            line(to, "help-topic-header", null, Placeholder.unparsed("topic", e.getKey().toLowerCase(Locale.ROOT)),
-                    Placeholder.unparsed("short", e.getValue().getString("shortText", "")));
-            for (String l : e.getValue().getString("fullText", "").split("\n")) {
-                if (l.isBlank()) continue;
-                List<String> parts = split(l.trim());
-                // "/help building: ..." lines run their command when clicked (the features index)
-                String run = l.trim().startsWith("/help ") ? parts.get(0).replaceAll(":$", "") : null;
-                line(to, "help-topic-line", run, Placeholder.unparsed("head", parts.get(0)), Placeholder.unparsed("rest", parts.get(1)));
-            }
-            line(to, "help-back", "/help");
+            page(to, e.getKey(), e.getValue(), List.of());
             return;
         }
         String cmd = name.trim().startsWith("/") ? name.trim() : "/" + name.trim();
@@ -115,7 +117,51 @@ final class HelpCommand {
             line(to, "help-line", null, Placeholder.unparsed("cmd", cmd), Placeholder.unparsed("text", desc.getString(cmd)));
             return;
         }
-        line(to, "help-unknown", "/help");
+        // not a page name ("/help gun", "/help mailbox", "/help radio"): the nearest page, or the lines about that word
+        Map<String, List<String>> pages = new java.util.LinkedHashMap<>();
+        topics.forEach((k, v) -> pages.put(k, lines(v)));
+        // the public defaults first, then the private overrides: getKeys() of a merged section leaves the defaults out
+        Map<String, String> aliases = new java.util.HashMap<>();
+        var merged = plugin.settings().merged();
+        for (ConfigurationSection al : new ConfigurationSection[] {
+                merged.getDefaults() == null ? null : merged.getDefaults().getConfigurationSection("help.aliases"),
+                merged.getConfigurationSection("help.aliases")}) {
+            if (al != null) for (String k : al.getKeys(false)) aliases.put(k.toLowerCase(Locale.ROOT), String.valueOf(al.get(k)));
+        }
+        if (INDEX_WORDS.contains(name.trim().toLowerCase(Locale.ROOT))) {
+            index(to);
+            return;
+        }
+        var hit = fun.cuzzilla.smp.polish.core.HelpLookup.find(pages, aliases, "Features", name);
+        if (hit != null) {
+            page(to, hit.page(), topics.get(hit.page()), hit.lines());
+            return;
+        }
+        line(to, "help-unknown", "/help features");
+    }
+
+    /** "/help help", "/help list": they want the list. */
+    private static final java.util.Set<String> INDEX_WORDS = java.util.Set.of("help", "list", "index", "commands", "command", "all", "?", "1");
+
+    private static List<String> lines(ConfigurationSection topic) {
+        List<String> out = new ArrayList<>();
+        for (String l : topic.getString("fullText", "").split("\n")) if (!l.isBlank()) out.add(l.trim());
+        return out;
+    }
+
+    /** A page; with {@code only}, just those lines of it and a pointer to the rest (a word search). */
+    private void page(CommandSender to, String name, ConfigurationSection topic, List<String> only) {
+        String lower = name.toLowerCase(Locale.ROOT);
+        line(to, "help-topic-header", null, Placeholder.unparsed("topic", lower),
+                Placeholder.unparsed("short", topic.getString("shortText", "")));
+        for (String l : only.isEmpty() ? lines(topic) : only) {
+            List<String> parts = split(l);
+            // "/help building: ..." lines run their command when clicked (the features index)
+            String run = l.startsWith("/help ") ? parts.get(0).replaceAll(":$", "") : null;
+            line(to, "help-topic-line", run, Placeholder.unparsed("head", parts.get(0)), Placeholder.unparsed("rest", parts.get(1)));
+        }
+        if (only.isEmpty()) line(to, "help-back", "/help");
+        else line(to, "help-more", "/help " + lower, Placeholder.unparsed("cmd", "/help " + lower));
     }
 
     /** "graves keep your things: 10 min only yours" -> head before the first ": " (white), the rest after (grey). */

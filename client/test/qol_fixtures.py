@@ -269,6 +269,7 @@ class QolStack(stack_mod.Stack):
             "enforce-whitelist=false"]) + "\n")
         glob = (SMP / "fps" / "config" / "config" / "paper-global.yml").read_text()
         (k / "config" / "paper-global.yml").write_text(glob.replace("${CFG_FORWARDING_SECRET}", self.forwarding))
+        (k / "help.yml").write_text((SMP / "fps" / "config" / "help.yml").read_text())   # production: synced from /config
         plugins = k / "plugins"
         (plugins / "SmpPolish").mkdir(parents=True)
         shutil.copy(stack_mod.build_polish(), plugins / "smp-polish.jar")
@@ -380,14 +381,15 @@ class QolStack(stack_mod.Stack):
         self.museum = Console(self.procs["museum"]) if "museum" in self.procs else None
         self.kitpvp = Console(self.procs["kitpvp"]) if "kitpvp" in self.procs else None
         con = Console(self.procs["paper"])
-        # a quiet, predictable survival world: no natural mobs, no day/night or weather drift, normal difficulty
-        for cmd in ("difficulty normal", "gamerule spawn_mobs false", "gamerule advance_time false",
-                    "gamerule advance_weather false", "time set 1000", "weather clear", "kill @e[type=!player]"):
+        for cmd in QUIET_WORLD + ("kill @e[type=!player]",):
             con.run(cmd)
         con.test("echo")  # proves the hooks are on before any test starts
         for node in ops_perm_nodes():               # exactly what ./ops.sh perms does in production
             con.run(f"lp group default permission set {node} false")
-        con.run("lp group default permission set bukkit.command.help true", expect=r"bukkit.command.help")
+        # LuckPerms fetches its translations in the background at start and reloads them: an answer printed in that
+        # moment is the bare message key (full suite 2026-12-22: 194 setup errors from this one line). Both mean "set".
+        con.run("lp group default permission set bukkit.command.help true",
+                expect=r"bukkit.command.help|luckperms\.command\.generic\.permission\.(set|already-has)")
         self.console = con
 
     def stop(self):
@@ -429,6 +431,11 @@ class RealBot:
 
 class HarnessError(AssertionError):
     pass
+
+
+# a quiet, predictable survival world: no natural mobs, no day/night or weather drift, normal difficulty
+QUIET_WORLD = ("difficulty normal", "gamerule spawn_mobs false", "gamerule advance_time false",
+               "gamerule advance_weather false", "time set 1000", "weather clear")
 
 
 class Console:
@@ -1015,6 +1022,12 @@ class QolEnv:
         for d in self._drivers.values():
             d.con = self.con
         self.con.test("echo")
+        if hard:
+            # nothing was saved on the way down, so the world is as old as its last autosave: the difficulty and game
+            # rules set at stack start were gone (the template world is peaceful), and three gun tests later in the
+            # same shard could not summon a husk (full suite 2026-12-22)
+            for cmd in QUIET_WORLD:
+                self.con.run(cmd)
         deadline = time.time() + timeout
         while True:
             m = self.con.run("list", expect=r"There are (\d+) of a max")

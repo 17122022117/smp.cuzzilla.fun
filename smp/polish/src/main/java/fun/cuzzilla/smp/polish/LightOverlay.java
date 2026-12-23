@@ -19,7 +19,7 @@ import org.bukkit.inventory.PlayerInventory;
 /**
  * Light level overlay (owner 2026-12-10, mod-style pack): while you hold a torch or lantern, every spot within 10 blocks
  * where a monster could spawn gets a small particle only you see: red = any time (dark), yellow = only at night (open
- * sky). Placing torches makes the red go away. Every 10 ticks, at most 300 marks. Season worlds only.
+ * sky). Placing torches makes the red go away. Every 10 ticks, at most 300 marks. Season worlds + the test plot (Settings.play).
  */
 final class LightOverlay {
     private static final Set<Material> HOLD = Set.of(Material.TORCH, Material.SOUL_TORCH, Material.LANTERN, Material.SOUL_LANTERN,
@@ -52,7 +52,7 @@ final class LightOverlay {
         int r = plugin.settings().merged().getInt("mods.light-overlay.radius");
         int max = plugin.settings().merged().getInt("mods.light-overlay.max");
         for (Player p : Bukkit.getOnlinePlayers()) {
-            if (p.getGameMode() == GameMode.SPECTATOR || !plugin.settings().qol(p.getWorld()) || !holding(p.getInventory())) {
+            if (p.getGameMode() == GameMode.SPECTATOR || !plugin.settings().play(p.getWorld()) || !holding(p.getInventory())) {
                 last.remove(p.getUniqueId());
                 continue;
             }

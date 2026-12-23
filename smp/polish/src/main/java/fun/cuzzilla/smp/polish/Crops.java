@@ -71,7 +71,7 @@ final class Crops implements Listener {
         if (e.useInteractedBlock() == Event.Result.DENY) return;
         Block b = e.getClickedBlock();
         Player p = e.getPlayer();
-        if (b == null || !harvestOn() || !plugin.settings().qol(b.getWorld()) || p.isSneaking()) return;
+        if (b == null || !harvestOn() || !plugin.settings().play(b.getWorld()) || p.isSneaking()) return;
         if (p.getGameMode() == GameMode.ADVENTURE || p.getGameMode() == GameMode.SPECTATOR) return;
         Ageable age = grown(b);
         if (age == null) return;
@@ -114,7 +114,7 @@ final class Crops implements Listener {
     // ------------------------------------------------------------------ discovery hint
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     void onBreak(BlockBreakEvent e) {
-        if (harvestOn() && plugin.settings().qol(e.getBlock().getWorld()) && grown(e.getBlock()) != null)
+        if (harvestOn() && plugin.settings().play(e.getBlock().getWorld()) && grown(e.getBlock()) != null)
             plugin.hints().offer(e.getPlayer(), "crops");
     }
 
@@ -122,7 +122,7 @@ final class Crops implements Listener {
     @EventHandler(priority = EventPriority.HIGH)
     void onPlayerTrample(PlayerInteractEvent e) {
         if (e.getAction() == Action.PHYSICAL && isFarmland(e.getClickedBlock()) && trampleOn()
-                && plugin.settings().qol(e.getClickedBlock().getWorld())) {
+                && plugin.settings().play(e.getClickedBlock().getWorld())) {
             e.setUseInteractedBlock(Event.Result.DENY);
             e.setCancelled(true);
         }
@@ -130,12 +130,12 @@ final class Crops implements Listener {
 
     @EventHandler(priority = EventPriority.HIGH)
     void onMobTrample(EntityInteractEvent e) {
-        if (isFarmland(e.getBlock()) && trampleOn() && plugin.settings().qol(e.getBlock().getWorld())) e.setCancelled(true);
+        if (isFarmland(e.getBlock()) && trampleOn() && plugin.settings().play(e.getBlock().getWorld())) e.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.HIGH)
     void onTrampleChange(EntityChangeBlockEvent e) {
-        if (isFarmland(e.getBlock()) && e.getTo() == Material.DIRT && trampleOn() && plugin.settings().qol(e.getBlock().getWorld()))
+        if (isFarmland(e.getBlock()) && e.getTo() == Material.DIRT && trampleOn() && plugin.settings().play(e.getBlock().getWorld()))
             e.setCancelled(true);
     }
 

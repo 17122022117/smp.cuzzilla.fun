@@ -7,75 +7,130 @@ index-topics:
     permission: bukkit.command.help   # required: left out, Bukkit reads "" and no player can see the index
     # short, so the commands stay on page 1; the features have their own topic (owner rule: advertise every feature)
     preamble: "smp.cuzzilla.fun: vanilla survival plus a few extras (see Features). Commands you have:"
+    # 16 lines on screen, and closed chat shows the last 10: vanilla's commands first (they may scroll off), ours next,
+    # the pages last, Features at the very end (the line everybody reads). test_configs.py checks this.
     commands:
-      - Features
-      - Combat
-      - Guns
+      - /msg
+      - /me
+      - /teammsg
+      - /trigger
       - /flair
       - /stats
       - /warp
       - /vault
       - /trade
       - /image
-      - /msg
-      - /me
-      - /teammsg
-      - /trigger
+      - Combat
+      - Guns
+      - Testplot          # only listed (and only opens) on the test plot: smp-polish HelpCommand, "only: test-plot"
+      - Features
 general-topics:
+  # Every page fits closed chat: header + lines + the back line are at most 10 lines ON SCREEN (chat is 320 px wide and
+  # wraps; test_configs.py measures it with the game font's widths). A page that grows past that is split: its last
+  # lines point to the next page ("/help bench: ...", clickable). Words that are no page name still work: "/help
+  # mailbox", "/help schematics", "/help gun" find the page or the lines (smp-polish core/HelpLookup).
   Guns:
     shortText: guns (crafted, need ammo)
     permission: bukkit.command.help
     fullText: |
-      left-click fires (hold for automatic guns), right-click aims down sights, R reloads, G auto/single, Z scope zoom, I inspects
-      phones: Attack fires, the Aim and Reload buttons appear with a gun in hand; controllers: RT fire, LT aim, X reload
-      made at the Gunsmith's Bench: craft one (recipe book), place it, right-click it; parts first, then the gun
-      tier 1 is iron, tier 2 needs the Nether, tier 3 a netherite ingot; the bench also repairs the gun in your hand (they wear out; higher tiers cost more to fix)
-      ammo is crafted from copper + gunpowder + iron (creepers are the real cost); reloads take it from your inventory
-      grenades: frag (never breaks blocks), flashbang (don't look at it), smoke; right-click throws; gunfire draws monsters
-      thermal sights (REAP-IR, XL50, FMP13) show living things hot, walls still hide them; armour matters: Projectile Protection is the anti-gun enchant, bosses shrug bullets off
-      try every gun first in the fps deathmatch: pause menu → Server Links → fps deathmatch (pick guns, then click Deploy)
+      left-click fires (hold for automatic guns), right-click aims, R reloads, G auto/single, Z scope zoom or sight, I inspects
+      phones: Aim + Reload · controller: RT fire, LT aim, X reload
+      /help bench: making guns, tiers, repairs, attachments
+      /help ammo: ammo, grenades, thermal sights, armour
+      /help servers: try every gun first in the fps deathmatch
       models, animations and sounds: TaCZ (Timeless and Classics Zero) by the TACZ Dev Team, CC BY-NC-ND 4.0
   Cars:
     shortText: cars (built at a Car Workshop, season world only)
     permission: bukkit.command.help
     fullText: |
-      craft a Car Workshop (recipe book), place it, right-click: make the parts, then the car; the list shows what's missing
-      right-click the ground with the car to park it (3 out at a time); right-click a car to drive it; click a door to take that seat
-      W/S drive, A/D steer, Space handbrake, H horn, K lights, R car menu (radio, seats, trunk), F5 view (behind the car; again: from the front), Left Shift gets out
-      anyone can drive any car; whoever parked it owns it: picks it up (sneak + right-click, empty hand), sees it on the map
-      fuel: from outside, right-click the car with coal, charcoal, a coal block or a blaze rod; tyres wear out: swap them at the workshop or right-click a wheel with a tyre
-      a repair kit fixes half in 3 s, the workshop all of it; paint: the workshop's Paint tab with a dye in hand
-      the trunk (click the car's back): 9 stacks, anyone; the saloons' fits a person too · hits at speed hurt; passengers can shoot, the driver can't
-      cars stay out of portals: carry them as an item; slopes too steep for a car need slab roads; on its roof? sneak + right-click sets it back on its wheels (anyone)
-      car models: Immersive Vehicles Official Content Pack (DonBruce64) and Official Automobile Pack (Mr_Mulle), used with permission
+      craft a Car Workshop (recipe book): parts first, then the car
+      park: right-click the ground with the car (3 out at a time)
+      right-click a car to drive it, a door to take that seat
+      W/S drive, A/D steer, Space handbrake, Left Shift gets out
+      /help driving: horn, lights, car menu, views, owners, roofs
+      /help upkeep: fuel, tyres, repairs, paint, the trunk
+      models: Immersive Vehicles by DonBruce64 and Mr_Mulle, used with permission
+  Driving:
+    shortText: at the wheel and around cars
+    permission: bukkit.command.help
+    fullText: |
+      H horn, K lights, R car menu (radio, seats, trunk)
+      F5 view: behind the car, again: from the front
+      anyone can drive any car; only passengers can shoot
+      hits at speed hurt; steep slopes need slab roads
+      whoever parked it owns it and sees it on the map
+      the owner picks it up: sneak + right-click, empty hand
+      portals: carry the car as an item
+      on its roof? anyone can sneak + right-click it upright
+  Upkeep:
+    shortText: fuel, tyres, repairs, paint, trunk
+    permission: bukkit.command.help
+    fullText: |
+      fuel: from outside, right-click the car with coal
+      charcoal, coal blocks and blaze rods work too
+      worn tyre: right-click that wheel with a new tyre
+      repairs: the workshop does it all, a repair kit half in 3 s
+      paint: the workshop's Paint tab with a dye in hand
+      the trunk (click the car's back): 9 stacks, anyone
+      the saloons' trunk fits a person too
+  Bench:
+    shortText: making, fixing and fitting guns
+    permission: bukkit.command.help
+    fullText: |
+      craft a Gunsmith's Bench (recipe book), place it, right-click it
+      parts first, then the gun; hover anything in the menu to see what it costs and what you still lack
+      tier 1 is iron, tier 2 needs the Nether, tier 3 a netherite ingot
+      guns wear out: the bench repairs the one in your hand (higher tiers cost more to fix)
+      attachments: gun in hand, open the bench, Attachments; taking one off gives half back
+  Ammo:
+    shortText: ammo, grenades, thermal sights
+    permission: bukkit.command.help
+    fullText: |
+      ammo: craft it (recipe book) from copper + gunpowder + iron; reloads take it from your inventory
+      grenades (bench): frag (never breaks blocks), flashbang (don't look at it), smoke; right-click throws
+      thermal sights (REAP-IR, XL50, FMP13) show living things hot, walls still hide them
+      gunfire draws monsters; Projectile Protection is the anti-gun enchant; bosses shrug bullets off
   Combat:
     shortText: 1.8 combat (every server)
     permission: bukkit.command.help
     fullText: |
-      no attack cooldown: click fast, a target takes a hit at most twice a second
+      no attack cooldown: click fast, a target takes 2 hits a second
       1.8 damage: swords beat axes again, Sharpness +1.25 per level, sprint-jump hits crit
       right-click a sword to block (empty off hand): half of melee, arrows go through
-      shields: stop arrows + explosions completely, half of melee, axes still break them
+      shields: stop arrows + explosions, half of melee; axes break them
+      /help tricks: healing, rods, pearls, bow boost, golden apples
+  Tricks:
+    shortText: 1.8 combat, the rest
+    permission: bukkit.command.help
+    fullText: |
       health comes back 1/2 heart every 4 s while your food is 18+ (no fast refill)
       the rod knocks players back; ender pearls have no cooldown
       a weak shot at your own feet launches you (Punch: further)
       enchanted golden apples: Regeneration V like 1.8
       phones + controllers: hold Attack on a mob or player to keep hitting
+  Testplot:
+    shortText: the test plot (switch survival/creative)
+    permission: bukkit.command.help
+    only: test-plot
+    fullText: |
+      /gamemode survival: for what only survival shows (a gun wearing out + its repair, attachments back, frag damage)
+      /gamemode creative: back to creative. Only your own mode, only on the test plot
+      everything else works here too: lucky blocks, mailboxes, radios, vault, trades, warps, graves
+      nothing carries over: the season starts in a new world, and test mail, vaults and warps are wiped
   Features:
     shortText: what works here beyond vanilla (tap a line)
     permission: bukkit.command.help
     fullText: |
-      /help survival: graves, vein mining, crops, sorting, signal drops
-      /help lucky: lucky blocks (the recipe, how to open one, the real odds)
-      /help building: sitting, glider, elevators, lights, chunk loader, schematics
-      /help map: minimap, world map, waypoints, zoom, what you look at
-      /help social: warps, vault, mailbox, trades, pictures, screenshots, voice chat, radio
+      /help survival: graves, vein mining, crops, sorting, drops
+      /help lucky: lucky blocks (recipe, how to open, real odds)
+      /help building: sit, glider, cars, elevators, lights, chunk loader
+      /help map: minimap, world map, waypoints, zoom, look-at
+      /help social: warps, vault, mailbox, trades, voice chat, radio
       /help devices: controllers and phones
       /help combat: 1.8 combat (every server)
-      /help guns: guns, attachments, thermal sights (living things glow hot through them)
-      /help cars: build a car at the Car Workshop, drive it, take friends along (season world only)
+      /help guns: the bench, ammo, attachments, thermal sights
   Survival:
-    shortText: staying alive, farming, loot
+    shortText: staying alive, farming
     permission: bukkit.command.help
     fullText: |
       graves keep your things: 10 min only yours, 30 min total, max 3
@@ -83,64 +138,129 @@ general-topics:
       right-click grown crops to harvest + replant; farmland can't be trampled; sneaking next to crops helps them grow
       right-click an empty slot sorts that inventory
       30% of the awake players can skip the night
+      /help loot: tools, anvils, bows, fishing, signal drops
+  Loot:
+    shortText: gear and loot
+    permission: bukkit.command.help
+    fullText: |
       tools and armour warn you before they break
-      anvils have no too-expensive cap; bows take Mending + Infinity; treasure bites in any water
-      signal drops: a few evenings a week a supply pod lands somewhere (title, chat, Discord, map pin, light column); it opens after 10 min, the first to take something claims it
+      anvils have no too-expensive cap; bows take Mending + Infinity
+      treasure bites in any water; a felled tree drops its leaves in a couple of seconds
+      signal drops: a few evenings a week a supply pod lands somewhere (title, chat, Discord, map pin, light column)
+      a pod opens after 10 min, the first to take something claims it
   Building:
     shortText: getting around and building
     permission: bukkit.command.help
     fullText: |
       sit: right-click a stair or slab with an empty hand (sneak to get up)
-      armored elytra: smithing table, netherite ingot + chestplate + elytra; armour and wings in one. A grindstone takes them apart (5 levels)
-      hang glider: craft one (recipe book), hold it in your off hand, jump, press Space in the air
       elevators: craft them (recipe book), place one straight above another; jump to go up, sneak to go down
-      lights: a torch, lantern or glowstone in your hand (or dropped) lights up around you; held, red marks show where monsters can spawn (yellow: only at night)
-      a felled tree drops its leaves in a couple of seconds
-      chunk loader: craft one (recipe book: obsidian, eye of ender, 3 diamond blocks, netherite ingot); its chunk keeps running while you're away (furnaces, hoppers, redstone, animals; crops only grow with someone near); 2 per player
-      schematics: upload a .litematic on the site (pause menu, Server Links), then Options, SMP Settings, Schematics: a see-through guide, layer by layer, with the blocks you still need (in stacks); an arrow under the crosshair points to the next missing block, and hidden guides leave an outline
+      lights: a held or dropped torch, lantern or glowstone glows; held, red marks show where monsters spawn (yellow: at night)
+      /help flying: hang glider, armored elytra, cars
+      /help machines: chunk loader, schematics
+  Flying:
+    shortText: hang glider, armored elytra, cars
+    permission: bukkit.command.help
+    fullText: |
+      hang glider: craft one (recipe book), hold it in your off hand, jump, press Space in the air
+      armored elytra: smithing table: netherite ingot in the FIRST slot, then a chestplate, then the elytra
+      a grindstone takes them apart again (5 levels)
+      /help cars: build a car, drive it, take friends along (season world)
+  Machines:
+    shortText: chunk loader, schematics
+    permission: bukkit.command.help
+    fullText: |
+      chunk loader: craft one (recipe book: obsidian, eye of ender, 3 diamond blocks, netherite ingot); 2 per player
+      its chunk keeps running while you're away: furnaces, hoppers, redstone, animals (crops only grow with someone near)
+      schematics: upload a .litematic on the site (pause menu, Server Links), then Options, SMP Settings, Schematics
+      it shows a see-through guide, layer by layer, the blocks you still need, and an arrow to the next missing block
   Map:
     shortText: minimap, world map, waypoints
     permission: bukkit.command.help
     fullText: |
-      minimap: top right (Y hides it); B adds a waypoint where you stand, U lists them nearest first (Share posts one in chat, friends add it from U; a range hides far ones); dying leaves a death point
-      world map: J; everywhere you've been, your waypoints; drag, scroll to zoom, right-click drops a waypoint; U can forget it
-      zoom: hold C (scroll while zooming); the panel at the top left tells you what you're looking at
-      phones + controllers: the ... menu (or the controller's quick menu) has World map and Waypoint here; more in Options, SMP Settings, Map
+      minimap: top right (Y hides it). B adds a waypoint where you stand, U lists them (Share posts one in chat); dying leaves a death point
+      world map: J; everywhere you've been. Drag, scroll to zoom, right-click drops a waypoint
+      phones + controllers: the ... menu (or the quick menu) has World map and Waypoint here
+      /help hud: zoom, what you look at, food bar, horses
+  Hud:
+    shortText: zoom and what the screen tells you
+    permission: bukkit.command.help
+    fullText: |
+      zoom: hold C (scroll while zooming)
+      the panel at the top left tells you what you're looking at
       the food bar shows your saturation (gold frames) and what the food in your hand would restore
       look at a horse, donkey or llama to see its speed, jump and health; hover a shulker box to see what's inside
+      more map + HUD settings: Options, SMP Settings, Map
   Social:
     shortText: sharing, trading, talking
     permission: bukkit.command.help
     fullText: |
       /warp set gives a spot a secret code to share
       /vault keeps 9 slots safe forever, even when you die
-      mailbox: craft one (recipe book: iron, a barrel, a fence), put it at your base; friends right-click it to leave items + a letter, you get a ping (also when you log in); only you can open it
       /trade name swaps items safely, both have to confirm
-      /image link hangs a picture on a wall (maps + item frames; GIFs move)
-      screenshots: F2 (phones: the camera button); post it to the gallery (members only, the Discord sees it)
-      voice chat: hold V to talk to players near you (phones: your choice, the mic button mutes); Options, SMP Settings
-      radio: craft one (recipe book: lightning rod, iron, redstone, copper); hold it + push-to-talk and everyone on its channel hears you anywhere; carried, you hear it; right-click to tune (1-99, anyone can listen in)
-      map, stats, the gallery, season 0 (last year's world) + the kitpvp arena: pause menu, Server Links
+      /image link hangs a picture on a wall (GIFs move)
+      screenshots: F2 (phones: the camera button)
+      /help mailbox: get items + letters while you're away
+      /help voice: voice chat, hand radios
+      /help servers: map, stats, gallery, season 0, arenas
+  Mailbox:
+    shortText: items + letters while you're away
+    permission: bukkit.command.help
+    fullText: |
+      craft one (recipe book: iron, a barrel, a fence) and put it at your base
+      friends right-click it to leave items + a letter
+      you get a ping, also when you log in; right-click it to take your mail
+      only you can open it or take it down; break it to move it, your mail comes along
+  Voice:
+    shortText: voice chat and hand radios
+    permission: bukkit.command.help
+    fullText: |
+      voice chat: hold V to talk to players near you (phones: your choice, the mic button mutes)
+      change it or switch it off: Options, SMP Settings
+      radio (needs voice chat on): craft one, it's in the recipe book
+      hold it + push-to-talk and everyone on its channel hears you anywhere; carried, you hear it
+      right-click the radio to tune it (1-99, anyone can listen in)
+  Servers:
+    shortText: the other places (pause menu, Server Links)
+    permission: bukkit.command.help
+    fullText: |
+      pause menu, Server Links: the map, stats, the screenshot gallery (members only, the Discord sees it)
+      same menu: season 0 (last year's world), the kitpvp arena, the fps deathmatch (pick guns, then click Deploy)
+      over there, the same menu has the way back: smp.cuzzilla.fun (back to the smp)
+      chat reaches every server; the grey tag before a name ([arena], [deathmatch], [season 0]) is where they are
   Lucky:
     shortText: lucky blocks (a gamble)
     permission: bukkit.command.help
     fullText: |
-      craft: 4 gold blocks in the corners, 2 diamonds top and bottom, ender pearl + dropper + amethyst block across the middle (it's in the recipe book)
+      craft (recipe book): 4 gold blocks in the corners, 2 diamonds top and bottom, ender pearl + dropper + amethyst block across the middle
       open: place it, then break it by hand; it spins, then shows what you got. One every 10 s
-      a gamble: on average you get back less than it cost. Traps can happen anywhere, so don't open one inside a friend's base
-      common 39%: iron + gold, food + bottles o' enchanting, or something silly (sheep, confetti, a dead bush)
-      uncommon 16%: ender pearls + golden apples, music discs + trim templates, gun parts, ammo or grenades
-      rare 15%: diamonds or enchanted books · epic 3%: an enchanted diamond tool · jackpot 3%: netherite or a totem
+      a gamble: on average you get back less than it cost
+      /help odds: what's inside, the real odds
+      /help traps: what a trap can do
+  Odds:
+    shortText: what a lucky block gives
+    permission: bukkit.command.help
+    fullText: |
+      common 39%: iron + gold, food + bottles o' enchanting, or something silly
+      uncommon 16%: pearls + golden apples, discs + trims, gun parts, ammo or grenades
+      rare 15%: diamonds or enchanted books
+      epic 3%: an enchanted diamond tool · jackpot 3%: netherite or a totem
+      /help traps: trap 24%
+  Traps:
+    shortText: lucky block traps
+    permission: bukkit.command.help
+    fullText: |
       trap 24%: coal, zombies, blindness, a launch, a charged creeper, a lava ring, a cage, a pit or TNT
+      traps can happen anywhere, so don't open one inside a friend's base
       trap mobs only go for whoever opened it, drop nothing and leave after a minute
   Devices:
-    shortText: controllers and phones
+    shortText: controllers, phones, fullscreen
     permission: bukkit.command.help
     fullText: |
       controllers work: plug one in (Xbox, PlayStation...); every button: Options, Controls, Controller
       phones + tablets: on-screen controls (stick, drag to look, Attack + Use); the ... button has the rest + its settings
-      commands on a phone: the suggestions show under the chat bar; tap one
-      the little icon before a name (chat, tab) shows how they play: keyboard, controller or phone
+      commands on a phone: tap a suggestion under the chat bar
+      the icon before a name: keyboard, pad or phone player
+      browser keys in the way (Ctrl+W)? Options, Video Settings, Fullscreen (Chrome, Edge, Brave)
 ignore-plugins:
   - Chunky
   - LuckPerms

@@ -98,11 +98,6 @@ public final class SmpLock {
 			System.out.println("[smp] packs: " + t);
 		}
 		try {
-			sprintFrame();
-		} catch (Throwable t) {
-			System.out.println("[smp] sprint key: " + t);
-		}
-		try {
 			SmpGamepad.frame();
 		} catch (Throwable t) {
 			System.out.println("[smp] gamepad: " + t);
@@ -317,14 +312,17 @@ public final class SmpLock {
 		}
 	}
 
-	/** Sprint outside fullscreen. Not R: that's reload (it was our first pick, {@link #OLD_SPRINT_KEY}). */
-	static final String SPRINT_KEY = "key.keyboard.x";
-	static final String FULL_SPRINT_KEY = "key.keyboard.left.control";
+	/** Sprint: Ctrl, vanilla's own default, in and out of fullscreen (owner 12-22). */
+	static final String SPRINT_KEY = "key.keyboard.left.control";
+	/** Keys our earlier rules moved sprint to: R (collided with reload), then X outside fullscreen (collided with
+	 *  vanilla's Load Hotbar Activator and Toggle Improved Transparency). Moved back to Ctrl once. */
 	static final String OLD_SPRINT_KEY = "key.keyboard.r";
 
 	/**
-	 * The sprint key while the player hasn't picked one: Ctrl in fullscreen where the browser gives the game every key
-	 * (Chrome, Edge, Brave), X everywhere else, where Ctrl+W would close the tab. Any other key they set is theirs.
+	 * The sprint key while the player hasn't picked one: Ctrl, like vanilla. Ctrl+W in a window would close the tab, but
+	 * in a world the leave-page prompt catches it (upstream armUnloadPrompt), and in fullscreen the keyboard lock gives
+	 * the game every key but the Windows keys. Anyone on a key we set (R, X) goes back to Ctrl once; any other key they
+	 * set is theirs and stays.
 	 */
 	static boolean sprintKey(final Minecraft mc) {
 		String now = mc.options.keySprint.saveString(), mode = sprintMode();
@@ -339,7 +337,7 @@ public final class SmpLock {
 		if (mode.equals("own")) {
 			return false;
 		}
-		String want = keyboardOurs() ? FULL_SPRINT_KEY : SPRINT_KEY;
+		String want = SPRINT_KEY;
 		if (now.equals(want)) {
 			return false;
 		}
@@ -349,23 +347,6 @@ public final class SmpLock {
 		setSprintMode(want);
 		return true;
 	}
-
-	private static boolean wasOurs;
-
-	/** Every frame: fullscreen came or went. */
-	private static void sprintFrame() {
-		boolean ours = keyboardOurs();
-		Minecraft mc = Minecraft.getInstance();
-		if (ours != wasOurs && mc != null && mc.options != null) {
-			wasOurs = ours;
-			if (sprintKey(mc)) {
-				mc.options.save();         // the key and our note of it go together
-			}
-		}
-	}
-
-	@JSBody(script = "return !!(document.fullscreenElement && navigator.keyboard && navigator.keyboard.lock);")
-	private static native boolean keyboardOurs();
 
 	/** '' = not decided yet, 'own' = the player's, else the key we set last. */
 	@JSBody(script = "try { return window.localStorage.getItem('smp.sprint-key') || ''; } catch (e) { return 'own'; }")

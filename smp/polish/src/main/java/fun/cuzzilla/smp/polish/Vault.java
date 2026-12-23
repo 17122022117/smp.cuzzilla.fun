@@ -116,7 +116,7 @@ final class Vault implements Listener {
     }
 
     private int openFor(Player p) {
-        if (!plugin.settings().on("vault.enabled") || !plugin.settings().qol(p.getWorld()) || broken
+        if (!plugin.settings().on("vault.enabled") || !plugin.settings().play(p.getWorld()) || broken
                 || unreadable.containsKey(p.getUniqueId().toString())) {
             plugin.messenger().send(p, "vault-off", Messenger.Channel.CHAT);
             return 0;
@@ -211,7 +211,7 @@ final class Vault implements Listener {
         Player p = e.getPlayer();
         if (!plugin.settings().on("vault.enabled")) return;
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
-            if (p.isOnline() && plugin.settings().qol(p.getWorld())) plugin.hints().offer(p, "vault");
+            if (p.isOnline() && plugin.settings().play(p.getWorld())) plugin.hints().offer(p, "vault");
         }, 60);
     }
 

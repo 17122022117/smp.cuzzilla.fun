@@ -120,12 +120,12 @@ def test_gun(stage, gun):
     page.wait_for_timeout(1500)
 
     def run(c):
-        page.keyboard.down("x")                                    # the sprint key
+        page.keyboard.down("Control")                              # the sprint key (Ctrl, like vanilla)
         page.keyboard.down("w")
         return c.now()
     cast(run, [0.15, 0.3, 0.6, 1.0], "run")
     page.keyboard.up("w")
-    page.keyboard.up("x")
+    page.keyboard.up("Control")
     cast(key("2"), [0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.6], "put away")
     grid(view, OUT / "view" / f"{gun}.png", 8, 400, 250)
 
@@ -159,5 +159,5 @@ def test_gun(stage, gun):
     for t in (1.6, 2.0, 2.5):
         world.append((f"{gun} · dropped", crop(c.at(t)[0], 0.5, 0.5, 0.9)))
     grid(world, OUT / "world" / f"{gun}.png", 9, 400, 250)
-    errors = [c for p, n in zip((a, b), seen) for c in p.g.console[n:] if "[smp] gun" in c or "INVALID" in c]
+    errors = [c for p, n in zip((a, b), seen) for c in p.g.console[n:] if ("[smp] gun" in c and "gun pack ready before the game started" not in c) or "INVALID" in c]
     assert not errors, errors[-3:]

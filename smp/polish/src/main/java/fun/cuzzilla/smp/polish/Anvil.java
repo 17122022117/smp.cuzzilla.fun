@@ -40,7 +40,7 @@ final class Anvil implements Listener {
     void onPrepare(PrepareAnvilEvent e) {
         AnvilView view = e.getView();
         HumanEntity who = view.getPlayer();
-        if (!plugin.settings().qol(who.getWorld())) return;
+        if (!plugin.settings().play(who.getWorld())) return;
         if (plugin.settings().on("anvil.mending-infinity")) mendingInfinity(e, view);
         if (plugin.settings().on("anvil.no-cap")) {
             view.setMaximumRepairCost(NO_CAP);

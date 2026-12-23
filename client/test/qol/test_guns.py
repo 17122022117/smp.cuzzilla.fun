@@ -323,7 +323,7 @@ def test_firing_and_reloading_with_the_sprint_key_held(duo):
     a.grab()
     kb, mouse = a.page.keyboard, a.page.mouse
     mark = qol.con.mark
-    kb.down("x")
+    kb.down("Control")                                       # the sprint key (Ctrl, like vanilla)
     kb.down("w")
     a.page.wait_for_timeout(500)
     x0 = qol.con.player(A)
@@ -336,7 +336,7 @@ def test_firing_and_reloading_with_the_sprint_key_held(duo):
     kb.press("r")                                            # still running: the reload goes through and finishes
     wait_for(lambda: [l for l in qol.con.logs("SMPGUN", mark) if l["event"] == "reloaded"], "reloaded while moving", 8)
     kb.up("w")
-    kb.up("x")
+    kb.up("Control")
     a.aim(X + 5, GROUND, Z, at=(X + 8, GROUND + 1, Z), stand_y=GROUND, dy=0.6)
     a.page.wait_for_timeout(700)
     a.screenshot("guns-holes")

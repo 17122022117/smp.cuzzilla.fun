@@ -62,6 +62,15 @@ public final class DeathmatchRules {
         return Math.max(0, (deadline - now + 999) / 1000);
     }
 
+    /**
+     * Someone who is there (AFK rule, owner 12-22: an idle player auto-deployed was a free kill): they touched the game
+     * since this wait began, or shortly before it (they were fighting until they died). Nobody else is put on the map
+     * by the clock; they stay in the pick screen, out of sight, until they do something.
+     */
+    public static boolean present(Long lastInput, long waitStart, long now, long recentMs) {
+        return lastInput != null && (lastInput >= waitStart || now - lastInput < recentMs);
+    }
+
     /** A waiting player deploys by themselves once the time is up, but never while a round's result shows. */
     public static boolean autoDeploy(long deadline, long now, boolean resting) {
         return !resting && now >= deadline;

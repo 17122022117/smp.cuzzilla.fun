@@ -158,6 +158,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, e -> commands.register(e.registrar()));
         addServerLinks();
         TestGuard.start(this);
+        getServer().getPluginManager().registerEvents(new TestPlotModes(this), this);   // /gamemode on the test plot
         seasonGuard = new SeasonGuard(this);
         getServer().getPluginManager().registerEvents(seasonGuard, this);
         lagWatch = new LagWatch(this, seasonGuard);
@@ -223,9 +224,20 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         }, 40);
     }
 
+    /** The deathmatch, the kitpvp arena or the Season 0 museum: not the smp itself. */
+    boolean sideServer() {
+        return settings().on("fps.server") || settings().on("kitpvp.server") || settings().on("season0.server");
+    }
+
     /** Pause menu → "Server Links…" (vanilla dialog). https only; anything else in the config is refused loudly. */
     private void addServerLinks() {
-        for (var entry : publicConfig().getMapList("server-links")) {
+        // a side server (deathmatch, arena, season 0) puts the way back first: from there the smp was nowhere in the menu
+        var lists = new java.util.ArrayList<java.util.Map<?, ?>>();
+        if (sideServer()) lists.addAll(publicConfig().getMapList("side-server-links"));
+        lists.addAll(publicConfig().getMapList("server-links"));
+        var added = new java.util.ArrayList<java.util.Map<String, String>>();
+        testHooks().state("server-links", a -> java.util.Map.of("links", java.util.List.copyOf(added)));
+        for (var entry : lists) {
             String label = String.valueOf(entry.get("label"));
             java.net.URI url = java.net.URI.create(String.valueOf(entry.get("url")));
             if (!"https".equals(url.getScheme()) || url.getHost() == null) {
@@ -233,6 +245,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
                 continue;
             }
             getServer().getServerLinks().addLink(net.kyori.adventure.text.Component.text(label, Brand.GLOW), url);
+            added.add(java.util.Map.of("label", label, "url", url.toString()));
             getLogger().info("server link: " + label + " -> " + url);
         }
     }

@@ -28,11 +28,23 @@ public record Settings(
         List<Long> deathSteps, List<Long> playtimeHourSteps,
         Map<String, String> firsts, LocalTime dailyAt, ZoneId zone, Lines lines,
         Map<String, String> messages, boolean hintsEnabled, java.util.Set<String> hintsOff,
-        java.util.Set<String> qolWorlds, org.bukkit.configuration.Configuration merged) {
+        java.util.Set<String> qolWorlds, java.util.Set<String> testPlotWorlds, org.bukkit.configuration.Configuration merged) {
 
-    /** QoL features act only in these worlds (config `qol.worlds`: the season world + its nether/end). */
+    /** The season worlds (config `qol.worlds`: the season world + its nether/end). Season-only systems (signal drops,
+     *  the finale, the season welcome, SeasonGuard, the museum) act only here; player features use {@link #play}. */
     public boolean qol(org.bukkit.World w) {
         return w != null && qolWorlds.contains(w.getName());
+    }
+
+    /** The pre-season creative test plot (config `test-guard.worlds` while the guard is on; TestGuard watches it). */
+    public boolean testPlot(org.bukkit.World w) {
+        return w != null && testPlotWorlds.contains(w.getName());
+    }
+
+    /** Where players can use the features: the season worlds and the test plot. Owner 2026-12-22: "the test plot is a
+     *  TEST plot, anything you ask me to test should be testable there". */
+    public boolean play(org.bukkit.World w) {
+        return qol(w) || testPlot(w);
     }
 
     /** A feature switch from the merged config (public defaults + private overrides), e.g. "crops.enabled". */
@@ -91,7 +103,9 @@ public record Settings(
                 safe(() -> ZoneId.of(priv.getString("daily.zone", "+04:00")), ZoneId.of("+04:00"), "daily.zone", log),
                 new Lines(lines, ThreadLocalRandom.current()),
                 Map.copyOf(messages), priv.getBoolean("hints.enabled", true), java.util.Set.copyOf(priv.getStringList("hints.off")),
-                java.util.Set.copyOf(priv.getStringList("qol.worlds")), priv);
+                java.util.Set.copyOf(priv.getStringList("qol.worlds")),
+                priv.getBoolean("test-guard.enabled") ? java.util.Set.copyOf(priv.getStringList("test-guard.worlds")) : java.util.Set.of(),
+                priv);
     }
 
     private static <T> T safe(java.util.function.Supplier<T> parse, T fallback, String key, java.util.logging.Logger log) {

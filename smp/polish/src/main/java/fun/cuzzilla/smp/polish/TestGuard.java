@@ -42,6 +42,7 @@ import org.bukkit.event.vehicle.VehicleCreateEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 
+import fun.cuzzilla.smp.polish.core.RecentlyHeld;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -82,7 +83,6 @@ final class TestGuard implements Listener {
 
     private final SmpPolish plugin;
     private final Logger log;
-    private final Set<String> worlds;
     private final ItemRules banned;
     private final Map<String, Integer> caps;
     private final RedstoneMeter<ChunkId> meter;
@@ -92,7 +92,6 @@ final class TestGuard implements Listener {
     private TestGuard(SmpPolish plugin, ConfigurationSection c) {
         this.plugin = plugin;
         this.log = plugin.getLogger();
-        this.worlds = new HashSet<>(c.getStringList("worlds"));
         this.banned = new ItemRules(c.getStringList("banned-items"));
         Map<String, Integer> caps = new LinkedHashMap<>();
         ConfigurationSection cs = c.getConfigurationSection("entity-caps");
@@ -117,11 +116,20 @@ final class TestGuard implements Listener {
             if (Material.matchMaterial(p) == null) plugin.getLogger().warning("test guard: unknown banned item '" + p + "'");
         }
         Bukkit.getPluginManager().registerEvents(g, plugin);
+        plugin.testHooks().state("test-guard", a -> {     // "<world>": guard it too (the e2e's world); reset test-guard ends it
+            if (a != null && !a.isBlank()) g.testWorlds.add(a.strip());
+            return Map.of("worlds", List.copyOf(g.testWorlds));
+        });
+        plugin.testHooks().reset("test-guard", () -> { g.testWorlds.clear(); g.recentlyHeld.clear(); });
         Bukkit.getScheduler().runTaskTimer(plugin, g::secondTick, 20, 20);
-        plugin.getLogger().info("test guard: on for worlds " + g.worlds + " (" + g.caps.size() + " entity caps)");
+        plugin.getLogger().info("test guard: on for worlds " + c.getStringList("worlds") + " (" + g.caps.size() + " entity caps)");
     }
 
-    private boolean guarded(World w) { return w != null && worlds.contains(w.getName()); }
+    /** Test hooks only (SMP_POLISH_TEST=1): worlds guarded on top of the config, so the e2e can try the guard in its world. */
+    private final Set<String> testWorlds = new HashSet<>();
+
+    /** The test plot (Settings.testPlot: config test-guard.worlds, re-read on reload) or a test hook's world. */
+    boolean guarded(World w) { return w != null && (plugin.settings().testPlot(w) || testWorlds.contains(w.getName())); }
 
     private boolean banned(ItemStack i) { return i != null && !i.getType().isAir() && banned.banned(i.getType().getKey().getKey()); }
 
@@ -194,6 +202,11 @@ final class TestGuard implements Listener {
     void onCreative(InventoryCreativeEvent e) {
         if (!(e.getWhoClicked() instanceof Player p) || !guarded(p.getWorld())) return;
         ItemStack in = e.getCursor();
+        // the server's inventory before this change: an item moved from slot to slot is gone from its old slot by the next
+        // event, so each event remembers what was there (before the air early-return: picking up sends the empty slot first)
+        RecentlyHeld<ItemStack> held = recentlyHeld.computeIfAbsent(p.getUniqueId(), u -> new RecentlyHeld<>(HELD_MS));
+        long now = plugin.clock().millis();
+        held.remember(now, special(p));
         if (in == null || in.getType().isAir()) return;
         if (banned(in)) {
             e.setCursor(ItemStack.empty());
@@ -201,15 +214,31 @@ final class TestGuard implements Listener {
             return;
         }
         ItemStack clean = sanitize(in);
+        // our own items (armored elytra, guns, bench, mailbox...) carry data the creative menu never hands out: one the
+        // server really had in this inventory a moment ago is theirs and keeps it; a made-up one is still cleaned
+        if (!clean.equals(in) && in.getAmount() <= in.getMaxStackSize() && held.held(now, in, ItemStack::isSimilar)) return;
         if (!clean.equals(in)) {
             e.setCursor(clean);
-            long now = System.currentTimeMillis();
+            long wall = System.currentTimeMillis();
             Long last = lastStripLog.get(p.getUniqueId());
-            if (last == null || now - last > 60_000) {
-                lastStripLog.put(p.getUniqueId(), now);
+            if (last == null || wall - last > 60_000) {
+                lastStripLog.put(p.getUniqueId(), wall);
                 log.info("test guard: stripped extra item data from " + p.getName() + "'s " + in.getType().getKey());
             }
         }
+    }
+
+    private static final long HELD_MS = 10_000;
+    private final Map<UUID, RecentlyHeld<ItemStack>> recentlyHeld = new HashMap<>();
+
+    /** Items in their inventory (armour, off hand, cursor too) that carry more than the creative menu's data. */
+    private List<ItemStack> special(Player p) {
+        List<ItemStack> out = new java.util.ArrayList<>();
+        java.util.List<ItemStack> all = new java.util.ArrayList<>(java.util.Arrays.asList(p.getInventory().getContents()));
+        all.add(p.getItemOnCursor());
+        for (ItemStack i : all)
+            if (i != null && !i.getType().isAir() && !banned(i) && !sanitize(i).equals(i)) out.add(i.clone());
+        return out;
     }
 
     /** Join / world change: clear anything banned that is already in the inventory (e.g. from before the guard). */
@@ -288,10 +317,26 @@ final class TestGuard implements Listener {
         return e instanceof LivingEntity && !(e instanceof Player) && !(e instanceof ArmorStand);
     }
 
+    /** The one kind of entity our own code is spawning right now (null: none). Main thread only. */
+    private static Class<? extends Entity> trustedType;
+
+    /**
+     * One of the plugin's OWN spawns (a lucky block trap's zombies, creeper or TNT, its sheep): let through on the test
+     * plot (no-mobs rule and entity caps), so every outcome can be tried there. Scoped to that single call and that one
+     * kind: anything it drags along (a chicken jockey's chicken), every player's spawn, eggs, spawners, breeding and
+     * dispensers stay under the guard. The callers make what they let in leave again (LuckyBlocks: mob-seconds).
+     */
+    static <T extends Entity> T trusted(Class<T> type, java.util.function.Supplier<T> spawn) {
+        Class<? extends Entity> before = trustedType;
+        trustedType = type;
+        try { return spawn.get(); } finally { trustedType = before; }
+    }
+
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     void onSpawn(EntitySpawnEvent e) {
         Entity ent = e.getEntity();
         if (!guarded(ent.getWorld())) return;
+        if (trustedType != null && trustedType.isInstance(ent) && Bukkit.isPrimaryThread()) return;
         if (isMob(ent)) { e.setCancelled(true); return; }
         if (overCap(ent, e.getLocation())) {
             e.setCancelled(true);
@@ -397,6 +442,4 @@ final class TestGuard implements Listener {
             }
         }
     }
-
-    List<String> worlds() { return List.copyOf(worlds); }
 }

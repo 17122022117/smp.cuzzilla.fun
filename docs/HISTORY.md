@@ -21,6 +21,125 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
   C_HELLO version refusal; e2e for guns in a car (passengers only), a gentle push in both modes (no damage, no fuel
   burnt, odometer once), a given-away car, side-server refusal (skips without those servers). e2e 23 passed, 2 skipped;
   the kill -9 test passed 3 of 3 with the fixed smp-return; gradle check 425 tests, 0 failed.
+## 2026-12-23: wind charge push on others live (main 4330c6e, owner yes, nobody online)
+- Backup first; smp-polish rebuilt; smp, kitpvp, fps, museum restarted; watchdog 37 ok. `wind-charge.push-others: 1.6`.
+
+## 2026-12-23: deployed main e124130 (owner yes, nobody online)
+- Backup world-20261223-014623 first; client pushed (production build of `next`); smp-polish rebuilt; `./ops.sh phase test`
+  (test plot: hard, TNT on, day and night); smp, kitpvp, fps, museum restarted; watchdog 37 ok / 0 not ok.
+- Live with it: Server Links same tab + Windows key + Ctrl sprint, test plot = everything testable (+ /gamemode self),
+  armored elytra creative fix + how-to hint, display cap 64, /help devices fullscreen tip, wind charge self-launch,
+  KitPvP mace Wind Burst I + Density III, owner-only mailbox drop, menu reopen e2e.
+- Next: wind charges push other players harder (owner 12-23, branch wind-push), then its own restart.
+
+## 2026-12-23: wind charges throw other players harder (branch wind-push, not deployed)
+Owner: a player hit by someone else's wind charge should fly about as hard as a self-launch.
+- smp-polish `Combat`: a player's wind charge bursting near ANOTHER player multiplies the burst's push by
+  `wind-charge.push-others` (config.yml, 1.6; its own section, not legacy-combat, so it holds with 1.8 off and on every
+  server running smp-polish). Same direction and fall-off with distance (the vanilla vector, scaled). Paper names the
+  thrower as the knockback's source (the burst's damage source), not the charge, so the burst is recognised by the
+  charge's own ExplosionPrimeEvent just before it (same tick, same thrower, victim within reach). The thrower's own
+  launch, Wind Burst (no by-entity knockback), breezes, dispensers, TNT/creepers and frags stay vanilla. Fall damage is
+  vanilla's rule untouched (ServerPlayer.onExplosionHit: after a WIND_CHARGE impulse only the fall below the hit counts).
+- Measured (qol/test_wind_charge.py, real throws): direct hit burst 0.64 → 0.99 (hit push 0.40 + 0.44 unchanged),
+  3.95 → 7.4 up, 2.6 → 6.1 back; at the feet 0.67 → 1.11, 1.4 → 4.1 up, 2.2 → 4.2 back; self-launch 1.09 / 6.07 up
+  both ways; TNT push identical (0.472, 0.736). The test fails on main (0.61 vs 0.97 wanted, 0.67 vs 1.08).
+  New: TNT unchanged, no fall damage landing after a harder throw (no resistance). KitPvP mace test: the rival's burst
+  must be 0.9-1.3.
+## 2026-12-22: Server Links back to the smp, Windows key in fullscreen, sprint on Ctrl (branch fix-server-links)
+- **Server Links (owner, live test):** "back to the smp" from the deathmatch opened a NEW tab every click (which then
+  kicked the old one) and a PC got the phone's "open" button too. Cause, smp-guard.js `__smpOpen`: only touch screens
+  switched game pages in place, and the root `/` (the side servers' link) wasn't counted as a game page anyway; on a PC
+  window.open's null result was read as "blocked", but the auth vault forces noopener on every popup and a noopener
+  window.open always returns null, so the button appeared on top of every new tab. Now our own game pages (`/`,
+  `/game/`, `/kitpvp/`, `/fps/`, `/season0/`, same origin) switch this tab on every device (SmpHop disconnects first);
+  other links: a plain new tab on a PC, the button only on touch. e2e `qol/test_server_links.py` runs the page on the
+  real origin (local TLS proxy on :8443 + Chromium host mapping) and clicks the real link: on the deployed build
+  (final5) it fails exactly like the owner saw (second tab, "open" box, old tab kicked: "the smp opened in another
+  tab"), on this branch it passes (same tab, history replaced, back on the smp, GitHub link = new tab, no box).
+- **Fullscreen keyboard lock (owner):** upstream's `navigator.keyboard.lock()` took every key, the Windows key too.
+  apply_smp.py now locks a list of every key except MetaLeft/MetaRight (and Print Screen): browser shortcuts still go
+  to the game, Escape stays in (hold to leave fullscreen).
+- **Sprint key (owner):** Ctrl everywhere like vanilla; X clashed with vanilla's Load Hotbar Activator / Improved
+  Transparency. Players our code moved to R or X go back to Ctrl once; their own picks stay. The per-frame fullscreen
+  switch is gone. DECISIONS.md updated. Client build ~/webcraft-sites/links2 (test packs): 24 targeted e2e passed
+  (test_client_qol, test_touch_page, leave-page prompt in a world, test_polish server links, test_server_links, gun
+  sprint), tools/test-all.sh green.
+## 2026-12-22: the test plot = everything testable (branch testplot-everything, not deployed)
+Owner: "the 'test plot' is a TEST plot, that is its purpose, anything you ask me to test should be testable there" and
+"add an accessible command to the test plot to switch gamemode". Lucky blocks, mailboxes, vault, trade, warps, /image,
+radios, graves, vein mining, crops, sit, elevators, chunk loaders and the rest said "only in the season worlds" there.
+- smp-polish `Settings.play()` (season worlds or the test plot) for every player feature; season-only systems keep
+  `qol()` (scheduled drops, finale, welcome, SeasonGuard, LagWatch, museum).
+- Lucky traps on the plot: `TestGuard.trusted(type, spawn)` lets exactly the trap's own zombies/creeper/TNT/sheep
+  through; the sheep leave there too. Console/player spawns stay blocked (e2e).
+- `/gamemode` (vanilla) for non-ops on the plot only, own mode only (`TestPlotModes`, permission attachment;
+  core/GamemodeSelf + unit test); /help `Testplot` page (only listed/opened there) + one-time hint.
+- `./ops.sh phase test`: hard + TNT on + day/night (frags did 0 damage in peaceful, trap mobs need > peaceful, nights
+  for thermal sights/sleep). An op's `/smppolish drop now` on the plot lands a test pod near them, never on Discord.
+- Launch wipe already covered mailboxes/vaults/warps/lucky... (TEST_DATA); explicit test added.
+- Tests: qol/test_test_plot.py (new), test_configs (phase test hard/TNT/nights), test_launch (wipe list).
+- Live test plot without re-running the phase: `SMP_DIFFICULTY=hard` in .env (or `./ops.sh phase test`, which recreates
+  the smp) and the rcon lines `difficulty hard`, `gamerule tnt_explodes true`, `gamerule advance_time true`.
+## 2026-12-22: menus opened again while open: no live dupe (branch fix-menu-reopen)
+A cars audit found that the car trunk (cars branch, not live) loses its holder when it is opened again while it is open.
+That happens because Paper closes the view before it reopens it. Every live menu was checked for the same thing:
+Vault, Mailboxes (owner view + parcel), Graves, Trade, AttachMenu, Gunsmith, Radios, Deathmatch loadout, KitPvp. No live
+dupe. The three with bookkeeping (vault, mailbox owner view, graves) decide "last viewer left" one tick later with
+`getViewers().isEmpty()`, so the reopened view keeps writing back. Trade settles on any close and is never reopened. The
+parcel builds a new holder every time. The rest are button menus that cancel every click. LuckyBlocks and GunBench have
+no custom inventory. New test hook `smppolish test reopen <player>` (exactly what Paper does on the re-click) and the e2e
+`client/test/qol/test_menu_reopen.py`: take out and put in after 3 reopens, ledger conserved, stored copy right, holder
+let go once closed. It passes. Mutants that drop the holder in the close event fail it: the vault loses what is put in, and the mailbox never shows mail that arrives in the reopened view. The grave test can't fail on a mutant, because an orphaned grave or mail screen still can't dupe a take: `getContents()` copies are CraftItemStack mirrors and a take shrinks the original stack. Rule in
+DECISIONS.md § Custom menus survive being opened again while open. Runs on final5: test_menu_reopen 3/3 (twice). Vault + mailbox + mailbox_hard + graves + trade + trade_stop: 53 passed, 1 failed, `test_mailbox::test_placed_it_wears_its_look_a_label_and_hints_once`, which fails the same way on its own (the broken mailbox's drop never reaches the owner's inventory; this branch changes no game code, so it isn't from this branch; still open). gradle test green.
+## 2026-12-22: mace kit Wind Burst I + Density III; wind charge launches work again (branch kitpvp-mace-wind)
+- **Owner: "wind charges barely push players, why".** Measured with real throws (`qol/test_wind_charge.py`, legacy-combat
+  off vs on): the thrower's own launch was **6.1 blocks up in vanilla and 0 under 1.8**. Paper names the thrower as the
+  attacker of a wind charge's burst, so Combat's bow-boost rule ("your own projectile hitting you: no push") cancelled
+  the burst's push on the thrower. Blasts are now left to vanilla entirely (Combat.onKnockback returns on EXPLOSION).
+  Pushes on OTHER players were never changed by our layer: same server vectors with 1.8 on and off (direct hit: hurt
+  push 0.40 back + 0.44 up, burst ~0.36 back + ~0.50 up → ~4 blocks back, ~4 up; landing at the feet: ~0.41 + ~0.57 →
+  ~2.3 back, ~1.6 up), the spread between throws is the throw's own inaccuracy. Vanilla gives others a weaker push than
+  the self-launch (1.09 straight up) because the burst is further from their feet; left vanilla, owner can ask for more.
+- **Mace kit (owner):** `"mace wind_burst:1 density:3"`, about line "mace: wind burst + density III, 8 wind charges";
+  kit menu icons no longer show "When in Main Hand" lines (a plain mace icon read "36.6 Attack Speed" under 1.8).
+  Wind Burst's bounce was never touched (Paper raises it without an attacker): smash from 7 blocks bounced 8.3 up, the
+  rival took 33 (a plain mace tops out at 26 from there). e2e `qol/test_kitpvp_mace.py`; ConfigTest pins the enchants.
+- Deploy (not done): `./ops.sh build-polish`, restart kitpvp + smp (+ museum, fps: same jar).
+
+## 2026-12-22: the integrate branch is LIVE
+Owner said yes to the README pictures and to merge + deploy. main fast-forwarded to integrate (708bc43), README numbers
+refreshed, the committed `client/test/.venv` symlink untracked (230b758; it had turned the real venv into a self-link).
+Deploy with nobody online on any server: backup, production client (webcraft 7852f0e, gun pack 38 guns), smp-polish built
+on the homelab (smp, fps, kitpvp, museum), smp-return built, gateway + bot rebuilt, proxy + 4 servers restarted; all healthy,
+watchdog 37/37 ok, `/gun dump` on smp + fps only. The frag test's order fault was test-only (e587bfa: a Resistance V effect
+leaked from the near-miss test).
+
+## 2026-12-22: owner answers after the hard-test phase + the last launch fixes (integrate)
+- **Kept (owner):** hints too wide for the action bar go to chat (2140c36); the radio takes over at 24 blocks, 28 back
+  (567ac26). Both marked owner-confirmed in DECISIONS.md.
+- **Lucky pit + lava ring delete again (owner: "delete like before").** The hard-test pass had them drop built blocks
+  as items (sl #4); reverted, harsh traps anywhere is the design. `test_lucky_hard.py`
+  `test_the_pit_deletes_what_is_built_into_the_floor` (fails on the dropping code). The shutdown payout and the
+  re-register after a crash stay.
+- **Deathmatch welcome:** the 5-line welcome on the first join ever, one short line after (`fps-welcome-short`,
+  `Hints.firstTime`); the fps server has a help.yml now (`/help deathmatch`, `/help guns`). e2e: a rejoin in
+  `test_new_player.py`; `test_configs.py` checks the page the short line names exists.
+- **Idle players stay out of the deathmatch (AFK free kills)** and **the phone's voice question no longer eats the
+  deploy time**: one server rule, the deploy clock only runs for someone who touched the game in this wait (or 30 s
+  before it). `DeathmatchRulesTest`, `test_fps.py` (an idle joiner stays out after the time is up, a key starts the
+  clock), `test_new_player.py` (phone: no clock under the voice question, the loadout after the answer). No client change.
+- **Server Links back to the smp** on the deathmatch, the arena and Season 0 (`side-server-links`, ConfigTest + e2e).
+- Proof: each new e2e assertion failed on a mutant (clock always runs / no side-server link / the dropping pit / welcome
+  always full). Browser runs on final5: test_lucky + test_lucky_hard + test_new_player 80 passed; test_fps* + crosschat
+  + hidden_commands 24 passed, 1 failed: `test_fps_hard::test_a_frag_still_kills_after_its_thrower_died` fails whenever
+  it runs right after test_fps.py, **on the old code too** (e8757b8, same order: same failure); alone it passes. **Fixed: test leftover, no product bug.**
+- **The order-dependent frag test:** `test_fps.py`'s near-miss test gives S Resistance V (immune) for 30 s; the frag
+  test runs ~15 s later, so the frag "hit" S and did nothing (`data get entity` at the blast: resistance, amplifier 4,
+  234 ticks left; health 20). No real player gets effects in the deathmatch. The near-miss test now clears it in a
+  `finally`, and test_fps_hard's `on_the_map` clears both players' effects (holds in any order). test_fps + test_fps_hard
+  on final5: 14 passed twice; test-all green.
+
 ## 2026-12-22: hard-test pass "sh" (harness, first visit, phone memory, engine switch, crash → waiting room)
 - **Crash → waiting room (smp-return).** `kill -9` of the smp (a crash, the OOM killer) disconnected everyone: Velocity
   makes up the kick reason itself ("An internal server connection error occurred.") and smp-return took it for a real

@@ -102,7 +102,14 @@ public final class SmpTvHole {
 		+ " float tol = 2.0 * fwidth(z) + 2e-6; if (abs(c - z) > tol && abs(c - (1.0 - z)) > tol) { discard; } o = vec4(0.0); }', ['q', 'd']);"
 		+ "S.copy = prog('depth copy', full, 'uniform highp sampler2D d;\\nvoid main() { gl_FragDepth = texelFetch(d, ivec2(gl_FragCoord.xy), 0).r; }', ['d']);"
 		+ "S.lens = prog('lens', full, 'out vec4 o;\\nvoid main() { o = vec4(0.0, 0.0, 0.0, 1.0); }', []);"
-		+ "S.save = function () { return {prog: gl.getParameter(gl.CURRENT_PROGRAM), vao: gl.getParameter(gl.VERTEX_ARRAY_BINDING), vp: gl.getParameter(gl.VIEWPORT),"
+		// blending and the colour mask are kept PER DRAW BUFFER by the engine (OES_draw_buffers_indexed; a shader pack's
+		// targets differ: a player's translucent layers leave blending on for some and off for others). gl.disable(BLEND)
+		// and gl.colorMask set every buffer at once, so putting back "the" state from buffer 0 left the others wrong and
+		// the engine's cache stale: MakeUp's passes then drew the whole world black whenever a player was in view.
+		+ "S.ix = gl.getExtension('OES_draw_buffers_indexed'); S.nbuf = S.ix ? gl.getParameter(gl.MAX_DRAW_BUFFERS) : 0;"
+		+ "S.save = function () { var bli = [], cmi = []; for (var i = 0; i < S.nbuf; i++) { bli.push(gl.getIndexedParameter(gl.BLEND, i));"
+		+ "  cmi.push(gl.getIndexedParameter(gl.COLOR_WRITEMASK, i)); }"
+		+ "  return {bli: bli, cmi: cmi, prog: gl.getParameter(gl.CURRENT_PROGRAM), vao: gl.getParameter(gl.VERTEX_ARRAY_BINDING), vp: gl.getParameter(gl.VIEWPORT),"
 		+ "  sb: gl.getParameter(gl.SCISSOR_BOX), dt: gl.isEnabled(gl.DEPTH_TEST), bl: gl.isEnabled(gl.BLEND), cu: gl.isEnabled(gl.CULL_FACE), sc: gl.isEnabled(gl.SCISSOR_TEST),"
 		+ "  po: gl.isEnabled(gl.POLYGON_OFFSET_FILL), stc: gl.isEnabled(gl.STENCIL_TEST), df: gl.getParameter(gl.DEPTH_FUNC), dm: gl.getParameter(gl.DEPTH_WRITEMASK),"
 		+ "  cm: gl.getParameter(gl.COLOR_WRITEMASK), pf: gl.getParameter(gl.POLYGON_OFFSET_FACTOR), pu: gl.getParameter(gl.POLYGON_OFFSET_UNITS),"
@@ -111,8 +118,12 @@ public final class SmpTvHole {
 		+ "  gl.disable(gl.POLYGON_OFFSET_FILL); gl.disable(gl.STENCIL_TEST); gl.bindVertexArray(S.vao); };"
 		+ "S.restore = function (st) { var en = function (c, on) { (on ? gl.enable : gl.disable).call(gl, c); };"
 		+ "  gl.useProgram(st.prog); gl.bindVertexArray(st.vao); gl.viewport(st.vp[0], st.vp[1], st.vp[2], st.vp[3]); gl.scissor(st.sb[0], st.sb[1], st.sb[2], st.sb[3]);"
-		+ "  en(gl.DEPTH_TEST, st.dt); en(gl.BLEND, st.bl); en(gl.CULL_FACE, st.cu); en(gl.SCISSOR_TEST, st.sc); en(gl.POLYGON_OFFSET_FILL, st.po); en(gl.STENCIL_TEST, st.stc);"
-		+ "  gl.depthFunc(st.df); gl.depthMask(st.dm); gl.colorMask(st.cm[0], st.cm[1], st.cm[2], st.cm[3]); gl.polygonOffset(st.pf, st.pu);"
+		+ "  en(gl.DEPTH_TEST, st.dt); en(gl.CULL_FACE, st.cu);"
+		+ "  if (S.nbuf) { for (var i = 0; i < S.nbuf; i++) { if (st.bli[i]) { S.ix.enableiOES(gl.BLEND, i); } else { S.ix.disableiOES(gl.BLEND, i); }"
+		+ "    var m = st.cmi[i]; S.ix.colorMaskiOES(i, m[0], m[1], m[2], m[3]); } }"
+		+ "  else { en(gl.BLEND, st.bl); gl.colorMask(st.cm[0], st.cm[1], st.cm[2], st.cm[3]); }"
+		+ "  en(gl.SCISSOR_TEST, st.sc); en(gl.POLYGON_OFFSET_FILL, st.po); en(gl.STENCIL_TEST, st.stc);"
+		+ "  gl.depthFunc(st.df); gl.depthMask(st.dm); gl.polygonOffset(st.pf, st.pu);"
 		+ "  gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, st.fd); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, st.fr); };"
 		// own framebuffers: the main colour alone (fill), main colour + our depth copy (punch), our depth copy alone (copy)
 		+ "S.colour = function (fb, ct, dt) { gl.bindFramebuffer(gl.FRAMEBUFFER, fb); if (fb.__c !== ct || fb.__d !== dt) { fb.__c = ct; fb.__d = dt;"

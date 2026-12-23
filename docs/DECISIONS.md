@@ -153,6 +153,34 @@
   tick, lower collision/fluid limits). The season world gets neither. Verified on a local Paper 26.3: mobs/TNT/crystals
   /displays blocked, armor stands/minecarts/boats capped at 8 and items at 64 per chunk, a 128-piston observer-clock
   machine (4315 points/s) frozen within a second, MSPT back to 0.3. Minecarts/boats only fire VehicleCreateEvent.
+- **Test plot = everything testable (owner 2026-12-22: "the 'test plot' is a TEST plot, that is its purpose, anything you
+  ask me to test should be testable there").** Supersedes "no SMP experience early" for the plot's features:
+  - smp-polish `Settings.play(world)` = season worlds (`qol.worlds`) OR the test plot (`test-guard.worlds`, the same list
+    TestGuard now reads on every reload). Every player feature uses `play()`: lucky blocks, mailboxes, vault, trade,
+    warps, /image, radios, graves, vein mining, crops, sorting, sit, elevators, chunk loaders, lights, leaf decay, anvil,
+    fishing, AFK/sleep, hints. Season-only systems keep `qol()`: scheduled signal drops, the finale, the season welcome,
+    SeasonGuard (TestGuard does that job on the plot), LagWatch, the museum, milestones.
+  - Lucky block traps: `TestGuard.trusted(type, spawn)` lets exactly one of the plugin's own spawns of that one kind
+    through the no-mobs rule and the caps (the traps' zombies, creeper, TNT, the sheep). Anything else (a chicken jockey's
+    chicken, zombie reinforcements, every player's or console's spawn) stays blocked. The sheep leave after mob-seconds
+    on the plot (a gift that stays in the season).
+  - Vanilla `/gamemode` for every non-op, only while on the plot, only their own mode (smp-polish `TestPlotModes`: a
+    permission attachment for `minecraft.command.gamemode` granted on the plot and taken away elsewhere, so tab-complete
+    shows it only there and the season world needs no permission entry; `/gamemode <mode> <someone else>` is refused
+    before vanilla sees it). Owner: "add an accessible command to the test plot to switch gamemode". Leaving the plot
+    resets a non-op to the server's default mode. /help gets a `Testplot` page (listed and opened only on the plot,
+    `only: test-plot` in help.yml) and a one-time hint on joining the plot.
+  - The test phase is now **hard** with **TNT on** and **day + night** (`./ops.sh phase test`): survival there has to
+    feel like the season (explosion damage is zero in peaceful, so frags did nothing), the traps' mobs need a
+    difficulty above peaceful, the TNT trap needs `tnt_explodes`, a thermal sight / sleeping / the light overlay's night
+    marks need nights. Players still can't get mobs or TNT themselves (TestGuard bans and blocks them).
+  - Signal drops: an op's `/smppolish drop now` on the plot (no season world loaded) lands a test pod 12-40 blocks from
+    them, told to the plot only, never to Discord. Scheduled drops stay season-only.
+  - Nothing carries over: the launch wipes every smp-polish data file except flairs (mailboxes.yml, vaults.yml,
+    warps.yml, lucky.yml, ...; tools/launch.py TEST_DATA, checked by test_launch.py) and the plot is its own world.
+  - Not testable on the plot, on purpose: horse/llama stats (no mobs for players: allowing them would undo the guard's
+    point), natural mob behaviour (gunfire drawing monsters), scheduled signal drops and the finale (season clock; ops
+    can preview both: `/smppolish drop now`, `/smppolish finale preview`).
 
 ## Season QoL (2026-12-04, owner)
 - Season length: about a month (was 14 days). Length + start live only in the private polish file.
@@ -170,6 +198,9 @@
 - **Convention: every player-facing feature is advertised, lightly.** Players must learn that a feature exists without
   it being shoved in their face: a one-time contextual hint per player (action bar, brand voice, never repeated), a
   mention in the first-join welcome and in /help. Applies to all future features, not just this batch.
+  2026-12-22 (skeptic phase, **owner confirmed 12-22: keep in chat**): a hint too wide for the action bar (wider than 410 GUI px; it never
+  wraps, so both ends were cut off on a 16:9 screen) goes to chat instead, whole; 21 hints do. Two action-bar hints at
+  the same moment queue (3 s each) instead of the second overwriting the first. The other way would be shorter wording.
 - Sleep implementation: smp-polish sets `players_sleeping_percentage` per QoL world (once a second) so vanilla needs
   exactly ceil(30% of non-AFK players), min 1. `setSleepingIgnored` was rejected: AFK players would still raise the
   number of sleepers needed and show up as "sleeping" in the vanilla counter. AFK = no real input for 5 min; passive
@@ -315,7 +346,7 @@
   (SmpLock). Only a drop before reaching the world auto-retries.
 
 ## Owner test feedback (2026-12-05, owner)
-- The season is **hard** difficulty (`./ops.sh phase season`; the test plot stays peaceful).
+- The season is **hard** difficulty (`./ops.sh phase season`); since 12-22 the test plot is hard too (test plot = everything testable).
 - The "Chat messages can't be verified" toast is removed in the client: the server is offline mode on purpose
   (identity comes from the gateway), so the warning only confuses players.
 - V-Sync is forced, so its button is removed rather than shown as a toggle that springs back.
@@ -442,8 +473,12 @@
 - Notch apple: 1.8 effects, still not craftable (stays rare). Normal golden apple vanilla.
 - Armour: 1.8 flat 4%/point + 0.5%/toughness point, cap 86% (netherite keeps a small edge). Protection vanilla.
 - 1.8 rod knockback on players (no pull), no ender pearl cooldown, bow boosting, 1.8 projectile trajectory.
-- Kept modern: offhand, totems, elytra, mace + wind charges, spear jab/charge.
-- Kits: warrior + rod, axe Sharpness I, archer Punch I.
+- Kept modern: offhand, totems, elytra, mace + wind charges, spear jab/charge. Every explosion push stays vanilla, your own
+  wind charge / Wind Burst launch included (2026-12-22: the bow boost's self-hit rule had been eating it).
+- Wind charges push OTHER players x1.6 vanilla (owner 2026-12-23: as hard as a self-launch, ~1.0-1.1 at close range),
+  same direction and fall-off; `wind-charge.push-others` in config.yml, separate from legacy-combat (holds with 1.8 off,
+  on every server). The thrower's own launch, Wind Burst, breezes, TNT/creepers and fall damage stay vanilla.
+- Kits: warrior + rod, axe Sharpness I, archer Punch I, mace Wind Burst I + Density III (owner 2026-12-22).
 - Client: holding touch Attack / pad R on a mob or player re-hits every 10 ticks (= the hit window, so no edge over
   clicking); modern attack swing sounds muted (sweep only with Sweeping Edge).
 - Discovery: one-time hint on the first sword swing, /help combat page, half a line in the first-join welcome.
@@ -733,10 +768,20 @@ Replies only the asker sees (ephemeral), so #general stays clean. Data: RCON `li
 - The client backports upstream webcraft `adac51e` (renamed translation keys vanishing once any pack adds lang
   entries: raw item names in creative search, owner screenshot 2026-12-14) instead of moving the pin.
 
-## Sprint key (owner, 2026-12-20)
-R was our old default and collided with reload. X outside fullscreen (free, next to WASD); Ctrl only in fullscreen where
-the browser has the Keyboard Lock API (Chrome, Edge, Brave), because Ctrl+W can't be blocked otherwise. localStorage
-`smp.sprint-key` holds the key we set last: anything else in the options is the player's own pick and stays.
+## Sprint key (owner, 2026-12-20; changed 2026-12-22)
+**Now (owner 12-22): Ctrl everywhere, like vanilla.** X clashed with vanilla's Load Hotbar Activator and Toggle Improved
+Transparency. Anyone our code had moved to R or X goes back to Ctrl once; a key a player picked stays. Ctrl+W in a
+window: the leave-page prompt (in a world) catches it; in fullscreen the keyboard lock takes every key except the
+Windows keys (and Print Screen), so browser shortcuts go to the game and the Windows key reaches the system again
+(owner 12-22: "just make it disable the browser hotkeys"). Earlier: R (collided with reload), then X outside fullscreen
+and Ctrl in it. localStorage `smp.sprint-key` holds the key we set last: anything else in the options is the player's
+own pick and stays.
+
+## Server links to our own pages (owner, 2026-12-22)
+A link to one of our game pages (`/`, `/game/`, `/kitpvp/`, `/fps/`, `/season0/` on the page's own origin) switches THIS
+tab on every device (SmpHop disconnects first, then location.replace): a new tab piled up and kicked the old one (newest
+tab wins). Other links: a new tab on a PC, the "open" button only on touch screens. window.open's null result
+means nothing on a PC (the auth vault forces noopener, which always returns null), so it's no longer read as "blocked".
 
 ## Deathmatch round end (owner, 2026-12-20)
 10 s without guns or damage, winner + own score on screen, loadout menu usable. Dead players are respawned, never healed:
@@ -766,6 +811,28 @@ then too, so a slow phone doesn't get dropped onto the map before it has seen th
   dead ones, so the gateway neither sends their voice nor gives them anyone's (no gateway change). Not hearing others
   is on purpose: footsteps and callouts near your death spot would be intel from off the map. For up to 3 s after
   dying (the gateway's staleness window) the last position still counts, as on any death screen.
+- **Idle players are never put on the map by the clock (owner 12-22, AFK = free kills).** The deploy clock only runs for
+  someone who is there: they pressed or clicked something in this wait (a key, a click in the menu, closing it, turning
+  the head), or within `fps.idle-seconds` (30) before it, i.e. they were fighting until they died. Anyone else waits
+  out of sight with "▶ DEPLOY" and "when you're ready" (no number) until their first touch, which starts the full
+  `deploy-seconds`. The same at a round's start: everyone who is there goes in together, an idle player stays out.
+  A fresh join is always idle (nothing touched yet), so the clock never runs before the player has done something.
+  Worst case for an AFK player: one more auto-deploy right after their last input, then never again.
+- **Phone's first visit: the voice question no longer races the deploy clock (skeptic sd).** The voice-choice dialog
+  covers the loadout on a phone's very first visit (shared localStorage: only when the deathmatch is the first page they
+  ever open). Fixed by the rule above, not in the client: the dialog's taps never reach the game, so no clock runs
+  while it is open, and the loadout is still there when it closes. Rejected: (a) pausing the timer while the dialog is
+  open needs a new client → gateway → server signal (and a client could claim it forever); (b) asking only after the
+  first deploy puts a modal over the screen the moment the player is visible and shootable.
+- **The welcome: the whole thing once, one line after (owner 12-22).** `fps-welcome` (5 lines in chat) on a player's
+  first join ever (remembered in data.yml like the hints: `Hints.firstTime`, not switched off with the hints); every
+  later join `fps-welcome-short` ("pick your guns, click DEPLOY · /help deathmatch"). The fps server got its own
+  help.yml (index + Deathmatch + Guns pages); before, /help there was an empty header.
+
+## Side servers link back to the smp (skeptic sd, 2026-12-22)
+The pause menu's Server Links on the deathmatch, the arena and Season 0 start with "smp.cuzzilla.fun (back to the smp)"
+(`side-server-links` in config.yml, the site's front door, which sends a member straight into the game); before there
+was no way back but editing the address. The smp itself doesn't show it. The smp's /help servers page says so.
 
 ## Armored elytra (owner, 2026-12-20)
 Smithing table: netherite ingot + chestplate + elytra; grindstone + 5 levels splits them. The elytra is stored whole in the
@@ -806,7 +873,8 @@ with slowing ticks, a near miss (the tier above flashes last), a tier reveal in 
 rare purple, epic pink, jackpot gold; traps red) with a sound per tier, and jackpots the whole server hears. The odds stay
 honest: rolled at the break before the show, published in config.yml, `/help lucky` (a test keeps it equal to the table)
 and `/smppolish lucky`. The tier colours are the one place off the brand palette (`<tier-*>` tags, BRANDING.md).
-Traps change blocks anywhere (owner), but never what other features guard. Table + rules: docs/LUCKY-PLAN.md.
+Traps change blocks anywhere (owner), but never what other features guard. What a trap digs (pit shaft, lava ring)
+is deleted, built blocks included (owner 12-22: "delete like before"; the skeptic pass had made built blocks drop, reverted). Table + rules: docs/LUCKY-PLAN.md.
 
 ## Hand radios (owner, 2026-12-21)
 A craftable radio (smp-polish `Radios`, recipe: lightning rod over iron / redstone / iron, iron / copper / iron) on an
@@ -821,7 +889,7 @@ open channel 1-99. Built on proximity voice: smp-polish adds `rtx`/`rrx` to its 
 - **Someone in earshot hears your real voice only, no radio copy on top** (no echo; it also keeps deafen/mute and the
   per-player volume the single control). "In earshot" for this is 24 blocks (back to the voice at 24, to the radio past
   28), not the 48-block voice range: the real voice fades to nothing at 48, so a channel mate 40-52 blocks away heard
-  neither (hard-test phase 2026-12-22). Past that line they get the radio instead of the voice, never both.
+  neither (hard-test phase 2026-12-22; **owner confirmed 12-22: keep 24**). Past that line they get the radio instead of the voice, never both.
 - Volume is independent of distance (Options → SMP Settings → Voice → "Radio volume", × that player's own volume).
   Sound: 350 Hz-3.2 kHz band, presence bump, soft clipping, a faint hiss under a call, a squelch click as a call opens
   and a "kssh" as it closes; the talker hears their own click.
@@ -838,7 +906,8 @@ right-clicks it: a dialog takes a short letter (256 characters, 8 lines; it arri
 and then a 9-slot parcel screen with a Send button, or the letter goes on its own. The owner gets a ping when mail
 arrives and a "you've got mail" line on every login until they open it, and only they can take mail out.
 - **The mail belongs to the player, not the block.** One mailbox per player (it's where friends find you); breaking it
-  (only its owner can) gives the item back and the mail waits; placing it again moves the mailbox. So "breaking it while
+  (only its owner can) gives the item back (a drop only they can pick up: the friend standing beside them took it
+  about one break in three, 2026-12-22) and the mail waits; placing it again moves the mailbox. So "breaking it while
   full" can neither drop nor lose anything. 27 slots; a send that doesn't fit is refused whole (all or nothing).
 - **Underneath it is plain smooth stone**, not a container: hoppers, comparators, droppers and the Crafter see nothing.
   The look is the item-display route of the chunk loader (`smp:mailbox`, `smp:mailbox_full` with the flag up while
@@ -916,3 +985,13 @@ refuses honest passengers of anything fast; widen it for passengers there (the b
   of the tree a player is sent: `/plugins` and `/version` were invisible but ran. smp-polish now denies each non-op the
   same nodes `./ops.sh perms` denies on the smp (one list, `test_configs` keeps them equal), so they answer like a
   command that doesn't exist.
+
+## Custom menus survive being opened again while open (cars-audit finding, 2026-12-22)
+Opening the same Inventory for someone who already views it (a second right-click on a mailbox or grave, /vault typed
+while the vault is open: a modified client can send either at will) makes Paper close the current view first
+(InventoryCloseEvent, reason OPEN_NEW) and then open it anew in the same call. So a menu that keeps bookkeeping (a holder
+in a map that the screen writes back through) **never drops it inside the close event**: it waits one tick and drops it
+only if `getViewers()` is empty then (Vault, Mailboxes owner view, Graves already did). A screen that holds items
+without such a map (trade, parcel) settles or hands back in the close itself and is never reopened (a new holder each
+time). Button menus cancel every click and hold no items. e2e: `test_menu_reopen.py` with the test hook
+`smppolish test reopen <player>`. A new menu (e.g. the car trunk) follows the same rule.

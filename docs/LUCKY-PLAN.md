@@ -61,8 +61,8 @@ Never in it: elytra, beacon/nether star, dragon egg, mace parts, spawners, finis
 - Traps may change blocks anywhere (owner 12-21), but never bedrock-hard blocks, block entities (chests, furnaces...),
   or what other features guard (graves, chunk loaders, elevators, signal pods, lucky blocks): the trap's block list
   goes through the same explosion event those features clean.
-- What a trap digs out (the pit's shaft, the lava ring's cells) vanishes only when it is plain ground (stone, dirt,
-  sand...); anything else comes out as itself: a dragon egg or a diamond floor is never deleted. The lava ring only
+- What a trap digs out (the pit's shaft, the lava ring's cells) is deleted, whatever it is (owner 12-22: harsh traps
+  anywhere is the design; the skeptic pass briefly made built blocks drop as items, reverted). The lava ring only
   fills cells that hold it in: next to a hole or a trench those cells stay ground. Mob and TNT traps happen where the
   opener is, in the opener's dimension.
 - The result is owed from the break on: a server stop during the spin pays the loot out where the block was (a trap is

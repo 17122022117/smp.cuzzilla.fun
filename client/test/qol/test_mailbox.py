@@ -233,6 +233,12 @@ def test_placed_it_wears_its_look_a_label_and_hints_once(qol, mb):
     pa.mine_until_gone(BOX)
     time.sleep(1.0)
     assert boxes(qol) == []
+    # the friend 2 blocks away walks over it first: it stays on the ground (the drop pops up to a block from the
+    # middle, and the player beside the owner used to take it, their one mailbox with it; 2026-12-22)
+    qol.con.run(f"tp {B} {X + 0.5} {GROUND} {Z + 0.5}")
+    time.sleep(1.5)
+    assert not [v for v in qol.con.inv(B)["slots"].values() if v["type"] == "smooth_stone"], qol.con.inv(B)
+    qol.con.run(f"tp {B} {X + 2.5} {GROUND} {Z + 0.5}")                # back out of the way (later places go here)
     qol.con.run(f"tp {A} {X + 0.5} {GROUND} {Z + 0.5}")                # walk over the drop
     time.sleep(1.5)
     got = [v for v in qol.con.inv(A)["slots"].values() if v["type"] == "smooth_stone"]

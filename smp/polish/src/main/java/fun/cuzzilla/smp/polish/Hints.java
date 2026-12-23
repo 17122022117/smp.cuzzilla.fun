@@ -6,7 +6,7 @@ import java.util.HashSet;
 
 /**
  * One-time discovery hints (owner rule, DECISIONS.md § Season QoL): each player sees each hint once, ever, in the
- * action bar. Shown ids live in data.yml, so a relog or restart never repeats one. Message key = "hint-" + id.
+ * action bar (in chat when it is too wide to be whole there). Shown ids live in data.yml, so a relog or restart never repeats one. Message key = "hint-" + id.
  */
 final class Hints {
     private final SmpPolish plugin;
@@ -20,8 +20,32 @@ final class Hints {
         if (!plugin.settings().hintsEnabled() || plugin.settings().hintsOff().contains(id)) return false;
         if (!plugin.store().hints.computeIfAbsent(p.getUniqueId(), u -> new HashSet<>()).add(id)) return false;
         plugin.store().save();
-        shownAt.put(p.getUniqueId(), plugin.clock().millis());
-        return plugin.messenger().send(p, "hint-" + id, Messenger.Channel.ACTIONBAR, values);
+        // the action bar never wraps: a long hint lost both ends on a 16:9 screen (and it shows once, for 3 s). Those go
+        // to chat, which wraps and can be scrolled back to.
+        if (!fitsActionBar("hint-" + id, values))
+            return plugin.messenger().send(p, "hint-" + id, Messenger.Channel.CHAT, values);
+        // one at a time: two hints in the same moment (a first death: graves + vault) and the second wrote over the first,
+        // which was then never seen by anyone. The later one waits its turn.
+        long now = plugin.clock().millis();
+        long wait = fun.cuzzilla.smp.polish.core.FontWidth.turnIn(shownAt.get(p.getUniqueId()), now, HOLD_MS);
+        shownAt.put(p.getUniqueId(), now + wait);
+        if (wait == 0) return plugin.messenger().send(p, "hint-" + id, Messenger.Channel.ACTIONBAR, values);
+        org.bukkit.Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (p.isOnline()) plugin.messenger().send(p, "hint-" + id, Messenger.Channel.ACTIONBAR, values);
+        }, wait / 50 + 1);
+        return true;
+    }
+
+    /** How long a line stays readable on the action bar (vanilla: 3 s, the last of it fading). */
+    private static final long HOLD_MS = 3000;
+
+    private boolean fitsActionBar(String key, net.kyori.adventure.text.minimessage.tag.resolver.TagResolver... values) {
+        var c = plugin.messenger().render(key, Messenger.Channel.ACTIONBAR, values);
+        return c == null || fits(net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(c));
+    }
+
+    static boolean fits(String plain) {
+        return fun.cuzzilla.smp.polish.core.FontWidth.px(plain) <= fun.cuzzilla.smp.polish.core.FontWidth.ACTION_BAR;
     }
 
     /** When each player last got an action-bar hint: repeating action-bar readouts wait so it can be read (MODS-11). */
@@ -30,7 +54,7 @@ final class Hints {
     /** A one-time hint is on this player's action bar (shown in the last 3 s): don't write over it. */
     boolean holdsActionBar(Player p) {
         Long t = shownAt.get(p.getUniqueId());
-        return t != null && plugin.clock().millis() - t < 3000;
+        return t != null && plugin.clock().millis() - t < HOLD_MS;      // t is in the future while a hint waits its turn
     }
 
     /**
@@ -56,6 +80,16 @@ final class Hints {
         if (!plugin.store().hints.computeIfAbsent(p.getUniqueId(), u -> new HashSet<>()).add(id)) return false;
         plugin.store().save();
         return plugin.messenger().send(p, key, Messenger.Channel.CHAT, values);
+    }
+
+    /**
+     * A once-ever marker that is not a hint (a long welcome, then a short one): true the first time for this player,
+     * false for good after (data.yml, like the hints). Not switched off with the hints: the welcome is not optional.
+     */
+    boolean firstTime(Player p, String id) {
+        if (!plugin.store().hints.computeIfAbsent(p.getUniqueId(), u -> new HashSet<>()).add(id)) return false;
+        plugin.store().save();
+        return true;
     }
 
     boolean seen(Player p, String id) {
