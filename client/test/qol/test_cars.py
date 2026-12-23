@@ -776,6 +776,64 @@ def test_saves_are_one_a_tick_and_a_trunk_takes_a_megabyte_at_most(cars):
     wait(lambda: len(msgs(q, mark, A, "car-trunk-heavy")) >= 3, "too much for the trunk (a click): the line")
     p.click(box_xy)                                          # (back where it was: the cursor kept it)
     refused("click", 3)
+    hows = lambda: [e["how"] for e in events(q, mark, "trunk-heavy")]       # noqa: E731 (which path refused it)
+    assert hows() == ["SHIFT_LEFT", "NUMBER_KEY", "LEFT"], hows()
+    # the off-hand key over a trunk slot, the box in the off hand
+    q.con.run(f"item replace entity {A} weapon.offhand from entity {A} hotbar.0")
+    q.con.run(f"item replace entity {A} hotbar.0 with air")
+    wait(lambda: q.con.inv(A)["slots"].get("40", {}).get("type") == "shulker_box", f"the box in A's off hand ({list(q.con.inv(A)['slots'])})")
+    p.page.mouse.move(*trunk0)
+    p.key("f")
+    try:
+        wait(lambda: len(hows()) >= 4, "the off-hand key is answered")
+    except AssertionError:
+        raise AssertionError(f"the off-hand key was not refused: paths {hows()}, trunk {car(q, cid)['trunk']}, A's slots "
+                             f"{ {k: v['type'] for k, v in q.con.inv(A)['slots'].items()} }") from None
+    assert hows()[3:] == ["SWAP_OFFHAND"], f"refused as the off-hand key: {hows()}"
+    wait(lambda: len(msgs(q, mark, A, "car-trunk-heavy")) >= 4, "too much for the trunk (the off-hand key): the line")
+    led.assert_conserved(before)
+    assert car(q, cid)["trunk"] == 0, "off-hand key: nothing went in"
+    assert q.con.inv(A)["slots"].get("40", {}).get("type") == "shulker_box", "off-hand key: the box is still in A's off hand"
+    p.close_screen()
+    q.con.run(f"clear {A}")
+    # a drag. One item can't be dragged (held over one slot and moved, this client sends a plain click: the path above),
+    # so: a box of four of the books goes in (under the megabyte), then two more of the books are dragged over two trunk
+    # slots, one each: together over the megabyte, refused as a drag, both still on the cursor
+    sizes = q.con.test("state", "garage-heavy", A, 4, 2)
+    assert sizes["box"] < 1 << 20 < sizes["box"] + sizes["book"], sizes
+    wait(lambda: {q.con.inv(A)["slots"].get(k, {}).get("type") for k in ("0", "1")} == {"shulker_box", "written_book"},
+         f"the box and the two books in A's first slots ({ {k: v['type'] for k, v in q.con.inv(A)['slots'].items()} })")
+    assert q.con.inv(A)["slots"]["1"]["amount"] == 2
+    before = led.totals()
+    mark = q.con.mark
+    p = look_at_car(q, A, cid, back=True)
+    p.open_screen(p.use)
+    time.sleep(0.5)
+    p.click(p.container_slot_xy(2, 18 + 27), shift=True)
+    wait(lambda: car(q, cid)["trunk"] == 1, "the lighter box went in")
+    assert hows() == [], hows()
+    one, two = p.container_slot_xy(2, 1), p.container_slot_xy(2, 2)
+    p.click(p.container_slot_xy(2, 18 + 27 + 1))             # the two books on the cursor
+    wait(lambda: (q.con.inv(A).get("cursor") or {}).get("amount") == 2, "the two books on A's cursor")
+    p.page.mouse.move(*one)
+    p.page.mouse.down()
+    for i in range(1, 7):
+        p.page.mouse.move(one[0] + (two[0] - one[0]) * i / 6, one[1] + (two[1] - one[1]) * i / 6)
+        p.page.wait_for_timeout(60)
+    p.page.mouse.up()
+    try:
+        wait(lambda: len(hows()) >= 1, "the drag is answered")
+    except AssertionError:
+        raise AssertionError(f"the drag was not refused: paths {hows()}, trunk {car(q, cid)['trunk']}, A's cursor "
+                             f"{q.con.inv(A).get("cursor")}, lines {len(msgs(q, mark, A, 'car-trunk-heavy'))}") from None
+    assert hows() == ["DRAG"], f"refused as a drag: {hows()}"
+    wait(lambda: msgs(q, mark, A, "car-trunk-heavy"), "too much for the trunk (a drag): the line")
+    assert car(q, cid)["trunk"] == 1, "a drag: nothing more went in"
+    assert (q.con.inv(A).get("cursor") or {}).get("amount") == 2, f"both books still on the cursor: {q.con.inv(A).get("cursor")}"
+    p.click(p.container_slot_xy(2, 18 + 27 + 1))             # (back into A's slot)
+    led.assert_conserved(before)
+    p.click(p.container_slot_xy(2, 0), shift=True)           # the box out again
+    wait(lambda: car(q, cid)["trunk"] == 0, "the box is out")
     p.close_screen()
     q.con.run(f"clear {A}")
 
@@ -1032,6 +1090,179 @@ def test_a_gentle_push_hurts_nothing_burns_nothing_and_counts_the_miles_once(car
         st = bot(q, A)
         print("PUSH JOINT:", {k: st[k] for k in ("tows", "joints")}, "pushed driver:", {k: bot(q, B)[k] for k in ("joints",)})
         assert st["tows"] + st["joints"] >= 1
+
+
+def _pace(q, who, cid, lo, hi, what, throttle=1.0, timeout=25.0):
+    """The pusher's pedal worked until the car `cid` moves between lo and hi m/s for half a second (a bot has no cruise
+    control: more pedal under lo, none over hi)."""
+    deadline, since = time.time() + timeout, None
+    seen = []
+    while time.time() < deadline:
+        v = car(q, cid)["speed"]
+        seen.append(round(v, 2))
+        if lo <= v <= hi:
+            since = since or time.time()
+            if time.time() - since >= 0.5:
+                return v
+        else:
+            since = None
+        # from rest the pushed car's handbrake is on (nobody controls it): full pedal breaks it loose, then little
+        bot(q, who, "drive", throttle if v < lo else 0.4 * throttle if v < (lo + hi) / 2 else 0, 0)
+        time.sleep(0.1)
+    raise AssertionError(f"timed out: {what}; speeds {seen[-30:]}")
+
+
+def test_a_car_left_while_another_pushes_it_exit_owner_note_trunk_pickup(cars):
+    """Protocol 5: a driver who gets out of a car that leans on another driver's car leaves a car that the other goes
+    on pushing (the net layer's TOWED, not FREE). The survival rules on such a car: whoever got out stands beside it,
+    its owner is told where it was left, its trunk opens while it rolls, and its owner picks it up only under 1.5 m/s
+    (`car-rolling` above), which takes it out from under the pusher without a trace."""
+    q = cars
+    pusher = build(q)                                         # A's quad
+    park(q, at=(X, Z))
+    target = build(q, who=C, model="cagouille")               # C's car, B drives it
+    q.con.run(f"tp {C} {X + 2.5} {GROUND} {Z + 0.5}")
+    park(q, who=C, at=(X + 8, Z))
+    q.con.run(f"tp {C} {X - 30.5} {GROUND} {Z + 0.5}")
+    c = car(q, target)                                        # turned to face the pusher: nose to nose, its trunk away
+    q.con.test("state", "garage-pose", target, c["x"], c["y"] + 0.05, c["z"], 90, 0, 0)
+    settled(q, target, "the target facing the pusher")
+    mark = q.con.mark
+    seat_in(q, B, target)
+    bot(q, B, "drive", 0, 0)
+    wait(lambda: msgs(q, mark, C, "car-stolen"), "C told who drives their car")
+    seat_in(q, A, pusher)
+    bot(q, A, "drive", 0.6, 0)
+    wait(lambda: car(q, target)["speed"] > 0.5 and car(q, target)["mode"] == "JOINT", "the two lean on each other (one simulation)", timeout=15)
+    # --- its driver gets out while it is pushed
+    bot(q, B, "out")
+    wait(lambda: B not in car(q, target)["riders"], "B is out")
+    c = car(q, target)
+    print(f"LEFT IN A JOINT: mode {c['mode']} at {c['speed']:.2f} m/s; the pusher: {car(q, pusher)['mode']}")
+    assert c["mode"] == "TOWED", f"the emptied car goes on in the pusher's simulation: {c['mode']}"
+    assert_beside(q, B, target, "out of a pushed car")
+    left = wait(lambda: msgs(q, mark, C, "car-left"), "C told where it was left")
+    assert len(left) == 1 and len(msgs(q, mark, C, "car-stolen")) == 1, (left, msgs(q, mark, C, "car-stolen"))
+    # --- over 1.5 m/s its owner can't pocket it
+    pc = q.player(C)
+    fast = _pace(q, A, target, 2.0, 6.0, "the pushed car over 2 m/s", throttle=1.0)
+    c = car(q, target)
+    q.con.run(f"tp {C} {c['x']:.2f} {GROUND} {c['z'] + 2.6:.2f}")
+    pc.sneak(True)
+    wait(lambda: q.con.player(C)["sneaking"], "C sneaks")
+    m2 = q.con.mark
+    q.con.test("state", "garage-click", C, target)
+    wait(lambda: msgs(q, m2, C, "car-rolling"), f"refused while it rolls at {fast:.2f} m/s")
+    assert car(q, target)["state"] == "PLACED" and car(q, target)["mode"] == "TOWED", car(q, target)["mode"]
+    pc.sneak(False)
+    wait(lambda: not q.con.player(C)["sneaking"], "C stands up")
+    # --- its trunk opens while it rolls slowly (anyone, from behind it)
+    slow = _pace(q, A, target, 0.3, 1.4, "the pushed car at a walking pace")
+    c = car(q, target)
+    q.con.run(f"tp {B} {c['x'] + 3.9:.2f} {GROUND} {c['z']:.2f}")       # (it faces -x: behind it, where it rolls to)
+    time.sleep(0.3)
+    pb = q.player(B)
+    q.con.test("state", "garage-click", B, target)
+    wait(lambda: car(q, target)["lid"], f"the trunk opens at {car(q, target)['speed']:.2f} m/s")
+    assert car(q, target)["mode"] == "TOWED"
+    pb.close_any_screen()
+    wait(lambda: not car(q, target)["lid"], "and shuts")
+    # --- under 1.5 m/s its owner pockets it from under the pusher
+    slow = _pace(q, A, target, 0.3, 1.4, "the pushed car at a walking pace again")
+    c = car(q, target)
+    q.con.run(f"tp {C} {c['x']:.2f} {GROUND} {c['z'] + 2.6:.2f}")
+    pc.sneak(True)
+    wait(lambda: q.con.player(C)["sneaking"], "C sneaks again")
+    untows = bot(q, A)["untows"]
+    q.con.test("state", "garage-click", C, target)
+    pc.sneak(False)
+    wait(lambda: car(q, target)["state"] == "ITEM", f"picked up at {slow:.2f} m/s")
+    assert held_car(q, C), "the car item is in C's inventory"
+    print(f"PICKUP WHILE TOWED: at {slow:.2f} m/s; the pusher's untows {untows} → {bot(q, A)['untows']}, mode {car(q, pusher)['mode']}")
+    # the pusher drives on as if nothing had been there
+    x0 = car(q, pusher)["x"]
+    bot(q, A, "drive", 1.0, 0)
+    wait(lambda: car(q, pusher)["x"] > x0 + 6, "the pusher drives on through where it was")
+    assert car(q, pusher)["mode"] == "DRIVEN"
+    bot(q, A, "drive", 0, 0, 1)
+
+
+def _flat_out(q, who, cid):
+    """The pedal down until the test saloon is flat out (it tops out at 15.4 m/s)."""
+    fastest = [0.0]
+
+    def at_speed():
+        v = car(q, cid)["speed"]
+        fastest[0] = max(fastest[0], v)
+        return v >= 15
+    bot(q, who, "drive", 1.0, 0)
+    try:
+        wait(at_speed, "15 m/s", timeout=20, step=0.05)
+    except AssertionError:
+        raise AssertionError(f"never 15 m/s: fastest {fastest[0]:.2f}, now {car(q, cid)}") from None
+
+
+def _stop(q, cid, at, t0):
+    """Watch the car from `at` (its state at t0) until it stands: (its state then, blocks gone, the speeds seen)."""
+    trace = [(0.0, round(at["speed"], 2))]
+
+    def stopped():
+        c = car(q, cid)
+        trace.append((round(time.time() - t0, 2), round(c["speed"], 2)))
+        return c["speed"] < 0.3 and c
+    end = wait(stopped, "the car stops", timeout=15, step=0.05)
+    return end, math.hypot(end["x"] - at["x"], end["z"] - at["z"]), trace
+
+
+def test_a_driver_who_disconnects_at_speed_leaves_a_car_that_brakes_and_is_saved_there(cars):
+    """Netcode § "A car nobody controls": a moving car whose driver is gone brakes with the foot brake (it used to roll
+    out on the handbrake alone: 3 times the way, and it spun in a bend). On the real server: first the driver's own
+    full foot brake from flat out (15 m/s), as the measure; then the same again and the driver's browser is closed
+    instead. The car stops as it did under the driver's foot, on its wheels, straight, and is saved where it stopped."""
+    q = cars
+    cid = build(q, model="cagouille")
+    park(q)
+    start = car(q, cid)
+    seat_in(q, C, cid)
+    _flat_out(q, C, cid)
+    at = car(q, cid)
+    t0 = time.time()
+    bot(q, C, "drive", 0, 0, 1)                              # the driver's foot brake, full
+    end, foot, trace = _stop(q, cid, at, t0)
+    bot(q, C, "drive", 0, 0, 0)                              # (a held brake at a standstill is reverse)
+    print(f"FOOT BRAKE: from {at['speed']:.2f} m/s in {foot:.2f} blocks, {trace[-1][0]:.2f} s; trace {trace[::4]}")
+    bot(q, C, "out")
+    wait(lambda: C not in car(q, cid)["riders"], "C out")
+    q.con.test("state", "garage-pose", cid, start["x"], start["y"] + 0.05, start["z"], -90, 0, 0)     # back to the start
+    settled(q, cid, "the car back at the start")
+    seat_in(q, C, cid)
+    _flat_out(q, C, cid)
+    q.forget(C)                                              # the browser closes: a real disconnect
+    t0 = time.time()
+    at = None
+    while time.time() - t0 < 10:
+        c = car(q, cid)
+        if C not in c["riders"]:
+            at = c
+            break
+        time.sleep(0.03)
+    assert at, "the server never lost the driver"
+    noticed = time.time() - t0
+    end, way, trace = _stop(q, cid, at, time.time())
+    print(f"DRIVER GONE AT SPEED: the server lost them {noticed:.2f} s after the browser closed, at {at['speed']:.2f} m/s; "
+          f"stopped {way:.2f} blocks on, {trace[-1][0]:.2f} s later; mode {end['mode']}; trace {trace[::4]}")
+    assert at["speed"] > 12, f"it was still fast when the server lost them: {at['speed']:.2f}"
+    # as under the driver's foot (both ways are measured from a look that is up to 0.1 s late: 1.5 blocks at this speed)
+    assert way <= foot + 2.0, f"it braked as a driver would: {way:.2f} blocks from {at['speed']:.2f} m/s (the driver's foot: {foot:.2f})"
+    assert not end["overturned"] and end["upY"] > 0.95, "and stayed on its wheels"
+    assert abs(end["z"] - at["z"]) < 1.0, f"and straight: {end['z'] - at['z']:.2f} blocks sideways"
+    wait(lambda: car(q, cid)["mode"] == "ASLEEP", "it sleeps", timeout=15)
+    wait(lambda: abs(car(q, cid)["saved_x"] - car(q, cid)["x"]) < 0.05 and abs(car(q, cid)["saved_z"] - car(q, cid)["z"]) < 0.05,
+         "saved where it stopped", timeout=10)
+    rest = car(q, cid)
+    assert math.hypot(rest["x"] - end["x"], rest["z"] - end["z"]) < 0.5, "it stayed there"
+    q.player(C)                                              # (back in for the tests after this one)
+    assert car(q, cid)["riders"][0] == "", "C comes back on foot, not at the wheel"
 
 
 @pytest.mark.parametrize("server", ["museum", "kitpvp"])
