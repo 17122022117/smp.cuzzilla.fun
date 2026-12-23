@@ -200,7 +200,11 @@ def test_one_click_on_the_car_as_it_is_drawn_passing(scene, target, link, speed,
     lo = pick_box(env, car)
     shift = car_of(state(b), car)["z"] - oz                 # the drawn car's point is this far ahead of the model's origin
     seats = seats_of(MODEL)
-    fwd = {"the visible rear door": min(s[2] for s in seats if s[0] < 0), "the visible front door": max(s[2] for s in seats if s[0] < 0),
+    rear, front = min(s[2] for s in seats if s[0] < 0), max(s[2] for s in seats if s[0] < 0)
+    # the front door: half a seat spacing ahead of the front seat, on the door (the frame that draws the car past the
+    # aim is up to one frame's travel late, 0.25-0.75 block at 15 m/s, and that moves the point back towards the rear
+    # seat; aimed at the seat itself, the first run's 15 m/s clicks met the car at -0.65, past the midpoint)
+    fwd = {"the visible rear door": rear, "the visible front door": front + (front - rear) / 2,
            "the visible tail": lo[2], "the air 0.75 ahead of the visible nose": lo[5] + 0.75,
            "the driver's door": next(s[2] for s in seats if s[0] > 0 and s[2] == max(p[2] for p in seats if p[0] > 0))}[target]
     run = KNOWN["run"][speed] if t["driven"] else KNOWN["run"][speed + EXIT_OVER] + COAST

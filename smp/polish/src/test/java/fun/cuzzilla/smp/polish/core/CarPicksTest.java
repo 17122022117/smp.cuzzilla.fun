@@ -93,4 +93,14 @@ class CarPicksTest {
         once.forget(a);
         assertTrue(once.first(a, 1, 101), "forgotten on quit");
     }
+
+    @Test
+    void aPassingCarSeatsFromAsFarAsItsPickReaches() {
+        // getting in by the boxes: the car's centre within 6 blocks of the feet; a pick the server took (point in the
+        // box, within reach at the server's pose, which is up to speed x delay ahead of the picture) seats from 6 plus
+        // the same allowance, so a pick that is OK is never dropped at the seat (cars/test_click_moving, ping 250)
+        assertEquals(6, CarPicks.seatRange(0, 0), 1e-12, "a standing car: as by the boxes");
+        assertEquals(6 + 15 * 0.5, CarPicks.seatRange(15, 250), 1e-12);
+        assertEquals(6 + 10 * 0.30, CarPicks.seatRange(10, 0), 1e-12);
+    }
 }

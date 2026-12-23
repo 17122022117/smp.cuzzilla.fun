@@ -1308,7 +1308,7 @@ final class CarNet implements Listener, PluginMessageListener {
         // event (PlayerInteractAtEntityEvent) was used first, and in the e2e run of 2026-12-22 the server had no
         // position for a click on these Interaction boxes (B got the first free seat instead of the rear door's). Why
         // it didn't arrive wasn't pinned down; the ray needs nothing from the client and it hits the car, not a box
-        seatBy(b, p, clicked(b, p));
+        seatBy(b, p, clicked(b, p), fun.cuzzilla.smp.polish.core.CarPicks.SEAT_RANGE);
     }
 
     /** The name every click box of car {@code id} carries (the driving client reads the id from it). */
@@ -1380,11 +1380,12 @@ final class CarNet implements Listener, PluginMessageListener {
         if (ridden(p) != null) {
             return;                                      // (seat changes: the car menu, C_ENTER)
         }
-        seatBy(b, p, new Click(new double[] {x + b.spec.comX, y + b.spec.comY, z + b.spec.comZ}, fun.cuzzilla.smp.polish.core.CarSeats.face(pt, lo, hi)));
+        seatBy(b, p, new Click(new double[] {x + b.spec.comX, y + b.spec.comY, z + b.spec.comZ}, fun.cuzzilla.smp.polish.core.CarSeats.face(pt, lo, hi)),
+                fun.cuzzilla.smp.polish.core.CarPicks.seatRange(speed, p.getPing()));
     }
 
     /** The seat by where the click met the car (null: the look missed it), or the line that every seat is taken. */
-    private void seatBy(Body b, Player p, Click at) {
+    private void seatBy(Body b, Player p, Click at, double range) {
         boolean[] taken = new boolean[b.riders.length];
         for (int i = 0; i < taken.length; i++) {
             taken[i] = b.riders[i] != null;
@@ -1394,7 +1395,7 @@ final class CarNet implements Listener, PluginMessageListener {
             rules.full(b, p);
             return;
         }
-        enter(p, b, seat);
+        enter(p, b, seat, range);
     }
 
     /** Anyone may take any free seat; the driver's first. */
@@ -1527,6 +1528,11 @@ final class CarNet implements Listener, PluginMessageListener {
     }
 
     void enter(Player p, Body b, int seat) {
+        enter(p, b, seat, fun.cuzzilla.smp.polish.core.CarPicks.SEAT_RANGE);
+    }
+
+    /** As enter, with the car's centre at most {@code range} blocks from the feet (a pick: CarPicks.seatRange). */
+    void enter(Player p, Body b, int seat, double range) {
         boolean change = b != null && ridden(p) == b && seat != 255;    // from one seat of the car to another
         if (change) {
             int from = -1;
@@ -1549,7 +1555,7 @@ final class CarNet implements Listener, PluginMessageListener {
             }
         }
         if (b == null || p.isInsideVehicle() && !change || p.getWorld() != b.world
-                || p.getLocation().distanceSquared(new Location(b.world, b.at.px, b.at.py, b.at.pz)) > 6 * 6) {
+                || p.getLocation().distanceSquared(new Location(b.world, b.at.px, b.at.py, b.at.pz)) > range * range) {
             return;
         }
         int take = -1;

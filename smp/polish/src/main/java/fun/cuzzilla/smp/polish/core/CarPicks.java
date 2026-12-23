@@ -43,6 +43,17 @@ public final class CarPicks {
         return entityReach + Math.max(0, speed) * delay(pingMs);
     }
 
+    /** Getting in by the click boxes: the car's centre at most this far from the player's feet (blocks). */
+    public static final double SEAT_RANGE = 6;
+
+    /**
+     * How far the car's centre (at the server's pose) may be from the feet of a player seated by a pick: the boxes'
+     * range plus the same allowance as the reach, since the server's car is up to speed x delay ahead of the picture.
+     */
+    public static double seatRange(double speed, double pingMs) {
+        return reach(SEAT_RANGE, speed, pingMs);
+    }
+
     public enum Verdict { OK, OUTSIDE, FAR }
 
     /**
