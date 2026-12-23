@@ -7,38 +7,48 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 
 class ResetPosesTest {
-    /** Every reset of the test loop: moved to the edge, on the inside of what comes next, still on the road, same yaw. */
-    @Test void everyResetGoesToTheInsideEdgeAndStaysOnTheRoad() {
-        BuiltTrack t = TrackBuildTest.loop;
-        assertFalse(t.resets.isEmpty());
-        int moved = 0;
-        for (BuiltTrack.Pose r : t.resets) {
-            BuiltTrack.Pose e = ResetPoses.edge(t, r, 1.0);
-            assertTrue(t.onTrack(e.x(), e.z()), "on the road: " + e);
-            assertEquals(r.yaw(), e.yaw(), 0, "facing the same way");
-            assertTrue(!Double.isNaN(e.y()), "on the surface");
-            BuiltTrack.Sample s = t.nearestSample(r.x(), r.z());
-            double off = (e.x() - r.x()) * s.hz() - (e.z() - r.z()) * s.hx();   // + = to the left
-            if (Math.abs(off) > 1e-9) {
-                moved++;
-                assertTrue(Math.abs(off) <= s.width() / 2 - 1.0 - ResetPoses.MARGIN + 1e-9, "inside the road's edge: " + off);
-                double turn = 0;
-                int i0 = t.samples.indexOf(s);
-                for (int k = 0; k < 200; k++) {
-                    BuiltTrack.Sample q = t.samples.get((i0 + k) % t.samples.size());
-                    if (((q.s() - s.s()) % t.length + t.length) % t.length >= ResetPoses.LOOK) break;
-                    turn += q.curvature();
-                }
-                assertEquals(turn >= 0, off > 0, "the inside of what comes next");
-            }
-        }
-        assertTrue(moved > 0, "some were moved");
+    private static double offset(BuiltTrack.Sample s, BuiltTrack.Pose p) {
+        return (p.x() - s.x()) * s.hz() - (p.z() - s.z()) * s.hx();        // + = left of the centreline
     }
 
-    @Test void aCarTooWideForTheRoadStaysWhereTheTrackPutIt() {
+    /** Every reset of the test loop: on the edge farthest from the line, on the road, the same yaw. */
+    @Test void everyResetGoesToTheEdgeFarthestFromTheLine() {
+        BuiltTrack t = TrackBuildTest.loop;
+        assertFalse(t.resets.isEmpty());
+        int n = (int) Math.ceil(t.length / 2);
+        double[] lat = new double[n];
+        for (int i = 0; i < n; i++) lat[i] = 2.5 * Math.sin(i / 3.0);        // weaving left and right of the centre
+        ResetPoses.Line line = ResetPoses.sampled(2, lat, true);
+        int left = 0, right = 0;
+        for (BuiltTrack.Pose r : t.resets) {
+            BuiltTrack.Pose e = ResetPoses.edge(t, r, 1.0, line);
+            BuiltTrack.Sample s = t.nearestSample(r.x(), r.z());
+            assertTrue(t.onTrack(e.x(), e.z()), "on the road: " + e);
+            assertEquals(r.yaw(), e.yaw(), 0);
+            assertFalse(Double.isNaN(e.y()));
+            double off = offset(s, e), room = s.width() / 2 - 1.0 - ResetPoses.MARGIN;
+            assertEquals(room, Math.abs(off), 1e-6, "at the edge, half width + 0.5 inside");
+            assertTrue(line.lateral(s.s()) >= 0 ? off < 0 : off > 0, "on the far side from the line");
+            if (off > 0) left++;
+            else right++;
+        }
+        assertTrue(left > 0 && right > 0, "both sides used as the line weaves: " + left + " / " + right);
+    }
+
+    @Test void noLineOrNoRoomKeepsTheTracksPose() {
         BuiltTrack t = TrackBuildTest.loop;
         BuiltTrack.Pose r = t.resets.get(0);
-        BuiltTrack.Pose e = ResetPoses.edge(t, r, 100);
-        assertEquals(r, e);
+        assertEquals(r, ResetPoses.edge(t, r, 1.0, null));
+        assertEquals(r, ResetPoses.edge(t, r, 100, s -> 0));
+    }
+
+    @Test void theSampledLineInterpolatesWrapsAndClamps() {
+        ResetPoses.Line c = ResetPoses.sampled(2, new double[] {0, 1, 2, 3}, true);
+        assertEquals(0.5, c.lateral(1), 1e-9);
+        assertEquals(1.5, c.lateral(7), 1e-9, "between the last and the first: wraps");
+        assertEquals(0.5, c.lateral(9), 1e-9, "a lap on");
+        ResetPoses.Line p = ResetPoses.sampled(2, new double[] {0, 1, 2, 3}, false);
+        assertEquals(3, p.lateral(50), 1e-9);
+        assertEquals(0, p.lateral(-5), 1e-9);
     }
 }
