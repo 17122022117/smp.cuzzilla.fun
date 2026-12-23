@@ -24,7 +24,7 @@ Owner: the test plot's tab menu (ping etc.) on every server; own stats per serve
 - Tests: `qol/test_tab_everywhere.py` (each server's header/footer/names/below-name, network counts across servers and
   following a hop, screenshots `client/test/<stack>/shots/tab-*.png`); `qol/test_hidden_commands.py` now types the hidden
   list (TAB/PAPI commands added) on all four servers and pins kitpvp's and Season 0's trees; `test_kitpvp` badge + mic tests
-  read TAB's output. JUnit: NetworkLineTest, TabTextTest, NetworkCountsTest. /help servers: "hold Tab on any server".
+  read TAB's output. JUnit: NetworkLineTest, TabTextTest, NetworkCountsTest. /help servers: "hold Tab on any server: how many are on each one" (its "way back" line shortened to fit closed chat).
 
 ## 2026-12-23: wind charge push on others live (main 4330c6e, owner yes, nobody online)
 - Backup first; smp-polish rebuilt; smp, kitpvp, fps, museum restarted; watchdog 37 ok. `wind-charge.push-others: 1.6`.
