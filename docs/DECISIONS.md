@@ -1115,3 +1115,88 @@ time). Button menus cancel every click and hold no items. e2e: `test_menu_reopen
   the client after 3 s. Drawn by voice-hud's SmpNameMarks (a provider, so hidden whenever the name tag is); no arm pose
   for now (the icon carries it, and the player model hook is voice-hud's). Config `qol4-client.activity` ships **off**
   until the name marks are merged (a hint about an icon nobody can see would be wrong); FEATURES 512.
+
+## Voice badge in the HUD, hints as a toast (owner, 2026-12-23)
+- Your own voice badge and the radio label are drawn by the game's HUD (SmpVoiceHud via Hud.webHudLate), never as page
+  elements over the game on desktop: they scale with the GUI scale, hide with F1 and sit under screens like the hotbar.
+  While the chat is open they hide (the chat box owns that corner, and V is text then).
+- Icons are pixel art from grids in code, one icon pixel per GUI pixel, with a computed black outline (readable on snow
+  and in caves). Style inspired by a voice mod's mic; never its texture.
+- The one-time hint and the mic-blocked notice are a tutorial-style toast: the bottom-left strip is chat territory, and
+  a hint wrapped into it landed on the join messages (seen in the first screenshots).
+- Phones keep the page-element radio pill at the top and no badge (the talk button shows the state).
+- No "Exclusive Fullscreen Mode" slider in Video Settings: browsers can't change the monitor's video mode.
+
+## Hidden settings (owner, 2026-12-23)
+Settings that do nothing in a browser, lie, or break our mods are hidden from every options screen and pinned (overlay
+SmpOptions, asked by webcraft's WebOptionsList; enforced at every screen change, Improved Transparency + Only Show Secure
+Chat + the F3+X key every frame). The owner ticked them from an audit:
+- Video: Max Framerate (Unlimited; V-Sync paces frames, and webcraft's chunk-mesh budget now follows the measured
+  display rate instead of the option), Reduce fps when (AFK), Improved Transparency (off, F3+X unbound: it froze the
+  client), Simulation Distance, Autosave Indicator, Exclusive Fullscreen Mode.
+- Sound: Narrator/Voice (1.0; our voice chat has its own volume), Directional Audio (ignored by the browser engine).
+- Chat/Accessibility/Controls: Narrator + Narrator Hotkey (off), Only Show Secure Chat (off: it strips our chat format),
+  High Contrast (off: pack not shipped), Quit Shortcuts, Monochrome Logo, Hide Splash Texts, Panorama Scroll Speed,
+  Rotate with Minecarts. Skin: Cape.
+- No half rows: a lone option at a section's end becomes full width; a button whose partner was hidden pairs with the
+  next option. The Graphics Preset is a separate change (browser-tuned presets, branch shader-switch-fix).
+
+## Voice mic beside the name tag, drawn by the client (owner 2026-12-23)
+- Owner: the popular voice mod draws the mic *beside* the name above the head, natively, and it follows perfectly; ours
+  was a glyph in the name (TAB tagsuffix `%smppolish_voice%`), so it also showed in chat. Now each client draws it:
+  overlay `SmpVoiceTags`, hooked into the game's own name-tag pass (PATCH_EDITS: `EntityRenderer.webNameMark`,
+  `SubmitNodeCollection.webSubmitNameMark`; one owner, overlay `SmpNameMarks`, joins marks from several providers, voice
+  first, then qol4's activity icons): a second text one box right of the tag, same plane, scale, light and
+  see-through rules. It is asked only when vanilla shows the tag, so sneaking (dimmed, hidden behind walls), invisibility,
+  team tag visibility, F1, spectators, the 64-block distance and "never your own" all hold by construction.
+- Icons: bitmap font `smp:voice` (client/icons/make_voice_tags.py) generated from the HUD badge's grids (talking with the
+  voice level, muted, deafened); a config test keeps them in sync.
+- Who: smp-voice.js (audio in the last 350 ms = talking, own voice or radio; muted / deafened from the gateway's states).
+  The gateway now also sends a speaker's state to whoever comes near later (`Relay.state_sync`, with each positions post;
+  "off" when they drift apart), since `set_state` only reached who was near at the moment of the change.
+- smp-polish `VoiceTags` keeps knowing who talks (radios need it) but writes no name: `%smppolish_voice%` is "", TAB's
+  tagsuffix is empty, `voice.name-tags` is gone, the old `smpv.*` teams a saved scoreboard kept are removed at start.
+- The 12-09 client-drawn icon over heads lagged because it was a separate overlay; this one is the name tag's own pass.
+
+## No setting may freeze the game; browser-tuned presets (owner, 2026-12-23)
+Owner: "the player should not be able to crash the game just by changing their settings." The Fabulous! freeze (Improved
+Transparency + water or stained glass in view) was an upstream webcraft bug: a buffer upload inside the open OIT render
+pass threw, and RenderPass.close() then left the encoder "in a pass" forever, so every later frame failed (picture frozen,
+sound and clicks alive, the saved choice back after a reload). Fixed at the cause (upload before the pass) and made
+structurally impossible to repeat (close releases the encoder first: an exception inside any pass costs one frame).
+- Safety net (overlay `SmpRecover`, WebMain's frame loop): after 3 failed frames in a row, roll back the video options and
+  the active shader pack to the last state that drew 90 frames in a row; if that changes nothing or doesn't help, switch
+  the shader pack off; then the Low preset. Persisted, one calm chat line each, never for a single transient failure.
+  The first failed frame's real cause is logged (`[smp] frame failed: ...`). Chosen over hiding settings alone: it also
+  covers what we didn't think of.
+- Presets (overlay `SmpPresets`, owner pick "browser-tuned presets"): the same slider and slots, reading Low / Medium /
+  High; vanilla's values were desktop ones (8/16/32 chunks, Fabulous! = OIT). Low is exactly webcraft's first-run fast
+  defaults, so a new player starts on a named preset (seeded), not "Custom". No preset turns on Improved Transparency.
+  High's render distance follows the smp's per-player cap (view-distance branch: normal 12). The Render Distance slider
+  itself is unchanged. Measured 12-23 in Season 0 (4 views, server sending 16, uncapped, frames per second):
+  real GPU (desktop, WebGL2): Low 1560-2190, Medium 1570-1970, High 1360-1680 (at 16: 1450-1600), nothing near a limit;
+  no GPU at all (SwiftShader, the worst case): Low 88-159, Medium 42-125, High at 10 21-71, at 12 11-34, at 16 13-21.
+  So High = 12 (an opt-in for real GPUs), Medium = 6 holds even without a GPU, and everyone starts on Low.
+- The label never flips to Custom by itself: values we force (V-Sync: with it off and the game faster than the monitor,
+  mouse input breaks; webcraft's chunk-update priority) are applied under vanilla's preset guard (`Options.webQuietly`)
+  and again after every preset (`Options.webAfterPreset`), so no preset can turn V-Sync off either. Before, the Fast
+  preset became Custom on every reload (webcraft forced chunk priority at boot).
+
+## Dynamic view distance per player (owner, 2026-12-23)
+- Owner: a slider up to 32 when the server only gives 10 is misleading, 10 is too low, find a balance, maybe dynamic by
+  server performance, and show the actual amount next to the setting ("32 (Actual: 18)"). Design, measurements and
+  defaults: docs/VIEW-DISTANCE-PLAN.md.
+- Per player, not per world: each player gets min(their render distance, cap) through Paper's per-player LOAD distance
+  only (send follows it, simulation stays 6). Nobody gets more than they asked for, so a phone on 6 costs 6.
+- The cap: floor 8, normal 12 (where it starts and settles), ceiling 16. Down fast (over 40 ms/tick for 10 s: −1, over
+  50: −2), up slow (60 s quiet; above normal a stricter 15 ms), 5 min hold after a step down, a dead band between. Above
+  normal only with at most 8 players online and while little terrain is being generated (< 20 new chunks/s server-wide).
+- Whoever generates fresh terrain fast (≥ 15 new chunks/s near them: elytra, cars past the pregen) gets the floor until
+  it calms down. Measured: at speed a bigger radius spreads the generator out and the flier sees LESS (0 chunks ahead
+  from 12 up, 2 at 8), so the floor is both cheaper and better for them. Pre-generation stays the real answer.
+- smp only (`enabled: auto`); kitpvp, the deathmatch and Season 0 keep their fixed small distance (small or static maps).
+  The old world-wide step-down in the lag watch is gone (the lag watch keeps its owner alert).
+- Client: the slider's range stays; the label fixes the misleading part. "Render Dist.: 32 (actual: 12)" (the longest
+  wording that fits the 150-px button, measured with the game font), only while in a world and only when the server
+  gives less; live (the server's own chunk-radius packet; a new setting is sent at once, not on closing the screen).
+  No new plugin channel. `/smppolish view` for ops, the watchdog's `show` and /stats show the cap.

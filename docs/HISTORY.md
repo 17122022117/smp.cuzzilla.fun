@@ -2,6 +2,55 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-23: voice badge drawn in the game's HUD, pixel-art icons; no exclusive-fullscreen slider (branch voice-hud, not live)
+- Owner: the bottom-left voice icon "doesn't draw in the in-game HUD, it's like an overlay on top of the game", and should
+  look Minecraft-themed (a popular voice mod's pixel mic as the style reference; our own icons, drawn from grids).
+- SmpVoiceHud (overlay) draws your own badge (16x16 GUI px: talking mic with the voice level lit in the capsule, muted =
+  red strike, deafened = struck headset, no mic = grey strike) and the hand radio's label in the HUD through a new Hud
+  hook `webHudLate`; it scales with the GUI scale, hides with F1, sits under screens, hides while the chat is open, and
+  keeps clear of the hotbar/offhand slot (the label wraps to two lines at " | " when the strip is narrow). The first-time
+  "hold V to talk" hint and the mic-blocked notice became a tutorial-style toast with the same mic. smp-voice.js no
+  longer adds a canvas or the desktop radio pill: what to show comes back from every frame's pose() call. Phones unchanged
+  (talk button shows the state, radio pill at the top).
+- Video Settings: the "Exclusive Fullscreen Mode" slider is gone (a browser can't set the monitor's mode; it showed
+  1920x1080@60 on a 240 Hz screen). Fullscreen ON/OFF stays.
+- The owner's ticked settings are hidden and pinned (DECISIONS "Hidden settings"; overlay SmpOptions + WebOptionsList
+  edits; rows still pair up).
+- HUD kit (overlay SmpHudKit: pixel grids, brand panel, text, layout slots; docs/BRANDING.md "HUD"): every overlay of our
+  features in the game's HUD. The finale's static is drawn by the game now (SmpSignal; smp-signal.js is a state shim),
+  the look-at panel uses the kit frame, the gun ammo panel sits in the AMMO slot (above the car HUD for a seated passenger).
+- Other players' voice mic is drawn beside their name tag in the game's name-tag pass (SmpVoiceTags), no longer a glyph in
+  the name (it showed in chat); follows every vanilla tag rule. Gateway: late-comers learn a speaker's state
+  (state_sync). DECISIONS "Voice mic beside the name tag".
+## 2026-12-23: settings can't freeze the game (branch shader-switch-fix)
+Owner: switching shader packs in game froze the picture (clicks + sounds alive), Fabulous! alone froze it, reloading
+showed "Custom", "the player should not be able to crash the game just by changing their settings".
+- Root cause (upstream webcraft 7852f0e, client/UPSTREAM.md § Settings safety): with Improved Transparency (Fabulous!,
+  F3+X) and translucent terrain in view, ChunkSectionsToRender.DrawSeparate uploaded its section infos lazily from inside
+  the open OIT render pass; the encoder threw, the exception skipped popDebugGroup, and FrontendRenderPass.close() threw
+  before releasing the encoder, so every later frame failed ("frame attempt N failed"), for good, and after a reload too
+  (saved). Shader packs hide OIT, so switching a pack off under Fabulous! hit it; a pack without multidraw-ready
+  world programs (the test pack) took the same per-section path. Fixed: section infos (and a pack's shadow sections)
+  uploaded before the pass; close() releases the encoder before it reports.
+- Safety net `SmpRecover` (WebMain's frame loop): 3 failed frames in a row roll back the video options + shader pack to
+  the last state that drew 90 frames, then pack off, then Low; persisted; one calm chat line; first cause logged.
+- Browser presets `SmpPresets` (owner pick): Low / Medium / High (4 / 6 / 12 chunks; High follows the smp's per-player
+  normal cap from the view-distance branch), never Improved Transparency; new players start on Low; forced values
+  (V-Sync, chunk priority) applied under the preset guard, so the label stays (Fast became Custom on every reload).
+- e2e `qol/test_settings_safety.py`: every option at its extremes after a reload, every preset switch live + GUI scale +
+  F3+X, every shader pack x preset, presets survive a reload, first run = Low, the safety net live and at boot.
+## 2026-12-23: dynamic view distance per player (branch view-distance, not deployed)
+- Owner: a slider to 32 when the server gives 10 is misleading, 10 is too low; make it dynamic, show "32 (Actual: 18)".
+- smp-polish `ViewDistance` (+ pure `core/ViewCap`, unit tests): a server-wide cap between floor 8 / normal 12 /
+  ceiling 16 from the tick time (down fast, up slow, 5 min hold), above normal only with ≤ 8 online and little new
+  terrain; per player min(asked, cap), the floor for whoever generates fresh terrain fast. Paper's per-player view
+  distance: the client is told through the vanilla radius packet, no plugin channel. LagWatch keeps only the owner alert.
+- Client: the Render Distance slider shows "Render Dist.: 16 (actual: 12)" in a world when the server sends less
+  (overlay SmpViewLabel + one Options hook in apply_smp.py); the client re-sends its setting when it changes in-world.
+- Measured (client/test/view_bench.py, protocol bots, 4 pinned CPUs): fast fliers into fresh terrain see LESS at larger
+  radii (0 chunks ahead from 12 up), known terrain is fine to 14; numbers + homelab estimate in the plan.
+- Ops: `/smppolish view`, the watchdog's `show` prints it, /stats says the recent render distance.
+
 ## 2026-12-23: deployed the same tab menu on every server (main cf58689)
 - ~16:00 (GMT+4), nobody online, backup first: build-return + build-polish, old data/smp/plugins/TAB/{config,groups}.yml
   removed (the shared mount now feeds every server), kitpvp/fps/museum recreated (TAB + PlaceholderAPI downloaded),

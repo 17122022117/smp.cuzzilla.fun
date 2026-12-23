@@ -42,6 +42,8 @@ public final class SmpVoice {
 			if (inWorld) {
 				pose(null);
 				inWorld = false;
+				SmpVoiceHud.update("");
+				SmpVoiceTags.update("");
 			}
 			return;
 		}
@@ -81,7 +83,11 @@ public final class SmpVoice {
 				.append(r(p.getY() + p.getBbHeight())).append(',').append(r(p.getZ())).append(',').append(f).append(']');
 		}
 		sb.append("]}");
-		pose(sb.toString());
+		String back = pose(sb.toString());                       // "own HUD \u0002 other players' marks"
+		int cut = back.indexOf('\u0002');
+		SmpVoiceHud.update(cut < 0 ? back : back.substring(0, cut));
+		SmpVoiceTags.update(cut < 0 ? "" : back.substring(cut + 1));
+		SmpVoiceHud.publish(mc);
 	}
 
 	/** Keys are text right now (chat, a sign, a book, an anvil or search box) or a key is being picked: no push-to-talk. */
@@ -122,8 +128,11 @@ public final class SmpVoice {
 		return Double.toString(Math.round(v * 100.0) / 100.0);
 	}
 
-	@JSBody(params = {"s"}, script = "if (window.__smpVoice) { window.__smpVoice.pose(s); }")
-	private static native void pose(String s);
+	/** Hands the pose over; returns what the HUD should show (SmpVoiceHud.update, "" on phones and outside a world), then
+	 * \u0002 and the other players' marks beside their name tags (SmpVoiceTags.update). */
+	@JSBody(params = {"s"}, script = "if (!window.__smpVoice) { return ''; } var r = window.__smpVoice.pose(s);"
+		+ " return typeof r === 'string' ? r : '';")
+	private static native String pose(String s);
 
 	// ------------------------------------------------------------------ settings bridge (SmpVoiceScreen)
 

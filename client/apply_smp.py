@@ -109,6 +109,23 @@ EDITS = [
      "\t\t\t\tminecraft.options.cloudStatus().set(net.minecraft.client.CloudStatus.OFF);\n\t\t\t}\n",
      "\t\t\tif (firstRun && !com.mojang.blaze3d.webgpu.WebGpuBackend.live()) { // SmpLock: off by default on WebGL (cost),\n"
      "\t\t\t\tminecraft.options.cloudStatus().set(net.minecraft.client.CloudStatus.OFF); // but a player's choice now sticks\n\t\t\t}\n"),
+    # --- settings safety (owner 12-23): webcraft forces chunk-update priority at every boot, which turned the Fast
+    #     preset into "Custom" on every reload; forced quietly now (and kept under every preset: SmpLock.forced)
+    ("target_teavm_263/src/main/java/net/minecraft/client/web/WebMain.java",
+     "\t\t\tminecraft.options.prioritizeChunkUpdates().set(net.minecraft.client.PrioritizeChunkUpdates.PLAYER_AFFECTED);\n",
+     "\t\t\tminecraft.options.webQuietly(() -> minecraft.options.prioritizeChunkUpdates().set(net.minecraft.client.PrioritizeChunkUpdates.PLAYER_AFFECTED)); // SmpLock\n"),
+    #     a new player starts on the Low preset (SmpPresets: exactly these fast defaults), not "Custom"
+    ("target_teavm_263/src/main/java/net/minecraft/client/web/WebMain.java",
+     "\t\t\t+ \"weatherRadius:5\\n\";\n",
+     "\t\t\t+ \"weatherRadius:5\\n\"\n\t\t\t+ \"graphicsPreset:\\\"fast\\\"\\n\"; // SmpLock: the Low preset\n"),
+    #     the frame loop's safety net: SmpRecover rolls back what broke rendering instead of a frozen picture
+    ("target_teavm_263/src/main/java/net/minecraft/client/web/WebMain.java",
+     "\t\t\tconsecutiveFrameFailures = 0;\n\t\t} catch (Throwable e) {\n",
+     "\t\t\tconsecutiveFrameFailures = 0;\n\t\t\tnet.minecraft.client.web.smp.SmpRecover.frameOk(); // SmpLock\n\t\t} catch (Throwable e) {\n"),
+    ("target_teavm_263/src/main/java/net/minecraft/client/web/WebMain.java",
+     "\t\t\tif (inWindow >= MAX_FAILURES_PER_WINDOW) {\n",
+     "\t\t\tnet.minecraft.client.web.smp.SmpRecover.frameFailed(consecutiveFrameFailures, e); // SmpLock\n"
+     "\t\t\tif (inWindow >= MAX_FAILURES_PER_WINDOW) {\n"),
     # --- boot: install the lock before any webcraft feature installs itself
     ("target_teavm_263/src/main/java/net/minecraft/client/web/WebMain.java",
      "\t\t\tWebProfile.install();\n\t\t\tWebRelayAuth.restore();\n\t\t\tWebPacks.install();\n",
@@ -385,6 +402,71 @@ EDITS = [
      ' : (knownModel.isEmpty() ? "classic" : knownModel));'),
 ]
 
+# Hidden settings (owner 2026-12-23, overlay SmpOptions): webcraft's options list asks SmpOptions which options to drop,
+# its exclusive-fullscreen check gets 26.3's key name, the Skin screen's Cape button goes, and a section never ends on a
+# half row with a gap: a lone option at a section's end becomes full width, and a button whose partner was hidden waits
+# for the next row's option (Accessibility: Controls... pairs up instead of standing alone).
+WEB_OPTIONS = "target_teavm_263/src/main/java/net/minecraft/client/web/WebOptionsList.java"
+EDITS += [
+    (WEB_OPTIONS, "\t\treturn option == options.exclusiveFullscreen()\n",
+     "\t\treturn net.minecraft.client.web.smp.SmpOptions.hidden(option) // SmpOptions: hidden + pinned settings\n"
+     "\t\t\t|| option == options.exclusiveFullscreen()\n"),
+    (WEB_OPTIONS, 'Component.translatable("options.fullscreen.resolution")',
+     'Component.translatable("options.fullscreen.exclusive.mode")'),
+    (WEB_OPTIONS, "\tprivate Component pendingHeader;\n",
+     "\tprivate Component pendingHeader;\n"
+     "\tprivate @Nullable AbstractWidget smpPendingWidget; // SmpOptions: a button whose partner was hidden\n"
+     "\tprivate @Nullable OptionInstance<?> smpPendingOption; // SmpOptions: the odd one out of a group, for the next group\n\n"
+     "\t/** SmpOptions: what's still waiting goes in as a row of its own, full width (end of a section / the list). */\n"
+     "\tpublic void smpFlush() {\n"
+     "\t\tif (this.smpPendingOption != null) {\n\t\t\tOptionInstance<?> o = this.smpPendingOption;\n\t\t\tthis.smpPendingOption = null;\n"
+     "\t\t\tflushHeader();\n\t\t\tsuper.addBig(o);\n\t\t}\n"
+     "\t\tif (this.smpPendingWidget != null) {\n\t\t\tAbstractWidget w = this.smpPendingWidget;\n\t\t\tthis.smpPendingWidget = null;\n"
+     "\t\t\tflushHeader();\n\t\t\tsuper.addBig(w);\n\t\t}\n\t}\n\n"
+     "\t@Override\n\tpublic void addSmall(java.util.List<AbstractWidget> widgets) { // SmpOptions: Skin Customization (Cape)\n"
+     "\t\tList<AbstractWidget> kept = new ArrayList<>(widgets.size());\n"
+     "\t\tfor (AbstractWidget w : widgets) {\n\t\t\tif (!net.minecraft.client.web.smp.SmpOptions.hiddenWidget(w)) {\n\t\t\t\tkept.add(w);\n\t\t\t}\n\t\t}\n"
+     "\t\tif (kept.size() % 2 == 1 && this.smpPendingOption != null) { // an odd row takes the waiting option (Controls: Controller...)\n"
+     "\t\t\tOptionInstance<?> o = this.smpPendingOption;\n\t\t\tthis.smpPendingOption = null;\n"
+     "\t\t\tkept.add(0, o.createButton(Minecraft.getInstance().options));\n"
+     "\t\t} else if (kept.size() % 2 == 1 && this.smpPendingWidget != null) {\n"
+     "\t\t\tkept.add(0, this.smpPendingWidget);\n\t\t\tthis.smpPendingWidget = null;\n\t\t}\n"
+     "\t\tAbstractWidget smpLast = null; // a hidden one made the row odd (Skin: Cape gone): the last goes full width\n"
+     "\t\tif (kept.size() % 2 == 1 && kept.size() < widgets.size()) {\n\t\t\tsmpLast = kept.remove(kept.size() - 1);\n\t\t}\n"
+     "\t\tif (!kept.isEmpty()) {\n\t\t\tsmpFlush();\n\t\t\tflushHeader();\n\t\t\tsuper.addSmall(kept);\n\t\t}\n"
+     "\t\tif (smpLast != null) {\n\t\t\taddBig(smpLast);\n\t\t}\n\t}\n"),
+    # a group of options: the odd one left from the last group joins it first; this group's odd one waits for the next
+    (WEB_OPTIONS, "\t\tif (!kept.isEmpty()) {\n\t\t\tflushHeader();\n\t\t\tsuper.addSmall(kept.toArray(new OptionInstance<?>[0]));\n\t\t}\n",
+     "\t\tif (this.smpPendingOption != null && !kept.isEmpty()) { // SmpOptions: no half rows\n"
+     "\t\t\tkept.add(0, this.smpPendingOption);\n\t\t\tthis.smpPendingOption = null;\n\t\t}\n"
+     "\t\tif (this.smpPendingWidget != null && !kept.isEmpty()) {\n"
+     "\t\t\tAbstractWidget w = this.smpPendingWidget;\n\t\t\tthis.smpPendingWidget = null;\n\t\t\tOptionInstance<?> first = kept.remove(0);\n"
+     "\t\t\tflushHeader();\n\t\t\tsuper.addSmall(first.createButton(Minecraft.getInstance().options), first, w);\n\t\t}\n"
+     "\t\tif (kept.size() % 2 == 1) {\n\t\t\tthis.smpPendingOption = kept.remove(kept.size() - 1);\n\t\t}\n"
+     "\t\tif (!kept.isEmpty()) {\n\t\t\tflushHeader();\n\t\t\tsuper.addSmall(kept.toArray(new OptionInstance<?>[0]));\n\t\t}\n"),
+    (WEB_OPTIONS, "\t\t} else if (secondOption != null) {\n\t\t\taddSmall(secondOption, null);\n\t\t}\n",
+     "\t\t} else if (secondOption != null) {\n\t\t\tsmpFlush();\n\t\t\tthis.smpPendingWidget = secondOption; // SmpOptions: pairs with the next option\n\t\t}\n"),
+    (WEB_OPTIONS, "\tpublic void addHeader(Component text) {\n\t\tthis.pendingHeader = text;\n",
+     "\tpublic void addHeader(Component text) {\n\t\tsmpFlush(); // SmpOptions: the last section's odd one ends it, full width\n\t\tthis.pendingHeader = text;\n"),
+    # anything else added first lets the waiting option in, in order
+    (WEB_OPTIONS, "\t\tif (!hidden(option)) {\n\t\t\tflushHeader();\n\t\t\tsuper.addBig(option);\n",
+     "\t\tif (!hidden(option)) {\n\t\t\tsmpFlush(); // SmpOptions\n\t\t\tflushHeader();\n\t\t\tsuper.addBig(option);\n"),
+    (WEB_OPTIONS, "\tpublic void addBig(AbstractWidget widget) {\n\t\tflushHeader();\n",
+     "\tpublic void addBig(AbstractWidget widget) {\n\t\tsmpFlush(); // SmpOptions\n\t\tflushHeader();\n"),
+    (WEB_OPTIONS, "@Nullable AbstractWidget secondOption) {\n\t\tflushHeader();\n",
+     "@Nullable AbstractWidget secondOption) {\n\t\tsmpFlush(); // SmpOptions\n\t\tflushHeader();\n"),
+    (WEB_OPTIONS, "\t\tif (!hidden(firstOptionInstance)) {\n\t\t\tflushHeader();\n",
+     "\t\tif (!hidden(firstOptionInstance)) {\n\t\t\tsmpFlush(); // SmpOptions\n\t\t\tflushHeader();\n"),
+    # the end of the list: whatever still waits
+    ("target_teavm_263/src/main/java/net/minecraft/client/gui/screens/options/OptionsSubScreen.java",
+     "      this.addOptions();\n",
+     "      this.addOptions();\n      if (this.list instanceof WebOptionsList smpList) {\n         smpList.smpFlush(); // SmpOptions\n      }\n"),
+    # the chunk-mesh budget per frame followed Max Framerate, which is pinned to Unlimited now: the measured display rate
+    ("target_teavm_263/src/main/java/net/minecraft/client/web/WebMain.java",
+     "\t\tint limit = minecraft.options.framerateLimit().get();\n",
+     f"\t\tint limit = {SMP}.ENABLED ? net.minecraft.client.web.smp.SmpOptions.presentedFps() : minecraft.options.framerateLimit().get();\n"),
+]
+
 # TV spike: a transparent canvas, so a player behind it shows through the screen's hole (?noalpha=1: as before)
 EDITS.append(("target_teavm_263/src/main/java/net/minecraft/client/web/WebMain.java",
               "getContext('webgl2', {alpha:false,",
@@ -441,6 +523,40 @@ INDEX_EDITS = [
 # Mojang-class patch edits: (manifest family, [(anchor, replacement), ...]) applied to the generated source.
 TWIN = "target_teavm_263/"   # an edit for a class's browser twin only (it can reference our classes)
 PATCH_EDITS = [
+    # --- Fabulous! froze the game (owner 12-23): with Improved Transparency (Fabulous!, F3+X) and water or stained glass
+    #     in view, webcraft's OIT terrain pass reached DrawSeparate's lazy section-info upload (a buffer write) inside the
+    #     open render pass: FrontendCommandEncoder threw "Close the existing render pass before performing additional
+    #     commands". The section infos are uploaded before the pass now. (Upstream bug: its multidraw path, used for the
+    #     classic passes, never needs them; OIT's pipeline override skips multidraw.)
+    ("net/minecraft/client/renderer/chunk/ChunkSectionsToRender", [
+        ("   public void setShadowSections(final @Nullable ChunkSectionsToRender shadowSections) {\n"
+         "      this.shadowSections = shadowSections;\n   }\n",
+         "   public void setShadowSections(final @Nullable ChunkSectionsToRender shadowSections) {\n"
+         "      this.shadowSections = shadowSections;\n   }\n\n"
+         "   /** SmpLock: uploads what the draws will need, while no render pass is open (OIT, wireframe, shader packs:\n"
+         "    *  their shadow pass draws the shadow sections). */\n"
+         "   public void web263PrepareSectionInfos() {\n"
+         "      if (this.shadowSections != null && this.shadowSections != this) {\n"
+         "         this.shadowSections.web263PrepareSectionInfos();\n      }\n   }\n", TWIN),
+        ("      private GpuBufferSlice[] ensureChunkSectionInfos() {\n",
+         "      @Override\n      public void web263PrepareSectionInfos() { // SmpLock\n"
+         "         super.web263PrepareSectionInfos();\n"
+         "         if (this.web263SecX != null || this.web263SectionInfos != null) {\n"
+         "            this.ensureChunkSectionInfos();\n         }\n      }\n\n"
+         "      private GpuBufferSlice[] ensureChunkSectionInfos() {\n", TWIN),
+    ]),
+    #     ... and why it never came back: the exception skipped popDebugGroup, so RenderPass.close() threw "debug groups
+    #     left open" BEFORE releasing the encoder, which then believed a pass was open forever: every later frame failed
+    #     (picture frozen, sound and clicks still working). Close releases the encoder first now, so an exception inside
+    #     any render pass costs that one frame (SmpRecover handles a cause that repeats).
+    ("com/mojang/renderpearl/frontend/FrontendRenderPass", [
+        ("         if (this.pushedDebugGroups > 0) {\n"
+         "            throw new IllegalStateException(\"Render pass had debug groups left open!\");\n         }\n",
+         "         if (this.pushedDebugGroups > 0) {\n"
+         "            this.pushedDebugGroups = 0; // SmpLock: release the encoder first, or every later frame fails\n"
+         "            this.onFinish.run();\n"
+         "            throw new IllegalStateException(\"Render pass had debug groups left open!\");\n         }\n"),
+    ]),
     # thermal sights (SmpThermal): a heat source's outline colour carries a mark in its alpha byte (vanilla's glow is always
     # opaque): 0x01 = only hot, 0xFE = glowing and hot. SubmitNodeCollection sends hot submits to their own phase (white),
     # glowing ones to the outline phase as before; LevelRenderer has that phase drawn into SmpThermal's mask.
@@ -452,8 +568,62 @@ PATCH_EDITS = [
         ("   protected void extractNameTags(final T entity, final S state, final float partialTicks) {\n",
          "   public static java.util.function.Predicate<Entity> webHeat; // SmpThermal: is this a heat source right now\n\n"
          "   protected void extractNameTags(final T entity, final S state, final float partialTicks) {\n"),
+        # the voice mic beside other players' name tags (SmpVoiceTags, owner 2026-12-23): asked only while vanilla shows
+        # the tag, drawn one box to its right with the tag's own plane, light and see-through rules
+        ("   public Font getFont() {\n",
+         "   public static java.util.function.Function<EntityRenderState, Component> webNameMark; // SmpVoiceTags\n"
+         "   public static String webNameMarkMissed = \"\";\n\n"
+         "   public Font getFont() {\n"),
+        ("      if (state.nameTag != null) {\n"
+         "         submitNodeCollector.submitNameTag(poseStack, state.nameTagAttachment, offset, state.nameTag, !state.isDiscrete, state.lightCoords, camera);\n"
+         "      }\n",
+         "      if (state.nameTag != null) {\n"
+         "         submitNodeCollector.submitNameTag(poseStack, state.nameTagAttachment, offset, state.nameTag, !state.isDiscrete, state.lightCoords, camera);\n"
+         # the collector is the storage in the plain pipeline, one of its order collections under a shader pack
+         "         net.minecraft.client.renderer.SubmitNodeCollection webTo = submitNodeCollector instanceof net.minecraft.client.renderer.SubmitNodeStorage webStorage\n"
+         "            ? webStorage.order(0) : submitNodeCollector instanceof net.minecraft.client.renderer.SubmitNodeCollection webCollection ? webCollection : null;\n"
+         "         if (webTo == null && webNameMark != null) {\n            webNameMarkMissed = submitNodeCollector.getClass().getName(); // tests: a collector we don't know\n         }\n"
+         "         if (webNameMark != null && webTo != null) { // SmpVoiceTags / SmpNameMarks\n"
+         "            Component webMark = webNameMark.apply(state);\n"
+         "            if (webMark != null) {\n"
+         "               webTo.webSubmitNameMark(poseStack, state.nameTagAttachment, offset, state.nameTag, webMark, !state.isDiscrete, state.lightCoords, camera);\n"
+         "            }\n"
+         "         }\n"
+         "      }\n"),
     ]),
     ("net/minecraft/client/renderer/SubmitNodeCollection", [
+        # SmpVoiceTags: a second text right of a name tag (the voice mic), built exactly like the tag itself
+        ("   private static net.minecraft.client.renderer.feature.TextFeatureRenderer.Submit nameTag(\n",
+         "   public void webSubmitNameMark(\n"
+         "      final PoseStack poseStack, final @Nullable Vec3 nameTagAttachment, final int offset, final Component name, final Component mark,\n"
+         "      final boolean seeThrough, final int lightCoords, final CameraRenderState camera\n"
+         "   ) {\n"
+         "      if (nameTagAttachment != null) {\n"
+         "         Minecraft minecraft = Minecraft.getInstance();\n"
+         "         poseStack.pushPose();\n"
+         "         poseStack.translate(nameTagAttachment.x, nameTagAttachment.y + 0.5, nameTagAttachment.z);\n"
+         "         poseStack.rotate(camera.orientation);\n"
+         "         poseStack.scale(0.025F, -0.025F, 0.025F);\n"
+         "         Matrix4f pose = new Matrix4f(poseStack.last().pose());\n"
+         "         float x = minecraft.font.width(name) / 2.0F + 3.0F;\n"
+         "         float backgroundAlpha = minecraft.gameRenderer.gameRenderState().optionsRenderState.getBackgroundOpacity(0.25F);\n"
+         "         int backgroundColor = ARGB.color(backgroundAlpha, -16777216);\n"
+         "         float textAlpha = Math.max((backgroundAlpha + 0.75F) * 0.5F, 0.5F);\n"
+         "         int textColor = ARGB.color(textAlpha, -1);\n"
+         "         FormattedCharSequence visualOrderMark = mark.getVisualOrderText();\n"
+         "         if (seeThrough) {\n"
+         "            this.submitNameTagPart(\n"
+         "               nameTag(pose, x, offset, visualOrderMark, LightCoordsUtil.lightCoordsWithEmission(lightCoords, 2), -1, 0, DisplayMode.NORMAL)\n"
+         "            );\n"
+         "            this.seeThrough\n"
+         "               .submit((TranslucentSubmit)nameTag(pose, x, offset, visualOrderMark, lightCoords, textColor, backgroundColor, DisplayMode.SEE_THROUGH));\n"
+         "         } else {\n"
+         "            this.submitNameTagPart(nameTag(pose, x, offset, visualOrderMark, lightCoords, textColor, backgroundColor, DisplayMode.NORMAL));\n"
+         "         }\n\n"
+         "         poseStack.popPose();\n"
+         "      }\n"
+         "   }\n\n"
+         "   private static net.minecraft.client.renderer.feature.TextFeatureRenderer.Submit nameTag(\n"),
         ("   public final SimpleFeatureRenderPhase outline = new SimpleFeatureRenderPhase();\n",
          "   public final SimpleFeatureRenderPhase outline = new SimpleFeatureRenderPhase();\n"
          "   public final SimpleFeatureRenderPhase webThermal = new SimpleFeatureRenderPhase(); // SmpThermal\n"),
@@ -507,6 +677,16 @@ PATCH_EDITS = [
          "      public void executeTranslucentAfterTerrain(final RenderPass renderPass) {\n"),
     ]),
     ("net/minecraft/client/renderer/LevelRenderer", [
+        # Fabulous! freeze (see ChunkSectionsToRender above)
+        ("            this.prepareTranslucents();\n"
+         "            this.gameRenderer.lighting().setupFor(com.mojang.blaze3d.platform.Lighting.Entry.LEVEL);\n",
+         "            this.prepareTranslucents();\n"
+         # every path that can fall back to per-section draws inside an open pass: OIT, wireframe, and a shader pack
+         # whose world programs aren't multidraw-ready (a pack without its own terrain programs: same freeze)
+         "            if (useImprovedTransparency || this.levelRenderState.renderWireframeTerrain\n"
+         "               || net.minecraft.client.web.shaderpack.ShaderPacks.isActive()) { // SmpLock: no upload inside a pass\n"
+         "               chunkSectionsToRender.web263PrepareSectionInfos();\n            }\n"
+         "            this.gameRenderer.lighting().setupFor(com.mojang.blaze3d.platform.Lighting.Entry.LEVEL);\n", TWIN),
         ("            this.executeOutline(featureFrame);\n",
          "            this.executeOutline(featureFrame);\n"
          "            net.minecraft.client.web.smp.SmpThermal.drawMask(featureFrame, mainTarget); // thermal sights\n", TWIN),
@@ -582,6 +762,9 @@ PATCH_EDITS = [
     # V-Sync is forced on (SmpLock.enforceOptions), so its button is gone
     ("net/minecraft/client/gui/screens/options/VideoSettingsScreen", [
         ("         options.enableVsync(),\n", ""),
+        # no "Exclusive Fullscreen Mode" slider (owner 12-23): a browser can't switch the monitor's video mode, and it
+        # showed a made-up 1920x1080@60 on a 240 Hz screen. The Fullscreen ON/OFF button stays (browser fullscreen works).
+        ("      this.list.addBig(exclusiveFullscreenModeOption);\n", ""),
     ]),
     # --- clouds under a shader pack (WebGL): 26.3 clouds are a vertex-less pipeline, so webcraft's WebGL shader
     #     runtime can't route them through the pack's gbuffers_clouds (which packs use to hide or restyle them) and
@@ -685,7 +868,14 @@ PATCH_EDITS = [
     ]),
     ("net/minecraft/client/gui/Hud", [
         ('   private boolean web263LastBuildHadDynamicOverlay;\n',
-         '   private boolean web263LastBuildHadDynamicOverlay;\n   public static java.util.function.@Nullable Predicate<GuiGraphicsExtractor> webHudExtra; // SmpLock: minimap, look-at panel, waypoints (true = moving)\n   public static @Nullable WebFoodOverlay webFoodOverlay; // SmpLock: AppleSkin-style saturation + food preview\n   public static java.util.function.@Nullable BooleanSupplier webHudAlwaysRebuild; // SmpLock: waypoint markers follow the camera\n   public static java.util.function.@Nullable LongSupplier webHudFingerprintExtra; // SmpLock: look-at panel content (no per-tick rebuild)\n   public interface WebFoodOverlay { boolean draw(GuiGraphicsExtractor graphics, Player player, int yLineBase, int xRight); }\n'),
+         '   private boolean web263LastBuildHadDynamicOverlay;\n   public static java.util.function.@Nullable Predicate<GuiGraphicsExtractor> webHudExtra; // SmpLock: minimap, look-at panel, waypoints (true = moving)\n   public static @Nullable WebFoodOverlay webFoodOverlay; // SmpLock: AppleSkin-style saturation + food preview\n   public static java.util.function.@Nullable BooleanSupplier webHudAlwaysRebuild; // SmpLock: waypoint markers follow the camera\n   public static java.util.function.@Nullable LongSupplier webHudFingerprintExtra; // SmpLock: look-at panel content (no per-tick rebuild)\n   public static java.util.function.@Nullable Predicate<GuiGraphicsExtractor> webHudLate; // SmpVoiceHud: voice badge + radio label + hints\n   public interface WebFoodOverlay { boolean draw(GuiGraphicsExtractor graphics, Player player, int yLineBase, int xRight); }\n'),
+        # voice badge, radio label, voice hints (SmpVoiceHud): after the chat (a hint is never under chat lines), before
+        # the tab list; its elements don't count as the block's dynamic ones (they are in the fingerprint instead)
+        ('            this.extractChat(graphics, deltaTracker);\n',
+         '            this.extractChat(graphics, deltaTracker);\n            if (webHudLate != null) { // SmpVoiceHud\n'
+         '               int smpN = grs.web263ElementAddedCount;\n'
+         '               if (webHudLate.test(graphics)) {\n                  this.web263LastBuildHadDynamicOverlay = true;\n               }\n'
+         '               beforeDyn2 += grs.web263ElementAddedCount - smpN;\n            }\n'),
         ('            this.extractDemoOverlay(graphics, deltaTracker);\n',
          '            if (webHudExtra != null && webHudExtra.test(graphics)) { // SmpLock\n               this.web263LastBuildHadDynamicOverlay = true;\n            }\n            this.extractDemoOverlay(graphics, deltaTracker);\n'),
         ('            this.extractFood(graphics, player, yLineBase, xRight);\n',
@@ -703,10 +893,45 @@ PATCH_EDITS = [
          '      boolean canHurt = this.minecraft.gameMode.canHurtPlayer();\n'),
     ]),
     ("net/minecraft/client/Options", [
+        # settings safety (owner 12-23): values we force (V-Sync, chunk priority) must not flip the player's preset to
+        # Custom, a preset must not undo them, and SmpRecover rolls back the video options that broke rendering
+        ("   public void applyGraphicsPreset(final GraphicsPreset value) {\n"
+         "      this.isApplyingGraphicsPreset = true;\n      value.apply(this.minecraft);\n",
+         "   public static @Nullable Consumer<Options> webAfterPreset; // SmpLock: forced values, kept under every preset\n\n"
+         "   /** SmpLock: change options without turning the graphics preset to Custom (values we force, not the player). */\n"
+         "   public void webQuietly(final Runnable change) {\n"
+         "      boolean was = this.isApplyingGraphicsPreset;\n      this.isApplyingGraphicsPreset = true;\n"
+         "      try {\n         change.run();\n      } finally {\n         this.isApplyingGraphicsPreset = was;\n      }\n   }\n\n"
+         "   /** SmpRecover: every video option by its options.txt name. */\n"
+         "   public void webVisitVideo(final java.util.function.BiConsumer<String, OptionInstance<?>> visitor) {\n"
+         "      this.processDumpedOptions(new Options.OptionAccess() {\n"
+         "         @Override\n         public <T> void process(final String name, final OptionInstance<T> option) {\n"
+         "            visitor.accept(name, option);\n         }\n      });\n   }\n\n"
+         "   public void applyGraphicsPreset(final GraphicsPreset value) {\n"
+         "      this.isApplyingGraphicsPreset = true;\n      value.apply(this.minecraft);\n"
+         "      if (webAfterPreset != null) {\n         webAfterPreset.accept(this);\n      }\n"),
+        # browser-tuned presets (SmpPresets): the slider's Fast / Fancy / Fabulous! slots read Low / Medium / High
+        ("      (caption, value) -> genericValueLabel(caption, Component.translatable(value.getKey())),\n"
+         "      new SliderableEnum<>(List.of(GraphicsPreset.values()), GraphicsPreset.CODEC),\n",
+         "      (caption, value) -> genericValueLabel(caption, switch (value) { // SmpLock: browser-tuned presets\n"
+         "         case FAST -> Component.literal(\"Low\");\n         case FANCY -> Component.literal(\"Medium\");\n"
+         "         case FABULOUS -> Component.literal(\"High\");\n         default -> Component.translatable(value.getKey());\n      }),\n"
+         "      new SliderableEnum<>(List.of(GraphicsPreset.values()), GraphicsPreset.CODEC),\n"),
         ('   public final KeyMapping[] keyMappings = Stream.of(',
          '   public static KeyMapping[] webExtraKeys = new KeyMapping[0]; // SmpLock: our keys (set before Options is built)\n   public final KeyMapping[] keyMappings = Stream.of('),
         ('         this.keyHotbarSlots,\n         this.debugKeys\n      )\n',
          '         this.keyHotbarSlots,\n         this.debugKeys,\n         webExtraKeys\n      )\n'),
+        # dynamic view distance (smp-polish ViewDistance): the Render Distance caption adds what the server gives now,
+        # "(actual: 12)", when that is less (overlay SmpViewLabel; vanilla already keeps the server's radius here)
+        ('   private int serverRenderDistance = 0;\n',
+         '   private int serverRenderDistance = 0;\n'
+         '   public static java.util.function.@Nullable BiFunction<Component, Integer, Component> webRenderDistanceLabel; // SmpViewLabel\n\n'
+         '   public int webServerRenderDistance() { // SmpViewLabel\n      return this.serverRenderDistance;\n   }\n'),
+        ('         (caption, value) -> genericValueLabel(caption, Component.translatable("options.chunks", value)),\n'
+         '         new DynamicRenderDistanceRange(',
+         '         (caption, value) -> webRenderDistanceLabel != null ? webRenderDistanceLabel.apply(caption, value) // SmpViewLabel\n'
+         '            : genericValueLabel(caption, Component.translatable("options.chunks", value)),\n'
+         '         new DynamicRenderDistanceRange('),
     ]),
     ("net/minecraft/client/gui/GuiGraphicsExtractor", [
         ("   public static @Nullable WebTooltipHook webTooltipHook;\n",

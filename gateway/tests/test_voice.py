@@ -454,6 +454,48 @@ def test_radio_state_reaches_the_client_only_when_it_changes(tmp_path):
     asyncio.run(go())
 
 
+def test_walking_up_to_a_muted_player_tells_the_client(tmp_path):
+    """The mic beside name tags (client SmpVoiceTags, owner 2026-12-23): bob muted while far from alice; when he comes
+    near, alice's client is told (once), and again after they drift apart and meet anew."""
+    from smpgate.bridge import Conn
+    from smpgate.voice import Peer
+
+    async def go():
+        cfg = make_cfg(tmp_path, 1)
+        cfg.voice_secret = VSECRET
+        app = create_app(cfg, discord=FakeDiscord())
+        client = TestClient(TestServer(app))
+        await client.start_server()
+        try:
+            app["conns"]["1"] = {Conn(FakeWS(), "alice", "smp"), Conn(FakeWS(), "bob", "smp")}
+            relay = app["voice"]
+            alice, bob = Peer("alice", FakeWS()), Peer("bob", FakeWS())
+            await relay.add(alice)
+            await relay.add(bob)
+            post = lambda bx: client.post("/internal/voice/positions", json={"players": [pos("alice", 0), pos("bob", bx)]},
+                                          headers={"X-SMP-Secret": VSECRET})
+            await post(500)
+            await relay.set_state("bob", "muted")                         # far away: nobody to tell yet
+            await flush()
+            said = lambda: [json.loads(m) for m in alice.ws.text if '"state"' in m and '"bob"' in m]
+            assert said() == []
+            await post(10)                                                # near: alice learns it
+            await post(11)                                                # nothing new: not again
+            await flush()
+            assert said() == [{"t": "state", "name": "bob", "s": "muted"}]
+            await relay.set_state("bob", "deafened")                      # a change while near: set_state's own message
+            await post(12)
+            await flush()
+            assert [m["s"] for m in said()] == ["muted", "deafened"]
+            await post(500)                                               # apart, then back: told again
+            await post(10)
+            await flush()
+            assert [m["s"] for m in said()] == ["muted", "deafened", "off", "deafened"]   # the mark cleared while apart
+        finally:
+            await client.close()
+    asyncio.run(go())
+
+
 def test_a_player_the_server_stops_listing_is_off_the_air_at_once(tmp_path):
     """Skeptic sr: smp-polish leaves dead players (and deathmatch players waiting to deploy) out of its positions post.
     Their last row used to stay good for STALE (3 s): someone who died kept hearing their radio channel and the people

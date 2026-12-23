@@ -13,9 +13,8 @@ import net.minecraft.world.item.ItemStack;
  * and commands never show. A line merges further pickups of the same item while it shows, then fades after 3 s.
  * Hidden with F1 (the HUD is) and by SMP Settings → HUD → Pickup feed.
  *
- * <p>Where it sits: {@link #slot}, shaped like SmpHudKit's FEED slot (voice-hud branch: right edge, below the map,
- * above the car / gun panel; lines stack upwards from its bottom). Once the kit is in, slot() becomes
- * {@code SmpHudKit.slot(Slot.FEED, w, h)} and the panel/text calls its panel()/text().
+ * <p>Where it sits: SmpHudKit's FEED slot (right edge, below the map, above the car / gun panel; lines stack upwards
+ * from its bottom, never lower than the action bar's top), in the kit's panels and text.
  */
 public final class SmpPickupFeed {
 	private SmpPickupFeed() {}
@@ -61,12 +60,11 @@ public final class SmpPickupFeed {
 		}
 	}
 
-	/** The feed's rect {x0, y0, x1, y1} in GUI px (SmpHudKit FEED's shape, see the class comment). */
-	static int[] slot(final int w, final int h) {
-		return new int[] {w / 2 + 60, h / 3, w - 4, h - 78};    // the bottom clear of the action bar (h - 72 .. h - 63)
-	}
+	/** Lines end here at the latest: vanilla's action bar (h - 72 .. h - 63) is centred and long hints reach the FEED
+	 *  slot's left side; seen in the first screenshot (a hint over the second line). */
+	static final int ACTION_BAR_TOP = 74;
 
-	/** Draws the lines; true while any shows (they fade: the HUD must redraw every frame meanwhile). */
+	/** Draws the lines in SmpHudKit's FEED slot, newest at the bottom; true while any shows (they fade). */
 	static boolean draw(final GuiGraphicsExtractor g) {
 		long now = System.currentTimeMillis();
 		lines.removeIf(l -> now - l.since > SHOW_MS + FADE_MS);
@@ -74,22 +72,25 @@ public final class SmpPickupFeed {
 			return false;
 		}
 		Minecraft mc = Minecraft.getInstance();
-		int[] r = slot(g.guiWidth(), g.guiHeight());
-		int y = r[3];
-		for (int i = lines.size() - 1; i >= 0 && y - 18 >= r[1]; i--) {
+		SmpHudKit.Rect r = SmpHudKit.slot(SmpHudKit.Slot.FEED, g.guiWidth(), g.guiHeight());
+		int y = Math.min(r.y1(), g.guiHeight() - ACTION_BAR_TOP);
+		for (int i = lines.size() - 1; i >= 0 && y - 18 >= r.y0(); i--) {
 			Line l = lines.get(i);
 			long age = now - l.since;
 			float a = age < SHOW_MS ? 1f : 1f - (age - SHOW_MS) / (float) FADE_MS;
-			String text = "+" + l.count + " " + l.item.getHoverName().getString();
-			int tw = Math.min(mc.font.width(text), r[2] - r[0] - 24);
-			text = mc.font.plainSubstrByWidth(text, tw);
-			int x1 = r[2], x0 = x1 - tw - 24;
+			String text = SmpHudKit.fit(mc.font, "+" + l.count + " " + l.item.getHoverName().getString(), r.w() - 28);
+			int x1 = r.x1(), x0 = x1 - mc.font.width(text) - 28;
 			y -= 18;
-			g.fill(x0, y, x1, y + 17, ((int) (0xB0 * a) << 24) | 0x050607);
-			if (a > 0.35f) {
-				g.item(l.item, x1 - 18, y);
+			if (a >= 1f) {
+				SmpHudKit.panel(g, x0, y, x1, y + 17);
+			} else {                                              // fading: the panel's fill alone, thinning out
+				g.fill(x0 + 1, y, x1 - 1, y + 17, ((int) (0xE0 * a) << 24) | (SmpHudKit.VOID & 0xFFFFFF));
 			}
-			g.text(mc.font, text, x0 + 3, y + 5, ((int) (0xFF * Math.max(0.1f, a)) << 24) | 0xFFFFFF, true);
+			if (a > 0.35f) {
+				g.item(l.item, x1 - 19, y);
+			}
+			int alpha = (int) (0xFF * Math.max(0.1f, a)) << 24;
+			SmpHudKit.text(g, text, x0 + 5, y + 5, alpha | (SmpHudKit.TEXT & 0xFFFFFF));
 		}
 		return true;
 	}

@@ -21,7 +21,7 @@ import net.minecraft.world.phys.Vec3;
  * (pinned to the screen edge when it's behind you, clear of the map and the bottom corners), a dot on the minimap and
  * the world map, and a short sound. One ping per player at a time (a new one replaces theirs).
  *
- * <p>Drawn through {@link #draw} from SmpHud (webHudExtra), so it can move onto SmpHudKit's panel/text once that lands.
+ * <p>Drawn through {@link #draw} from SmpHud (webHudExtra), in SmpHudKit's colours, panels and text.
  */
 public final class SmpPings {
 	private SmpPings() {}
@@ -116,38 +116,63 @@ public final class SmpPings {
 			}
 			int[] e = edge(w, h, sx, sy, on);
 			int x = e[0], y = e[1];
-			float fade = Math.min(1f, (SHOW_MS - (now - p.at)) / 600f);
-			int a = (int) (0xFF * Math.max(0.15f, fade)) << 24;
-			int col = a | 0xFFD24A;                                   // the brand's ember/gold
-			g.fill(x - 3, y - 3, x + 4, y + 4, a | 0x050607);
-			g.fill(x - 2, y - 2, x + 3, y + 3, col);
-			String label = p.name + " · " + (int) dist + " m";
+			float fade = Math.max(0.15f, Math.min(1f, (SHOW_MS - (now - p.at)) / 600f));
+			int a = (int) (0xFF * fade) << 24;
+			int col = a | (SmpHudKit.EMBER & 0xFFFFFF), dark = a | (SmpHudKit.VOID & 0xFFFFFF);
+			if (on) {
+				g.fill(x - 3, y - 3, x + 4, y + 4, dark);
+				g.fill(x - 2, y - 2, x + 3, y + 3, col);
+			} else {
+				arrow(g, x, y, sx - w / 2.0, sy - h / 2.0, col, dark);
+			}
+			String label = SmpHudKit.fit(mc.font, p.name, 90) + " · " + (int) dist + " m";
 			int lw = mc.font.width(label);
-			int ly = on ? y - 15 : (y > h / 2 ? y - 15 : y + 6);
-			int lx = Math.max(lw / 2 + 3, Math.min(w - lw / 2 - 3, x));
-			g.fill(lx - lw / 2 - 2, ly, lx + lw / 2 + 2, ly + 10, ((int) (0xA0 * Math.max(0.15f, fade)) << 24) | 0x050607);
-			g.centeredText(mc.font, label, lx, ly + 1, col);
+			int ly = y > h / 2 ? y - 19 : y + 7;
+			int lx = Math.max(lw / 2 + 5, Math.min(w - lw / 2 - 5, x));
+			if (fade >= 1f) {
+				SmpHudKit.panel(g, lx - lw / 2 - 4, ly, lx + lw / 2 + 4, ly + 13);
+			} else {
+				g.fill(lx - lw / 2 - 3, ly, lx + lw / 2 + 3, ly + 13, ((int) (0xE0 * fade) << 24) | (SmpHudKit.VOID & 0xFFFFFF));
+			}
+			SmpHudKit.text(g, label, lx - lw / 2, ly + 3, col);
 		}
 		return true;
 	}
 
-	/** On screen: where it is. Off screen: on the edge towards it, clear of the map (top right) and the bottom corners
-	 *  (voice, car / gun panel), the way SmpHudKit's slots lay the HUD out. */
+	/** On screen: where it is. Off screen: on the edge towards it, pushed out of the HUD's corner slots (SmpHudKit:
+	 *  the look-at panel, the map, the voice badge, the car / gun panel) so it never sits on them. */
 	static int[] edge(final int w, final int h, final double sx, final double sy, final boolean on) {
 		if (on) {
 			return new int[] {(int) sx, (int) sy};
 		}
 		double cx = w / 2.0, cy = h / 2.0, dx = sx - cx, dy = sy - cy;
-		double m = 12, sc = Math.min(Math.abs((cx - m) / (dx == 0 ? 1e-9 : dx)), Math.abs((cy - m) / (dy == 0 ? 1e-9 : dy)));
+		double m = 10, sc = Math.min(Math.abs((cx - m) / (dx == 0 ? 1e-9 : dx)), Math.abs((cy - m) / (dy == 0 ? 1e-9 : dy)));
 		int x = (int) (cx + dx * sc), y = (int) (cy + dy * sc);
-		int mapBottom = SmpHud.minimap ? SmpHud.size + 30 : 12;
-		if (x > w - SmpHud.size - 20 && y < mapBottom) {
-			y = mapBottom;                                            // under the map
-		}
-		if (y > h - 64 && (x < 120 || x > w - 90)) {
-			y = h - 64;                                               // above the voice badge and the car panel
+		for (SmpHudKit.Slot s : new SmpHudKit.Slot[] {SmpHudKit.Slot.LOOK_AT, SmpHudKit.Slot.MAP, SmpHudKit.Slot.VOICE, SmpHudKit.Slot.CAR}) {
+			SmpHudKit.Rect r = SmpHudKit.slot(s, w, h);
+			if (x >= r.x0() - 6 && x <= r.x1() + 6 && y >= r.y0() - 6 && y <= r.y1() + 6) {
+				y = r.y0() <= 4 ? r.y1() + 8 : r.y0() - 8;            // top slots: below them; bottom slots: above them
+			}
 		}
 		return new int[] {x, y};
+	}
+
+	/** A small arrow at the screen edge pointing at the off-screen ping (four ways, by the stronger direction). */
+	static void arrow(final GuiGraphicsExtractor g, final int x, final int y, final double dx, final double dy, final int col, final int dark) {
+		boolean side = Math.abs(dx) * 0.6 > Math.abs(dy);
+		int dir = side ? (dx > 0 ? 0 : 2) : (dy > 0 ? 1 : 3);       // 0 right, 1 down, 2 left, 3 up
+		for (int pass = 0; pass < 2; pass++) {
+			int grow = pass == 0 ? 1 : 0, c = pass == 0 ? dark : col;
+			for (int i = 0; i < 5; i++) {                             // rows of 9, 7, 5, 3, 1 towards the tip
+				int half = 4 - i + grow;
+				switch (dir) {
+					case 0 -> g.fill(x - 2 + i, y - half, x - 1 + i + grow, y + half + 1, c);
+					case 2 -> g.fill(x + 2 - i - grow, y - half, x + 3 - i, y + half + 1, c);
+					case 1 -> g.fill(x - half, y - 2 + i, x + half + 1, y - 1 + i + grow, c);
+					default -> g.fill(x - half, y + 2 - i - grow, x + half + 1, y + 3 - i, c);
+				}
+			}
+		}
 	}
 
 	static void drawOnMap(final GuiGraphicsExtractor g, final int x0, final int y0, final int s, final int px, final int pz) {
@@ -155,7 +180,7 @@ public final class SmpPings {
 			int dx = Math.max(-s / 2 + 2, Math.min(s / 2 - 2, p.x - px)), dz = Math.max(-s / 2 + 2, Math.min(s / 2 - 2, p.z - pz));
 			int x = x0 + s / 2 + dx, y = y0 + s / 2 + dz;
 			g.fill(x - 2, y - 2, x + 3, y + 3, 0xFF050607);
-			g.fill(x - 1, y - 1, x + 2, y + 2, 0xFFFFD24A);
+			g.fill(x - 1, y - 1, x + 2, y + 2, SmpHudKit.EMBER);
 		}
 	}
 
@@ -165,10 +190,10 @@ public final class SmpPings {
 			int x = (int) Math.max(6, Math.min(w - 6, screenX.applyAsDouble(p.x + 0.5)));
 			int y = (int) Math.max(18, Math.min(h - 30, screenY.applyAsDouble(p.z + 0.5)));
 			g.fill(x - 3, y - 3, x + 4, y + 4, 0xFF050607);
-			g.fill(x - 2, y - 2, x + 3, y + 3, 0xFFFFD24A);
+			g.fill(x - 2, y - 2, x + 3, y + 3, SmpHudKit.EMBER);
 			int lw = font.width(p.name);
 			g.fill(x - lw / 2 - 2, y - 15, x + lw / 2 + 2, y - 5, 0xA0050607);
-			g.centeredText(font, p.name, x, y - 14, 0xFFFFD24A);
+			g.centeredText(font, p.name, x, y - 14, SmpHudKit.EMBER);
 		}
 	}
 

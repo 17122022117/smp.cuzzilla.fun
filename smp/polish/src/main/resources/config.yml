@@ -326,7 +326,7 @@ qol4-client:
   ping:                     # 14: the ping key (O) marks a spot for friends within 256 blocks, for 8 s
     enabled: true
   activity:                 # 1: an icon by your name tag while you type, look in a chest, read... (32 blocks)
-    enabled: false          # on once the client draws it (voice-hud's name-mark hook, next2); + its /help line then
+    enabled: true
 
 # Graves: on death, the drops + the XP vanilla would drop go into a grave (a player head) at the death spot.
 # 0..owner-only-minutes only the owner can open it, then anyone, and at lifetime-minutes it breaks open and the items
@@ -665,18 +665,13 @@ season-guard:
   sign-max-chars: 90
   book: { max-pages: 50, max-chars-per-page: 1024, max-chars: 25600 }
 
-# Lag watchdog + dynamic view distance (season worlds). Tick time = average ms per tick (50 = full speed).
+# Lag watchdog (season worlds). Tick time = average ms per tick (50 = full speed). The view distance: view-distance.
 lag-watch:
   enabled: true
   sample-seconds: 5
   alert-ms: 40               # owner note when over this for alert-seconds (then at most every alert-cooldown-seconds)
   alert-seconds: 30
   alert-cooldown-seconds: 900
-  lower-ms: 45               # view distance -1 per lower-seconds over this ...
-  lower-seconds: 20
-  min-view: 6                # ... never below this
-  raise-ms: 30               # +1 per raise-seconds under this, back to the server's view distance
-  raise-seconds: 120
 
 # Season end: "museum" mode (read-only world). auto = on once the season is over (day > season length);
 # on / off force it. The env var SMP_MUSEUM (./ops.sh phase museum) overrides this.
@@ -804,7 +799,6 @@ radio:
 voice:
   enabled: true
   position-ticks: 4      # 5 updates a second
-  name-tags: true        # mic / struck mic after the name while talking / muted (VoiceTags; the gateway says who)
   server: smp            # prefix for world names + the stats page's server (Season 0 sends "museum", the arena "kitpvp")
 
 # Chunk loaders (owner, 2026-12-09): an expensive crafted lodestone (obsidian corners, eye of ender on top, 3 diamond
@@ -1324,3 +1318,25 @@ gallery:
 hints:
   enabled: true
   off: []
+
+# Dynamic view distance (owner 12-23, docs/VIEW-DISTANCE-PLAN.md): every player gets min(their render distance, cap);
+# the cap follows the server's health. Tick time = Paper's average ms per tick (50 = full speed). The client's Render
+# Distance slider shows "(actual: N)" when the server gives less than the setting.
+# auto = on for the smp, off on the side servers (kitpvp, fps deathmatch, museum: they keep server.properties' value).
+view-distance:
+  enabled: auto
+  sample-seconds: 5
+  floor: 8                   # never below this
+  normal: 12                 # where it starts, and where it settles on a healthy server
+  ceiling: 16                # never above this; only reached on a quiet server (crowd, gen-per-second)
+  down-ms: 40                # over this for down-seconds in a row: -1 (each further step: another window)
+  down-seconds: 10
+  hard-ms: 50                # ... -2 when over this (the server can't keep 20 TPS)
+  up-ms: 25                  # under this for up-seconds in a row: +1 back towards normal
+  boost-ms: 15               # above normal it needs this (stricter)
+  up-seconds: 60
+  hold-seconds: 300          # no step up within this long after a step down (no pumping)
+  crowd: 8                   # more players than this online: no more than normal
+  gen-per-second: 20         # new chunks generated per second, server-wide (20 s average) at or over this: no more than normal
+  player-gen-per-second: 15  # a player generating this many new chunks/s near them (10 s average; an elytra or a car into
+                             # never-generated terrain): that player gets the floor until it calms down

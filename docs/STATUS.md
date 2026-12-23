@@ -3,6 +3,15 @@ _Short current state, overwritten each session (not appended). The dated history
 why things are the way they are: docs/DECISIONS.md._
 
 ## NEXT SESSION
+- **Branch `shader-switch-fix` (12-23, NOT deployed; merges via the integrator's next2):** no video setting can freeze
+  the game any more. The Fabulous!/Improved Transparency freeze (also behind "switching shader packs freezes") fixed at
+  its upstream cause, a safety net (SmpRecover: failing frames roll the change back, then pack off, then Low), browser
+  presets Low/Medium/High that never flip to Custom by themselves (DECISIONS 12-23). Deploy = push-client.
+- **Branch `view-distance` (12-23, NOT deployed, waits for the owner's yes):** dynamic view distance per player
+  (docs/VIEW-DISTANCE-PLAN.md): cap 8-16 by tick time, players and new terrain (normal 12, was a fixed 10), a player
+  flying into fresh terrain gets the floor; the Render Distance slider says "16 (actual: 12)". Deploy: smp-polish on smp
+  (+ fps/kitpvp/museum for parity, `auto` = off there), compose VIEW_DISTANCE 12 (recreate smp), help.yml, gateway
+  rebuild (/stats line), production client + push-client. Owner questions: plan § Open.
 - **Branch `tab-everywhere` (12-23, NOT deployed, waits for the owner's yes):** the same tab menu on every server (TAB +
   PAPI on kitpvp/fps/museum, one shared config, own numbers per server, network line with counts per server from
   smp-return). Deploy: smp-return rebuilt (Velocity restart), smp-polish on all four, compose up for kitpvp/fps/museum
@@ -33,6 +42,10 @@ why things are the way they are: docs/DECISIONS.md._
   sprints and circuits. Also a proving ground for tuning the cars. Not started; idea only.
 - **Engagement features (owner 12-22, after launch):** 15 picked from a research list (advancements, records, weekly paper,
   gun kill counters, trophies + shiny mobs, Field Log, Saturday event night, radio hunts, ...): docs/ENGAGEMENT-PLAN.md.
+- **KitPvP bug (owner 12-23, to fix):** a player standing on the very edge of the spawn can get stuck between spawn
+  and arena: the arena counts them as entered (so the spawn's movement rules no longer apply the way they should), but
+  they are still on the spawn, and they can't move. Reproduce at the spawn edge; the entered-arena check and the spawn
+  boundary must agree (one shared line, no gap/overlap).
 - **Deathmatch killcam (owner 12-23, to do; judged doable without jank):** after a death, ~4 s replay from the killer's
   eyes before the loadout menu opens (any key skips; the deploy clock starts after it). Smooth only if the SERVER sends
   the track: it keeps the last ~6 s of every player's exact look (floats from their movement packets, not the 1.4 deg

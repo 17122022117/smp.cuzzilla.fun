@@ -469,7 +469,7 @@ def test_radio_from_the_book_and_what_it_says(qol, walk, corner):
     p.key("1")
     p.grab()
     p.page.wait_for_timeout(1500)
-    note(walk, "04-radio-held", pill=p.g.js("() => (document.getElementById('smp-radio') || {}).textContent || ''"),
+    note(walk, "04-radio-held", pill=json.loads(p.g.js("() => window.__smpVoice.debug()"))["radio"]["pill"],
          voice=json.loads(p.g.js("() => window.__smpVoice.debug()")))
     p.page.screenshot(path=str(OUT / "04-radio-held.png"))
     walk.mark()
@@ -731,6 +731,13 @@ def test_a_blocked_microphone_is_said_in_words(qol, walk, corner):
     p.page.screenshot(path=str(OUT / "08-mic-blocked.png"))
     note(walk, "08-mic-blocked", voice={k: d[k] for k in ("state", "mic", "notice")})
     assert d["mic"] == "denied" and d["notice"] == "mic-blocked", d
+    # desktop: said by the game (a toast with the struck pixel mic, SmpVoiceHud), the badge shows "no mic"
+    for _ in range(20):
+        if "blocked" in (dbg().get("hud") or {}).get("drawn", {}).get("hint", ""):
+            break
+        p.page.wait_for_timeout(150)
+    drawn = (dbg().get("hud") or {}).get("drawn", {})
+    assert "blocked the microphone" in drawn.get("hint", "") and drawn.get("kind") == "nomic", dbg().get("hud")
     p.page.keyboard.press("v")                           # again right away: not a second notice on top (once a minute)
     p.page.wait_for_timeout(9000)
     assert dbg()["notice"] == "", "the notice goes away by itself"

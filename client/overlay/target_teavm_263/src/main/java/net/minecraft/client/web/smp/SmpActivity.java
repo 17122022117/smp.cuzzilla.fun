@@ -26,8 +26,8 @@ import net.minecraft.world.entity.player.Player;
  * server relays the ids of players within 32 blocks (ACTS, entity id + id; away comes from the server's own AFK
  * tracking) and repeats the non-zero ones every second; an id that stops coming is forgotten after 3 s.
  * <p>
- * Drawn through {@link #mark}, shaped like SmpNameMarks.Provider (voice-hud): registered there at merge, it appears
- * right of the name tag and is hidden whenever the tag is (sneaking, F1, invisibility, distance). Font smp:activity.
+ * Drawn through {@link #mark}, an SmpNameMarks provider (registered after the voice mic): right of the name tag, hidden
+ * whenever the tag is (sneaking, F1, invisibility, distance). Font smp:activity.
  */
 public final class SmpActivity {
 	private SmpActivity() {}

@@ -140,6 +140,8 @@ final class StatsExport {
         plugin.store().firsts.forEach(firsts::addProperty);
         root.add("firsts", firsts);
         root.add("players", players);
+        ViewDistance view = ViewDistance.get();
+        if (view != null && view.on()) root.addProperty("viewCap", view.cap());   // dynamic view distance (owner 12-23)
         return root.toString();
     }
 

@@ -226,6 +226,21 @@ def test_anti_lag_tuning_is_present():
     assert polish["season-guard"]["redstone"]["score-per-second"] > polish["test-guard"]["redstone"]["score-per-second"]
 
 
+
+def test_dynamic_view_distance_is_shipped_sane():
+    """docs/VIEW-DISTANCE-PLAN.md: per-player view distance on the smp only, floor <= normal <= ceiling, and the smp's
+    server.properties value (used before smp-polish sets a player, or if it is off) is the normal one."""
+    v = yaml.safe_load((SMP / "smp" / "polish" / "src" / "main" / "resources" / "config.yml").read_text())["view-distance"]
+    assert v["enabled"] == "auto"
+    assert 2 <= v["floor"] <= v["normal"] <= v["ceiling"] <= 32
+    assert v["up-ms"] < v["down-ms"] < v["hard-ms"] and v["boost-ms"] <= v["up-ms"], "hysteresis band"
+    assert v["up-seconds"] > v["down-seconds"], "down fast, up slow"
+    env = yaml.safe_load((SMP / "docker-compose.yml").read_text())["services"]["smp"]["environment"]
+    assert int(env["VIEW_DISTANCE"]) == v["normal"]
+    for side in ("kitpvp", "museum"):                  # the side servers keep their fixed value (auto = off there)
+        d = yaml.safe_load((SMP / side / "polish.yml").read_text()) or {}
+        assert str((d.get("view-distance") or {}).get("enabled", "auto")) in ("auto", "False", "false")
+
 def test_world_download_is_behind_the_login():
     conf = (SMP / "nginx" / "mc.conf").read_text()
     block = conf.split("location /download/ {", 1)[1].split("\n    }", 1)[0]
@@ -709,6 +724,18 @@ def test_inlined_scripts_lose_their_comments_and_stay_valid(tmp_path):
             f.write_text(out)
             r = subprocess.run([node, "--check", str(f)], capture_output=True, text=True)
             assert r.returncode == 0, (name, r.stderr)
+
+
+def test_voice_tag_font_matches_the_hud_badge_grids():
+    """The mic beside name tags (font smp:voice, client/icons) is generated from SmpVoiceHud's grids: regenerating it
+    must change nothing, so the in-world icon and the HUD badge never drift apart."""
+    import hashlib
+    import runpy
+    icons = SMP / "client" / "icons"
+    files = [icons / "assets/smp/textures/font/voice_tags.png", icons / "assets/smp/font/voice.json"]
+    before = [hashlib.sha1(f.read_bytes()).hexdigest() for f in files]
+    runpy.run_path(str(icons / "make_voice_tags.py"), run_name="__main__")
+    assert [hashlib.sha1(f.read_bytes()).hexdigest() for f in files] == before, "run client/icons/make_voice_tags.py and commit"
 
 
 def test_schematic_ghosts_never_glow_through_walls():
