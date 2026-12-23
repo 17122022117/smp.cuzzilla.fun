@@ -340,3 +340,107 @@ def test_the_season_world_features_answer_on_the_test_plot(qol, two):
         qol.con.test("reset", "warps")
         pa.close_any_screen()
         pb.close_any_screen()
+
+
+# ------------------------------------------------------------------ our own items through a relog and a world change
+KIT = "scope=scope_acog_ta31;muzzle=muzzle_silencer_ursus;grip=grip_magpul_afg"
+
+
+def relog(qol, p):
+    qol.con.run(f"kick {p.name} relog test")
+    p.page.reload()
+    p.g.in_world = False
+    p.g.wait_until(lambda: p.g.in_world, f"{p.name} back in the world")
+    p.page.wait_for_timeout(2500)
+
+
+def ours(qol, name):
+    """Every item with its full data (components, custom_data = PDC), the banned tnt left out."""
+    return {k: v for k, v in qol.con.inv(name)["slots"].items() if v["type"] != "tnt"}
+
+
+def glide(qol, p, state):
+    """Falling from high up, Space held across a tick until the server says they glide."""
+    qol.scene.tp(p.name, X + 0.5, GROUND + 60, Z + 0.5)
+    p.grab()
+    p.page.wait_for_timeout(400)
+    for _ in range(8):
+        p.page.keyboard.down("Space")
+        p.page.wait_for_timeout(200)
+        p.page.keyboard.up("Space")
+        p.page.wait_for_timeout(100)
+        if state()["gliding"]:
+            return
+    raise AssertionError(f"not gliding: {state()}")
+
+
+def land(qol, p, state):
+    qol.scene.tp(p.name, X + 0.5, GROUND, Z + 0.5)
+    wait(lambda: not state()["gliding"], "landed", 10)
+
+
+def test_our_own_items_keep_all_their_data_through_a_relog_and_a_world_change(qol, two):
+    """Owner 12-23: an armored elytra came back as a plain chestplate after leaving and rejoining the test plot. The
+    join / world-change sweep rebuilt every item from the creative menu's data only, so all our items lost theirs (guns,
+    hang glider, radio, shulker contents...). The inventory there is the server's own data: only banned items go."""
+    pa, _ = two
+    with plot(qol):
+        qol.scene.clear_inv(A)
+        qol.con.run(f"effect give {A} resistance 300 4 true")
+        assert qol.con.test("state", "gun-give", f"{A} m4a1")["given"]               # slot 0
+        pa.key("1")
+        pa.page.wait_for_timeout(800)
+        assert qol.con.test("state", "gun-attach", f"{A} {KIT}")["ok"]
+        assert qol.con.test("state", "armored-item", f"{A} 1")["given"]
+        assert qol.con.test("state", "radio-item", f"{A} 7 bag")["given"]           # slot 20
+        assert qol.con.test("state", "glider-item", A)["given"]                     # off hand (40)
+        qol.con.run(f'item replace entity {A} hotbar.5 with shulker_box[container=[{{slot:0,item:{{id:"minecraft:diamond",count:5}}}}]]')
+        qol.con.run(f"item replace entity {A} hotbar.6 with tnt 3")                 # banned on the plot
+        before = ours(qol, A)
+        assert [before[s]["type"] for s in ("0", "1", "5")] == ["carrot_on_a_stick", "diamond_chestplate", "shulker_box"], before
+        assert {"20", "40"} <= set(before), before
+        assert "scope_acog_ta31" in before["0"]["components"], before["0"]
+        assert "armored-elytra" in before["1"]["components"] and "glider" in before["1"]["components"], before["1"]
+
+        relog(qol, pa)
+        after = qol.con.inv(A)["slots"]
+        assert "6" not in after, f"the banned tnt is still there: {after['6']}"
+        assert ours(qol, A) == before, {s: (before.get(s), after.get(s)) for s in set(before) | set(after) if before.get(s) != after.get(s)}
+
+        qol.con.run(f"execute in minecraft:the_nether run tp {A} 0.5 128 0.5")    # the bedrock roof: an unguarded world
+        wait(lambda: qol.con.player(A)["world"] != WORLD, f"in the nether: {qol.con.player(A)}")
+        pa.page.wait_for_timeout(2500)
+        qol.con.run(f"execute in minecraft:overworld run tp {A} {X + 0.5} {GROUND} {Z + 0.5}")
+        wait(lambda: qol.con.player(A)["world"] == WORLD, "back on the plot")
+        pa.page.wait_for_timeout(2500)
+        assert ours(qol, A) == before, "a world change changed an item"
+
+        # ... and they still work: the gun fires, the armored elytra and the glider glide, the radio is on the air
+        pa.key("1")
+        pa.aim(X, GROUND, Z, at=(X, GROUND + 3, Z + 40), stand_y=GROUND, dy=0.5)
+        pa.page.wait_for_timeout(1500)
+        mark = qol.con.mark
+        fired = lambda: [l for l in qol.con.logs("SMPGUN", mark) if l.get("player") == A and l["event"] in ("hit", "miss")]
+        for _ in range(6):                     # (a click right after the pack reload can be swallowed)
+            if fired():
+                break
+            pa.attack_hold(80)
+            pa.page.wait_for_timeout(500)
+        assert fired() and fired()[0]["gun"] == "m4a1", qol.con.logs("SMPGUN", mark)
+
+        glider = lambda: qol.con.test("state", "glider", A)                          # the kept glider, in the off hand
+        assert glider()["offhand"], glider()
+        glide(qol, pa, glider)
+        land(qol, pa, glider)
+
+        qol.con.run(f"item replace entity {A} weapon.offhand with air")             # then the armored elytra alone
+        qol.con.run(f"item replace entity {A} armor.chest from entity {A} hotbar.1")
+        qol.con.run(f"item replace entity {A} hotbar.1 with air")
+        armored = lambda: qol.con.test("state", "armored", A)
+        assert armored()["armored"] and armored()["canGlide"], armored()
+        glide(qol, pa, armored)
+        land(qol, pa, armored)
+
+        qol.con.run(f"item replace entity {A} weapon.mainhand from entity {A} inventory.11")
+        wait(lambda: (r := qol.con.test("state", "radio", A))["held"] == 7 and r["tx"], "the radio on the air", 5)
+        qol.scene.clear_inv(A)

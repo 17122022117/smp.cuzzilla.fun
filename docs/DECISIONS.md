@@ -153,6 +153,12 @@
   tick, lower collision/fluid limits). The season world gets neither. Verified on a local Paper 26.3: mobs/TNT/crystals
   /displays blocked, armor stands/minecarts/boats capped at 8 and items at 64 per chunk, a 128-piston observer-clock
   machine (4315 points/s) frozen within a second, MSPT back to 0.3. Minecarts/boats only fire VehicleCreateEvent.
+- Test plot join / world-change sweep (2026-12-23, owner: an armored elytra came back as a plain chestplate after a
+  relog): it removes banned items and cuts over-full stacks to the item's own maximum, nothing else. It used to rebuild
+  every item with the creative-menu clean-up, which wiped our own items' data (armored elytra, guns + attachments, hang
+  glider, radios, benches, mailboxes, lucky blocks, elevators, loaders, shulker/bundle contents). That inventory is the
+  server's own data: creative-menu items were cleaned when they were taken, and off the plot a non-op has no creative.
+  The creative clean-up itself is unchanged (made-up items still lose their data; recently held own items keep theirs).
 - **Test plot = everything testable (owner 2026-12-22: "the 'test plot' is a TEST plot, that is its purpose, anything you
   ask me to test should be testable there").** Supersedes "no SMP experience early" for the plot's features:
   - smp-polish `Settings.play(world)` = season worlds (`qol.worlds`) OR the test plot (`test-guard.worlds`, the same list
