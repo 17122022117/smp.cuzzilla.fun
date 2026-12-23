@@ -982,3 +982,91 @@ def test_the_deathmatch_has_the_help_page_its_welcome_points_to():
     for page in pages:
         assert page.capitalize() in t["general-topics"], f"/help {page} doesn't exist on the fps server"
     assert t["index-topics"]["Default"]["commands"], "the fps /help index lists its pages"
+
+
+# ------------------------------------------------------------------ default keys never collide (QoL batch 4)
+# SDL scancodes (the port's Options uses them: 26.3 runs on SDL3) → key names, for the keys a default can use
+_SDL = {**{4 + i: chr(ord("A") + i) for i in range(26)}, **{30 + i: str(i + 1) for i in range(9)}, 39: "0",
+        40: "ENTER", 43: "TAB", 44: "SPACE", 45: "MINUS", 46: "EQUAL", 47: "LBRACKET", 48: "RBRACKET", 49: "BACKSLASH",
+        51: "SEMICOLON", 52: "APOSTROPHE", 53: "GRAVE", 54: "COMMA", 55: "PERIOD", 56: "SLASH",
+        **{58 + i: f"F{i + 1}" for i in range(12)}, 224: "LCONTROL", 225: "LSHIFT", 226: "LALT"}
+# vanilla 26.3's default keyboard keys outside the debug (F3 + key) category, from the port's Options. Pinned so the
+# test runs without a webcraft checkout (CI); checked against the checkout's Options.java when there is one.
+VANILLA_KEYS = {
+    "key.forward": "W", "key.left": "A", "key.back": "S", "key.right": "D", "key.jump": "SPACE", "key.sneak": "LSHIFT",
+    "key.sprint": "LCONTROL", "key.inventory": "E", "key.swapOffhand": "F", "key.drop": "Q", "key.chat": "T",
+    "key.playerlist": "TAB", "key.command": "SLASH", "key.friends": "O", "key.socialInteractions": "P",
+    "key.screenshot": "F2", "key.togglePerspective": "F5", "key.fullscreen": "F11", "key.advancements": "L",
+    "key.quickActions": "G", "key.toggleGui": "F1", "key.toggleSpectatorShaderEffects": "F4",
+    **{f"key.hotbar.{i}": str(i) for i in range(1, 10)},
+    "key.saveToolbarActivator": "C", "key.loadToolbarActivator": "X",
+}
+# keys other branches take that aren't merged here yet (cars: H, K)
+RESERVED_KEYS = {"cars.H": "H", "cars.K": "K"}
+# known collisions waiting for the owner (QoL4, 12-23): (ours, theirs). Keep this empty; an entry is an open issue,
+# not a fix. firemode G vs vanilla's quick-actions dialog (26.3): escalated, proposal = unbind key.quickActions.
+KNOWN_KEY_COLLISIONS = {("key.smp.firemode", "key.quickActions")}
+
+
+def _our_default_keys() -> dict[str, str]:
+    import re
+    keys = {}
+    for f in (SMP / "client" / "overlay").rglob("*.java"):
+        for name, key in re.findall(r'new KeyMapping\(\s*"([^"]+)"\s*,\s*(?:[\w.]*InputConstants\.)?KEY_([A-Z0-9_]+)', f.read_text()):
+            keys[name] = {"LEFT_CONTROL": "LCONTROL", "LEFT_SHIFT": "LSHIFT", "LEFT_ALT": "LALT"}.get(key, key)
+    js = (SMP / "client" / "smp-voice.js").read_text()
+    defaults = re.search(r"var DEFAULTS = \{([^}]*)\}", js).group(1)
+    for name, code in re.findall(r'(\w+Key): "Key([A-Z])"', defaults):
+        keys["voice." + name] = code
+    return keys
+
+
+def _key_collisions(ours: dict[str, str]) -> list[tuple[str, str, str]]:
+    out = []
+    names = sorted(ours)
+    for i, a in enumerate(names):
+        for b in names[i + 1:]:
+            if ours[a] == ours[b]:
+                out.append((a, b, ours[a]))
+        for other in (VANILLA_KEYS, RESERVED_KEYS):
+            for b, k in other.items():
+                if ours[a] == k:
+                    out.append((a, b, k))
+    return out
+
+
+def test_no_two_default_keys_collide():
+    """Every default key of ours is free: not another of ours (KeyMappings in the overlay, the voice keys), not a vanilla
+    key (outside F3 combos), not a key another branch has taken. A clash means one press does two things."""
+    ours = _our_default_keys()
+    assert {"key.smp.waypoint", "key.smp.reload", "voice.pttKey", "voice.muteKey", "voice.deafenKey"} <= set(ours), ours
+    found = [c for c in _key_collisions(ours) if (c[0], c[1]) not in KNOWN_KEY_COLLISIONS]
+    assert not found, f"default keys collide: {found}"
+    stale = {k for k in KNOWN_KEY_COLLISIONS if k not in {(c[0], c[1]) for c in _key_collisions(ours)}}
+    assert not stale, f"no longer collide, take them off KNOWN_KEY_COLLISIONS: {stale}"
+
+
+def test_the_collision_check_catches_a_clash():
+    """Mutation check of the test above: a key of ours put on X (vanilla's load-hotbar key), on another of ours, or on a
+    reserved cars key is found."""
+    ours = _our_default_keys()
+    assert ("key.smp.ping", "key.loadToolbarActivator", "X") in _key_collisions({**ours, "key.smp.ping": "X"})
+    assert any(c[2] == "B" and "key.smp.ping" in c for c in _key_collisions({**ours, "key.smp.ping": "B"}))
+    assert ("key.smp.ping", "cars.H", "H") in _key_collisions({**ours, "key.smp.ping": "H"})
+
+
+def test_pinned_vanilla_keys_match_the_port():
+    """VANILLA_KEYS is what the pinned port's Options really binds (skipped without a webcraft checkout)."""
+    import os
+    import re
+    import pytest
+    tree = Path(os.environ.get("SMP_WEBCRAFT_TREE", Path.home() / "webcraft-build"))
+    opts = tree / "build" / "raw" / "net" / "minecraft" / "client" / "Options.java"
+    if not opts.is_file():
+        pytest.skip(f"no webcraft checkout at {tree}")
+    found = {}
+    for name, typ, code, cat in re.findall(
+            r'new (?:Toggle)?KeyMapping\("([^"]+)",\s*(?:Type\.(\w+),\s*)?(\d+),\s*Category\.(\w+)', opts.read_text()):
+        if cat != "DEBUG" and typ in ("", "KEYBOARD"):
+            found[name] = _SDL.get(int(code), code)
+    assert found == VANILLA_KEYS
