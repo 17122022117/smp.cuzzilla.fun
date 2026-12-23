@@ -251,6 +251,14 @@ final class Racing implements Listener {
 
     /** On foot in the lobby: healed, fed, the race menu in the middle of the hotbar, nothing else. */
     void toLobby(Player p) {
+        if (cars != null) {
+            if (p.isInsideVehicle()) plugin.carNet().eject(p);   // never refused (a running race asks first)
+            CarNet.Body car = cars.carOf(p);
+            if (car != null) {
+                mods.forget(car);
+                cars.remove(car);                                // back in the lobby: their race car goes
+            }
+        }
         if (!exempt(p)) p.setGameMode(GameMode.ADVENTURE);
         p.getInventory().clear();
         p.setItemOnCursor(null);

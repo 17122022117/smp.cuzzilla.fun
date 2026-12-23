@@ -300,6 +300,14 @@ Binding for the workers; numbers are the reviewer's. M = before go-live, S = sho
 - **Later:** night series points, pursuit/handicap start, speed traps/zones with boards, track of the week.
 - **Owner answers:** reverse grid, medals yes (§ Owner decisions).
 
+### Leaving a race car asks first (G3.7): what it blocks
+`RaceCars.mayLeave` refuses the first sneak out of a race car while its driver is in a running race (sneak again
+within 2 s: retire). Bukkit runs teleports and world changes of a seated player through the same dismount, so a
+refused dismount blocks those too. Every move Racing makes goes through `CarNet.eject()` (never refused) or
+`CarNet.place()` (the car). `/race lobby` ejects first. An op's `/tp` of a driver mid-race silently fails
+(race/README.md § Ops notes). G4 e2e: a refused Shift on our client must show no seat or camera flicker, and the car's
+input must stay with the driver. If it flickers, it goes to the cars team; we don't patch client car code.
+
 ### Named limit: the launch step (phase 1, cars ruling 2026-12-23)
 The grid hold (engine running + brake + handbrake, no jump-start penalty) lives in one adapter, `RaceMods`; at GO the
 server releases every held car on the same server step. The release still reaches each driver's client after their

@@ -32,6 +32,11 @@ final class RaceCars implements CarNet.Rules {
     BiConsumer<CarNet.Body, Reset> onReset = (b, r) -> { };
     BiConsumer<CarNet.Body, Player> onMenu = (b, p) -> { };
     BiConsumer<CarNet.Body, Player> onLeft = (b, p) -> { };
+    /** Racing: is this driver in a race that is still running (leaving now = retiring, so it asks first)? */
+    java.util.function.Predicate<Player> racing = p -> false;
+    /** When each driver last asked to get out (sneak twice within {@link #AGAIN_MS} to leave a running race). */
+    private final Map<UUID, Long> asked = new HashMap<>();
+    static final long AGAIN_MS = 2000;
     private final List<String> log = new ArrayList<>();          // tests: what the rules heard
 
     RaceCars(SmpPolish plugin, CarNet net) {
@@ -39,7 +44,7 @@ final class RaceCars implements CarNet.Rules {
         this.net = net;
         net.rules(this);
         plugin.testHooks().state("race-cars", a -> {
-            String[] v = a.trim().split("\\s+");
+            String[] v = (a == null ? "" : a).trim().split("\\s+");
             if (v.length == 3 && v[0].equals("probe")) return probe(v[1], Integer.parseInt(v[2]));
             Map<String, Object> cars = new LinkedHashMap<>();
             for (var e : driverOf.entrySet()) {
@@ -51,7 +56,7 @@ final class RaceCars implements CarNet.Rules {
         });
         // "race-spawn <player> <model>": a race car 6 blocks in front of them, them in it (the menus come in G4)
         plugin.testHooks().state("race-spawn", a -> {
-            String[] v = a.trim().split("\\s+");
+            String[] v = (a == null ? "" : a).trim().split("\\s+");
             Player p = v.length == 2 ? plugin.getServer().getPlayerExact(v[0]) : null;
             if (p == null) return Map.of("error", "race-spawn <player> <model>");
             var at = p.getLocation().add(p.getLocation().getDirection().setY(0).normalize().multiply(6));
@@ -160,7 +165,7 @@ final class RaceCars implements CarNet.Rules {
         if (car == null || who == null) return;
         note((in ? "in " : "out ") + who.getName() + " " + seat);
         if (in && !RaceCarPolicy.allowedSeat(yours(car, who), seat)) {
-            who.leaveVehicle();                         // (only through click: this is the backstop)
+            net.eject(who);                             // (only through click: this is the backstop)
             return;
         }
         if (!in && seat == 0 && isRaceCar(car)) onLeft.accept(car, who);
@@ -193,6 +198,26 @@ final class RaceCars implements CarNet.Rules {
     @Override
     public void menu(CarNet.Body car, Player who) {
         if (yours(car, who)) onMenu.accept(car, who);
+    }
+
+    /**
+     * Shift out asks first during a running race (sneak again within 2 s: retire); always allowed otherwise (time
+     * trial, the lobby, after the race). Phones and gamepads sneak the same way (the touch layout's sneak button).
+     */
+    @Override
+    public boolean mayLeave(CarNet.Body car, int seat, Player who) {
+        if (!isRaceCar(car) || who == null || !racing.test(who)) return true;
+        long now = plugin.clock().millis();
+        Long last = asked.get(who.getUniqueId());
+        if (last != null && now - last <= AGAIN_MS) {
+            asked.remove(who.getUniqueId());
+            note("leave " + who.getName());
+            return true;
+        }
+        asked.put(who.getUniqueId(), now);
+        note("leave asked " + who.getName());
+        plugin.messenger().send(who, "race-leave-ask", Messenger.Channel.ACTIONBAR);
+        return false;
     }
 
     @Override
