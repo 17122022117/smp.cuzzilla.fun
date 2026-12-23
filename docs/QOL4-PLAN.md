@@ -161,6 +161,9 @@ or assets, and player-facing text never names them. Branch `qol4`. Nothing gets 
 ## Client UI (built second)
 
 ### 6. Sort button (extends Sorting)
+- **As built (worker B):** button positions and protocol details are in DECISIONS § "QoL batch 4: inventory buttons".
+  The container sort button shows only when the server says the window is a real container (VIEW). The trash slot
+  hangs under the inventory panel (the right side belongs to status effects).
 - **How:** a small button at the top-right of the chest, barrel and shulker screens and of the player inventory (incl.
   the creative inventory's survival tab). The client sends `sort <windowId> <area>`. The server runs the same
   `Sorting.sort` with the same rules (only sortable containers, the main 27 slots of your own inventory) and the same
