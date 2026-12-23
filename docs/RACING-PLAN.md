@@ -50,7 +50,10 @@ Everything below is the plan; "Open" at the end lists what needs the owner or th
   A player seated in a car gets the same menu as a **chest of named items** instead (the car menu on R, a race-again
   vote while still seated): the client holds a dialog sent to a seated player until they leave the car (e2e G5 runs
   1-2; open client question, client/UPSTREAM.md § webcraft gaps). Restart and reset are the first two items (clock,
-  arrow), the exit item below, the chest's title names the row. Switch: `race.menus.seated-dialogs: true` once solved. The car list shows each of the 11 launch
+  arrow), the exit item below, the chest's title names the row. Switch: `race.menus.seated-dialogs: true` once solved.
+  Open (run 3): the chest fails while seated too (any screen; client/UPSTREAM.md), so menus in a car wait for the cars
+  side's fix; the e2e for them is red until then. Open, e2e: the cut test's bot line never left foundry's narrow
+  run-off (2-4.5 blocks at s 597) with time saved; next: the widest built run-off, or place the car on a cut line. The car list shows each of the 11 launch
   cars with its class, top speed road/grass, 0→top, grip/climb words, and the player's best on that track in that car.
 - **Classes** keep races fair (proposal; owner question): **Sport** (thunderclap, vandal), **Road** (diplomat,
   diplomat_estate, highwayman, cagouille), **Off-road** (quad, crocodile, prospector), **Heavy** (hippo, longhauler),

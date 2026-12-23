@@ -224,3 +224,7 @@ handlers instead.
   (run 2: its exit click reached the server at that moment). Vanilla 26.3 `showDialog` has no riding check (bytecode)
   and our overlay has no dialog code, so something in the car path holds it (the car client? the seat?). Until solved,
   racing shows menus to a seated player as a chest (`race.menus.seated-dialogs: false`, RACING-PLAN § Car selection).
+  Run 3 (same day) widened it: a CHEST sent to a seated player fails too (seated with CarBot driving: never shown in
+  20 s; seated with our client driving: the race-again chest opened and closed again at once, no close from racing).
+  So any screen while seated, not just dialogs; G4's chest car menu still opened seated, so something since then (cars
+  protocol 7?) is a suspect. With the cars side; racing's seated-menu e2e waits for its fix.
