@@ -111,7 +111,6 @@ class NetSimGroupTest {
         }
 
         void run(double until) {
-            Collide.Contact k = new Collide.Contact();
             for (double t = 1; t < until; t += 0.01) {
                 rig.net.at(t + 0.0001, () -> {
                     int[] sz = new int[n], ep = new int[n];
@@ -119,18 +118,14 @@ class NetSimGroupTest {
                         CarServer.Car x = rig.server.car(i + 1);
                         sz[i] = rig.server.jointSize(i + 1);
                         ep[i] = x.epoch;
-                        for (int j = i + 1; j < n; j++) {
-                            CarServer.Car y = rig.server.car(j + 1);
-                            if (x.mode == CarServer.JOINT && y.mode == CarServer.JOINT && Collide.overlap(x.now, x.spec, y.now, y.spec, k)) {
-                                deepest = Math.max(deepest, k.depth);
-                            }
-                        }
                     }
                     sizes.add(sz);
                     epochs.add(ep);
                 });
             }
             rig.net.run(until);
+            // (step by step in the server's joint simulations, every two cars of one: see NetSimLeanTest.run)
+            deepest = rig.server.jointDeepest;
         }
 
         /** When car's joint simulation first had that many cars (s; NaN: never). */

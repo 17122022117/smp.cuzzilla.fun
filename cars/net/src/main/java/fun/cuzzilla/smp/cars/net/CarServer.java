@@ -281,6 +281,7 @@ public final class CarServer {
          * inputs by step.
          */
         Joint joint;
+        double soloX, soloY, soloZ;
         int jS0, jAt, jHave, jLast, jUsed, jFrom, jTold = -1;
         /** Leaving a joint simulation because its driver got out (see leaveJoint). */
         boolean jParked;
@@ -327,6 +328,8 @@ public final class CarServer {
         /** Another joint this one is to become one with (two pairs that met), when their clocks stand together. */
         Joint partner;
         long partnerMs;
+        /** Group steps in a row after which two of its cars stood deeper than DEEP into each other. */
+        int deepRun;
 
         double time() {
             return tau + n * STEP_MS;
@@ -355,6 +358,23 @@ public final class CarServer {
     public int soloLongest;
     /** Joint simulations that ended with the emptied car handed to the driver that was left, as a pushed car. */
     public int jointsHanded;
+    /**
+     * The deepest any two cars of a joint simulation stood into each other after one of its steps (blocks, the bodies'
+     * boxes as {@link Collide} has them; the /cars debug line, the tests). Read step by step: the states the server
+     * publishes once a tick catch a touch of a few steps or miss it by when the tick falls.
+     */
+    public double jointDeepest;
+    /**
+     * The most group steps in a row after which two cars of a joint simulation still stood more than {@link #DEEP}
+     * into each other (a car that ran alone into the group is pushed out of the other in a few), and the furthest a car
+     * ran alone on its way into a joint simulation (blocks, start to end of its solo steps; see enter). Tests.
+     */
+    public int jointDeepSteps;
+    public double soloRan;
+    /** Deeper than two cars pressed together come to rest at (0.011 to 0.012 for every launch car): blocks. */
+    public static final double DEEP = 0.02;
+    private final CarView[] jView = new CarView[Net.JOINT_MAX];
+    private final Collide.Contact jContact = new Collide.Contact();
 
     /** A hit in progress between two cars. */
     private record Mods(int version, byte[] blob, long ms) {
@@ -2013,6 +2033,15 @@ public final class CarServer {
     }
 
     /**
+     * The server time (ms) step seq of a car stands for in the joint simulation it is in (the group's clock; NaN for a
+     * car in none). For the tests, to put two cars' published states side by side at one instant.
+     */
+    public double jointStepMs(int car, int seq) {
+        Car c = cars.get(car);
+        return c == null || c.mode != JOINT || c.joint == null ? Double.NaN : c.joint.tau + (seq - c.jS0) * STEP_MS;
+    }
+
+    /**
      * When (server ms) the driver's client ran step seq of its car: its quickest reports of the last seconds arrived
      * one quickest trip after their step, and the quickest trip is half the quickest round trip of our own echo
      * (S_TIME). The game's ping is no good for this: it is an average, refreshed every 15 s, in whole ticks.
@@ -2259,6 +2288,12 @@ public final class CarServer {
                     if (awaited(c, seq, g.tau + (seq - c.jS0) * STEP_MS, nowMs)) {
                         break;
                     }
+                    if (seq == c.base.seq + 1 && c.jAt == c.base.seq) {
+                        c.sim.view(tmpB);                // (where its solo steps start: soloRan)
+                        c.soloX = tmpB.px;
+                        c.soloY = tmpB.py;
+                        c.soloZ = tmpB.pz;
+                    }
                     c.jUsed = jointInput(c, seq, nowMs);
                     c.sim.step(c.jUsed);
                     c.jAt = seq;
@@ -2269,6 +2304,7 @@ public final class CarServer {
                     c.sim.view(c.now);
                     c.now.seq = c.jAt;
                     c.now.input = c.jUsed;
+                    soloRan = Math.max(soloRan, M.len(c.now.px - c.soloX, c.now.py - c.soloY, c.now.pz - c.soloZ));
                 }
             }
             push.clear();
@@ -2309,7 +2345,19 @@ public final class CarServer {
                 }
                 for (int i = 0; i < k; i++) {
                     jCars[i].jAt++;
+                    jSims[i].view(jView[i] == null ? jView[i] = new CarView() : jView[i]);
                 }
+                boolean deep = false;
+                for (int i = 0; i < k; i++) {
+                    for (int j = i + 1; j < k; j++) {
+                        if (Collide.overlap(jView[i], jSpecs[i], jView[j], jSpecs[j], jContact)) {
+                            jointDeepest = Math.max(jointDeepest, jContact.depth);
+                            deep |= jContact.depth > DEEP;
+                        }
+                    }
+                }
+                g.deepRun = deep ? g.deepRun + 1 : 0;
+                jointDeepSteps = Math.max(jointDeepSteps, g.deepRun);
                 g.n++;
                 steps++;
                 groupSteps++;

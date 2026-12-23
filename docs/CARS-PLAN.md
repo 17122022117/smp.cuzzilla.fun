@@ -2169,6 +2169,34 @@ before that (links not timed yet, the other driver idle or late).
     each car was published at: it catches a transient touch of the group's first steps (−0.164 at 2.70, −0.017 by
     2.75) in one timing and misses it in the other. So the pin 0.15 holds the sampling, not the physics; the deepest
     overlap step by step is what it should hold (the lean test's `deepest`). Not changed; **asked**.
+    **Re-measured and re-pinned (netcode worker 6, ruled by the supervisor, 2026-12-23).** The server counts, after
+    every step of a joint simulation, the deepest any two of its cars stand into each other (`CarServer.jointDeepest`,
+    `Collide`'s boxes), how many steps in a row they stay deeper than `CarServer.DEEP` (0.02; `jointDeepSteps`), and how
+    far a car ran alone on its way into one (`soloRan`). Frame by frame (thunderclap, draw 2): the hung car's last report
+    is step 207; it runs alone 20 steps (inside the 30-step bound: its link's lateness) on full pedal from 1.6 to 3.6
+    m/s, 0.42 block, through the car it joins, which its own simulation does not hold; the first group step finds the
+    two 0.24 into each other, and the contact pushes them out in 4 steps (0.24, 0.12, 0.065, 0.037, 0.024). The size is
+    the solo run, by design. With no network two cars pressed nose to nose rest 0.0112 to 0.0119 into each other (all
+    six launch cars, the second pedal 4 steps early to 4 late), and so does the honest rig (no hang). The test now holds
+    (`aCarComesIntoAJointSimulationAloneOnlyForItsLinksLateness`): in the joint simulation, step by step, no deeper than
+    the hung car ran alone + 0.012 (measured 0.4 to 0.6 of the run), out of each other within 6 steps (measured worst 5,
+    + 1); before it (the judged way, where the server never steps the two together) the published states compared at
+    the instants their steps stand for, pin 0.15 as before. Worst of 10 draws, old measure (published states at the
+    same tick, whole run) → new (in the joint, step by step) / ran alone / steps deeper / judged way: sedan 0.116 →
+    0.140 / 0.233 / 4 / 0.116; quad 0.186 → 0.185 / 0.382 / 5 / 0.090; thunderclap 0.202 → 0.240 / 0.451 / 5 / 0.103;
+    cagouille 0.110 → 0.075 / 0.199 / 3 / 0.108; diplomat 0.117 → 0.100 / 0.259 / 4 / 0.118; longhauler 0.109 →
+    0.112 / 0.265 / 4 / 0.010. 60 of 60 pass (the old pin missed quad draws 1, 3, 9 and thunderclap 1, 5, 8). The
+    test prints a `HUNG` line per run.
+    **A measurement defect behind it, fixed:** the lean, stall and group tests read "deepest into each other" from the
+    server's cars once every 10 ms while both were joint, and `leastGap` from the states published at the same tick.
+    Both put a car still running alone into the group, or a report that came late, beside the other car at another
+    instant: the sampled deepest read 0.42 where the steps say 0.24 (thunderclap draw 2), and missed touches of a few
+    steps elsewhere. `deepest` is now `jointDeepest`; `leastGap` puts each state at the instant its step stands for (the
+    group's clock in a joint simulation, else when the driver's client ran it: the server's own estimate, `ranAt`, is
+    a hang's lateness off after a browser hung, 0.44 s here). What moved (sedan draw 0, before → after): leaning, side
+    touch 0.015 → 0.016; endings with a wall 0.013-0.014 → 0.015-0.016 (bar 0.05); stall table, 20 / 250 nose to nose
+    0.012 → 0.084 (bar 0.5); groups 0.017-0.109 → 0.051-0.118 (bar 0.5); "car clock × 1.5" into each other 0.04 → 0.01
+    (bar 0.1). No row crosses its bar on sedan draws 0 to 2, quad draw 1, thunderclap draw 2.
   - *The cagouille's 2 to 3 soft misses on every draw (netcode worker 5, first look):* two rows, every draw: (a) the
     honest drive's jerk ratio at every clean ping (1.6 to 1.9 against 1.25) and (b) "the driver's sendings held for
     2 s: a watcher never sees the car jump" (1.7). (a) The drawn path's RMS jerk is about 210 at every ping (sedan 64
@@ -2177,6 +2205,54 @@ before that (links not timed yet, the other driver idle or late).
     wall comes at 23.39 s, near the end of the run): what the watcher draws while the small car is against or coming
     off the wall, outside the 0.12 s the hit itself is left out for. Not traced further; (b) not looked at. Next: the
     frames 18.2 to 21 s, drawn against true.
+    **Netcode worker 6, frame by frame (2026-12-23).** (b) *A real defect, fixed (`RemoteCar.snap`), every car.* At the
+    end of the 2 s the server's rate correction arrives at the watcher as a server snapshot of a new track at step 841
+    (7.008 s on the car's clock) while the picture plays 7.30 s on the stand-in line. Such a snapshot is a cut: the
+    picture is meant to run on along the old line and blend over when it reaches the cut. But the old line from step
+    841 on is dropped first (a new track supersedes it), so the picture was already past the newest snapshot: in one
+    frame it went from the old line (z 94.12) to a guess run on 0.3 s from the corrected state (z 96.17), 2.0 blocks
+    at 19 m/s with no blend. A cut behind the picture is now blended over at once, as any rewrite. The watcher's worst
+    frame after 2 s of held sendings (`aStallUnderTheTakeoverCostsAtMostOneCorrection`, draw 0): sedan 1.01 → 0.015,
+    cagouille 1.73 → 0.016, longhauler 2.08 → 0.020, quad 1.33 → 0.013, thunderclap 0.73 → 0.024, diplomat 0.87 →
+    0.016 (bar 1.5, not moved). 16 classes in hard mode, draws 0 to 2: 101 passed each.
+    (a) *Not a visible defect; a limit of the cubic, asked.* After its wall hit at 18.08 s the cagouille slides along
+    the arena wall at 3 m/s with the pedal down until 23 s (the sedan hits its wall at 23.39 s, as the pedal lifts, so
+    it never drives pressed against one). Pressed against the wall, the body's velocity into it (0.43 to 0.51 m/s) is
+    not its motion (0.33 m/s: the contact pushes it back every step). The picture draws a cubic through each pair of
+    snapshots' positions AND velocities, so between two snapshots it bulges by (va + vb − 2 Δp / span) × span / 8,
+    about 1.5 mm, at the snapshot rate: frame Δv alternating +0.08 / −0.10 / 0 m/s every three frames (20 Hz), 0.014
+    block from the true line throughout. Its RMS jerk is about 500 against a true 10 from 19.5 to 22.5 s, and that
+    alone makes the whole drive's ratio 1.87 (by second: 0.9 to 1.7 before the wall, 42 to 77 against it). Nobody can
+    see 1.5 mm. Options: leave it a listed miss with this reason; leave frames out of the jerk ratio while the true car
+    is in contact with a wall (as hits are); or take the cubic's end velocities from the positions when a snapshot's
+    velocity and its displacement disagree (every car, every sweep again).
+    **Ruled (2): built.** On a clean link the honest drive's jerk ratio leaves out the frames in which the true car is
+    pressed against a wall (a body corner within 0.1 block of an arena wall face, `NetSimTest.atWall`), and those
+    frames get measures of their own that fit them (`Rig.compare`, the table's last column), each held to the worst
+    of six cars × 10 draws and a quarter: the picture's distance from the true line (clean 0.044 → bar 0.055; lossy
+    1.00 → 1.25; ping 250 with 5 % loss 1.61 → 2.0) and a frame's velocity change against the true one (0.124, the
+    ripple → 0.16; 2.31 → 2.9; 5.57 → 7.0), bumps against the wall apart (a true change over 0.25 m/s in a frame,
+    `Rig.WALL_BUMP`, within 0.12 s: those are the frame Δv excess's, which may land a frame sooner or later; a 1.5 m/s
+    thunderclap bump read 1.18 there). **Not on lossy links:** left out there too, the ratio went UP everywhere (sedan
+    ping 250 with 2 % loss 2.86 → 19.6, ping 60 with 5 % 1.59 → 3.81): the sedan's bounce off its wall at 23.4 s is
+    big true jerk the picture follows, and it diluted the blends' excess that the lossy bars (3.65, 10.5, 46) were set
+    on. So a lossy row keeps those frames in its ratio, as its bars were derived. Clean rows, worst of 10 draws with
+    the frames in → out: cagouille 1.77 to 6.19 → 1.03 to 1.20 (every clean miss gone), thunderclap 1.32 to 2.14 →
+    1.00 to 1.29 (its clean jerk misses gone: the same ripple, against walls it scrapes at 12 to 17 s), sedan 0.31 to
+    1.22 → 0.98 to 1.23, diplomat, longhauler, quad within 0.15 either way. The 6 × 10 honest-drive runs: no soft
+    miss that was not there before; the cagouille's lossy jerk misses (with the frames in, as before) stay listed.
+    Why the lossy rows keep them (supervisor, accepted): without the bounce the ratio's denominator collapses, so the
+    lossy bars keep their meaning only with those frames in.
+  - *The longhauler's "pushed along" (60 % from leaning into a parked longhauler, 0.206 to 0.216 blocks in 10 s on
+    every draw and every ping, bar > 0.3; netcode worker 6):* **the physics, not the network.** No network, the same
+    two trucks, 60 % from 1 to 11 s, the parked one on its handbrake: 0.205 to 0.209 (pedal 0 to 60 steps after it
+    settled). At 70 % it shoves it 33 to 34 blocks, at 100 % 42 to 44 (the sedan at 60 %: 69 to 76; the quad: 24 to
+    25). So 60 % sits under what moves a parked truck's locked wheels; the rig gives the physics' number at every ping.
+    The bar was made for the sedan. **Ruled and built:** a pack car's push distance is held to the physics alone
+    (`NetSimCarsTest.pushAloneRange`: the same scene, the pedal 12 steps early to 12 late, the parked car with nothing
+    pressed as the server has it; the rig within that range + 3 % + 0.3, the network may not widen it); the sedan
+    keeps > 0.3. All five pack cars pass it on draws 0 and 3 at every ping (the quad's and thunderclap's "same push
+    at every ping" misses are separate and stay listed). Whether 60 % should move a parked truck: physics list.
   - *The 5 s dead line in a browser (the driving-client worker's protocol-6 build, site cars-p6, 16.5 m/s, W held)
     against the simulator's row (5.0 s, 16.7 m/s, pedal held):* during the stall the picture at most 1.4 blocks from
     the server's car (simulator 2.28 after the first second; bar 5); once back, furthest behind 1.3 (simulator 1.49 at
