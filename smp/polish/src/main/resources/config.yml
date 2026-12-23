@@ -631,12 +631,34 @@ race:
   record-posts: true          # a new track record posts one line to Discord through the bot (records only)
   classes:                    # class races (docs/RACING-PLAN.md § Car selection), in the order the stats page shows them
     sport: [thunderclap, vandal]
-    road: [diplomat, diplomat_estate, highwayman, cagouille]
+    road: [diplomat, diplomat_estate, highwayman]
     off-road: [quad, crocodile, prospector]
     heavy: [hippo, longhauler]
+  # cars a track's class lets in for time trials and one-make races, but in no class race (own boards): the cagouille
+  # (a classic: its deficit is grip and braking as well as power, so no balance boost; a "classic" class later)
+  one-make-only:
+    cagouille: road
+  # class races a track doesn't offer until balance brings the class's spread to ≤ 3 % (one-make only until then)
+  class-races-off:
+    quarry_dash: [off-road]
+  one-make:                   # each track's one-make car (quick race, "race" on the track screen)
+    foundry: diplomat
+    ridgeway: vandal
+    quarry_dash: prospector
+  trial:                      # (the cut thresholds are the track file's limits: cut-seconds-trial 0.2, cut-seconds-race 0.5)
+    flying-back: 40           # "restart lap · flying": the reset pose at least this many blocks before the line
   races:
-    grid: reverse             # reverse (of best time-trial lap) | random | qualifying: owner question, reverse until answered
-  medals: true                # bronze/silver/gold per track × car from the reference lap (owner question, on until answered)
+    grid: reverse             # reverse (of best lap, owner 12-23) | random | qualifying
+    forming-seconds: 30
+    min-players: 2
+    max-players: 8            # (never more than the track's grid slots)
+    warnings: 3               # free warnings, then penalty-seconds per cut
+    penalty-seconds: 5
+    finish-timeout: 60
+    results-seconds: 15       # results on screen and the race-again vote
+  medals: true                # bronze/silver/gold per track × car from the reference lap (owner 12-23)
+  medal-ratios: [1.00, 1.05, 1.12]   # gold, silver, bronze: lap ≤ ratio × the car's reference lap
+  balance-version: 1          # part of every record's layout key: bump when RaceMods' balance changes (old boards archived)
   time: 6000
 
 trade:
@@ -1262,9 +1284,158 @@ messages:
   race-menu-title: "<doom>pick a track</doom>"
   race-menu-no-tracks: "<iron>no tracks yet · they're being built</iron>"
   race-fell: "<iron>back to the lobby</iron>"
-  hint-race-menu: "<glow>▚</glow> <text>a track, then a mode, then a car</text> <iron>· your best times show on each</iron>"
+  race-seat-failed: "<iron>couldn't get you into the car · back to the lobby, try again</iron>"
+  # the race HUD (action bar, boss bar, sidebar, titles) and the racing screens (RaceGame, RaceMenus)
+  race-hud: "<clock>  <delta>"
+  race-hud-clock: "<text><t></text>"
+  race-hud-clock-invalid: "<iron><t> · invalid</iron>"
+  race-hud-ready: "<text>on the start</text> <iron>· the clock starts when you move</iron>"
+  race-hud-flying: "<iron>flying lap · the clock starts at the line</iron>"
+  race-hud-race: "<clock>  <iron>·</iron>  <text><place></text><gaps>"   # lap time · place · ▲ gap ahead  ▼ gap behind
+  race-hud-sep: "  <iron>·</iron>  "
+  race-hud-ahead: "<iron>▲</iron> <text><g></text>"
+  race-hud-behind: "<iron>▼</iron> <text><g></text>"
+  race-hud-forming: "<text>race forming · <s> s</text> <iron>· R: ready</iron>"
+  race-hud-forming-ready: "<glow>ready</glow> <iron>· starts when everyone is, or in <s> s</iron>"
+  race-hud-held: "<iron>held on the grid · it lets go when the lights go out</iron>"
+  race-hud-finished: "<glow>finished <place></glow> <iron>· R: race again or the lobby</iron>"
+  race-delta-glow: "<glow><d></glow>"
+  race-delta-blood: "<blood><d></blood>"
+  race-delta-iron: "<iron><d></iron>"
+  race-lap: "<text>lap</text> <text><t></text>  <delta>"
+  race-lap-pb: "<glow>personal best</glow> <text><t></text>  <delta>"
+  race-lap-record: "<ember>track record</ember> <text><t></text>  <delta>"
+  race-lap-invalid: "<iron>lap <t> · not counted: <why></iron>"
+  race-cut-trial: "<blood>lap invalid</blood> <iron>· all four wheels off, <s> s gained</iron>"
+  race-missed: "<blood>missed a checkpoint</blood> <iron>· go back or reset (R)</iron>"
+  race-wrong-way: "<blood>wrong way</blood>"
+  race-gap-wait: "<iron>waiting for a gap…</iron>"
+  race-warning: "<ember>track limits <n>/<max></ember> <iron>· then +<p> s each</iron>"
+  race-penalty: "<blood>+<p> s</blood> <iron>· track limits</iron>"
+  race-medal: "<ember><medal></ember> <text>on <track> in the <car></text> <iron>· <t></iron>"
+  race-sprint-again: "<iron>again from the start…</iron>"
+  race-copies-full: "<iron>every copy of <track> is taken · try again in a minute</iron>"
+  race-copy-moved: "<iron>a race is starting on <track>: you're on another copy of it now</iron>"
+  race-proving-drag: "<text>drag</text> <iron>100</iron> <text><a> s</text> <iron>· 201</iron> <text><b> s</text> <iron>· quarter</iron> <text><q> s</text> <iron>· trap</iron> <text><v> b/s</text>"
+  race-proving-brake: "<text>braking</text> <iron>from</iron> <text><v> b/s</text> <iron>in</iron> <text><d> blocks</text>"
+  race-proving-slalom: "<text>slalom</text> <text><t> s</text>"
+  race-bar-trial: "<text><track></text> <iron>· lap <n> · best</iron> <text><best></text>"
+  race-bar-proving: "<text>proving ground</text> <iron>· <car> · R for the drag strip or the braking box</iron>"
+  race-bar-race: "<text>Lap <n>/<laps></text> <iron>·</iron> <text><place></text>"
+  race-bar-final: "<blood>FINAL LAP</blood> <iron>·</iron> <text><place></text>"
+  race-bar-forming: "<text>race forming</text> <iron>· <track> · <n>/<max> drivers · <ready> ready · <s> s</iron>"
+  race-bar-grid: "<text><track></text> <iron>· you start</iron> <text><place></text>"
+  race-bar-finished: "<glow>finished <place></glow>"
+  race-bar-results: "<text><track></text> <iron>· results</iron>"
+  race-side-title: "<glow><track></glow>"
+  race-side-row: "<iron><p>.</iron> <text><name></text> <iron><gap></iron><pen>"
+  race-side-row-you: "<iron><p>.</iron> <glow><name></glow> <iron><gap></iron><pen>"
+  race-side-pen: " <blood>+<p></blood>"
+  race-side-warn: " <ember>!<n></ember>"
+  race-side-car: "<iron><car></iron>"
+  race-side-pb: "<iron>your best</iron> <text><t></text>"
+  race-side-record: "<iron>record</iron> <text><t></text> <iron><who></iron>"
+  race-side-gold: "<ember>gold</ember> <text><t></text><glow><got></glow>"
+  race-side-silver: "<text>silver</text> <text><t></text><glow><got></glow>"
+  race-side-bronze: "<ember>bronze</ember> <iron><t></iron><glow><got></glow>"
+  race-side-session: "<iron>this run: <n> laps, best</iron> <text><t></text>"
+  race-side-proving-empty: "<iron>drive a run: results land here</iron>"
+  race-count: "<text><n></text>"
+  race-lights: "<blood><on></blood><iron><off></iron>"
+  race-go: "<glow>GO</glow>"
+  race-opened: "<glow>▚</glow> <text><who> opened a race on <track></text> <iron>· race menu → quick race</iron>"
+  race-joined: "<iron><who> joined the race (<n>/<max>)</iron>"
+  race-ready: "<iron><who> is ready</iron>"
+  race-full: "<iron>that race is full or already started</iron>"
+  race-cancelled: "<iron>not enough drivers · the race is off</iron>"
+  race-grid-slot: "<text>you start <place></text> <iron>· held until lights out</iron>"   # action bar, GRID
+  race-finished-title: "<glow><place></glow>"
+  race-finished-sub: "<text><t></text>"
+  race-dnf: "<iron><who> is out</iron>"
+  race-retired: "<iron>you retired from the race</iron>"
+  race-results-head: "<glow>▚</glow> <text>results · <track></text>"
+  race-results-row: "<text><p>. <who></text> <iron><t></iron><pen>"
+  race-results-pen: " <blood>(+<p> s)</blood>"
+  race-results-dnf: "<iron><p>. <who> · out</iron>"
+  race-results-fastest: "<iron>fastest lap</iron> <text><who> <t></text>"
+  race-podium: "<ember><place></ember>"
+  race-podium-sub: "<text><track></text>"
+  race-vote: "<text>race again?</text> <iron>· same track or the next one, in the menu (R)</iron>"
+  race-voted: "<iron><who>: <choice></iron>"
+  race-vote-result: "<iron>next up: <track></iron>"
+  race-vote-title: "<doom>race again?</doom>"
+  race-vote-same: "<glow>same track</glow>"
+  race-vote-next: "<text>next track</text>"
+  race-menu-building: "<iron>the tracks are being built · a minute</iron>"
+  race-menu-quick: "<glow>quick race</glow>"
+  race-menu-quick-join: "<text>join the race on <track></text> <iron>(<n>/<max>, <s> s)</iron>"
+  race-menu-quick-open: "<text>opens a race on <track></text>"
+  race-menu-car: "<iron>car: <car></iron>"
+  race-menu-one-click: "<iron>one click: you're in the car</iron>"
+  race-menu-trial-last: "<glow>time trial</glow> <text>· <track></text>"
+  race-menu-proving: "<text>proving ground</text>"
+  race-menu-proving-lore: "<iron>drag strip, braking box, slalom: numbers for every car</iron>"
+  race-menu-track: "<text><track></text>"
+  race-menu-track-circuit: "<iron>circuit · <len> blocks · <laps> laps</iron>"
+  race-menu-track-sprint: "<iron>sprint · <len> blocks</iron>"
+  race-menu-track-best: "<iron>your best</iron> <text><t></text>"
+  race-menu-track-forming: "<glow>a race is forming (<n>)</glow>"
+  race-menu-track-racing: "<ember>racing now (<n>)</ember>"
+  race-menu-close: "<iron>close</iron>"
+  race-menu-track-title: "<doom><track></doom>"
+  race-menu-trial: "<glow>time trial</glow>"
+  race-menu-trial-lore: "<iron>alone on your own copy of the track · pick a car</iron>"
+  race-menu-join: "<glow>join the race</glow>"
+  race-menu-join-lore: "<iron><n>/<max> drivers</iron>"
+  race-menu-busy: "<iron>a race is on · try a time trial</iron>"
+  race-menu-race-one-make: "<glow>race</glow> <iron>· everyone in the same car</iron>"
+  race-menu-laps: "<iron><laps> laps</iron>"
+  race-menu-race-class: "<text>class race · <class></text>"
+  race-menu-class-cars: "<iron><cars></iron>"
+  race-menu-back: "<iron>back</iron>"
+  race-menu-cars-title: "<doom>pick a car · <track></doom>"
+  race-menu-cars-class-title: "<doom><class> · <track></doom>"
+  race-menu-car-name: "<text><car></text>"
+  race-menu-car-class: "<iron>class: <class></iron>"
+  race-menu-bar-speed: "<iron>speed</iron> <text><bar></text>"
+  race-menu-bar-grip: "<iron>grip </iron> <text><bar></text>"
+  race-menu-bar-accel: "<iron>accel</iron> <text><bar></text>"
+  race-menu-best: "<iron>your best</iron> <text><t></text>"
+  race-menu-medal-gold: "<ember>gold medal</ember>"
+  race-menu-medal-silver: "<text>silver medal</text>"
+  race-menu-medal-bronze: "<ember>bronze medal</ember>"
+  race-menu-medal-next: "<iron><medal> at</iron> <text><t></text>"
+  race-menu-record: "<iron>record</iron> <text><t></text> <iron><who></iron>"
+  race-car-menu-title: "<doom><track></doom>"
+  race-car-restart-flying: "<glow>restart lap</glow> <iron>· flying</iron>"
+  race-car-restart-flying-lore: "<iron>from before the line, up to speed</iron>"
+  race-car-restart-standing: "<glow>restart lap</glow> <iron>· standing</iron>"
+  race-car-restart-standing-lore: "<iron>from the start, the clock runs when you move</iron>"
+  race-car-reset: "<text>reset to checkpoint</text>"
+  race-car-reset-lore-trial: "<iron>back at the last checkpoint · this lap won't count</iron>"
+  race-car-reset-lore-race: "<iron>back at the last checkpoint, when there's a gap</iron>"
+  race-car-change: "<text>change car</text>"
+  race-car-other-track: "<text>other track</text>"
+  race-car-lobby: "<iron>back to the lobby</iron>"
+  race-car-drag: "<text>drag strip</text>"
+  race-car-drag-lore: "<iron>standing start: 100, 201, the quarter and the trap</iron>"
+  race-car-braking: "<text>braking box</text>"
+  race-car-braking-lore: "<iron>run up, brake hard at the red line</iron>"
+  race-car-ready: "<glow>ready</glow>"
+  race-car-unready: "<iron>not ready</iron>"
+  race-car-ready-lore: "<iron>the race starts when everyone is ready</iron>"
+  race-car-leave-race: "<iron>leave the race</iron>"
+  race-car-retire: "<blood>retire</blood>"
+  hint-race-trial: "<glow>▚</glow> <text>each checkpoint shows you against your best</text> <iron>· R: restart or reset</iron>"
+  hint-race-forming: "<glow>▚</glow> <text>you're on the grid</text> <iron>· R: ready · it starts when everyone is</iron>"
+  hint-race-reset: "<glow>▚</glow> <text>back at the last checkpoint</text> <iron>· in a race it waits for a gap</iron>"
+  hint-race-limits: "<glow>▚</glow> <text>all four wheels off and faster: it counts</text> <iron>· /help racing</iron>"
+  hint-race-medal: "<glow>▚</glow> <text>medals: beat the times in the menu</text> <iron>· gold is the reference lap</iron>"
+  hint-race-proving: "<glow>▚</glow> <text>proving ground</text> <iron>· R for the drag strip or the braking box · results in chat</iron>"
+  hint-race-step-up: "<glow>▚</glow> <text>Steps ahead: ease off and crawl up them.</text> <iron>Hit a block at speed and it's a wall.</iron>"
+  hint-race-step-down: "<glow>▚</glow> <text>Going down: easy on the gas,</text> <iron>let it roll.</iron>"
+  hint-race-menu: "<glow>▚</glow> <text>hover an icon to see what it is</text> <iron>· phone: tap and hold</iron>"
   race-get-ready: "<text>get ready</text>"             # title subtitle under 3, 2, 1 before the first light (fade 0)
-  hint-race-grid: "<glow>▚</glow> <text>your car is held on the grid</text> <iron>· rev all you like, it lets go when the lights go out</iron>"
   kitpvp-welcome: "<glow>▚</glow> <text>kitpvp arena.</text> <iron>1.8 combat: click fast, right-click a sword to block, shields stop arrows · right-click the compass (or /kit) for a kit · walk out of spawn to fight · kill streaks earn golden apples + effects, 5 in a row puts a bounty on you · /spawn resets your kit · your numbers are on the stats page · <credit></iron>"
   kitpvp-need-kit: "<ember>pick a kit first</ember> <iron>· right-click the compass</iron>"
   kitpvp-no-hiding: "<ember>no hiding in spawn</ember> <iron>· /spawn takes you back (and resets your kit)</iron>"

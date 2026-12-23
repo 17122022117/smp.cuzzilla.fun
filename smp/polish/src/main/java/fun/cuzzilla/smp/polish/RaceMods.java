@@ -32,6 +32,14 @@ final class RaceMods {
         held.clear();
     }
 
+    /**
+     * One car lets go (the 1 s hold after a reset, docs/RACING-PLAN.md § Car-game review). Never at GO: the start
+     * releases every car together through {@link #releaseAll}.
+     */
+    void release(CarNet.Body car) {
+        if (held.remove(car)) send(car, false);
+    }
+
     boolean held(CarNet.Body car) {
         return held.contains(car);
     }

@@ -17,22 +17,26 @@ general-topics:
     shortText: how it works
     permission: bukkit.command.help
     fullText: |
-      the race menu in your hotbar: a track, a mode, then a car
+      the race menu in your hotbar: quick race or time trial on top, one click
+      what an icon is: hover it (phone: tap and hold), click or tap to pick it
       the server times every lap: pass every checkpoint in order
-      all four wheels off the track to gain time: the lap doesn't count
-      stuck or upside down? R, then "reset to track" (or wait 3 s)
-      /help modes: time trial, races, sprints
+      all four wheels off and time gained: time trial, the lap doesn't count; race, 3 warnings then +5 s
+      in the car, R (or the car button): restart lap, reset to checkpoint, ready, retire
+      stuck for 3 s? you're put back at the last checkpoint (in a race, when there's a gap)
+      /help modes: time trial, races, the proving ground
       /help driving: the keys
       back to the smp: pause menu, Server Links, smp.cuzzilla.fun
   Modes:
-    shortText: time trial, races, sprints
+    shortText: time trial, races, proving ground
     permission: bukkit.command.help
     fullText: |
-      time trial: your own copy of the track, laps until you stop
-      race: join while it forms, ready up, go when the lights go out
-      on the grid your car is held: rev all you like, it lets go at lights out
+      time trial: your own copy of the track, laps until you stop; medals: bronze, silver, gold
+      race: join while it forms (30 s, sooner when everyone is ready), lights out, go
+      the grid is reverse order of best laps; on the grid your car is held, it lets go at lights out
       sprint: from A to B, one run
       one-make: everyone in the same car · class races: Sport, Road, Off-road, Heavy
+      after a race: race again, same track or the next
+      proving ground: drag strip, braking box, slalom; your numbers in chat
       your best laps and the track records: the stats page
   Driving:
     shortText: the keys

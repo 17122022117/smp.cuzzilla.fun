@@ -358,3 +358,20 @@ Green layouts at the T5c merge: both circuits meet the corner bands by the cente
 with corner classes from the racing-line apex speed (branch `racing-t5c-apex-wip`, fd395432) went red: keyboard laps
 +6.2 % (sport) / +5.4 % (classic) over the 5 % bar, and the apex window also caught the slow exit of the corner before.
 Next try, if wanted: measure the minimum only around the apex, and ease T2's entry for keyboard drivers.
+
+### Named limit: the timing clock (phase 1, cars ruling 2026-12-23)
+All race timing (start, checkpoints, splits, finish, penalties) is judged in server view: the car's own step (1/120 s)
+mapped to server time through one seam, `core/race/RaceClock` (RaceRun.time). Until the cars team's N6 brings
+`CarNet.serverMs(Body, seq)`, the interim `RaceClock.Anchored` maps by an anchor the server picks: the run's first pose,
+and at a race's GO the server's current step of each car. **Times are mapped by the car's first-pose offset; a client
+that held back its sends at that first pose shifts all its times by up to 1.5 s, until CarNet.serverMs lands.** Lap
+and sector times (differences of steps) are not affected; only where a car's times sit against GO and against other
+cars. `RaceClockTest.aHeldBackClientGetsTheSameTimesInServerView` is written and @Disabled until serverMs exists; the
+switch is one line in RaceRun.
+
+### Workarounds (remove when the cause is fixed)
+- **Settle before the race car (RaceGame.SETTLE_TICKS = 10):** after the long teleport to a track, Paper re-runs the
+  player's entity tracking; CarNet then re-adds the car to its own seated driver without S_DRIVE (ADD, DRIVE, REMOVE,
+  ADD, SEAT), so the driver has no wheel. Reported to the cars team (2026-12-23). Until CarNet resends S_DRIVE on a
+  re-watch by the seated driver, the race car only spawns once the player has stood at the target for 10 ticks. The
+  logged seat retry (RaceGame.seatLater, `seat-miss` events) stays as a safety net either way.

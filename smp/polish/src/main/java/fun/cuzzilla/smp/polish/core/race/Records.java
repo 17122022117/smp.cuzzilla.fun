@@ -24,8 +24,18 @@ import java.util.TreeMap;
  * (never saved over) and the records start empty. Pure apart from that file: unit-tested.
  */
 public final class Records {
-    /** A best lap: who, how long, the splits at each gate (seconds from the line; the finish slot holds the lap), when. */
-    public record Best(String uuid, String name, double lap, double[] splits, long at) {
+    /**
+     * A best lap: who, how long, the splits at each gate (seconds from the line; the finish slot holds the lap), when,
+     * and its path (PoseTrace, 10 Hz; null when none was recorded) for the ghost cars.
+     */
+    public record Best(String uuid, String name, double lap, double[] splits, long at, String trace) {
+        public Best(String uuid, String name, double lap, double[] splits, long at) {
+            this(uuid, name, lap, splits, at, null);
+        }
+    }
+
+    /** A board set aside because its layout changed (the track was rebuilt, the car's physics or balance changed). */
+    public record Archived(String track, String car, String layout, long archivedAt, Map<String, Best> board) {
     }
 
     /** Per player, all tracks: races started, wins, podiums, km driven in race cars. */
@@ -47,6 +57,9 @@ public final class Records {
     /** track → car → uuid → best. */
     private Map<String, Map<String, Map<String, Best>>> best = new TreeMap<>();
     private Map<String, Tally> tally = new TreeMap<>();
+    /** track → car → the layout its board belongs to (see {@link #layout}). */
+    private Map<String, Map<String, String>> layouts = new TreeMap<>();
+    private List<Archived> archive = new ArrayList<>();
     private final Path file;
     /** Why the file was set aside (null = fine). */
     private String broken;
@@ -64,6 +77,8 @@ public final class Records {
         int format = 1;
         Map<String, Map<String, Map<String, Best>>> best;
         Map<String, Tally> tally;
+        Map<String, Map<String, String>> layouts;
+        List<Archived> archive;
     }
 
     /** Loads the file (a missing file = empty records; an unreadable one is renamed aside and the records start empty). */
@@ -83,9 +98,13 @@ public final class Records {
                         }
             }
             if (d.tally != null) r.tally.putAll(d.tally);
+            if (d.layouts != null) d.layouts.forEach((t, m) -> r.layouts.put(t, new TreeMap<>(m)));
+            if (d.archive != null) r.archive.addAll(d.archive);
         } catch (IOException | RuntimeException e) {
             r.best = new TreeMap<>();
             r.tally = new TreeMap<>();
+            r.layouts = new TreeMap<>();
+            r.archive = new ArrayList<>();
             Path aside = file.resolveSibling(file.getFileName() + ".bad-" + now);
             try {
                 Files.move(file, aside, StandardCopyOption.REPLACE_EXISTING);
@@ -107,6 +126,8 @@ public final class Records {
         Disk d = new Disk();
         d.best = best;
         d.tally = tally;
+        d.layouts = layouts;
+        d.archive = archive;
         Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
         Files.createDirectories(file.toAbsolutePath().getParent());
         Files.writeString(tmp, GSON.toJson(d), StandardCharsets.UTF_8);
@@ -119,6 +140,12 @@ public final class Records {
      * class share a class record).
      */
     public Result submit(String track, String car, Map<String, String> classOf, String uuid, String name, double lap, double[] splits, long at) {
+        return submit(track, car, classOf, uuid, name, lap, splits, at, null);
+    }
+
+    /** {@link #submit(String, String, Map, String, String, double, double[], long)} with the lap's path (PoseTrace). */
+    public Result submit(String track, String car, Map<String, String> classOf, String uuid, String name, double lap, double[] splits, long at,
+                         String trace) {
         if (!(lap > 0) || splits == null) throw new IllegalArgumentException("a lap needs a positive time and its splits");
         Best mine = personal(track, car, uuid);
         Best carRec = carRecord(track, car);
@@ -126,7 +153,7 @@ public final class Records {
         Best clsRec = cls == null ? null : classRecord(track, cls, classOf);
         boolean pb = mine == null || lap < mine.lap();
         if (pb) best.computeIfAbsent(track, k -> new TreeMap<>()).computeIfAbsent(car, k -> new TreeMap<>())
-                .put(uuid, new Best(uuid, name, lap, splits.clone(), at));
+                .put(uuid, new Best(uuid, name, lap, splits.clone(), at, trace));
         boolean rec = pb && (carRec == null || lap < carRec.lap());
         boolean crec = pb && cls != null && (clsRec == null || lap < clsRec.lap());
         name(uuid, name);
@@ -176,6 +203,37 @@ public final class Records {
         Map<String, List<String>> out = new LinkedHashMap<>();
         best.forEach((t, cars) -> out.put(t, List.copyOf(cars.keySet())));
         return out;
+    }
+
+    // ------------------------------------------------------------------ layouts
+
+    /**
+     * Records are kept per layout (docs/RACING-PLAN.md § Car-game review, Records): a board belongs to one (track id,
+     * BuiltTrack hash, car, physics/balance version), given here as one {@code key}. When the key for a track × car
+     * changes, the old board is archived ("previous layout") and the car starts a fresh board on the new layout. True
+     * when a board was archived now. The first key seen for a board that already has laps (records from before layouts
+     * were kept) adopts it as it is.
+     */
+    public boolean layout(String track, String car, String key, long now) {
+        Map<String, String> byCar = layouts.computeIfAbsent(track, k -> new TreeMap<>());
+        String old = byCar.put(car, key);
+        if (old == null || old.equals(key)) return false;
+        Map<String, Best> board = best.getOrDefault(track, Map.of()).get(car);
+        if (board == null || board.isEmpty()) return false;
+        archive.add(new Archived(track, car, old, now, new TreeMap<>(board)));
+        best.get(track).remove(car);
+        if (best.get(track).isEmpty()) best.remove(track);
+        return true;
+    }
+
+    /** The layout key a track × car's board belongs to (null: none set). */
+    public String layoutOf(String track, String car) {
+        return layouts.getOrDefault(track, Map.of()).get(car);
+    }
+
+    /** Every archived board, oldest first. */
+    public List<Archived> archive() {
+        return List.copyOf(archive);
     }
 
     // ------------------------------------------------------------------ race counts
