@@ -29,3 +29,11 @@ Order:
 3. `docker compose up -d race`, check the log (tracks built, smp-polish in racing mode) and play it as an op.
 4. Set `RACE_LIVE=1` in .env, then recreate what reads it: `docker compose up -d gateway bot velocity smp museum
    kitpvp fps race` (the watchdog reads .env on its next run).
+
+## Ops notes: moving a seated player
+A race car's driver can't simply be moved during a running race. The racing server's car rules refuse the first sneak
+out of a race car ("sneak again to retire", CarNet.Rules.mayLeave). That refusal cancels the EntityDismountEvent, and
+a cancelled dismount also blocks a teleport or world change of the seated player. So **an op's `/tp` of a driver in a
+running race silently fails.** Use `/race lobby <player>` instead: it takes them out of the car first (CarNet.eject,
+which mayLeave never refuses) and then moves them. Everything Racing moves goes through `eject()` (people) or
+`place()` (cars). Time trials, the lobby and finished races don't ask, so `/tp` works there.
