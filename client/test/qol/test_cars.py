@@ -1425,8 +1425,10 @@ def test_the_click_boxes_are_placed_from_the_pose_of_the_same_tick(cars):
 
 def test_a_held_click_at_a_car_passing_at_ten_lands_on_it(cars):
     """Someone at the roadside holds right-click with the crosshair on the road, at the height of a car's middle; a car
-    passes at 10 m/s. The click lands on the car (its click boxes are where the car is on the watcher's screen, near
-    enough), the server's own ray from their eye meets the car's body too, and they ride."""
+    passes at 10 m/s. The click lands on the car: the watcher's client picks the car as it draws it and sends where on it
+    (C_PICK; docs/CARS-PLAN.md § Driving client, "Clicking a car that drives past"), the server finds that point in the
+    car's body and within reach, and they ride. (A click on a standing car's boxes, where the server's own ray decides,
+    counts the same: either event.)"""
     q = cars
     cid = build(q, model="cagouille")
     park(q)
@@ -1453,14 +1455,15 @@ def test_a_held_click_at_a_car_passing_at_ten_lands_on_it(cars):
         if held:
             p.page.mouse.up(button="right")
         bot(q, A, "drive", 0, 0, 1)
-    clicks = [e for e in events(q, mark, "entity-click") if e["player"] == C and e["car"] == net]
+    clicks = [e for e in events(q, mark) if e.get("player") == C and e.get("car") == net
+              and (e["event"] == "entity-click" or e["event"] == "pick" and e["verdict"] == "OK" and e["first"])]
     half = car(q, cid)["outline"][4]
     print(f"PASSING CLICK: {[(round(e['along'], 2), round(e['speed'], 1)) for e in clicks]} (blocks from the body's middle towards the nose, m/s; "
           f"the body is {half:.2f} either way); riders {car(q, cid)['riders']}")
     assert clicks, "the held click never landed on the passing car"
     first = clicks[0]
     assert 8 <= first["speed"] <= 12, f"it passed at about 10 m/s: {first['speed']:.1f}"
-    assert abs(first["along"]) <= half, f"the server's ray from C's eye meets the body too: {first['along']:.2f}"
+    assert abs(first["along"]) <= half, f"the click met the body: {first['along']:.2f} ({first['event']})"
     wait(lambda: C in car(q, cid)["riders"], "C rides")
     wait(lambda: car(q, cid)["speed"] < 0.3, "stopped", timeout=20)
     bot(q, A, "drive", 0, 0, 0)

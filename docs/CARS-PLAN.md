@@ -726,7 +726,7 @@ suspension and spin, rpm, gear, flags).
 | 6 | `C_INPUT` | driver → server | car, epoch, seq, the inputs since the last one (run-length); no state | instead of `C_STATE` while the car is in a joint simulation (after `S_JOINT` start): every 6 steps, at once when a pedal changes |
 | 7 | `C_TIME` | driver → server | the number from `S_TIME` | straight back, with the next frame |
 | 8 | `C_NOTE` | client → server | a reason (u8) | the client swallowed something the server should answer in words. 1 (`NOTE_ARMED_CLICK`): the driver clicked with a weapon in hand (the driving client swallows a driver's attack and use clicks). `CarServer` passes at most one a second per player to `Host.note(player, reason)` and drops the rest and every reason it does not know, silently; nothing of a car changes |
-| 9 | `C_PICK` | client → server | car (varint), button (u8: bit 0 set = use, clear = attack; bit 1 = the off hand), the point in the car's own coordinates (3 × i24, 1/4096 block) | the client's own pick against the car as it DRAWS it (a watcher at ping 250 cannot click a passing car otherwise: the vanilla click boxes follow every third tick and the server's ray uses the pose now). **Handled by the plugin (`CarNet`), not by `CarServer`; D2 builds the client side and the handler.** `CarServer` only passes it on: `Host.pick(player, car, button, x, y, z)` for a car that exists and the player watches, at most one per 50 ms per player (`Tuning.pickMs`), a button it does not know or a car not watched dropped without an error (`picks`, `picksDropped`); reach, line of sight, the hand and what the click does are the host's to check. The client builds it with `CarCodec.pick`. Nothing in cars/net needs touching for it |
+| 9 | `C_PICK` | client → server | car (varint), button (u8: bit 0 set = use, clear = attack; bit 1 = the off hand), the point in the car's own coordinates (3 × i24, 1/4096 block) | the client's own pick against the car as it DRAWS it (a watcher at ping 250 cannot click a passing car otherwise: the vanilla click boxes follow every third tick and the server's ray uses the pose now). **Handled by the plugin (`CarNet.picked`, `core/CarPicks`), not by `CarServer`; built by D3 (see "Clicking a car that drives past").** `CarServer` only passes it on: `Host.pick(player, car, button, x, y, z)` for a car that exists and the player watches, at most one per 50 ms per player (`Tuning.pickMs`), a button it does not know or a car not watched dropped without an error (`picks`, `picksDropped`); reach, line of sight, the hand and what the click does are the host's to check. The client builds it with `CarCodec.pick`. Nothing in cars/net needs touching for it |
 | 0 | `S_HELLO` | server → client | version | answer to hello |
 | 1 | `S_SNAP` | server → watchers | car, track, flags, seq, input, compact view (+ the pushing car and its step when `PUSHED`) | each accepted report; each tick for a car the server simulates |
 | 2 | `S_CORRECT` | server → driver | car, epoch, correction id, why, seq, exact state, then the pushed cars (car, step, input, exact state) | a report was wrong; a crash was judged; the server moved the car |
@@ -2650,6 +2650,36 @@ picks against the drawn car itself (the server's click boxes in car coordinates)
 plus speed × min(measured delay, 0.5 s), and everything it checks today, and seats by the claimed point. The
 Interaction boxes stay for standing cars and other clients. The bars: door, front door, tail 4 of 4 in the right
 seat and the air ahead 0 of 4, at 10 and 15 m/s on all three links.
+
+**As built (2026-12-23, driving-client worker D3).** One box for both sides, `cars/net` `CarPick`: the body's box
+(`PhysCar.bodySpec`) reaching 0.4 below it (the wheels), in the car's frame about the centre of mass; the server's own
+seat ray (`CarNet.clicked`, a standing car's Interaction click) meets the same box. Client (`SmpCarPick`, hooks in
+`Minecraft.pick`, `startUseItem`, `startAttack`, `MouseHandler`): after vanilla's pick, every car drawn at 0.5 m/s or
+faster (not one's own) is tested against that box at the pose drawn on screen (`CarClient.view`), within the player's
+entity reach; a nearer block or entity wins, as in vanilla. Each click box carries its car's id in its name
+(`CarNet.BOX_NAME`, "smp-car <id>"; an Interaction is never drawn), so the boxes of a car drawn moving are left out of
+vanilla's pick: a look that misses the drawn car clicks nothing there. A use click on the drawn car sends `C_PICK`
+(use, main hand, the point) and swings the arm; an attack click sends `C_PICK` (attack) and resets the attack timer as
+vanilla's attack does. **When:** vanilla runs a click in the next tick, up to 50 ms and a frame later (most of a block
+at 15 m/s), so the moment a use or attack button goes down (`MouseHandler`, and our own presses through `SmpKeys`:
+touch, the pad) the look is judged against the picture then on screen (the poses last drawn, the eye and look that frame
+was drawn from); the tick that runs the click takes that note (at most 400 ms old): the car and the point then, or, if
+no car was under the crosshair then, never a car that drove into it since (the air ahead of the nose). A click without
+a note (a held button's repeats, a keyboard-bound use key) is judged in its tick. Slower and standing cars keep their
+Interaction boxes exactly as before. Server (`CarNet.picked`, `core/CarPicks`): the netcode passes a pick for a car the
+player watches, at most one per 50 ms; the player must be alive, not a spectator, in the car's world, the button the
+main hand's (the off hand is ignored, as on the boxes); the point must lie in the box (±0.01, the wire's rounding;
+outside = refused, nothing clamped); the reach: eye to the point turned into the world at the server's pose now, at
+most the player's entity reach attribute (3 in survival) + speed × min(round trip + 0.25 s (`RemoteCar.MAX_DELAY`, the
+longest playback delay) + 0.05 s (a tick), 0.5 s): a standing car 3 blocks, 15 m/s on a good link 7.5, at ping 250
+10.5; a pick from 12 blocks of a car at up to 15 m/s is refused (`CarPicksTest`). Then exactly what a click on the
+boxes does (`Rules.click` with the claimed point: fuel, tyres by the point, pickup, righting, the trunk; the seat by
+the point through `CarSeats`), and an attack is the boxes' punch (`Rules.punched`). One car click per player and
+button per tick, whichever way it came (`CarPicks.Once`: a box click and a pick of one press count once). The trunk
+opens from behind only on a car slower than 1.5 m/s (a moving car's tail takes the wheel, as its nose does). Tests:
+`CarPickTest` (cars/net), `CarPicksTest` (smp-polish core), `cars/test_click_moving.py` (the bars; the tail is clicked
+at its end from behind and beside the lane, the driver having got out at speed, since a click on the side near the
+tail is a side-door click by the seat rule), `qol/test_cars.py` (a held click on a car passing at 10 m/s seats).
 
 ### Tests (client/test)
 `test_car_determinism.py` (the gate), `cars/test_world_parity.py`, `cars/test_first_drive.py` (two browsers: get in,

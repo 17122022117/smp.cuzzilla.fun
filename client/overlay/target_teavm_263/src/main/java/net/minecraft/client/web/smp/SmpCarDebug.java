@@ -89,6 +89,10 @@ final class SmpCarDebug {
 		sb.append(",\"fx\":{\"crash\":").append(SmpCarNet.fxCrash).append(",\"horn\":").append(SmpCarNet.fxHorn).append(",\"ram\":").append(SmpCarNet.fxRam)
 			.append(",\"armedClicks\":").append(SmpCarNet.armedClicks).append(",\"ownCrashes\":").append(SmpCarNet.ownCrashes).append(",\"rumbles\":").append(SmpCarInput.rumbles)
 			.append(",\"statuses\":").append(SmpCarNet.statuses).append("}");
+		sb.append(",\"pick\":{\"use\":").append(SmpCarPick.sentUse).append(",\"attack\":").append(SmpCarPick.sentAttack)
+			.append(",\"notes\":").append(SmpCarPick.notes).append(",\"notesWithCar\":").append(SmpCarPick.notesWithCar)
+			.append(",\"refusedLate\":").append(SmpCarPick.refusedLate)
+			.append(",\"last\":").append(SmpCarPick.lastSent.isEmpty() ? "null" : SmpCarPick.lastSent).append('}');
 		sb.append(",\"menus\":").append(SmpCarNet.menus).append(",\"mine\":").append(SmpCarOwn.state()).append(",\"unloaded\":").append(SmpCarWorld.unloaded);
 		sb.append(",\"sound\":{\"loops\":").append(SmpCarSound.loops).append(",\"shots\":").append(SmpCarSound.shots)
 			.append(",\"asked\":").append(SmpCarSound.asked).append(",\"crashes\":").append(SmpCarSound.crashes)
@@ -159,7 +163,9 @@ final class SmpCarDebug {
 					used("{\"t\":" + num(now * 1000) + ",\"car\":" + k.id + ",\"x\":" + num(v.px) + ",\"z\":" + num(v.pz) + ",\"speed\":" + num(v.speed())
 						+ ",\"hit\":\"" + (hit == null ? "none" : hit.getType().name()) + "\",\"entity\":\"" + (on == null ? "" : on.getType().toShortString())
 						+ "\",\"at\":" + (hit == null ? "null" : "[" + num(hit.getLocation().x) + "," + num(hit.getLocation().y) + "," + num(hit.getLocation().z) + "]")
-						+ ",\"boxes\":" + (int) BOX[0] + ",\"boxX\":" + num(BOX[1]) + ",\"boxZ\":" + num(BOX[2]) + "}");
+						+ ",\"boxes\":" + (int) BOX[0] + ",\"boxX\":" + num(BOX[1]) + ",\"boxZ\":" + num(BOX[2])
+						+ ",\"picked\":" + (hit instanceof SmpCarPick.CarHit ch ? "{\"car\":" + ch.car + ",\"at\":[" + num(ch.x) + "," + num(ch.y) + "," + num(ch.z) + "]}" : "null")
+						+ ",\"box\":" + (on == null ? 0 : SmpCarPick.boxCar(on)) + "}");
 					net.minecraft.client.SmpKeys.click(mc.options.keyUse);
 				}
 			}

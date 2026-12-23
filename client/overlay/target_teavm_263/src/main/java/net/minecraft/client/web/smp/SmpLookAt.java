@@ -73,7 +73,7 @@ public final class SmpLookAt {
 		if (hit instanceof EntityHitResult eh && hit.getType() == HitResult.Type.ENTITY) {
 			Entity e = eh.getEntity();
 			long h = e.getId() * 1_000_003L + (e.isInvisibleTo(mc.player) ? 1 : 0);
-			if (e instanceof net.minecraft.world.entity.Interaction) {    // a car's click box: named from outside only
+			if (e instanceof net.minecraft.world.entity.Interaction || hit instanceof SmpCarPick.CarHit) {    // a car (its box or its picture): named from outside only
 				h = h * 31 + SmpCarNet.myCar + held * 7L;
 			}
 			if (e instanceof LivingEntity le) {
@@ -154,7 +154,7 @@ public final class SmpLookAt {
 		} else if (hit instanceof EntityHitResult eh && hit.getType() == HitResult.Type.ENTITY
 			&& !eh.getEntity().isInvisibleTo(mc.player)) {             // an invisible player or mob stays unnamed
 			Entity e = eh.getEntity();
-			if (e instanceof net.minecraft.world.entity.Interaction) {    // a car's click box: the car, not "Interaction"
+			if (e instanceof net.minecraft.world.entity.Interaction || hit instanceof SmpCarPick.CarHit) {    // a car's click box or picture: the car, not "Interaction"
 				String car = SmpCarNet.myCar != 0 ? null : SmpCarNet.nameAt(eh.getLocation().x, eh.getLocation().y, eh.getLocation().z);
 				if (car != null) {
 					title = car;

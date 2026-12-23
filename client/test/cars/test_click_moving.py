@@ -1,9 +1,20 @@
-"""Clicking a car that drives past (docs/CARS-PLAN.md § Driving client): a watcher sees the car where its playback
-draws it, some tens of ms in the past, while its click boxes are vanilla Interaction entities the client puts where the
-server last said. This measures how far the boxes lead the picture at 5, 10 and 15 m/s on three links, and then clicks:
-the crosshair on the visible rear door, on the visible tail and on the air ahead of the nose of a car passing at about
-10 m/s, one use click on the very frame the drawn car is there (the client's test request "useat"), and what the server
-did with it. A measurement: it asserts that it measured, the numbers are for a ruling.
+"""Clicking a car that drives past (docs/CARS-PLAN.md § Driving client, "Clicking a car that drives past"): a watcher
+sees the car where its playback draws it, some tens of ms in the past, while its click boxes are vanilla Interaction
+entities the client moves every third tick. The client therefore picks a passing car as it DRAWS it and sends the car
+and the point (C_PICK); the server checks the point and the reach and seats by it.
+
+First a measurement: how far the boxes lead the picture at 5, 10 and 15 m/s on three links (it also learns where the
+car does 10, 11, 15 and 16 m/s). Then the pin, at no added delay, ping 60 and ping 250, the car at 10 and at 15 m/s,
+four goes each, one use click on the very frame the drawn car's spot is on the crosshair (the client's test request
+"useat"; the client judges the click on the picture on screen when the button went down):
+ - the visible rear door (passenger side, the car driven): that seat, 4 of 4;
+ - the visible front door of this two-row car (passenger side, driven): the front seat, 4 of 4;
+ - the visible tail (its end, seen from behind and beside the lane; the driver got out at speed, so the wheel is free):
+   the wheel, 4 of 4;
+ - the air 0.75 ahead of the visible nose (passenger side, driven): nothing, 0 of 4;
+ - at ping 250 only, the driver's door (driver's side, the driver got out at speed): the wheel, 4 of 4.
+A miss fails its go with its cause (what the client noted, the picks the server judged, the clicks it saw); nothing is
+tried again.
 
     SMP_CAR_LAG=1 SMP_STACK=stack-d2 SMP_GPU=1 SMP_SITE=... .venv/bin/python -m pytest -q -s cars/test_click_moving.py
 """
@@ -16,7 +27,9 @@ import pytest
 from qol_fixtures import PLAYERS
 from stack import STACK
 
-from .carkit import ask, car_of, clicks, get_in, get_out, place, server_car, shot, spawn, state, stop, wait
+import math
+
+from .carkit import ask, car_of, clicks, get_in, get_out, picks, place, seats_of, server_car, shot, spawn, state, stop, wait
 from .conftest import GEOMETRY, LAG, SHOTS
 
 A, B = PLAYERS[0][1], PLAYERS[1][1]
@@ -25,6 +38,10 @@ REPORT: dict = {}
 KNOWN: dict = {}                                            # what the first drive learns: where the car does 10 m/s
 
 LINKS = {"no added delay": (0, 0, 0.0, 0), "ping 60 ms": (30, 0, 0.0, 0), "ping 250 ms": (125, 0, 0.0, 0)}
+SPEEDS = (10, 15)
+RUN_SPEEDS = (10, 11, 15, 16)
+EXIT_OVER = 1.0                                             # a driver who gets out at speed does so this much over the click's speed
+COAST = 6.0                                                 # ... and the click is this many blocks further on
 
 pytestmark = pytest.mark.skipif(not LAG, reason="needs the delay relay: SMP_CAR_LAG=1")
 
@@ -88,7 +105,7 @@ def test_how_far_the_click_boxes_lead_the_drawn_car(scene, n, link):
     b.g.js("() => { window.__smpCarTrace = []; window.__smpCarBoxes = []; }")
     b.page.wait_for_timeout(1000)                           # the car at rest: where the boxes' middle is on the drawn car
     a.page.keyboard.down("w")
-    a.page.wait_for_timeout(5500)
+    a.page.wait_for_timeout(6500)
     a.page.keyboard.up("w")
     rows, boxes = b.g.js("() => { const r = [window.__smpCarTrace, window.__smpCarBoxes]; window.__smpCarTrace = null; window.__smpCarBoxes = null; return r; }")
     stop(a, car)
@@ -117,64 +134,138 @@ def test_how_far_the_click_boxes_lead_the_drawn_car(scene, n, link):
                                               "largest single step (blocks)": round(max(steps, default=0), 2)}
     out["top speed seen (m/s)"] = round(max(r[6] for r, _ in both), 1)
     REPORT.setdefault("lead", {})[link] = out
-    if n == 0:                                               # how far from its start the drawn car's point is when it does 10 m/s
-        first = next(r for r, _ in both if r[6] >= 10)
-        KNOWN["run"] = first[4] - statistics.median(r[4] for r, _ in both if r[6] < 0.02)
-        out["blocks from the start to 10 m/s"] = round(KNOWN["run"], 1)
+    if n == 0:                                               # how far from its start the drawn car's point is at 10, 11, 15, 16 m/s
+        rest_z = statistics.median(r[4] for r, _ in both if r[6] < 0.02)
+        for v in RUN_SPEEDS:
+            first = next((r for r, _ in both if r[6] >= v), None)
+            assert first is not None, f"the car never did {v} m/s in the drive: top {out['top speed seen (m/s)']}"
+            KNOWN.setdefault("run", {})[v] = first[4] - rest_z
+            out[f"blocks from the start to {v} m/s"] = round(KNOWN["run"][v], 1)
     for v in (5, 10, 15):
         assert out[f"at {v} m/s"]["frames"] >= 3, f"too few frames at {v} m/s: {out}"
 
 
-def targets() -> dict:
-    """Where on the car the crosshair is when the click goes: blocks ahead of the model's origin (the rear axle)."""
-    g = geometry()
-    rear_door = [s["pos"] for s in g["seats"] if not s.get("driver") and s["pos"][0] < 0 and s["pos"][2] < 1.0][0][2]
-    return {"the visible rear door": rear_door, "the visible tail, 0.4 inside its end": g["bbox_body"]["min"][2] + 0.4,
-            "the air 0.75 ahead of the visible nose": g["bbox_body"]["max"][2] + 0.75}
+def pick_box(env, car: int) -> list[float]:
+    """The car's pick box in the model's frame (left, up, forward from the model origin): lo xyz, hi xyz."""
+    return server_car(env, car)["pickBox"]
 
 
-@pytest.mark.parametrize("go", range(4))                    # (where in the boxes' 3-tick step the click falls is chance: four goes each)
-@pytest.mark.parametrize("link", list(LINKS))
-@pytest.mark.parametrize("target", list(targets()) if GEOMETRY.is_file() else [])
-def test_one_click_on_the_car_as_it_is_drawn_passing(scene, link, target, go):
+def seat_index(pos_pred) -> int:
+    seats = seats_of(MODEL)
+    return next(i for i, s in enumerate(seats) if pos_pred(s))
+
+
+TARGETS = {
+    "the visible rear door": {"side": -1, "driven": True},
+    "the visible front door": {"side": -1, "driven": True},
+    "the visible tail": {"side": -1, "driven": False},
+    "the air 0.75 ahead of the visible nose": {"side": -1, "driven": True},
+    "the driver's door": {"side": 1, "driven": False},
+}
+
+
+def cases():
+    out = []
+    for target in TARGETS:
+        for link in LINKS:
+            if target == "the driver's door" and link != "ping 250 ms":
+                continue
+            for speed in SPEEDS:
+                out.append((target, link, speed))
+    return out
+
+
+def expected(target: str):
+    """The seat the click must give (None: nothing at all)."""
+    seats = seats_of(MODEL)
+    if target == "the visible rear door":
+        return seat_index(lambda s: s[0] < 0 and s[2] == min(p[2] for p in seats if p[0] < 0))
+    if target == "the visible front door":
+        return seat_index(lambda s: s[0] < 0 and s[2] == max(p[2] for p in seats if p[0] < 0))
+    if target in ("the visible tail", "the driver's door"):
+        return 0
+    return None
+
+
+@pytest.mark.parametrize("go", range(4))                    # (where in the frame and tick the click falls is chance: four goes each)
+@pytest.mark.parametrize("target,link,speed", cases() if GEOMETRY.is_file() else [])
+def test_one_click_on_the_car_as_it_is_drawn_passing(scene, target, link, speed, go):
     env, a, b = scene
     assert "run" in KNOWN, "the lead test did not run first"
-    fwd = targets()[target]
-    n = 3 + list(LINKS).index(link) * 3 + list(targets()).index(target) + 9 * go
+    t = TARGETS[target]
+    n = 3 + cases().index((target, link, speed)) * 4 + go
     x, z = 12000.5 + 200 * n, 4000.5
-    half = geometry()["bbox_body"]["max"][0]
-    car = start(env, a, b, x, z, z + 4 + KNOWN["run"] + fwd, side=-half - 1.55, pitch=23)
+    car = start(env, a, b, x, z, z + 60, side=-8, pitch=6)
     ox, oz = origin(env, car)
+    lo = pick_box(env, car)
     shift = car_of(state(b), car)["z"] - oz                 # the drawn car's point is this far ahead of the model's origin
-    # B stands on the passenger side (the car's right = -x) where the car does 10 m/s; their crosshair crosses the lane at watcher_z
-    watcher_z = oz + KNOWN["run"] + fwd
-    place(env, b, ox - half - 1.55, watcher_z, yaw=-90, pitch=23)
+    seats = seats_of(MODEL)
+    fwd = {"the visible rear door": min(s[2] for s in seats if s[0] < 0), "the visible front door": max(s[2] for s in seats if s[0] < 0),
+           "the visible tail": lo[2], "the air 0.75 ahead of the visible nose": lo[5] + 0.75,
+           "the driver's door": next(s[2] for s in seats if s[0] > 0 and s[2] == max(p[2] for p in seats if p[0] > 0))}[target]
+    run = KNOWN["run"][speed] if t["driven"] else KNOWN["run"][speed + EXIT_OVER] + COAST
+    T = oz + run + fwd                                       # where (z) the target point is when the click goes
+    if target == "the visible tail":
+        # from behind and beside the lane, 0.8 off the car's passenger side, 1.2 blocks behind where the tail will be;
+        # the crosshair on the tail's end 0.25 in from its passenger-side corner, 0.9 above the ground
+        ex, ez, ax = ox + lo[0] - 0.8, T - 1.2, ox + lo[0] + 0.25
+        dx, dz, dy = ax - ex, T - ez, 0.9 - 1.62
+        yaw = -math.degrees(math.atan2(dx, dz))
+        pitch = math.degrees(math.atan2(-dy, math.hypot(dx, dz)))
+        place(env, b, ex, ez, yaw=yaw, pitch=pitch)
+    else:
+        sx = ox + (lo[0] - 1.55 if t["side"] < 0 else lo[3] + 1.55)
+        place(env, b, sx, T, yaw=-90 if t["side"] < 0 else 90, pitch=23)
     b.page.wait_for_timeout(600)
     env.lag.set(*LINKS[link])
     b.page.wait_for_timeout(2000)
     clicks(env)
+    picks(env)
     b.g.js("() => { window.__smpCarUsed = null; }")
-    ask(b, f"useat {car} {watcher_z - fwd + shift}")        # the frame the drawn car's `target` is on the crosshair
+    before = json.loads(b.g.js("() => window.__smpCar"))["pick"]
+    ask(b, f"useat {car} {T - fwd + shift}")                # the frame the drawn car's target point is at T
     b.page.wait_for_timeout(300)
-    a.page.keyboard.down("w")
-    wait(lambda: b.g.js("() => window.__smpCarUsed") is not None, 15, every=0.02, why="the drawn car never passed the watcher")
+    kb = a.page.keyboard
+    kb.down("w")
+    exited = None
+    if not t["driven"]:                                      # A gets out at speed: the server rolls the car on, the wheel is free
+        wait(lambda: car_of(state(a), car)["speed"] >= speed + EXIT_OVER, 30, every=0.03, why="the car never got up to speed")
+        kb.up("w")
+        exited = round(car_of(state(a), car)["speed"], 1)
+        get_out(a)
+    wait(lambda: b.g.js("() => window.__smpCarUsed") is not None, 20, every=0.02, why="the drawn car never passed the watcher")
     used = json.loads(b.g.js("() => window.__smpCarUsed"))
     if SHOTS:
-        shot(b, SHOTS, f"90-click-{list(LINKS).index(link)}-{list(targets()).index(target)}-{go}")
+        shot(b, SHOTS, f"90-click-{cases().index((target, link, speed))}-{go}")
     b.page.wait_for_timeout(1500)
-    a.page.keyboard.up("w")
+    kb.up("w")
     st = state(b)
+    after = json.loads(b.g.js("() => window.__smpCar"))["pick"]
+    judged = picks(env)
     seen = clicks(env)
     sv = server_car(env, car)
-    REPORT.setdefault("clicks", {}).setdefault(link, {}).setdefault(target, []).append({
-        "the drawn car's speed at the click (m/s)": round(used["speed"], 1),
-        "under the crosshair on that frame": used["hit"] + (" " + used["entity"] if used["entity"] else ""),
-        "where the look landed, ahead of the drawn car's origin (blocks)": round(used["at"][2] - (used["z"] - shift), 2) if used["hit"] == "ENTITY" else None,
-        "the click boxes' middle ahead of the drawn car's point on that frame": round(used["boxZ"] - used["z"], 2) if used["boxes"] else None,
-        "clicks on an entity the server saw": len(seen), "seated": st["car"] == car, "seat": st["seat"] if st["car"] == car else None,
-        "the server's car past the watcher 1.5 s later (blocks)": round(sv["z"] - watcher_z, 1)})
-    stop(a, car)
+    seat = st["seat"] if st["car"] == car else None
+    row = {"go": go, "speed at the click (m/s)": round(used["speed"], 1), "driver got out at (m/s)": exited,
+           "the frame's pick": used["hit"] + (" " + used["entity"] if used["entity"] else ""), "picked on that frame": used.get("picked"),
+           "notes taken (with a car under the crosshair)": [after["notes"] - before["notes"], after["notesWithCar"] - before["notesWithCar"]],
+           "picks sent": after["use"] - before["use"], "refused as late": after["refusedLate"] - before["refusedLate"],
+           "the server judged": [{k: (round(v, 2) if isinstance(v, float) else v) for k, v in p.items() if k in ("verdict", "first", "distance", "reach", "speed", "ping", "along")}
+                                  for p in judged if p["player"] == B],
+           "entity clicks the server saw": len([c for c in seen if c["player"] == B]),
+           "seated": seat is not None, "seat": seat, "the server's car past the click spot 1.5 s later (blocks)": round(sv["z"] - T, 1)}
+    REPORT.setdefault("clicks", {}).setdefault(target, {}).setdefault(link, {}).setdefault(str(speed), []).append(row)
+    # tidy up: B out, the car stopped, A back at the wheel for the next go
     env.lag.set(0, 0, 0, 0)
+    if seat == 0:
+        stop(b, car)
+    elif t["driven"]:
+        stop(a, car)                                         # (a driverless car that nobody took rolls on: the next go has its own lane)
     if state(b)["car"]:
         get_out(b)
-    assert used["boxes"] > 0, f"no click boxes near the car on the frame of the click: {used}"
+    want = expected(target)
+    if want is None:
+        assert seat is None and not any(p["verdict"] == "OK" and p["first"] for p in judged if p["player"] == B), \
+            f"{target}, {link}, {speed} m/s, go {go}: the click did something: {row}"
+    else:
+        assert seat == want, f"{target}, {link}, {speed} m/s, go {go}: wanted seat {want}, got {seat}: {row}"
+        assert abs(used["speed"] - speed) <= 1.5, f"the car passed at {used['speed']:.1f} m/s, not about {speed}: {row}"

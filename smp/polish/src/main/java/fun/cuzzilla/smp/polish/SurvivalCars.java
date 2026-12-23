@@ -951,7 +951,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
     static final long PLACE_GRACE_MS = 450;
 
     @Override
-    public boolean click(CarNet.Body b, Player p) {
+    public boolean click(CarNet.Body b, Player p, double[] at) {
         Live l = byBody.get(b);
         if (l == null) return false;
         if (p.getUniqueId().equals(l.placer) && plugin.clock().millis() - l.placedMs < PLACE_GRACE_MS) {
@@ -967,7 +967,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         }
         if (inside) return true;
         if (CarParts.TYRE.equals(part)) {
-            if (!busy(p)) tyre(p, l);
+            if (!busy(p)) tyre(p, l, at);
             return true;
         }
         if (CarParts.KIT.equals(part)) {
@@ -986,7 +986,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         }
         if (over) plugin.hints().offer(p, "car-overturned");
         if (parts.carOf(hand) != null) return true;              // (putting a car down against another one: not a seat)
-        if (atTheBack(l, p)) {
+        if (atTheBack(l, p, at)) {
             if (!busy(p)) menus.trunk(p, l);
             return true;
         }
@@ -1008,13 +1008,18 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         return t < 0 ? null : new double[] {o[0] + r[0] * t, o[1] + r[1] * t, o[2] + r[2] * t};
     }
 
-    /** Standing behind the car and clicking its back (the tail, or the lid on top of its rear quarter): the trunk. */
-    private boolean atTheBack(Live l, Player p) {
+    /**
+     * Standing behind the car and clicking its back (the tail, or the lid on top of its rear quarter): the trunk. Not a
+     * moving car's (faster than a pickup allows): a click on the tail of a car that drives past takes the wheel, like a
+     * click on its nose. {@code at}: the client's pick (C_PICK), else the server's ray.
+     */
+    private boolean atTheBack(Live l, Player p, double[] at) {
+        if (l.speed() > 1.5) return false;
         CarView v = l.b.at;
         var n = PhysCar.bodySpec(l.b.spec);
         double[] o = new double[3];
         M.unrotate(v.qx, v.qy, v.qz, v.qw, p.getX() - v.px, p.getY() - v.py, p.getZ() - v.pz, o);
-        double[] hit = looksAt(l, p);
+        double[] hit = at != null ? at : looksAt(l, p);
         return o[2] < n.cz - n.hz && Math.abs(o[0] - n.cx) < n.hx + 0.4 && (hit == null || hit[2] < n.cz - n.hz * 0.5);
     }
 
@@ -1040,12 +1045,12 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         status(l);
     }
 
-    private void tyre(Player p, Live l) {
+    private void tyre(Player p, Live l, double[] picked) {
         if (l.speed() > 1) {
             say(p, "car-rolling");
             return;
         }
-        double[] at = looksAt(l, p);
+        double[] at = picked != null ? picked : looksAt(l, p);
         if (at == null) return;
         CarSpec.Wheel[] ws = l.b.spec.wheels;
         double[][] xz = new double[ws.length][];
@@ -1468,6 +1473,17 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         e.setCancelled(true);
         Player p = e.getPlayer();
         if (net.ridden(p) == b || p.getGameMode() == GameMode.SPECTATOR) return;
+        if (net.firstAttack(p)) punch(p, l);                    // (a pick of the same press, C_PICK, counts once)
+    }
+
+    /** A left-click on a car the player's client picked as it draws it (C_PICK): a punch, as on its boxes. */
+    @Override
+    public void punched(CarNet.Body b, Player p) {
+        Live l = byBody.get(b);
+        if (l != null) punch(p, l);
+    }
+
+    private void punch(Player p, Live l) {
         var a = p.getAttribute(org.bukkit.attribute.Attribute.ATTACK_DAMAGE);
         double c = p.getAttackCooldown();
         double d = (a == null ? 1 : a.getValue()) * (0.2 + 0.8 * c * c);
@@ -1990,6 +2006,8 @@ final class SurvivalCars implements Listener, CarNet.Rules {
             m.put("seatsAt", seatsAt);
             var box = net.exitBox(l.b);
             m.put("outline", List.of(box.cx(), box.cz(), box.yaw(), box.hx(), box.hz(), box.floor()));
+            var body = PhysCar.bodySpec(l.b.spec);                      // the body's box about the centre of mass: centre xyz, half sizes xyz
+            m.put("body", List.of(body.cx, body.cy, body.cz, body.hx, body.hy, body.hz));
             List<List<Double>> clickBoxes = new ArrayList<>();      // the click boxes: x y z (bottom centre), width, height
             for (var bx : l.b.boxes) if (bx instanceof org.bukkit.entity.Interaction i)
                 clickBoxes.add(List.of(i.getX(), i.getY(), i.getZ(), (double) i.getInteractionWidth(), (double) i.getInteractionHeight()));
