@@ -42,9 +42,11 @@ final class SmpCarDebug {
 						}
 						SmpCarCam.yawStepMax = 0;
 					}
-					case "useat" -> {                            // "useat <car> <z>": one use click on the frame that car is drawn past z
-						useCar = Integer.parseInt(a[1]);
-						useZ = Double.parseDouble(a[2]);
+					case "useat", "usebefore" -> {               // "useat <car> <z>": one use click on the frame that car is drawn past z;
+						useCar = Integer.parseInt(a[1]);         // "usebefore <car> <z>": on the last frame before it (the next frame,
+						useZ = Double.parseDouble(a[2]);         // at this frame's travel, would be past z), so the picture on the
+						useBefore = "usebefore".equals(a[0]);    // press never shows the car past z, however low the frame rate
+						useLastZ = Double.NaN;
 					}
 					default -> {
 					}
@@ -156,7 +158,11 @@ final class SmpCarDebug {
 				if (trace) {
 					boxRow(now * 1000, k.id, (int) BOX[0], BOX[1], BOX[2], BOX[3], BOX[4]);
 				}
-				if (k.id == useCar && v.pz >= useZ) {
+				double ahead = useBefore && useLastZ == useLastZ && v.pz > useLastZ ? v.pz - useLastZ : 0;
+				if (k.id == useCar) {
+					useLastZ = v.pz;
+				}
+				if (k.id == useCar && v.pz + ahead >= useZ) {
 					useCar = 0;
 					net.minecraft.world.phys.HitResult hit = mc.hitResult;
 					net.minecraft.world.entity.Entity on = hit instanceof net.minecraft.world.phys.EntityHitResult eh ? eh.getEntity() : null;
@@ -266,6 +272,8 @@ final class SmpCarDebug {
 	// ---- where the client has a car's click boxes (vanilla Interaction entities), beside where the car is drawn (tests)
 	private static int useCar;
 	private static double useZ;
+	private static boolean useBefore;
+	private static double useLastZ = Double.NaN;             // (the car's drawn z on the previous frame: one frame's travel)
 	private static final double[] BOX = new double[5];
 
 	/** BOX = how many Interaction entities are within 12 blocks of that point, the mean of their positions as the pick

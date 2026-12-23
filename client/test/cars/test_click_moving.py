@@ -258,7 +258,10 @@ def test_one_click_on_the_car_as_it_is_drawn_passing(scene, target, link, speed,
     picks(env)
     b.g.js("() => { window.__smpCarUsed = null; }")
     before = json.loads(b.g.js("() => window.__smpCar"))["pick"]
-    ask(b, f"useat {car} {T - fwd + shift}")                # the frame the drawn car's target point is at T
+    air = target == "the air 0.75 ahead of the visible nose"
+    # the frame the drawn car's target point is at T; for the air, the last frame BEFORE the nose+0.75 point reaches T
+    # (supervisor ruling 2026-12-23: at a low frame rate the car can jump past a z threshold in one frame)
+    ask(b, f"{'usebefore' if air else 'useat'} {car} {T - fwd + shift}")
     b.page.wait_for_timeout(300)
     kb = a.page.keyboard
     kb.down("w")
@@ -298,6 +301,10 @@ def test_one_click_on_the_car_as_it_is_drawn_passing(scene, target, link, speed,
     if state(b)["car"]:
         get_out(b)
     want = expected(target)
+    if air and row["notes taken (with a car under the crosshair)"][1] > 0:
+        # the premise does not hold: at the press the drawn car WAS under the crosshair; a set-up miss, not counted
+        REPORT.setdefault("set-up misses", []).append({"target": target, "link": link, "speed": speed, **row})
+        pytest.skip(f"SET-UP MISS: {target}, {link}, {speed} m/s, go {go}: the car was drawn under the crosshair at the press: {row}")
     if want is None:
         assert seat is None and not any(p["verdict"] == "OK" and p["first"] for p in judged if p["player"] == B), \
             f"{target}, {link}, {speed} m/s, go {go}: the click did something: {row}"
