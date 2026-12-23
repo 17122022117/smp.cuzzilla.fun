@@ -49,6 +49,17 @@ final class RaceCars implements CarNet.Rules {
             return Map.of("rules", net.rules() == this ? "race" : net.rules().getClass().getSimpleName(),
                     "cars", cars, "log", List.copyOf(log));
         });
+        // "race-spawn <player> <model>": a race car 6 blocks in front of them, them in it (the menus come in G4)
+        plugin.testHooks().state("race-spawn", a -> {
+            String[] v = a.trim().split("\\s+");
+            Player p = v.length == 2 ? plugin.getServer().getPlayerExact(v[0]) : null;
+            if (p == null) return Map.of("error", "race-spawn <player> <model>");
+            var at = p.getLocation().add(p.getLocation().getDirection().setY(0).normalize().multiply(6));
+            CarNet.Body b = spawn(p, v[1], p.getWorld(), at.getX(), at.getY(), at.getZ(), p.getLocation().getYaw());
+            if (b == null) return Map.of("error", "no such model here: " + v[1]);
+            var st = b.sim.state();
+            return Map.of("car", b.id, "running", st.running, "fuel", st.fuel, "seated", p.isInsideVehicle());
+        });
     }
 
     /**
@@ -76,6 +87,29 @@ final class RaceCars implements CarNet.Rules {
         return Map.of("clickWasAll", clickAll, "seated", p.isInsideVehicle(), "hurt", p.getHealth() < health,
                 "raceCar", isRaceCar(b));
     }
+
+    /**
+     * A race car for this driver at a pose (the grid slot, the time trial's start, a reset after it was removed): the
+     * model's geometry and seats with the race spec (no fuel use, no tyre wear: core.race.RaceSpec), not saved with
+     * the world, the engine already running (no cranking at GO), the driver put in the driver's seat. Null when the
+     * model is unknown here.
+     */
+    CarNet.Body spawn(Player driver, String model, org.bukkit.World w, double x, double y, double z, float yaw) {
+        if (models == null) models = CarModels.load(CarModels.file(), new CarParts(plugin).section("cars.models"), plugin.getLogger());
+        CarModels.Model m = models.all.get(model);
+        if (m == null) return null;
+        var spec = fun.cuzzilla.smp.polish.core.race.RaceSpec.of(m.spec());
+        var s = fun.cuzzilla.smp.cars.physics.CarState.spawn(spec, new fun.cuzzilla.smp.cars.physics.Vec3(x, y, z), yaw, spec.fuelCapacity);
+        s.running = true;
+        CarNet.Body b = net.spawn(w, s, spec, m.id(), 0, m.fit().seats());
+        claim(b, driver);
+        net.enter(driver, b, 0);
+        note("spawn " + b.id + " " + model + " " + driver.getName());
+        return b;
+    }
+
+    /** The car models (the geometry file), loaded on the first race car. */
+    private CarModels models;
 
     /** A race car the plugin spawned for this driver. */
     void claim(CarNet.Body car, Player driver) {
