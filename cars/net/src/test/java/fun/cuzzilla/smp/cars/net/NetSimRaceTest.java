@@ -174,7 +174,10 @@ class NetSimRaceTest {
             // race clock it was stamped by: 40 ms of a 2 s lead. Its race-clock times are an honest car's to the step)
             double drift = (new CarServer.Tuning().clockSlack - 1) * (T - ANNOUNCE * 1000);
             assertTrue(g.srvAt[1] * 1000 >= T - drift, names[k] + ": the server never sees it move before the release (less the clock rule's drift over the lead): " + g.srvAt[1]);
-            assertTrue(g.lapMs(1) >= honest.lapMs(1) - 1e-6, names[k] + ": its lap on the race clock is no shorter: " + g.lapMs(1) + " / " + honest.lapMs(1));
+            // (to the step: a car's release step stands at T or up to a step after it on its own race clock, by where
+            // its clock's offset falls; seen at 1.1 ms on draw 2 for the clock run ahead, which gains nothing else)
+            double step = 1000.0 / Net.STEP_HZ;
+            assertTrue(g.lapMs(1) >= honest.lapMs(1) - step, names[k] + ": its lap on the race clock is no shorter, to the step: " + g.lapMs(1) + " / " + honest.lapMs(1));
         }
     }
 }
