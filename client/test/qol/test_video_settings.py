@@ -14,7 +14,7 @@ HIDDEN = ["Max Framerate", "Reduce fps when", "Improved Transparency", "Simulati
 SCREENS = {"video": "VideoSettingsScreen", "sound": "SoundOptionsScreen", "controls": "SmpControls",
            "chat": "ChatOptionsScreen", "accessibility": "AccessibilityOptionsScreen", "skin": "SkinCustomizationScreen",
            "mouse": "MouseSettingsScreen"}
-KEEP = {"video": ["Fullscreen:", "GUI Scale:", "Brightness:"], "sound": ["Master Volume:", "Show Subtitles:"],
+KEEP = {"video": ["Fullscreen:", "GUI Scale:", "Brightness:"], "sound": ["Master Volume:", "Closed Captions:"],
         "chat": ["Chat:"], "accessibility": ["High Contrast Block Outlines:", "View Bobbing:"], "skin": ["Hat:", "Main Hand:"]}
 
 
