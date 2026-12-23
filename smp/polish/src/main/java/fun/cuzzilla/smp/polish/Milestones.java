@@ -76,6 +76,7 @@ final class Milestones implements Listener {
 
     private void first(String id, Player p) {
         if (!inSeason() || plugin.store().firsts.containsKey(id)) return;
+        if (plugin.settings().testPlot(p.getWorld())) return;   // the plot's test nether is no season first (QoL4)
         plugin.store().firsts.put(id, p.getName());
         plugin.store().save();
         announce("first-" + id, null, p);
