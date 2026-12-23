@@ -82,3 +82,32 @@ def test_a_driver_whose_car_jumps_far_keeps_the_wheel(cars):
     finally:
         bot(q, C, "out")
         _gone_far(q)
+
+
+def _watched(q, net):
+    row = next(r for r in q.con.test("state", "cars")["cars"] if r["car"] == net)
+    return row["watchedBy"], row["serverWatchedBy"]
+
+
+def test_a_driver_taken_to_another_world_leaves_the_car_and_no_watcher_is_left(cars):
+    """The riders-never-unwatched rule ends where the ride does: a seated driver teleported to the nether is put out of
+    the seat (vanilla), the car rolls on with nobody at the wheel, and neither CarNet nor the netcode still counts
+    them as a watcher of it; back beside the car, they see it again."""
+    q = cars
+    cid = q.con.test("state", "garage-spawn", A, "cagouille", X + 2, GROUND, Z)["id"]
+    seat_in(q, C, cid)
+    net = car(q, cid)["net"]
+    assert C in _watched(q, net)[0] and C in _watched(q, net)[1], _watched(q, net)
+    bot(q, C, "drive", 1, 0, 0)
+    time.sleep(1.5)
+    q.con.run(f"execute in minecraft:the_nether run tp {C} 20.5 70 20.5")
+    wait(lambda: q.con.player(C)["world"].endswith("_nether"), "C in the nether")
+    wait(lambda: car(q, cid)["riders"][0] == "", "C out of the seat (vanilla puts a rider out on a world change)")
+    wait(lambda: C not in _watched(q, net)[0] and C not in _watched(q, net)[1],
+         f"no watcher left behind: {_watched(q, net)}", timeout=5)
+    wait(lambda: not bot(q, C)["driving"], "C's client let go of the wheel")
+    wait(lambda: car(q, cid)["speed"] < 0.3, "the car stops by itself", timeout=15, step=0.1)
+    c = car(q, cid)
+    q.con.run(f"execute in minecraft:overworld run tp {C} {c['x']:.2f} {GROUND} {c['z'] + 3:.2f}")
+    wait(lambda: C in _watched(q, net)[0] and C in _watched(q, net)[1], f"back beside it, C sees it again: {_watched(q, net)}")
+    bot(q, C, "drive", 0, 0, 0)

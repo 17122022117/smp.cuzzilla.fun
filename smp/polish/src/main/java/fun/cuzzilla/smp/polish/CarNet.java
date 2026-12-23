@@ -472,6 +472,13 @@ final class CarNet implements Listener, PluginMessageListener {
                 CarServer.Car c = server.car(b.id);
                 Map<String, Object> row = new HashMap<>(Map.of("car", b.id, "x", b.at.px, "y", b.at.py, "z", b.at.pz, "speed", b.at.speed(), "mode", c.mode, "driver", c.driver,
                         "watchers", b.watchers.size(), "uuid", b.root.getUniqueId().toString(), "exact", java.util.HexFormat.of().formatHex(b.sim.save())));
+                List<String> by = new ArrayList<>(), serverBy = new ArrayList<>();   // who is kept posted, here and in the netcode
+                players.forEach((id, pl) -> {
+                    if (b.watchers.contains(id)) by.add(pl.getName());
+                    if (server.watches(id, b.id)) serverBy.add(pl.getName());
+                });
+                row.put("watchedBy", by);
+                row.put("serverWatchedBy", serverBy);
                 double[] lo = new double[3], hi = new double[3];                // the pick box (CarPick), in the model's frame (as the seats)
                 fun.cuzzilla.smp.cars.net.CarPick.box(PhysCar.bodySpec(b.spec), lo, hi);
                 row.put("pickBox", List.of(lo[0] + b.spec.comX, lo[1] + b.spec.comY, lo[2] + b.spec.comZ, hi[0] + b.spec.comX, hi[1] + b.spec.comY, hi[2] + b.spec.comZ));

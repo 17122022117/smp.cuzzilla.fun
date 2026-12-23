@@ -440,7 +440,8 @@ public final class CarServer {
     private final CarView[] gClaim = {new CarView(), new CarView()};
     public int tows, untows;
 
-    private boolean watches(long player, int car) {
+    /** Whether this player's client is kept posted about the car (also for the host's checks and tests). */
+    public boolean watches(long player, int car) {
         Car c = cars.get(car);
         return c != null && c.watchers.contains(player);
     }

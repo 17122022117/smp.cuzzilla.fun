@@ -31,21 +31,38 @@ class RedriveTest {
         rig.server.receive(7, client.hello(), 0);
     }
 
+    /** One-way delay of the link (s), both ways. */
+    private double oneWay;
+    private final List<double[]> down = new ArrayList<>(), up = new ArrayList<>();      // {arrives at, index}
+    private final List<byte[]> downMsg = new ArrayList<>(), upMsg = new ArrayList<>();
+    /** The server's car speed at each of its ticks: {t, speed}. */
+    private final List<double[]> speeds = new ArrayList<>();
+
     /** The client renders at 60 fps with {@code input} down until {@code until} s; the server ticks at 20 Hz. */
     private void run(double until, int input) {
         for (; t < until; t += 1 / 60.0) {
             long ms = Math.round(t * 1000);
             while (nextTick <= ms) {
                 rig.server.tick(nextTick);
+                speeds.add(new double[] {nextTick / 1000.0, speed()});
                 nextTick += 50;
             }
-            List<byte[]> in = new ArrayList<>(got);
+            for (byte[] m : got) {
+                down.add(new double[] {t + oneWay});
+                downMsg.add(m);
+            }
             got.clear();
-            for (byte[] m : in) {
-                client.receive(m, t);
+            while (!down.isEmpty() && down.get(0)[0] <= t + 1e-9) {
+                down.remove(0);
+                client.receive(downMsg.remove(0), t);
             }
             for (byte[] m : new ArrayList<>(client.frame(t, input))) {
-                rig.server.receive(7, m, ms);
+                up.add(new double[] {t + oneWay});
+                upMsg.add(m);
+            }
+            while (!up.isEmpty() && up.get(0)[0] <= t + 1e-9) {
+                up.remove(0);
+                rig.server.receive(7, upMsg.remove(0), ms);
             }
             CarView v = client.view(1);
             if (v != null && !Double.isNaN(lastX)) {
@@ -54,6 +71,28 @@ class RedriveTest {
             lastX = v == null ? Double.NaN : v.px;
             lastZ = v == null ? Double.NaN : v.pz;
         }
+    }
+
+    /** The smallest gain of the server's car speed from one tick to the next between t0 and t1 (s): one step of the pedal. */
+    private double leastGain(double t0, double t1) {
+        double least = Double.MAX_VALUE;
+        for (int i = 1; i < speeds.size(); i++) {
+            if (speeds.get(i)[0] > t0 && speeds.get(i)[0] <= t1) {
+                least = Math.min(least, speeds.get(i)[1] - speeds.get(i - 1)[1]);
+            }
+        }
+        return least;
+    }
+
+    /** The largest drop of the server's car speed from one tick to the next between t0 and t1 (s), under full throttle. */
+    private double worstDrop(double t0, double t1) {
+        double worst = 0;
+        for (int i = 1; i < speeds.size(); i++) {
+            if (speeds.get(i)[0] > t0 && speeds.get(i)[0] <= t1) {
+                worst = Math.max(worst, speeds.get(i - 1)[1] - speeds.get(i)[1]);
+            }
+        }
+        return worst;
     }
 
     private double lastX = Double.NaN, lastZ;
@@ -78,7 +117,10 @@ class RedriveTest {
         assertEquals(0, rig.server.unsound);
     }
 
-    @Test void aDriverUntrackedAndTrackedAgainAtSpeedDrivesOn() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(doubles = {0, 0.03, 0.125})
+    void aDriverUntrackedAndTrackedAgainAtSpeedDrivesOn(double oneWay) {
+        this.oneWay = oneWay;
         rig.server.watch(7, 1);
         rig.server.setDriver(1, 7, 0);
         run(3.0, GAS);
@@ -86,12 +128,22 @@ class RedriveTest {
         double before = speed();
         assertTrue(before > 8, "at speed: " + before);
         double frame = maxStep;                          // the largest frame-to-frame step while it drove
+        double dropBefore = worstDrop(1.0, 3.0);         // what full throttle does anyway (shifts), a second before
+        double step = leastGain(2.0, 3.0);               // the least one tick of full throttle adds at this speed
+        double at = t;
         rig.server.unwatch(7, 1);                        // REMOVE ...
         rig.server.watch(7, 1);                          // ... ADD (and the host's seats), then the wheel again
         rig.server.redrive(1, Math.round(t * 1000));
         maxStep = 0;
         run(4.0, GAS);
+        double dropAfter = worstDrop(at, at + 1.0);
+        double gain = speed() - before;
+        System.out.printf("REDRIVE ping %.0f ms: speed %.2f -> %.2f m/s a second later; worst tick-to-tick drop after %.3f m/s"
+                + " (before, full throttle: %.3f; one tick of the pedal adds %.3f); picture step %.3f (driving %.3f)%n", oneWay * 2000, before, speed(), dropAfter, dropBefore, step, maxStep, frame);
         assertTrue(maxStep < frame + 0.25, "the driver's picture does not jump: " + maxStep + " a frame (driving: " + frame + ")");
+        // The new epoch drops the old run's reports still on their way; the server coasts from the last one it took until
+        // the new run's first report (up to a ping): a dip of less than one step of the pedal, never a lost second.
+        assertTrue(dropAfter <= Math.max(dropBefore, step), "a speed dip of at most one step of the pedal: " + dropAfter + " m/s in a tick (a step adds " + step + ")");
         run(5.0, GAS);
         assertEquals(1, client.driving(), "still driving");
         assertTrue(speed() > before, "the pedal still works: " + before + " -> " + speed());
