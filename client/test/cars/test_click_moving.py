@@ -67,12 +67,13 @@ def scene(cars):
     # have a median of 25 fps or more; a go counts if the frames around its press are 50 ms apart or less)
     for d in (a, b):                                                   # uncaught page errors into the console record
         d.page.on("pageerror", lambda e, d=d: d.g.console.append(f"PAGEERROR {e}"))
-    if os.environ.get("SMP_CLICK_FRAMES", "1") != "0":                 # (0: no recorder, to tell it from a game defect)
-        b.g.js("""() => { if (window.__smpFr) return; window.__smpFr = []; const f = (t) => { const r = window.__smpFr;
-            r.push(t); if (r.length > 20000) r.splice(0, 10000); requestAnimationFrame(f); }; requestAnimationFrame(f); }""")
+    # (the game's own frames, recorded by the client: run 6/7's page requestAnimationFrame recorder froze the game loop
+    # twice and run 8 without it did not, so no page loop of ours runs beside the game)
+    if os.environ.get("SMP_CLICK_FRAMES", "1") != "0":
+        b.g.js("() => { if (!window.__smpGf) window.__smpGf = []; }")
     yield env, a, b
     REPORT["watcher console (last 60)"] = b.g.console[-60:]
-    fr = b.g.js("() => window.__smpFr || []")
+    fr = b.g.js("() => window.__smpGf || []")
     gaps = [fr[i] - fr[i - 1] for i in range(1, len(fr))]
     REPORT["frame rate"] = {"frames": len(fr), "median fps": round(1000 / statistics.median(gaps), 1) if gaps else None,
                             "share of frames over 50 ms": round(sum(g > 50 for g in gaps) / len(gaps), 3) if gaps else None}
@@ -198,15 +199,18 @@ def frozen(d):
     """Fails with what the page shows when its game loop stopped (run 6: the watcher froze after a C_PICK seat):
     the frames counter over 1.5 s, whether requestAnimationFrame still runs, the last state, the console's tail."""
     f0 = state(d)["frames"]
-    r0 = d.g.js("() => (window.__smpFr || []).length")
+    r0 = d.g.js("() => (window.__smpGf || []).length")
     t0 = d.g.js("() => performance.now()")
     d.page.wait_for_timeout(1500)
     st = state(d)
     if st["frames"] != f0:
         return
-    r1 = d.g.js("() => (window.__smpFr || []).length")
-    last_raf = d.g.js("() => { const r = window.__smpFr || []; return r.length ? performance.now() - r[r.length - 1] : null; }")
-    info = {"frames": st["frames"], "rAF callbacks in 1.5 s": r1 - r0, "ms since the last rAF": last_raf, "page clock": t0, "page crashed": getattr(d.g, "crashed", None),
+    r1 = d.g.js("() => (window.__smpGf || []).length")
+    raf = d.g.js("() => new Promise(ok => { let n = 0; const t = performance.now(); const f = () => { n++; "
+                 "if (performance.now() - t < 1000) requestAnimationFrame(f); else ok(n); }; requestAnimationFrame(f); })")
+    last_gf = d.g.js("() => { const r = window.__smpGf || []; return r.length ? performance.now() - r[r.length - 1] : null; }")
+    info = {"frames": st["frames"], "game frames recorded in 1.5 s": r1 - r0, "ms since the last game frame": last_gf,
+            "page requestAnimationFrame callbacks in 1 s (probed only now)": raf, "page clock": t0, "page crashed": getattr(d.g, "crashed", None),
             "state": st, "console (last 40)": d.g.console[-40:]}
     REPORT.setdefault("freezes", []).append(info)
     pytest.fail(f"FROZEN: {d.name}'s game loop stopped: {json.dumps(info)[:4000]}")
@@ -338,7 +342,7 @@ def test_one_click_on_the_car_as_it_is_drawn_passing(scene, target, link, speed,
         stop(a, car)                                         # (a driverless car that nobody took rolls on: the next go has its own lane)
     if state(b)["car"]:
         get_out(b)
-    fr = b.g.js("() => window.__smpFr || []")
+    fr = b.g.js("() => window.__smpGf || []")
     tp = used.get("t")
     around = None
     if tp is not None and fr:

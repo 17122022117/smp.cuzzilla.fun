@@ -26,6 +26,7 @@ final class SmpCarDebug {
 		if (!HERE) {
 			return;
 		}
+		gameFrame(SmpCars.now());                      // (a test's frame record of the game's own frames: window.__smpGf)
 		String ask = asked();                          // a test's request: "enter <car> <seat>", "exit", "menu", "pitch <degrees>"
 		if (ask != null) {
 			String[] a = ask.trim().split(" ");
@@ -301,6 +302,10 @@ final class SmpCarDebug {
 	@JSBody(params = {"t", "id", "n", "x", "z", "lx", "lz"},
 		script = "(window.__smpCarBoxes = window.__smpCarBoxes || []).length < 200000 && window.__smpCarBoxes.push([t, id, n, x, z, lx, lz]);")
 	private static native void boxRow(double t, int id, int n, double x, double z, double lx, double lz);
+
+	/** The game's frame times (performance.now) for a test that asked for them by setting window.__smpGf = []. */
+	@JSBody(params = "t", script = "var r = window.__smpGf; if (r) { r.push(t); if (r.length > 20000) r.splice(0, 10000); }")
+	private static native void gameFrame(double t);
 
 	@JSBody(params = "s", script = "window.__smpCarUsed = s;")
 	private static native void used(String s);
