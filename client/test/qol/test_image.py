@@ -437,9 +437,9 @@ def test_animated_pictures_are_capped_in_size_and_speed(qol, me, site):
 # Owner 12-23: "make sure invisible item frames and image maps don't clash". Shearing one tile hides the whole picture;
 # the maps keep their renderers and animation pushes; a tile that loses its map shows its frame again; breaking a
 # tile is vanilla; shearing again shows them all.
-def shear_tile(qol, p, x, y):
+def shear_tile(qol, p, x, y, stand_x=X):
     p.sneak(True)
-    p.aim(X, GROUND, Z, at=(x, y, WALL_Z), sneaking=True)
+    p.aim(stand_x, GROUND, Z, at=(x, y, WALL_Z), sneaking=True)
     p.use()
     p.sneak(False)
 
@@ -455,7 +455,7 @@ def test_shears_hide_a_whole_picture_and_it_keeps_rendering_and_animating(qol, m
     me.chat(f"/image {site}/anim.gif 1 1")
     anim = placed_since(qol, mark)
     assert anim, msg_keys(qol, mark)
-    qol.scene.give(ME, "shears")
+    qol.con.run(f"item replace entity {ME} weapon.mainhand with minecraft:shears")   # the leftover map was held
     mark = qol.con.mark
     shear_tile(qol, me, X - 1, TOP - 1)                    # any tile of the 2x2: all four hide
     fs = {f["map"]: f for f in frames(qol)}
@@ -470,9 +470,13 @@ def test_shears_hide_a_whole_picture_and_it_keeps_rendering_and_animating(qol, m
         m = qol.con.test("state", "image-map", mid)
         assert m["renderer"] and m["top"] == red, m
     # the moving picture, hidden, still gets its frame changes pushed
-    shear_tile(qol, me, X + 3, TOP)
-    assert {f["map"]: f for f in frames(qol)}[anim["maps"][0]]["visible"] is False
-    me.aim(X, GROUND, Z, at=(X + 3, TOP, WALL_Z))
+    af = {f["map"]: f for f in frames(qol)}[anim["maps"][0]]
+    mark = qol.con.mark
+    shear_tile(qol, me, af["x"], af["y"], stand_x=af["x"])  # straight in front of where /image really put it
+    time.sleep(0.3)
+    af = {f["map"]: f for f in frames(qol)}[anim["maps"][0]]
+    assert af["visible"] is False, (af, qol.con.logs("SMPFRAME", mark))
+    me.aim(X, GROUND, Z, at=(af["x"], af["y"], WALL_Z))
     before, t0 = qol.con.test("state", "image-anim", anim["maps"][0])["pushes"], time.time()
     time.sleep(3)
     rate = (qol.con.test("state", "image-anim", anim["maps"][0])["pushes"] - before) / (time.time() - t0)
