@@ -1,19 +1,20 @@
-# Ridgeway: a fast flowing circuit for the sport class (road cars welcome) (smp.cuzzilla.fun racing, our own design).
-# A long main straight with the pit lane, a hard right (T1, radius 18), a long right-hand sweeper, the climb to the ridge (slab
-# road, +5), a flat-out kink and the long back straight along the ridge, a heavy-braking right (radius 16), down the
-# hill into fast esses, then two rights and a left back onto the straight. Clockwise. Height changes on straights only
-# (run-off narrow there: slabs grip like road, see the plan).
+# Ridgeway: a flowing circuit for the sport class (road cars welcome) (smp.cuzzilla.fun racing, our own design).
+# The main straight with the pit lane, a hard right (T1, radius 18), the climb to the ridge (slab road, +4) and over
+# the crest straight into the esses (left 22 / right 24: the line through the left decides the right), the long
+# run down the diagonal into a right (22), a fast left sweeper (36, commitment), the hairpin (12), a left-right
+# chicane, the infield run down from the ridge into a left hairpin (22, downhill entry), two rights back onto the
+# straight. Clockwise. Height changes on straights along an axis (run-off narrow there: slabs grip like road).
 id: ridgeway
 name: "Ridgeway"
 kind: circuit
 classes: [sport, road, one-make]
-laps: 4
+laps: 5
 surface: smooth_stone
 kerbs: 1
 runoff: {width: 8, block: gravel}
 barrier: {block: white_concrete, height: 2}
 ground: {block: grass_block, fill: stone, margin: 12}
-start: {at: 230}
+start: {at: 110}
 sectors: [0.3, 0.64]
 checkpoints: 20
 grid: {slots: 8, spacing: 9, stagger: 4, pole: left}
@@ -21,85 +22,63 @@ pit: {from: 0.955, to: 0.04, side: left, width: 6}
 limits: {off-track: all-wheels, cut-seconds: 1.0, warn-after: 3}
 reset: {each: 1}
 centerline:
-  - {x: 0, z: 0, w: 14, ro: [8, 8]}
-  - {x: 37.2, z: 0}
-  - {x: 74.4, z: 0}
-  - {x: 111.5, z: 0}
-  - {x: 148.7, z: 0}
-  - {x: 185.9, z: 0}
-  - {x: 223.1, z: 0}
-  - {x: 260.3, z: 0}
-  - {x: 297.5, z: 0}
-  - {x: 334.6, z: 0}
-  - {x: 371.8, z: 0, ro: [8, 8]}
-  - {x: 380.8, z: 2.4}
-  - {x: 387.4, z: 9}
-  - {x: 389.8, z: 18, ro: [22, 4]}
-  - {x: 389.8, z: 58}
-  - {x: 389.8, z: 98, ro: [8, 8]}
-  - {x: 390.7, z: 108.4}
-  - {x: 393.5, z: 118.5}
-  - {x: 397.9, z: 128}
-  - {x: 403.9, z: 136.6}
-  - {x: 411.3, z: 144}
-  - {x: 419.8, z: 150, ro: [6, 12]}
-  - {x: 428.6, z: 156.4}
-  - {x: 435.8, z: 164.6}
-  - {x: 441, z: 174.1}
-  - {x: 444.1, z: 184.6}
-  - {x: 444.8, z: 195.4}
-  - {x: 443.1, z: 206.2}
-  - {x: 439.2, z: 216.4}
-  - {x: 433.1, z: 225.4, ro: [16, 5]}
-  - {x: 407.4, z: 256, y: 1}
-  - {x: 381.7, z: 286.7, y: 2}
-  - {x: 356, z: 317.3, y: 3}
-  - {x: 330.3, z: 348, y: 4}
-  - {x: 304.6, z: 378.6, y: 5, ro: [5, 5]}
-  - {x: 296.6, z: 387.2}
-  - {x: 287.8, z: 395.1}
-  - {x: 278.2, z: 402}
-  - {x: 268.1, z: 407.9}
-  - {x: 257.4, z: 412.8}
-  - {x: 246.2, z: 416.7}
-  - {x: 234.8, z: 419.4}
-  - {x: 223.1, z: 421, ro: [10, 6]}
-  - {x: 183.3, z: 424.5}
-  - {x: 143.4, z: 428}
-  - {x: 103.6, z: 431.5}
-  - {x: 63.7, z: 435}
-  - {x: 23.9, z: 438.5}
-  - {x: -16, z: 441.9}
-  - {x: -55.8, z: 445.4, ro: [8, 8]}
-  - {x: -64.4, z: 443.8}
-  - {x: -70.8, z: 437.9}
-  - {x: -73.2, z: 429.5, ro: [22, 3]}
-  - {x: -73.2, z: 392, y: 4.2}
-  - {x: -73.2, z: 354.5, y: 3.5}
-  - {x: -73.2, z: 317, y: 2.8}
-  - {x: -73.2, z: 279.5, y: 2, ro: [5, 5]}
-  - {x: -74.6, z: 270.5}
-  - {x: -78.6, z: 262.3}
-  - {x: -85, z: 255.7}
-  - {x: -93, z: 251.3, ro: [6, 14]}
-  - {x: -101, z: 246.9}
-  - {x: -107.3, z: 240.3}
-  - {x: -111.3, z: 232.1}
-  - {x: -112.7, z: 223.1, ro: [14, 6]}
-  - {x: -112.7, z: 189.4, y: 1.6}
-  - {x: -112.7, z: 155.8, y: 1.2}
-  - {x: -112.7, z: 122.1, y: 0.8}
-  - {x: -112.7, z: 88.5, y: 0.4}
-  - {x: -112.7, z: 54.8, y: 0, ro: [8, 8]}
-  - {x: -109.7, z: 44.3}
-  - {x: -101.7, z: 36.9}
-  - {x: -91, z: 34.9, ro: [20, 4]}
-  - {x: -80.8, z: 35}
-  - {x: -70.7, z: 33.7}
-  - {x: -60.9, z: 30.9}
-  - {x: -51.6, z: 26.8}
-  - {x: -43.1, z: 21.3}
-  - {x: -35.4, z: 14.6, ro: [6, 12]}
-  - {x: -27.8, z: 8.4}
-  - {x: -19.1, z: 3.8}
-  - {x: -9.8, z: 1}
+  - {x: 0, z: 0, w: 13, ro: [8, 8]}
+  - {x: 37.5, z: 0}
+  - {x: 74.9, z: 0}
+  - {x: 112.4, z: 0}
+  - {x: 149.8, z: 0, w: 13, ro: [8, 8]}
+  - {x: 158.8, z: 2.4}
+  - {x: 165.4, z: 9}
+  - {x: 167.8, z: 18, ro: [16, 5]}
+  - {x: 167.8, z: 33, y: 0}
+  - {x: 167.8, z: 73, y: 4}
+  - {x: 167.8, z: 88, y: 4, ro: [4, 4]}
+  - {x: 170.3, z: 98.2}
+  - {x: 177.2, z: 106, ro: [6, 10]}
+  - {x: 184.7, z: 114.6}
+  - {x: 187.4, z: 125.7}
+  - {x: 184.7, z: 136.8}
+  - {x: 177.2, z: 145.3, ro: [10, 6]}
+  - {x: 151.8, z: 163.1}
+  - {x: 126.4, z: 180.9, ro: [6, 6]}
+  - {x: 105.1, z: 195.8}
+  - {x: 83.8, z: 210.7, ro: [6, 6]}
+  - {x: 75, z: 214.4}
+  - {x: 65.5, z: 214}
+  - {x: 57, z: 209.6}
+  - {x: 51.2, z: 202, ro: [16, 5]}
+  - {x: 34.3, z: 165.8, ro: [6, 6]}
+  - {x: 28.9, z: 157.3}
+  - {x: 21.3, z: 150.8}
+  - {x: 12.2, z: 146.5}
+  - {x: 2.3, z: 145}
+  - {x: -7.6, z: 146.2, ro: [5, 14]}
+  - {x: -31.8, z: 152.7, ro: [6, 6]}
+  - {x: -41.7, z: 150.9}
+  - {x: -46.8, z: 142.1}
+  - {x: -43.3, z: 132.6, ro: [16, 5]}
+  - {x: -37.7, z: 126.9, ro: [6, 6]}
+  - {x: -34.2, z: 121.7}
+  - {x: -33, z: 115.6, ro: [6, 8]}
+  - {x: -30.9, z: 107.6}
+  - {x: -25, z: 101.8}
+  - {x: -17, z: 99.6, ro: [8, 6]}
+  - {x: -2, z: 99.6, y: 4}
+  - {x: 20.5, z: 99.6, y: 2}
+  - {x: 43, z: 99.6, y: 0}
+  - {x: 58, z: 99.6, y: 0, ro: [4, 4]}
+  - {x: 69, z: 96.7}
+  - {x: 77.1, z: 88.6}
+  - {x: 80, z: 77.6}
+  - {x: 77.1, z: 66.6}
+  - {x: 69, z: 58.6}
+  - {x: 58, z: 55.6, ro: [4, 10]}
+  - {x: 28, z: 55.6}
+  - {x: -2, z: 55.6, ro: [6, 6]}
+  - {x: -12, z: 52.9}
+  - {x: -19.3, z: 45.6}
+  - {x: -22, z: 35.6, ro: [12, 5]}
+  - {x: -22, z: 22, ro: [6, 6]}
+  - {x: -19.1, z: 11}
+  - {x: -11, z: 2.9}
+

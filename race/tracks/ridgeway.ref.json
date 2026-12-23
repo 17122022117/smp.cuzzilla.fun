@@ -1,14 +1,14 @@
 {
   "id": "ridgeway",
-  "hash": "89e23f1d44050e095320f67761b2deef49e4dbd68f50e337f6916e49e47d1ae4",
-  "length": 1755.79,
+  "hash": "abfeddcf45872157e6b58b4236199f24fb232dac647ea4eaba19b39c176ac167",
+  "length": 942.83,
   "note": "bot reference: racing line, pure pursuit, the fastest clean lap over grip margins (flying lap); written by TrackLapTest on the pack geometry",
   "cars": {
-    "cagouille": {"lap": 83.73, "sectors": [26.02, 28.61, 29.10], "top": 21.70, "min": 8.82, "margin": 1.60},
-    "diplomat": {"lap": 68.60, "sectors": [21.19, 23.44, 23.97], "top": 26.81, "min": 11.42, "margin": 1.60},
-    "diplomat_estate": {"lap": 72.82, "sectors": [22.45, 24.92, 25.44], "top": 24.86, "min": 10.83, "margin": 1.60},
-    "highwayman": {"lap": 68.52, "sectors": [21.18, 23.38, 23.96], "top": 26.80, "min": 11.79, "margin": 1.60},
-    "thunderclap": {"lap": 60.86, "sectors": [18.55, 20.90, 21.42], "top": 29.91, "min": 14.55, "margin": 1.60},
-    "vandal": {"lap": 61.61, "sectors": [18.89, 21.03, 21.69], "top": 29.82, "min": 13.73, "margin": 1.60}
+    "cagouille": {"lap": 56.04, "sectors": [16.67, 20.74, 18.64], "top": 21.51, "min": 3.50, "avgOfTop": 0.76, "maxRoll": 3.55, "maxPitch": 9.43, "margin": 2.00},
+    "diplomat": {"lap": 42.53, "sectors": [12.84, 14.64, 15.05], "top": 26.67, "min": 9.48, "avgOfTop": 0.82, "maxRoll": 3.05, "maxPitch": 9.14, "margin": 1.45},
+    "diplomat_estate": {"lap": 43.47, "sectors": [13.15, 14.83, 15.49], "top": 24.82, "min": 10.00, "avgOfTop": 0.87, "maxRoll": 3.13, "maxPitch": 9.50, "margin": 1.60},
+    "highwayman": {"lap": 43.04, "sectors": [12.91, 15.10, 15.03], "top": 26.66, "min": 7.42, "avgOfTop": 0.81, "maxRoll": 2.94, "maxPitch": 9.35, "margin": 1.80},
+    "thunderclap": {"lap": 38.90, "sectors": [11.31, 13.70, 13.89], "top": 29.95, "min": 7.56, "avgOfTop": 0.81, "maxRoll": 1.77, "maxPitch": 9.82, "margin": 1.80},
+    "vandal": {"lap": 39.03, "sectors": [11.54, 13.56, 13.93], "top": 29.74, "min": 9.01, "avgOfTop": 0.81, "maxRoll": 2.52, "maxPitch": 10.16, "margin": 1.60}
   }
 }

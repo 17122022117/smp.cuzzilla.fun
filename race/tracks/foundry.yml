@@ -1,81 +1,66 @@
 # Foundry Loop: a short technical circuit for the road class (smp.cuzzilla.fun racing, our own design).
-# Main straight into a fast right (T1), the esses, a long run into the hairpin, the back straight over a gentle
-# slab crest into the chicane, two rights back onto the main straight. Clockwise. Points were laid out as straights
-# and arcs (radii: T1 30, esses 26, hairpin 14, chicane 11, last corners 30 / 35).
+# A short main straight into a slow right (T1, radius 16), uphill to a right (14) and a left-right S-bend (12/12)
+# where the line through the first sets up the second, a downhill run into a long right, then the infield: a right,
+# a left hairpin (16) folding back, and a 180° double right onto the main straight. Clockwise, compact (about
+# 285 x 233 blocks with the margins). Height changes on straights along an axis.
 id: foundry
 name: "Foundry Loop"
 kind: circuit
 classes: [road, one-make]
-laps: 5
+laps: 6
 surface: smooth_stone
 kerbs: 1
 runoff: {width: 8, block: gravel}
 barrier: {block: white_concrete, height: 2}
 ground: {block: grass_block, fill: stone, margin: 12}
-start: {at: 90}
-sectors: [0.36, 0.68]
+start: {at: 100}
+sectors: [0.3, 0.63]
 checkpoints: 14
 grid: {slots: 8, spacing: 9, stagger: 4, pole: left}
 limits: {off-track: all-wheels, cut-seconds: 1.0, warn-after: 3}
 reset: {each: 1}
 centerline:
-  - {x: 0, z: 0, w: 12, ro: [8, 8]}
-  - {x: 34.9, z: 0}
-  - {x: 69.7, z: 0}
-  - {x: 104.6, z: 0}
-  - {x: 139.5, z: 0}
-  - {x: 174.3, z: 0}
-  - {x: 209.2, z: 0}
-  - {x: 244, z: 0, w: 12, ro: [8, 8]}
-  - {x: 255.5, z: 2.3}
-  - {x: 265.3, z: 8.8}
-  - {x: 271.8, z: 18.5}
-  - {x: 274, z: 30, ro: [16, 5]}
-  - {x: 274, z: 55}
-  - {x: 274, z: 80, ro: [6, 6]}
-  - {x: 275.9, z: 89.6}
-  - {x: 281.1, z: 97.8}
-  - {x: 289.1, z: 103.6, ro: [6, 6]}
-  - {x: 298.3, z: 110.8}
-  - {x: 303.4, z: 121.3}
-  - {x: 303.4, z: 133}
-  - {x: 298.3, z: 143.5}
-  - {x: 289.1, z: 150.7}
-  - {x: 281.1, z: 156.4}
-  - {x: 275.9, z: 164.7}
-  - {x: 274, z: 174.3}
-  - {x: 274, z: 214.3}
-  - {x: 274, z: 254.3, w: 13, ro: [18, 3]}
-  - {x: 269.9, z: 264.2}
-  - {x: 260, z: 268.3}
-  - {x: 250.1, z: 264.2}
-  - {x: 246, z: 254.3, ro: [18, 3]}
-  - {x: 246, z: 224.3}
-  - {x: 246, z: 194.3, w: 12, ro: [10, 3]}
-  - {x: 244.1, z: 184.7}
-  - {x: 238.7, z: 176.6}
-  - {x: 230.6, z: 171.2}
-  - {x: 221, z: 169.3, ro: [4, 12]}
-  - {x: 188.5, z: 169.3}
-  - {x: 156, z: 169.3}
-  - {x: 123.5, z: 169.3}
-  - {x: 91, z: 169.3, y: 2, ro: [6, 6]}
-  - {x: 86, z: 170.5}
-  - {x: 82, z: 173.9, ro: [10, 10]}
-  - {x: 73, z: 178.6}
-  - {x: 64, z: 173.9}
-  - {x: 60.1, z: 170.5}
-  - {x: 55, z: 169.3}
-  - {x: 25, z: 169.3}
-  - {x: -5, z: 169.3, y: 2}
-  - {x: -16.5, z: 167}
-  - {x: -26.2, z: 160.5}
-  - {x: -32.7, z: 150.7}
-  - {x: -35, z: 139.3, ro: [14, 5]}
-  - {x: -35, z: 104.5}
-  - {x: -35, z: 69.8}
-  - {x: -35, z: 35, y: 0, ro: [8, 6]}
-  - {x: -33.3, z: 24.2}
-  - {x: -28.3, z: 14.4}
-  - {x: -20.6, z: 6.7}
-  - {x: -10.8, z: 1.7}
+  - {x: 0, z: 0, w: 11, ro: [7, 7]}
+  - {x: 33.5, z: 0}
+  - {x: 67, z: 0}
+  - {x: 100.5, z: 0}
+  - {x: 134, z: 0, w: 11, ro: [7, 7]}
+  - {x: 142, z: 2.1}
+  - {x: 147.9, z: 8}
+  - {x: 150, z: 16, ro: [14, 4]}
+  - {x: 150, z: 31, y: 0}
+  - {x: 150, z: 61, y: 2}
+  - {x: 150, z: 76, y: 2, ro: [4, 4]}
+  - {x: 145.9, z: 85.9}
+  - {x: 136, z: 90, ro: [12, 4]}
+  - {x: 106, z: 90, ro: [6, 6]}
+  - {x: 97.5, z: 93.5}
+  - {x: 94, z: 102, ro: [4, 9]}
+  - {x: 94, z: 122, ro: [6, 6]}
+  - {x: 90.5, z: 130.5}
+  - {x: 82, z: 134, ro: [9, 4]}
+  - {x: 67, z: 134, y: 2}
+  - {x: 33, z: 134, y: 1}
+  - {x: -1, z: 134, y: 0}
+  - {x: -16, z: 134, y: 0, ro: [4, 4]}
+  - {x: -26, z: 131.3}
+  - {x: -33.3, z: 124}
+  - {x: -36, z: 114, ro: [12, 4]}
+  - {x: -36, z: 88, ro: [6, 6]}
+  - {x: -33.9, z: 80}
+  - {x: -28, z: 74.1}
+  - {x: -20, z: 72, ro: [10, 4]}
+  - {x: 10, z: 72}
+  - {x: 40, z: 72, ro: [4, 6]}
+  - {x: 49.4, z: 68.9}
+  - {x: 55.2, z: 60.9}
+  - {x: 55.2, z: 51.1}
+  - {x: 49.4, z: 43.1}
+  - {x: 40, z: 40, ro: [4, 9]}
+  - {x: 0, z: 40, ro: [4, 6]}
+  - {x: -10, z: 37.3}
+  - {x: -17.3, z: 30}
+  - {x: -20, z: 20, ro: [10, 4]}
+  - {x: -17.3, z: 10}
+  - {x: -10, z: 2.7}
+

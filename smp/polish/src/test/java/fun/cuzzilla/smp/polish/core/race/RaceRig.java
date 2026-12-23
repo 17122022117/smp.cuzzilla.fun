@@ -145,42 +145,37 @@ final class RaceRig {
 
     // ------------------------------------------------------------------ the car's grip, measured
 
-    /** What one car can do, measured on flat road with this driver: steady lateral (m/s²) and braking (m/s²). */
-    record Grip(double lateral, double braking, double top) {
+    /**
+     * What one car can do, measured on flat road with this driver: the steady speed it holds on circles of
+     * {@link #RADII} (the lock shrinks with speed and the steering assist caps the lateral, so a tight corner is slower
+     * than the lateral grip says), the lateral (m/s²) on the widest one, and straight braking (m/s²).
+     */
+    record Grip(double lateral, double braking, double top, double[] circle) {
+        /** The steady speed for a curvature (1/blocks): interpolated over the measured circles, lateral beyond. */
+        double corner(double k) {
+            if (k <= 1 / RADII[RADII.length - 1]) return Math.sqrt(lateral / Math.max(k, 1e-6));
+            for (int i = RADII.length - 1; i > 0; i--) {
+                double k0 = 1 / RADII[i], k1 = 1 / RADII[i - 1];
+                if (k <= k1) return circle[i] + (circle[i - 1] - circle[i]) * (k - k0) / (k1 - k0);
+            }
+            return circle[0] * Math.sqrt(RADII[0] * k > 1 ? 1 / (RADII[0] * k) : 1);
+        }
     }
+
+    static final double[] RADII = {8, 11, 15, 20, 30, 45};
 
     private static final Map<String, Grip> GRIP = new LinkedHashMap<>();
 
-    /**
-     * Measures the car on a flat road: the most lateral it holds on a 30-block circle (speed raised until it can't
-     * keep within 1.5 blocks of the circle) and its straight braking from 20 b/s to rest.
-     */
+    /** Measures the car's circles and braking once per car (see {@link Grip}). */
     static synchronized Grip grip(String id) {
         Grip g = GRIP.get(id);
         if (g != null) return g;
         CarSpec spec = spec(id);
         GridWorld flat = new GridWorld(Surfaces.ROAD);
-        double radius = 30, best = 0;
-        for (double v = 6; v < spec.topSpeed; v += 1) {
-            CarSim sim = new CarSim(spec, Surfaces.standard());
-            CarState s = CarState.spawn(spec, new Vec3(radius, 0, 0), 0, spec.fuelCapacity);
-            boolean held = true;
-            double vv = v;
-            for (int tick = 0; tick < 20 * 14; tick++) {
-                Vec3 o = origin(spec, s), f = s.rotation().rotate(Vec3.FORWARD);
-                // pure pursuit on the circle (centre 0,0; driving with the centre on the left: counter-clockwise from +z)
-                double ang = Math.atan2(o.z, o.x) + 8.0 / radius;
-                double tx = Math.cos(ang) * radius, tz = Math.sin(ang) * radius;
-                CarInput in = pursue(spec, s, o, f, tx, tz, tick < 20 * 6 ? Math.min(vv, 4 + tick * 0.3) : vv);
-                sim.tick(s, in, flat);
-                if (tick > 20 * 8 && Math.abs(Math.hypot(o.x, o.z) - radius) > 1.5) {
-                    held = false;
-                    break;
-                }
-            }
-            if (!held) break;
-            best = v;
-        }
+        double[] circle = new double[RADII.length];
+        for (int i = 0; i < RADII.length; i++) circle[i] = circleSpeed(spec, flat, RADII[i]);
+        // lateral from the 30-block circle (index 4): the widest one is top-speed bound for the slow cars
+        double radius = RADII[4], best = circle[4];
         double lateral = best * best / radius;
         // braking: 20 b/s straight, full brake
         CarSim sim = new CarSim(spec, Surfaces.standard());
@@ -190,15 +185,38 @@ final class RaceRig {
         double v0 = s.speed(), z0 = s.pz;
         for (int k = 0; k < 400 && s.speed() > 0.3; k++) sim.tick(s, CarInput.of(0, 1, 0, false), flat);
         double braking = v0 * v0 / (2 * Math.max(1, s.pz - z0));
-        g = new Grip(lateral, braking, spec.topSpeed);
+        g = new Grip(lateral, braking, spec.topSpeed, circle);
         GRIP.put(id, g);
         return g;
+    }
+
+    /** The highest whole speed (b/s) it keeps on a circle of this radius, within 1.5 blocks of it, for 6 s. */
+    static double circleSpeed(CarSpec spec, GridWorld flat, double radius) {
+        double best = 3;
+        for (double v = 4; v < spec.topSpeed; v += 1) {
+            CarSim sim = new CarSim(spec, Surfaces.standard());
+            CarState s = CarState.spawn(spec, new Vec3(radius, 0, 0), 0, spec.fuelCapacity);
+            s.occupied = true;
+            for (int tick = 0; tick < 20 * 14; tick++) {
+                Vec3 o = origin(spec, s), f = s.rotation().rotate(Vec3.FORWARD);
+                // pure pursuit on the circle (centre 0,0; driving with the centre on the left: counter-clockwise from +z)
+                double ang = Math.atan2(o.z, o.x) + Math.min(8.0, radius * 0.6) / radius;
+                double tx = Math.cos(ang) * radius, tz = Math.sin(ang) * radius;
+                sim.tick(s, pursue(spec, s, o, f, tx, tz, tick < 20 * 6 ? Math.min(v, 4 + tick * 0.3) : v), flat);
+                if (tick > 20 * 8 && Math.abs(Math.hypot(o.x, o.z) - radius) > 1.5) return best;
+            }
+            best = v;
+        }
+        return best;
     }
 
     /** The model origin (rear axle centre, hub height) in the world. */
     static Vec3 origin(CarSpec spec, CarState s) {
         return s.position().sub(s.rotation().rotate(spec.comOffset()));
     }
+
+    /** Yaw-rate damping on the steering (measured on foundry: tighter line tracking, rms 0.70 → 0.63 blocks). */
+    static final double DAMP = 0.5;
 
     /** Steering toward (tx, tz) (pure pursuit from the rear axle) and pedals toward a target speed. */
     static CarInput pursue(CarSpec spec, CarState s, Vec3 o, Vec3 f, double tx, double tz, double vTarget) {
@@ -207,8 +225,11 @@ final class RaceRig {
         double lx = fz, lz = -fx;                                      // left of the heading
         double ahead = dx * fx + dz * fz, left = dx * lx + dz * lz, d2 = dx * dx + dz * dz;
         double k = 2 * left / Math.max(1, d2);                          // curvature to the target, left +
-        double tanWanted = -k * wheelbase(spec);                        // the car's steer: right +
         double v = s.velocity().dot(f);
+        // damping: steer against the difference between the curvature the car is turning at (yaw rate / speed; wy > 0
+        // turns left) and the one it wants, so the steering lag doesn't swing it across the line
+        double kNow = Math.abs(v) > 2 ? s.wy / v : k;
+        double tanWanted = -(k + DAMP * (k - kNow)) * wheelbase(spec);   // the car's steer: right +
         double tmax = spec.maxSteerTan * spec.steerSpeedRef / (spec.steerSpeedRef + Math.abs(v));
         double steer = Math.max(-1, Math.min(1, tanWanted / tmax));
         if (ahead < 0) steer = left > 0 ? -1 : 1;

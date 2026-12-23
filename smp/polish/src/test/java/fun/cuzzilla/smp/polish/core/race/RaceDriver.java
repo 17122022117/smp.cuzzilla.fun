@@ -23,6 +23,8 @@ import java.util.List;
 final class RaceDriver {
     static final double LINE_STEP = 2;                 // racing line spacing, blocks
     static final double TICK = 0.05;
+    /** Sideways tilt that fails a run: the quad's tip angle, the lowest of the off-road cars (racing supervisor). */
+    static final double TIP_ROLL = 35;
 
     final BuiltTrack t;
     final String car;
@@ -92,7 +94,9 @@ final class RaceDriver {
         for (int i = 0; i < n; i++) {
             double g = gripAt(surf, lx[i], lz[i]);
             double kk = Math.max(k[i], Math.max(k[idx(i - 1)], k[idx(i + 1)]));
-            lv[i] = Math.min(spec.topSpeed + 2, Math.sqrt(safety * grip.lateral() * g / Math.max(kk, 1e-5)));
+            // the measured steady speed for this curvature (tight corners are slower than the lateral grip says: the
+            // lock shrinks with speed), scaled by the margin tried and the surface grip
+            lv[i] = Math.min(spec.topSpeed + 2, grip.corner(kk) * Math.sqrt(safety * g));
         }
         // whole-block step up ahead: crawl onto it
         for (int i = 0; i < n - 1 || closed && i < n; i++) {
@@ -138,7 +142,7 @@ final class RaceDriver {
         double time;
         boolean wentOff;                                // all wheels off the road + kerbs at some tick
         int outside, offTicks, blocked, stuckTicks;
-        double minUp = 1, maxSpeed;
+        double minUp = 1, maxSpeed, maxRoll, maxPitch;
         String failure;
         double cap = Double.MAX_VALUE;                  // a speed cap from the car ahead (grid starts)
         final List<double[]> trace = new ArrayList<>();
@@ -185,6 +189,11 @@ final class RaceDriver {
             double sp = s.speed();
             maxSpeed = Math.max(maxSpeed, sp);
             minUp = Math.min(minUp, s.rotation().rotate(Vec3.UP).y);
+            Vec3 fw = s.rotation().rotate(Vec3.FORWARD), up = s.rotation().rotate(Vec3.UP);
+            maxPitch = Math.max(maxPitch, Math.toDegrees(Math.asin(Math.min(1, Math.abs(fw.y)))));
+            // roll: the tilt of the car's sideways axis (forward × up) out of the horizontal
+            double sy = fw.z * up.x - fw.x * up.z;
+            maxRoll = Math.max(maxRoll, Math.toDegrees(Math.asin(Math.min(1, Math.abs(sy)))));
             trace.add(new double[]{o.x, o.z, sp});
             int on = 0, ok = 0;
             for (CarSpec.Wheel w : spec.wheels) {
@@ -199,6 +208,7 @@ final class RaceDriver {
             if (failure == null) {
                 if (Double.isNaN(s.px + s.py + s.pz)) failure = "NaN";
                 else if (s.overturned()) failure = "overturned";
+                else if (maxRoll > TIP_ROLL) failure = String.format(java.util.Locale.ROOT, "tipped %.0f° sideways", maxRoll);
                 else if (stuckTicks > 60) failure = "stuck";
                 else if (o.y < t.samples.get(0).y() - 20 && o.y < minSurface() - 5) failure = "fell off";
             }
@@ -218,7 +228,7 @@ final class RaceDriver {
 
     /** A timed run: a circuit's flying lap (after a standing out-lap from the pole), a sprint from the green light. */
     record Lap(String car, boolean ok, double lap, double[] sectors, double top, double min, int offTicks, int outside,
-               int blocked, double minUp, String why, List<double[]> trace) {
+               int blocked, double minUp, double maxRoll, double maxPitch, String why, List<double[]> trace) {
     }
 
     Lap lap() {
@@ -309,7 +319,7 @@ final class RaceDriver {
             why = "outside " + (r.outside - outsideAtStart) + " ticks, off track " + (r.offTicks - offAtLapStart) + ", climb-blocked " + (r.blocked - blockedAtStart);
         }
         return new Lap(car, ok, lapTime, sectors, top, minSpeed == Double.MAX_VALUE ? 0 : minSpeed, r.offTicks - offAtLapStart,
-                r.outside - outsideAtStart, r.blocked - blockedAtStart, r.minUp, why, trace);
+                r.outside - outsideAtStart, r.blocked - blockedAtStart, r.minUp, r.maxRoll, r.maxPitch, why, trace);
     }
 
     // ------------------------------------------------------------------ the full grid into the first corner

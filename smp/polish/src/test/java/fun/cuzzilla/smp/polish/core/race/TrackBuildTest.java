@@ -346,6 +346,7 @@ class TrackBuildTest {
 
     @Test
     void resetPosesSitJustPastTheirGatesFacingTheWayOfTravel() {
+        int slid = 0;
         for (BuiltTrack t : List.of(loop, sprint)) {
             List<Gate> lap = new ArrayList<>();
             for (Gate g : t.gates) if (g.order() >= 0 && g.kind() != GateKind.FINISH) lap.add(g);
@@ -355,12 +356,45 @@ class TrackBuildTest {
                 Gate g = lap.get(i);
                 assertTrue(t.onTrack(p.x(), p.z()), "reset " + i + " on the road");
                 double fwd = (p.x() - (g.x0() + g.x1()) / 2) * g.fx() + (p.z() - (g.z0() + g.z1()) / 2) * g.fz();
-                assertEquals(TrackBuild.RESET_AFTER, fwd, 0.6, "reset " + i + " just past its gate");
+                assertTrue(fwd > TrackBuild.RESET_AFTER - 0.6 && fwd < TrackBuild.RESET_AFTER + TrackBuild.RESET_SLIDE + 0.6,
+                        "reset " + i + " past its gate: " + fwd);
+                assertTrue(level(t, p.x(), p.z(), p.yaw(), p.y()), "reset " + i + " on level road");
+                if (fwd > TrackBuild.RESET_AFTER + 0.6) {
+                    slid++;
+                    double back = Math.toRadians(p.yaw());
+                    assertFalse(level(t, p.x() + Math.sin(back), p.z() - Math.cos(back), p.yaw(), p.y()),
+                            "reset " + i + " slid no further than the first level spot");
+                }
                 double yawGate = Math.toDegrees(Math.atan2(-g.fx(), g.fz()));
-                assertEquals(0, angle(p.yaw(), yawGate), 12, "reset " + i + " faces the way of travel");
+                if (fwd < TrackBuild.RESET_AFTER + 0.6) assertEquals(0, angle(p.yaw(), yawGate), 12, "reset " + i + " faces the way of travel");
                 assertEquals(0, angle(p.yaw(), t.nearestSample(p.x(), p.z()).yaw()), 3);
             }
         }
+        assertTrue(slid > 0, "the test tracks have a reset that had to slide off a slope or a step");
+    }
+
+    /** Every allowed cell around a car at this pose is at its height (mirrors TrackBuild.level, from the queries). */
+    static boolean level(BuiltTrack t, double x, double z, double yaw, double y) {
+        double r = Math.toRadians(yaw), fx = -Math.sin(r), fz = Math.cos(r), side = TrackBuild.CAR_HALF_WIDTH + TrackBuild.LEVEL_AROUND;
+        for (double f = -TrackBuild.LEVEL_AROUND; f <= TrackBuild.CAR_FRONT + TrackBuild.LEVEL_AROUND + 1e-9; f += 0.5) {
+            for (double l = -side; l <= side + 1e-9; l += 0.5) {
+                double px = x + fx * f + fz * l, pz = z + fz * f - fx * l;
+                if (t.allowed(px, pz) && Math.abs(t.surfaceY(px, pz) - y) > 1e-6) return false;
+            }
+        }
+        return true;
+    }
+
+    @Test
+    void gridSlotsAndResetsNeedLevelRoad() {
+        for (Pose p : loop.grid) assertTrue(level(loop, p.x(), p.z(), p.yaw(), p.y()), "grid slot on level road");
+        for (Pose p : sprint.grid) assertTrue(level(sprint, p.x(), p.z(), p.yaw(), p.y()), "grid slot on level road");
+        rejects(LOOP.replace("start: {at: 60}", "start: {at: 12}"), "testloop.yml", "keep the grid on level road");
+        StringBuilder stairs = new StringBuilder(SPRINT.substring(0, SPRINT.indexOf("centerline:")) + "centerline:\n");
+        stairs.append("  - {x: 0, z: 0, w: 9}\n  - {x: 0, z: 60}\n");
+        for (int k = 1; k <= 20; k++) stairs.append("  - {x: 0, z: ").append(60 + 8 * k).append(", y: ").append(k).append("}\n");
+        stairs.append("  - {x: 0, z: 260}\n  - {x: 0, z: 300}\n");
+        rejects(stairs.toString(), "testsprint.yml", "no level spot for the reset");
     }
 
     static double angle(double a, double b) {

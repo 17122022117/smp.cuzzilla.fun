@@ -51,6 +51,11 @@ Everything below is the plan; "Open" at the end lists what needs the owner or th
   diplomat_estate, highwayman, cagouille), **Off-road** (quad, crocodile, prospector), **Heavy** (hippo, longhauler),
   plus **One-make** races where everyone gets the same car (the fairest; default for quick races). Each track lists
   the classes it suits (no road cars on the off-road track; no trucks on the hairpin track).
+- **Off-road step hint** (for the gamemode worker; one-time per player, brand voice, the first time they reach a
+  whole-block step in an off-road race, shown as an action-bar line): "Steps ahead: ease off and crawl up them. Hit
+  a block at speed and it's a wall." And the first time they drop down a flight: "Going down: easy on the gas,
+  let it roll." Measured: every off-road car climbs a 1-block step from 2 b/s, at any speed up to 8 b/s on a 1:2
+  flight; flat out at a step the prospector takes a heavy jolt (impact 8+).
 - Balance inside a class may later use the cars' own `CarModifiers` power/top-speed scale on the race server only
   (never touching survival tuning); first measure every car's reference lap on every track headlessly.
 
@@ -91,7 +96,7 @@ surface: smooth_stone  # road block: one of the cars' road blocks with a slab (s
                        # or *_concrete (no slab: level tracks only). An offroad-only track may drive on gravel,
                        # grass_block, dirt, coarse_dirt, podzol, rooted_dirt, moss_block, sand, red_sand.
 elevation: slabs       # slabs (default: ≤ 0.5 between neighbouring cells, grade ≤ 1:2, every car) |
-                       # blocks (whole-block steps, grade ≤ 1:4; offroad-only tracks: the "best" climbers)
+                       # blocks (whole-block steps, grade ≤ 1:3; offroad-only tracks: the "best" climbers)
 centerline:            # closed for circuits; points in order of travel; centripetal Catmull-Rom spline through them
   - {x: 0,   z: 0,   y: 0, w: 12, ro: 6}   # w road width; ro run-off each side, or [left, right]
   - {x: 120, z: 0}                          # w, ro and y carry over from the previous point (y starts at 0)
@@ -138,7 +143,12 @@ What `core/race/TrackBuild` derives (pure Java, deterministic: `BuiltTrack.hash(
   too steep, a step over a slab, grid slots off the road, a gantry pillar on the track, and (on `elevation: blocks`)
   a whole-block step where the road doesn't run along x or z: across a diagonal road a step is a jagged staircase of
   cell corners that stops even the best climbers (measured on the rally sprint), so height changes go on straights
-  along an axis.
+  along an axis. A flight of steps is at most one block every 3 (measured on the off-road cars: 1:2 is the steepest
+  they all climb and descend at 3-8 b/s; 1:1, a 45° staircase, stops every one of them going up and flips them coming
+  down at 5 b/s and more).
+- Level ground for cars that are let go: a **reset pose** slides forward from 3 blocks past its gate (up to 60 more)
+  to the first spot with level road 3 blocks around the car (behind it, to the longest car's nose + 3, the widest
+  car's half width + 3 to each side); a **grid slot** on or near a step or a slab slope is refused.
 - The renderer's json (`BuiltTrack.toJson`) also has `tops` + `topRows` (the top block of every allowed cell), so the
   sheet shows the real surfaces (dirt, grass, gravel, sand).
 
@@ -148,10 +158,14 @@ slopes on straights and keep the run-off there narrow. No banking. No bridges/cr
 track limits would be ambiguous: ask the supervisor before designing one).
 
 **Reference laps** (`race/tracks/<id>.ref.json`, written by `TrackLapTest` on the real geometry): a bot on a relaxed
-racing line with pure pursuit and a speed plan from curvature × measured car grip; the reference is its fastest clean
-lap over grip margins 1.0–1.6 (and step-up speeds 3.5–8 b/s on off-road tracks). It is a decent driver, not a
-perfect one: margins above 1.3 still gain ~1 %, and a late-braking bot was faster in places. Humans will beat it, so
-anti-cheat must not flag at 0.9 × reference on its own (see Timing).
+racing line with pure pursuit (look-ahead 6-20 blocks with speed, yaw-rate damping) and a speed plan from the
+line's curvature and the steady speed each car holds on measured circles (radius 8 to 45: the steering lock shrinks
+with speed, so tight corners are slower than the lateral grip says); the reference is its fastest clean lap over
+margins 1.0–2.0 (and step-up speeds 3.5–8 b/s on off-road tracks). A clean lap: every wheel stays on road/kerb, no
+climb-block on slab tracks, never tipped more than 35° sideways (the quad's tip angle), never stuck or overturned.
+Each car's row also has `avgOfTop` (average speed / top speed), `maxRoll` and `maxPitch`. It is a decent driver,
+not a perfect one: braking 12 blocks late was faster for the cagouille on Foundry. Humans will beat it, so anti-cheat
+must not flag at 0.9 × reference on its own (see Timing).
 
 ## Timing and penalties (server side, `core/race/Timing`)
 - Input: every tick, each race car's authoritative pose from CarNet (position, yaw, wheel contact points). A gate
