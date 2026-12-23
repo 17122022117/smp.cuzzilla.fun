@@ -655,6 +655,7 @@ public final class CarSim {
         s.setAngularVelocity(ang);
 
         touching = false;
+        terrainCount = 0;
         collide(s, prev);
         // a climb it can't make (the "too steep for this car" hint): stalled flat out with the nose up on a grade, or
         // against a step or high-centred on one; not against a wall: something solid 1.5 blocks above the ground the
@@ -1511,6 +1512,66 @@ public final class CarSim {
                 vel = vel.addScaled(dj, invM);
                 ang = ang.add(q.rotate(q.unrotate(r.cross(dj)).div(inertia)));
             }
+        }
+        s.setVelocity(vel);
+        s.setAngularVelocity(ang);
+        terrainCount = count;
+    }
+
+    /**
+     * How deep the car's body boxes reach into the world's blocks where it stands now (blocks, 0 = clear): a caller that
+     * moves the car (the car-car push-out) checks it never moves a car into terrain.
+     */
+    public double terrainDepth(CarState s, World world) {
+        terrain.use(world);
+        Quat q = s.rotation();
+        Vec3 pos = s.position();
+        Vec3 u0 = q.rotate(Vec3.LEFT), u1 = q.rotate(Vec3.UP), u2 = q.rotate(Vec3.FORWARD);
+        double r = bodyRadius + 0.05;
+        if (terrain.gather(pos.x - r, pos.y - r, pos.z - r, pos.x + r, pos.y + r, pos.z + r) == 0) return 0;
+        double deepest = 0;
+        for (int b = 0; b < boxCentre.length; b++) {
+            Vec3 c = pos.add(q.rotate(boxCentre[b]));
+            Vec3 h = boxHalf[b];
+            for (int k = 0; k < terrain.boxCount; k++) {
+                if (terrain.overlap(c, u0, u1, u2, h.x, h.y, h.z, k, contactOut)) deepest = Math.max(deepest, contactOut.depth);
+            }
+        }
+        return deepest;
+    }
+
+    /** How many terrain contacts the last step solved (kept for {@link #resolveTerrain}). */
+    private int terrainCount;
+
+    /**
+     * The last step's terrain contacts solved again at the car's present velocity (after other cars pushed it), their
+     * impulses accumulated on from that step: car-car and car-wall contacts solved together, a round at a time.
+     */
+    public void resolveTerrain(CarState s) {
+        if (terrainCount == 0) return;
+        Quat q = s.rotation();
+        Vec3 vel = s.velocity(), ang = s.angularVelocity(), inertia = spec.inertia();
+        double invM = 1 / spec.mass;
+        for (int k = 0; k < terrainCount; k++) {
+            Vec3 n = cN[k], r = cR[k];
+            Vec3 vp = vel.add(ang.cross(r)), slide = vp.addScaled(n, M.neg(vp.dot(n)));
+            double sl = slide.length();
+            if (sl > 1e-9 && cJn[k] > 0) {
+                Vec3 t = slide.scale(1 / sl);
+                Vec3 want = cJt[k].addScaled(t, M.neg(sl) / effective(q, r, t, r));
+                double mu = n.dot(q.rotate(Vec3.UP)) > 0.7 ? spec.floorFriction : spec.contactFriction;
+                double len = want.length(), max = mu * cJn[k];
+                if (len > max) want = want.scale(max / len);
+                Vec3 dj = want.sub(cJt[k]);
+                vel = vel.addScaled(dj, invM);
+                ang = ang.add(q.rotate(q.unrotate(r.cross(dj)).div(inertia)));
+                cJt[k] = want;
+            }
+            double vn = vel.add(ang.cross(r)).dot(n), old = cJn[k];
+            cJn[k] = Math.max(0, old + (cTarget[k] - vn) / cEff[k]);
+            Vec3 dj = n.scale(cJn[k] - old);
+            vel = vel.addScaled(dj, invM);
+            ang = ang.add(q.rotate(q.unrotate(r.cross(dj)).div(inertia)));
         }
         s.setVelocity(vel);
         s.setAngularVelocity(ang);
