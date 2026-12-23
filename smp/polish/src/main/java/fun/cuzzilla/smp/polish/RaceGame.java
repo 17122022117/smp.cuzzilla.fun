@@ -114,7 +114,7 @@ final class RaceGame {
             // below the world is always a reset
             if (r != null && why == RaceCars.Reset.VOID) requestReset(r, "void");
         };
-        cars.onSeated = (b, p) -> Bukkit.getScheduler().runTaskLater(plugin, () -> seatedLine(b, p), 2L);
+        cars.onSeated = (b, p) -> Bukkit.getScheduler().runTaskLater(plugin, () -> seatedLine(b, p, 0), 2L);
         cars.onLeft = (b, p) -> {
             RaceRun r = byCar.get(b);
             if (r == null || r.ending) return;
@@ -978,9 +978,14 @@ final class RaceGame {
      * Right after seating, over vanilla's "Press Left Shift to dismount" (car-nerd review G4 item 5): what Shift does
      * here. In a running race it takes two presses (RaceCars.mayLeave); forming and the time trial let go on one.
      */
-    private void seatedLine(CarNet.Body b, Player p) {
+    private void seatedLine(CarNet.Body b, Player p, int waited) {
         RaceRun r = byCar.get(b);
-        if (r == null || r.ending || r.player != p || !p.isOnline() || net.ridden(p) != b || plugin.hints().holdsActionBar(p)) return;
+        if (r == null || r.ending || r.player != p || !p.isOnline() || net.ridden(p) != b) return;
+        if (plugin.hints().holdsActionBar(p)) {
+            // a one-time hint came with the seat (e2e G5 run 2: hint-race-forming): the line follows it, never under it
+            if (waited < 160) Bukkit.getScheduler().runTaskLater(plugin, () -> seatedLine(b, p, waited + 10), 10L);
+            return;
+        }
         Race race = race(r);
         String key = switch (r.mode) {
             case TRIAL -> "race-seated-trial";

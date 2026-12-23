@@ -485,8 +485,9 @@ def test_a_two_player_race_counts_down_and_gives_results(race, driver, rival, bu
     driver.grab()
     driver.page.wait_for_timeout(1500)
     shot(driver, "race-forming")
-    lines = [e for e in events(race, since, "seated-line") if e.get("player") == D]
-    assert lines and lines[0]["key"] == "race-seated-forming", f"after seating in a forming race: {lines}"
+    # (after the one-time forming hint when one comes with the seat: the line follows it, RaceGame.seatedLine)
+    lines = wait_for(lambda: [e for e in events(race, since, "seated-line") if e.get("player") == D], "the seated line", 12)
+    assert lines[0]["key"] == "race-seated-forming", f"after seating in a forming race: {lines}"
     bar = run_of(race, D)["bar"]
     assert bar.startswith("forming · ") and " ready · " in bar, f"the forming boss bar, short (item 4): {bar}"
     for who in (D, R):
