@@ -16,6 +16,9 @@ final class Rig implements CarServer.Host {
         double t, x, y, z, yaw, blend;
         boolean guess;
         double vx, vz;
+        /** For the server's published states: the car step the state is at, and in a joint simulation the instant (s) it stands for on the group's clock (else NaN). */
+        int seq;
+        double st;
     }
 
     final class Client {
@@ -44,6 +47,16 @@ final class Rig implements CarServer.Host {
         double lastStepAt;
         private int bodySeq = Integer.MAX_VALUE, replayed;
         private final List<Integer> bodySeqs = new ArrayList<>();
+
+        /** When (s) this client's car ran step seq, by its own clock as the simulation ran it (NaN: not one it ran). */
+        double stepTime(int seq) {
+            for (int i = bodySeqs.size() - 1; i >= 0; i--) {
+                if (bodySeqs.get(i) == seq) {
+                    return body.get(i).t;
+                }
+            }
+            return Double.NaN;
+        }
 
         Client(long id, NetSim.Link up, NetSim.Link down, Bench.World world) {
             this.id = id;
@@ -522,6 +535,8 @@ final class Rig implements CarServer.Host {
         f.yaw = M.yaw(s.qx, s.qy, s.qz, s.qw);
         f.vx = s.vx;
         f.vz = s.vz;
+        f.seq = s.seq;
+        f.st = server.jointStepMs(car, s.seq) / 1000;
         authority.computeIfAbsent(car, k -> new ArrayList<>()).add(f);
     }
 

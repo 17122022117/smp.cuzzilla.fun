@@ -2169,6 +2169,34 @@ before that (links not timed yet, the other driver idle or late).
     each car was published at: it catches a transient touch of the group's first steps (−0.164 at 2.70, −0.017 by
     2.75) in one timing and misses it in the other. So the pin 0.15 holds the sampling, not the physics; the deepest
     overlap step by step is what it should hold (the lean test's `deepest`). Not changed; **asked**.
+    **Re-measured and re-pinned (netcode worker 6, ruled by the supervisor, 2026-12-23).** The server counts, after
+    every step of a joint simulation, the deepest any two of its cars stand into each other (`CarServer.jointDeepest`,
+    `Collide`'s boxes), how many steps in a row they stay deeper than `CarServer.DEEP` (0.02; `jointDeepSteps`), and how
+    far a car ran alone on its way into one (`soloRan`). Frame by frame (thunderclap, draw 2): the hung car's last report
+    is step 207; it runs alone 20 steps (inside the 30-step bound: its link's lateness) on full pedal from 1.6 to 3.6
+    m/s, 0.42 block, through the car it joins, which its own simulation does not hold; the first group step finds the
+    two 0.24 into each other, and the contact pushes them out in 4 steps (0.24, 0.12, 0.065, 0.037, 0.024). The size is
+    the solo run, by design. With no network two cars pressed nose to nose rest 0.0112 to 0.0119 into each other (all
+    six launch cars, the second pedal 4 steps early to 4 late), and so does the honest rig (no hang). The test now holds
+    (`aCarComesIntoAJointSimulationAloneOnlyForItsLinksLateness`): in the joint simulation, step by step, no deeper than
+    the hung car ran alone + 0.012 (measured 0.4 to 0.6 of the run), out of each other within 6 steps (measured worst 5,
+    + 1); before it (the judged way, where the server never steps the two together) the published states compared at
+    the instants their steps stand for, pin 0.15 as before. Worst of 10 draws, old measure (published states at the
+    same tick, whole run) → new (in the joint, step by step) / ran alone / steps deeper / judged way: sedan 0.116 →
+    0.140 / 0.233 / 4 / 0.116; quad 0.186 → 0.185 / 0.382 / 5 / 0.090; thunderclap 0.202 → 0.240 / 0.451 / 5 / 0.103;
+    cagouille 0.110 → 0.075 / 0.199 / 3 / 0.108; diplomat 0.117 → 0.100 / 0.259 / 4 / 0.118; longhauler 0.109 →
+    0.112 / 0.265 / 4 / 0.010. 60 of 60 pass (the old pin missed quad draws 1, 3, 9 and thunderclap 1, 5, 8). The
+    test prints a `HUNG` line per run.
+    **A measurement defect behind it, fixed:** the lean, stall and group tests read "deepest into each other" from the
+    server's cars once every 10 ms while both were joint, and `leastGap` from the states published at the same tick.
+    Both put a car still running alone into the group, or a report that came late, beside the other car at another
+    instant: the sampled deepest read 0.42 where the steps say 0.24 (thunderclap draw 2), and missed touches of a few
+    steps elsewhere. `deepest` is now `jointDeepest`; `leastGap` puts each state at the instant its step stands for (the
+    group's clock in a joint simulation, else when the driver's client ran it: the server's own estimate, `ranAt`, is
+    a hang's lateness off after a browser hung, 0.44 s here). What moved (sedan draw 0, before → after): leaning, side
+    touch 0.015 → 0.016; endings with a wall 0.013-0.014 → 0.015-0.016 (bar 0.05); stall table, 20 / 250 nose to nose
+    0.012 → 0.084 (bar 0.5); groups 0.017-0.109 → 0.051-0.118 (bar 0.5); "car clock × 1.5" into each other 0.04 → 0.01
+    (bar 0.1). No row crosses its bar on sedan draws 0 to 2, quad draw 1, thunderclap draw 2.
   - *The cagouille's 2 to 3 soft misses on every draw (netcode worker 5, first look):* two rows, every draw: (a) the
     honest drive's jerk ratio at every clean ping (1.6 to 1.9 against 1.25) and (b) "the driver's sendings held for
     2 s: a watcher never sees the car jump" (1.7). (a) The drawn path's RMS jerk is about 210 at every ping (sedan 64
