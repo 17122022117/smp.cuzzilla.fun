@@ -182,13 +182,31 @@ class NetSimStallTest {
      */
     @Test void aJointThatBeginsJustBeforeTheHitIsPredictedFromItsStart() {
         double z2 = 2 * Bench.NOSE + 16;
-        DoubleToIntFunction sa = t -> t < 0.5 || t > 8 ? 0 : pedal(1), sb = t -> t < 0.5 || t > 8 ? 0 : pedal(0.6);
-        NetSimLeanTest.Run r = NetSimLeanTest.run(250, 250, 0, z2, Math.PI, sa, sb, 6, new Bench.World(), false, x -> x.rig.server.tune.shoveEchoes = 24);
+        // The scene is about a start 0.15 to 0.45 s before the touch. A quick car (the thunderclap) touches by 1.75 s
+        // from pedals at 0.5 s, before the late start: then the pedals go down later, 0.1 s at a time, until the touch
+        // falls after the start (the premise; the measures below play no part in the choice).
+        NetSimLeanTest.Run r = null;
+        double touch = Double.NaN, from = 0.5;
+        for (int tries = 0; tries < 12; tries++, from += 0.1) {
+            double p0 = from;
+            DoubleToIntFunction sa = t -> t < p0 || t > 8 ? 0 : pedal(1), sb = t -> t < p0 || t > 8 ? 0 : pedal(0.6);
+            r = NetSimLeanTest.run(250, 250, 0, z2, Math.PI, sa, sb, 6, new Bench.World(), false, x -> x.rig.server.tune.shoveEchoes = 24);
+            touch = Double.NaN;                          // (when the server's two cars first stand nose to nose)
+            for (double t = 0.5; t < 5 && Double.isNaN(touch); t += 0.005) {
+                if (Rig.at(r.b.body, t)[1] - Rig.at(r.a.body, t)[1] < 2 * Bench.NOSE + 0.05) {
+                    touch = t;
+                }
+            }
+            if (touch - r.began >= 0.15) {
+                break;
+            }
+        }
         double ownA = NetSimLeanTest.excess(r.a.drawn.get(1), r.a.body, 1, 5), ownB = NetSimLeanTest.excess(r.b.drawn.get(2), r.b.body, 1, 5);
         double othA = NetSimLeanTest.excess(r.a.drawn.get(2), r.b.body, 1, 5), othB = NetSimLeanTest.excess(r.b.drawn.get(1), r.a.body, 1, 5);
-        System.out.println(f("LATEJOINT began %.2f s, own car %.2f / %.2f, the other car %.2f / %.2f, corrections %d", r.began, ownA, ownB, othA, othB,
-                r.a.corrections + r.b.corrections + r.rig.server.corrected));
+        System.out.println(f("LATEJOINT pedals from %.1f s, touch %.3f s, began %.2f s, own car %.2f / %.2f, the other car %.2f / %.2f, corrections %d",
+                from, touch, r.began, ownA, ownB, othA, othB, r.a.corrections + r.b.corrections + r.rig.server.corrected));
         assertTrue(r.began > 1.5, "the joint begins late: " + r.began);
+        assertTrue(touch - r.began >= 0.15 && touch - r.began <= 0.45, "it begins just before the touch: " + r.began + " / " + touch);
         assertEquals(0, r.a.corrections + r.b.corrections + r.rig.server.corrected, "corrections");
         assertTrue(Math.max(ownA, ownB) < 1.25, "own car " + ownA + " / " + ownB);
         assertTrue(Math.max(othA, othB) < 1.25, "the other car " + othA + " / " + othB);

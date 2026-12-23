@@ -2178,7 +2178,8 @@ before that (links not timed yet, the other driver idle or late).
   0.15 pin on draw 5; clean-link frame Δv 0.52 to 1.03 and jerk 1.3 to 2.1; floored at once, own car up to 4.03;
   the ping-250 stall rows 1.0 to 1.6); the quad's (the T-bone "same at every ping" on all 10 draws, the fence on 9,
   the same push 11.05 against 12.5 to 14.1, the 4-car group exit 0.011 to 0.029 against 0.01); the sedan's three
-  cars at ping 120, 1.267 against 1.25 (draw 4); `twoPairsMeet` 6.48 at torque 1.45 (not reproduced). Those numbers
+  cars at ping 120, 1.267 against 1.25 (draw 4); `twoPairsMeet` 6.48 at torque 1.45 (not reproduced; on protocol 6
+  not one miss in 6 cars × 10 draws, netcode worker 4's sweep and worker 5's: nothing left to look at). Those numbers
   are from the sweeps before protocol 6. The real-server test for a driver getting out of a group of three is
   written (`qol/test_cars.py::test_a_driver_who_gets_out_of_a_group_of_three_leaves_the_car_in_it`). `CarBot` (the
   plugin's test bot) does not call `Predictor.heard` / `beat`: the mirror is off for it, and it drives through a
