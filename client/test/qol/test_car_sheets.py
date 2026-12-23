@@ -687,30 +687,29 @@ def test_riders(lab, geometry, car):
             # the hands are on the wheel or the grips: looking down at them (a driver glancing at their hands), the arms
             # change the picture right where the hands hold
             if st["grips"]:
-                mid = [(st["grips"][0][i] + st["grips"][1][i]) / 2 for i in range(3)]
-                dx, dy, dz = mid[0] - eye[0], mid[1] - eye[1], mid[2] - eye[2]
-                yaw_g = math.degrees(math.atan2(-dx, dz))
-                pitch_g = math.degrees(math.atan2(-dy, math.hypot(dx, dz)))
-                lab.turn(eye, yaw_g, pitch_g)
-                lab.page.wait_for_timeout(300)
-                held = lab.shot()
-                lab.page.evaluate("window.__smpHudCmd = 'carArms off'")
-                lab.page.wait_for_timeout(400)
-                bare_g = lab.shot()
-                lab.page.evaluate("window.__smpHudCmd = 'carArms on'")
-                lab.page.wait_for_timeout(400)
-                lab.turn(eye, 0, 8)
-                shots.append((f"{car} {name}, first person, fov {fov}, looking at the hands", held.resize((SW, SH))))
-                yr, pr = math.radians(yaw_g), math.radians(pitch_g)
-                at = (eye[0] - math.sin(yr) * math.cos(pr), eye[1] - math.sin(pr), eye[2] + math.cos(yr) * math.cos(pr))
-                diff = changed(held, bare_g, 20)
-                h, w = diff.shape
-                rr = max(6, int(h * 0.03))
-                for side, (px, py) in zip(("left", "right"), project(st["grips"], eye, at, (w, h), fov)):
-                    x0, y0 = int(round(px)), int(round(py))
-                    if not (0 <= x0 < w and 0 <= y0 < h):
-                        hands_bad.append(f"{name} fov {fov}: the {side} grip is off screen ({x0}, {y0})")
-                        continue
+                def look_at(point, label):
+                    dx, dy, dz = point[0] - eye[0], point[1] - eye[1], point[2] - eye[2]
+                    yaw_g = math.degrees(math.atan2(-dx, dz))
+                    pitch_g = math.degrees(math.atan2(-dy, math.hypot(dx, dz)))
+                    lab.turn(eye, yaw_g, pitch_g)
+                    lab.page.wait_for_timeout(300)
+                    held = lab.shot()
+                    lab.page.evaluate("window.__smpHudCmd = 'carArms off'")
+                    lab.page.wait_for_timeout(400)
+                    bare_g = lab.shot()
+                    lab.page.evaluate("window.__smpHudCmd = 'carArms on'")
+                    lab.page.wait_for_timeout(400)
+                    lab.turn(eye, 0, 8)
+                    shots.append((f"{car} {name}, first person, fov {fov}, {label}", held.resize((SW, SH))))
+                    yr, pr = math.radians(yaw_g), math.radians(pitch_g)
+                    at = (eye[0] - math.sin(yr) * math.cos(pr), eye[1] - math.sin(pr), eye[2] + math.cos(yr) * math.cos(pr))
+                    return held, bare_g, project(st["grips"], eye, at, held.size, fov)
+
+                def check(side, xy, held, bare_g):
+                    diff = changed(held, bare_g, 20)
+                    h, w = diff.shape
+                    rr = max(6, int(h * 0.03))
+                    x0, y0 = int(round(xy[0])), int(round(xy[1]))
                     patch = diff[max(0, y0 - rr):y0 + rr, max(0, x0 - rr):x0 + rr]
                     if patch.sum() <= rr * rr * 0.4:
                         hands_bad.append(f"{name} fov {fov}: no hand on the {side} grip ({int(patch.sum())} px changed "
@@ -722,6 +721,22 @@ def test_riders(lab, geometry, car):
                             ImageDraw.Draw(g2).rectangle([SW / 2 - SW * rr / (box[2] - box[0]), SH / 2 - SH * rr / (box[3] - box[1]),
                                                           SW / 2 + SW * rr / (box[2] - box[0]), SH / 2 + SH * rr / (box[3] - box[1])], outline=(255, 0, 255))
                             shots.append((f"{car} {name} fov {fov}, the {side} grip ({k})", g2))
+
+                # both hands in one look (a driver glancing at their hands); a grip outside that view (a big wheel's grips
+                # at full lock span more than the picture at fov 70) gets a look of its own
+                mid = [(st["grips"][0][i] + st["grips"][1][i]) / 2 for i in range(3)]
+                held, bare_g, xys = look_at(mid, "looking at the hands")
+                w, h = held.size
+                for i, (side, xy) in enumerate(zip(("left", "right"), xys)):
+                    if not (0 <= round(xy[0]) < w and 0 <= round(xy[1]) < h):
+                        held1, bare1, xys1 = look_at(st["grips"][i], f"looking at the {side} hand")
+                        xy = xys1[i]
+                        if not (0 <= round(xy[0]) < w and 0 <= round(xy[1]) < h):
+                            hands_bad.append(f"{name} fov {fov}: the {side} grip is off screen looking right at it ({xy})")
+                            continue
+                        check(side, xy, held1, bare1)
+                    else:
+                        check(side, xy, held, bare_g)
         lab.show(stand(car, g, riders={"0": lab.name}, vars={"rudder": rudder}), time=0, fov=70)
         lab.page.keyboard.press("F5")                     # (the camera in front of the face is the driving side's)
         lab.page.wait_for_timeout(500)
