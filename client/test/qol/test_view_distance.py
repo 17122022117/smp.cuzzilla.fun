@@ -12,7 +12,9 @@ import time
 from pathlib import Path
 
 from conftest import Game
-from qol_fixtures import PLAYERS, VIEW, stack_mod
+from PIL import Image
+
+from qol_fixtures import PLAYERS, VIEW, gui_geometry, stack_mod
 
 ME = "smptester"
 UID, NAME = PLAYERS[2]          # its own browser, with render distance 16 set before boot
@@ -45,14 +47,37 @@ def wait_label(g, cond, what, timeout_ms=15000):
     return label(g)
 
 
+def show_slider(g):
+    """Scroll Video Settings until the Render Distance slider is fully in view (the list order varies by branch)."""
+    scale, dens, gw, gh = gui_geometry(g)
+    g.page.mouse.move(VIEW[0] / 2, VIEW[1] / 2)
+    for _ in range(40):
+        l = label(g)
+        if l and l["y"] >= l["top"] and l["y"] + l["h"] <= l["bottom"]:
+            return l
+        g.page.mouse.wheel(0, 60 if l and l["y"] > l["top"] else -60)
+        g.page.wait_for_timeout(150)
+    raise AssertionError(f"the slider never came into view: {label(g)}")
+
+
 def shot(g, name):
+    """The whole screen + the slider alone, 2x (stack/shots and the report folder)."""
     out = stack_mod.STACK / "shots"
     out.mkdir(exist_ok=True)
     p = out / f"view-{name}.png"
+    l = show_slider(g)
+    g.page.wait_for_timeout(400)
     g.page.screenshot(path=str(p))
+    scale, dens, _, _ = gui_geometry(g)
+    k = scale / dens
+    box = (int((l["x"] - 4) * k), int((l["y"] - 4) * k), int((l["x"] + l["w"] + 4) * k), int((l["y"] + l["h"] + 4) * k))
+    crop = out / f"view-{name}-slider.png"
+    im = Image.open(p).crop(box)
+    im.resize((im.width * 2, im.height * 2), Image.NEAREST).save(crop)
     try:
         SHOTS.mkdir(parents=True, exist_ok=True)
-        shutil.copy(p, SHOTS / p.name)
+        for f in (p, crop):
+            shutil.copy(f, SHOTS / f.name)
     except OSError:
         pass
     return p
@@ -70,7 +95,7 @@ def boot(qol, options: str) -> Game:
     g = Game(ctx.new_page(), qol.stack.base)
     g.open("/game/")
     g.wait_until(lambda: g.in_world, f"{NAME} in the smp", 240000)
-    g.page.wait_for_timeout(2500)
+    g.page.wait_for_timeout(7000)                         # the join toasts (recipes, social) are gone
     return g
 
 
@@ -78,6 +103,7 @@ def test_each_player_gets_the_lower_of_their_setting_and_the_cap_and_the_slider_
     me = qol.player(ME)                                   # default render distance (low on a weak GPU)
     with qol.override(FAST):
         qol.con.test("reset", "view")
+        qol.con.test("state", "view-feed", 20)            # a healthy, busy server: in the band, the cap holds normal
         g = boot(qol, 'version:5023\ngraphicsPreset:"custom"\nrenderDistance:16\ntutorialStep:none\n')
         try:
             st = wait_cap(qol, 5)
@@ -141,6 +167,7 @@ def test_each_player_gets_the_lower_of_their_setting_and_the_cap_and_the_slider_
 def test_the_slider_shows_no_actual_when_the_setting_is_within_the_cap(qol):
     with qol.override(FAST):
         qol.con.test("reset", "view")
+        qol.con.test("state", "view-feed", 20)
         g = boot(qol, 'version:5023\ngraphicsPreset:"custom"\nrenderDistance:4\ntutorialStep:none\n')
         try:
             wait_cap(qol, 5)
@@ -153,9 +180,10 @@ def test_the_slider_shows_no_actual_when_the_setting_is_within_the_cap(qol):
             lab = wait_label(g, lambda l: l.get("setting") == 4 and l.get("label"), "the slider")
             g.page.wait_for_timeout(1500)
             lab = label(g)
-            assert "actual" not in lab["label"] and "4 chunks" in lab["label"], lab
+            assert "actual" not in lab["label"] and "4 chunks" in lab["label"].lower(), lab
             shot(g, "within-cap")
         finally:
+            qol.con.test("state", "view-feed", "off")
             try:
                 g.page.keyboard.press("Escape")
             except Exception:

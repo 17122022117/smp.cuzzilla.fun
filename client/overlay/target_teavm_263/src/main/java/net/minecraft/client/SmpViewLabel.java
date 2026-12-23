@@ -102,7 +102,9 @@ public final class SmpViewLabel {
 		String text = slider.getMessage().getString();
 		String state = "{\"label\":\"" + text.replace("\\", "\\\\").replace("\"", "\\\"") + "\",\"setting\":" + setting
 			+ ",\"server\":" + mc.options.webServerRenderDistance() + ",\"inWorld\":" + inWorld
-			+ ",\"width\":" + (mc.font == null ? -1 : mc.font.width(slider.getMessage())) + ",\"room\":" + ROOM + "}";
+			+ ",\"width\":" + (mc.font == null ? -1 : mc.font.width(slider.getMessage())) + ",\"room\":" + ROOM
+			+ ",\"x\":" + slider.getX() + ",\"y\":" + slider.getY() + ",\"w\":" + slider.getWidth() + ",\"h\":" + slider.getHeight()
+			+ ",\"top\":" + list.getY() + ",\"bottom\":" + list.getBottom() + "}";
 		if (!state.equals(published)) {
 			published = state;
 			publish(state);

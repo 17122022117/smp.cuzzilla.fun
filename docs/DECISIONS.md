@@ -999,3 +999,20 @@ time). Button menus cancel every click and hold no items. e2e: `test_menu_reopen
 - Supersedes the 12-09 "kitpvp + museum: vanilla tab list, VoiceTags teams / InputBadges list names" path: TAB owns the
   teams and list names everywhere now (the old code stays as the fallback for a server without TAB).
 - Racing (later): plugs in with `TabLines.source("racing", ...)` (best lap), see smp/plugins/README.md.
+
+## Dynamic view distance per player (owner, 2026-12-23)
+- Owner: a slider up to 32 when the server only gives 10 is misleading, 10 is too low, find a balance, maybe dynamic by
+  server performance, and show the actual amount next to the setting ("32 (Actual: 18)"). Design, measurements and
+  defaults: docs/VIEW-DISTANCE-PLAN.md.
+- Per player, not per world: each player gets min(their render distance, cap) through Paper's per-player LOAD distance
+  only (send follows it, simulation stays 6). Nobody gets more than they asked for, so a phone on 6 costs 6.
+- The cap: floor 8, normal 12 (where it starts and settles), ceiling 16. Down fast (over 40 ms/tick for 10 s: −1, over
+  50: −2), up slow (60 s quiet; above normal a stricter 15 ms), 5 min hold after a step down, a dead band between. Above
+  normal only with at most 8 players online and while little terrain is being generated (< 40 new chunks/s): generation
+  is what a bigger radius really multiplies (elytra / cars into fresh terrain).
+- smp only (`enabled: auto`); kitpvp, the deathmatch and Season 0 keep their fixed small distance (small or static maps).
+  The old world-wide step-down in the lag watch is gone (the lag watch keeps its owner alert).
+- Client: the slider's range stays; the label fixes the misleading part. "Render Dist.: 32 (actual: 12)" (the longest
+  wording that fits the 150-px button, measured with the game font), only while in a world and only when the server
+  gives less; live (the server's own chunk-radius packet; a new setting is sent at once, not on closing the screen).
+  No new plugin channel. `/smppolish view` for ops, the watchdog's `show` and /stats show the cap.

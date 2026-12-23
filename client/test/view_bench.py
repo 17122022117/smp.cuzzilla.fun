@@ -6,7 +6,7 @@ protocol bots (mcclient.py, no browser) that ask for render distance 32. The ser
 (so Paper's own per-player rules decide what is loaded and sent), and RCON moves the bots each 0.25 s:
   fresh  — every bot along its own lane of never-generated terrain (elytra / car speed): generation + load + send
   walk   — like fresh at sprint speed (exploring on foot)
-  known  — back along the lanes "fresh" generated: load + send only (a pre-generated world)
+  known  — along corridors pre-generated once at the start (forceload): load + send only, like the pregen world
 Recorded per run: Paper's 5 s tick-time averages (rcon `mspt`), the server's CPU (cores busy, /proc), chunks
 received and bytes on the wire per bot, and how far ahead of the bot its terrain reached (lead, chunks).
 
@@ -130,10 +130,12 @@ class Server:
         argv = [JAVA, f"-Xms{mem}", f"-Xmx{mem}", "-XX:+UseG1GC", "-jar", str(jar), "--nogui"]
         if cores:
             argv = ["taskset", "-c", cores] + argv
-        self.log = open(root / "bench.log", "a")
+        logf = root / "bench.log"
+        start = logf.stat().st_size if logf.exists() else 0       # the log is appended across restarts
+        self.log = open(logf, "a")
         self.proc = subprocess.Popen(argv, cwd=root, stdin=subprocess.PIPE, stdout=self.log, stderr=subprocess.STDOUT)
         deadline = time.time() + 600
-        while "Done (" not in (root / "bench.log").read_text(errors="replace"):
+        while "Done (" not in logf.read_text(errors="replace")[start:]:
             if self.proc.poll() is not None or time.time() > deadline:
                 raise RuntimeError("paper did not start; see " + str(root / "bench.log"))
             time.sleep(1)
@@ -163,6 +165,32 @@ class Server:
         except subprocess.TimeoutExpired:
             self.proc.kill()
         self.log.close()
+
+
+# ---------------------------------------------------------------- known terrain
+def pregen(srv: Server, x0: int, x1: int, zs: list[float], half: int, log=print) -> float:
+    """Generates the corridors |z - zc| <= half blocks, x0..x1 (forceload in 16x16-chunk squares, waiting for each),
+    so the "known" runs load and send without generating. Returns chunks generated per second (a throughput figure)."""
+    t0, n = time.time(), 0
+    for zc in zs:
+        for cx in range(x0 // 16, x1 // 16 + 1, 16):
+            for cz in range(int(zc - half) // 16, int(zc + half) // 16 + 1, 16):
+                bx, bz = cx * 16, cz * 16
+                srv.rcon.cmd(f"forceload add {bx} {bz} {bx + 255} {bz + 255}")
+                probes = [(bx, bz), (bx + 255, bz + 255), (bx, bz + 255), (bx + 255, bz), (bx + 128, bz + 128)]
+                deadline = time.time() + 300
+                while not all("passed" in srv.rcon.cmd(f"execute if loaded {x} 64 {z}") for x, z in probes):
+                    if time.time() > deadline:
+                        raise RuntimeError("pregen stalled")
+                    time.sleep(0.5)
+                srv.rcon.cmd(f"forceload remove {bx} {bz} {bx + 255} {bz + 255}")
+                n += 256
+        log(f"pregen: lane z={zc} done, {n} chunks, {n / (time.time() - t0):.1f}/s")
+    return n / (time.time() - t0)
+
+
+def loadavg() -> float:
+    return float(open("/proc/loadavg").read().split()[0])
 
 
 # ---------------------------------------------------------------- one run
@@ -206,6 +234,7 @@ def run(srv: Server, bots: list[Bot], lanes: list[tuple[float, float]], speed: f
         "chunks_per_s_per_bot": round(statistics.mean((b.nchunks - c) / dt for b, c in zip(bots, ch0)), 1),
         "kib_per_s_per_bot": round(statistics.mean((b.rx - r) / dt / 1024 for b, r in zip(bots, rx0)), 1),
         "lead_chunks": leads, "radius": [b.radius for b in bots], "online": sum(not b.closed for b in bots),
+        "machine_load": loadavg(),
     }
 
 
@@ -227,6 +256,14 @@ def main() -> int:
     shutil.rmtree(root, ignore_errors=True)
     seed = str(random.randrange(1 << 40))
     report = {"seed": seed, "cores": a.cores, "runs": []}
+    known_len = int(a.fly * a.seconds * 0.5)
+    known_lanes = [(float(known_len), -8000.0 - i * 1100.0) for i in range(a.bots)]
+    srv = Server(root, 4, 4, a.cores or None, seed, a.mem, Path(a.jar))
+    try:
+        report["pregen_chunks_per_s"] = round(pregen(srv, -32, known_len + 32, [z for _, z in known_lanes], 17 * 16), 1)
+    finally:
+        srv.stop()
+    print(json.dumps({"pregen_chunks_per_s": report["pregen_chunks_per_s"]}), flush=True)
     for k, d in enumerate(a.distances):
         srv = Server(root, d, 6, a.cores or None, seed, a.mem, Path(a.jar))   # same world each time, new lanes per distance
         try:
@@ -240,8 +277,7 @@ def main() -> int:
             fly_lanes = [(0.0, base_z + i * 1100.0) for i in range(a.bots)]
             out = {"distance": d}
             out["fresh"] = run(srv, bots[:a.bots], fly_lanes, a.fly, 1, a.seconds)
-            ends = [(a.fly * a.seconds + 0.0, z) for _, z in fly_lanes]
-            out["known"] = run(srv, bots[:a.bots], ends, a.fly, -1, a.seconds * 0.8)
+            out["known"] = run(srv, bots[:a.bots], known_lanes, a.fly, -1, a.seconds * 0.5 - 10)   # inside the pregen
             walk_lanes = [(-20000.0, base_z + 5500 + i * 700.0) for i in range(a.walkers)]
             out["walk"] = run(srv, bots[:a.walkers], walk_lanes, a.walk, 1, a.seconds)
             for b in bots:
