@@ -96,7 +96,8 @@ public final class SmpVoiceHud {
 	private SmpVoiceHud() {
 	}
 
-	static char[][] grid(final String[] rows) {
+	/** A pixel grid from rows of characters (palette: {@link #pal}; '.' = empty). Other HUD pieces may draw with it. */
+	public static char[][] grid(final String[] rows) {
 		char[][] g = new char[rows.length][];
 		for (int i = 0; i < rows.length; i++) {
 			g[i] = rows[i].toCharArray();
@@ -278,6 +279,12 @@ public final class SmpVoiceHud {
 		if (!"talking".equals(kind) && !"plain".equals(kind)) {
 			layer(g, x, y, G_STRIKE, 0, "nomic".equals(kind) || "off".equals(kind));
 		}
+	}
+
+	/** Draws a grid at GUI (x, y), one character per GUI pixel, with the computed 1-px black outline (for other HUD
+	 *  pieces in the same style, e.g. marks over heads). Grids up to 16x16 (the outline needs a free border pixel). */
+	public static void drawGrid(final GuiGraphicsExtractor g, final int x, final int y, final char[][] px) {
+		layer(g, x, y, px, 0, false);
 	}
 
 	/** lit = capsule rows lit from the bottom (the voice level, 1..6); grey = a grey strike instead of red. */

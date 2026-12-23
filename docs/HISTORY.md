@@ -14,6 +14,8 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
   (talk button shows the state, radio pill at the top).
 - Video Settings: the "Exclusive Fullscreen Mode" slider is gone (a browser can't set the monitor's mode; it showed
   1920x1080@60 on a 240 Hz screen). Fullscreen ON/OFF stays.
+- The owner's ticked settings are hidden and pinned (DECISIONS "Hidden settings"; overlay SmpOptions + WebOptionsList
+  edits; rows still pair up).
 
 ## 2026-12-23: deployed the same tab menu on every server (main cf58689)
 - ~16:00 (GMT+4), nobody online, backup first: build-return + build-polish, old data/smp/plugins/TAB/{config,groups}.yml

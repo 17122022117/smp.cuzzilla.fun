@@ -1010,3 +1010,17 @@ time). Button menus cancel every click and hold no items. e2e: `test_menu_reopen
   a hint wrapped into it landed on the join messages (seen in the first screenshots).
 - Phones keep the page-element radio pill at the top and no badge (the talk button shows the state).
 - No "Exclusive Fullscreen Mode" slider in Video Settings: browsers can't change the monitor's video mode.
+
+## Hidden settings (owner, 2026-12-23)
+Settings that do nothing in a browser, lie, or break our mods are hidden from every options screen and pinned (overlay
+SmpOptions, asked by webcraft's WebOptionsList; enforced at every screen change, Improved Transparency + Only Show Secure
+Chat + the F3+X key every frame). The owner ticked them from an audit:
+- Video: Max Framerate (Unlimited; V-Sync paces frames, and webcraft's chunk-mesh budget now follows the measured
+  display rate instead of the option), Reduce fps when (AFK), Improved Transparency (off, F3+X unbound: it froze the
+  client), Simulation Distance, Autosave Indicator, Exclusive Fullscreen Mode.
+- Sound: Narrator/Voice (1.0; our voice chat has its own volume), Directional Audio (ignored by the browser engine).
+- Chat/Accessibility/Controls: Narrator + Narrator Hotkey (off), Only Show Secure Chat (off: it strips our chat format),
+  High Contrast (off: pack not shipped), Quit Shortcuts, Monochrome Logo, Hide Splash Texts, Panorama Scroll Speed,
+  Rotate with Minecarts. Skin: Cape.
+- No half rows: a lone option at a section's end becomes full width; a button whose partner was hidden pairs with the
+  next option. The Graphics Preset is a separate change (browser-tuned presets, branch shader-switch-fix).

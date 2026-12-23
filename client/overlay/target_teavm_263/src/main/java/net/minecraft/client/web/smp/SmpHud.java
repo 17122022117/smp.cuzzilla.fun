@@ -267,6 +267,30 @@ public final class SmpHud {
 		}
 	}
 
+	/** Tests: every widget of the open screen with its rect in GUI pixels ({label,x,y,w,h}), lists included. A list's
+	 *  rows that were never scrolled into view keep stale positions: only rows on screen are placed. */
+	private static String widgets(final Minecraft mc) {
+		StringBuilder b = new StringBuilder("[");
+		if (mc.gui.screen() != null) {
+			widgets(mc.gui.screen().children(), b, 0);
+		}
+		return b.append(']').toString();
+	}
+
+	private static void widgets(final java.util.List<? extends net.minecraft.client.gui.components.events.GuiEventListener> kids,
+			final StringBuilder b, final int depth) {
+		for (net.minecraft.client.gui.components.events.GuiEventListener c : kids) {
+			if (c instanceof net.minecraft.client.gui.components.AbstractWidget w) {
+				b.append(b.length() > 1 ? "," : "").append("{\"label\":").append(json(w.getMessage().getString()))
+					.append(",\"x\":").append(w.getX()).append(",\"y\":").append(w.getY()).append(",\"w\":").append(w.getWidth())
+					.append(",\"h\":").append(w.getHeight()).append('}');
+			}
+			if (depth < 4 && c instanceof net.minecraft.client.gui.components.events.ContainerEventHandler h) {
+				widgets(h.children(), b, depth + 1);
+			}
+		}
+	}
+
 	/** Tests: an options list row by row, each row its widgets' widths (a lone half-width button = a gap). */
 	private static String rows(final Minecraft mc) {
 		StringBuilder b = new StringBuilder("[");
@@ -307,7 +331,7 @@ public final class SmpHud {
 		publishState("{\"minimap\":" + SmpMinimap.state() + ",\"worldmap\":" + SmpWorldMap.state() + ",\"mapscreen\":" + map
 			+ ",\"waypoints\":" + SmpWaypoints.state() + ",\"shared\":" + SmpWaypoints.sharedState() + ",\"lookat\":" + SmpLookAt.state()
 			+ ",\"food\":" + SmpFood.state() + ",\"probe\":" + probe + ",\"zoomKey\":\"" + zoom + "\",\"settings\":{\"minimap\":" + minimap + ",\"waypoints\":" + waypoints
-			+ ",\"lookat\":" + lookAt + ",\"food\":" + food + "},\"debug\":" + debugShown(mc) + ",\"scroll\":" + listScroll(mc) + ",\"labels\":" + labels(mc) + ",\"rows\":" + rows(mc) + "}");
+			+ ",\"lookat\":" + lookAt + ",\"food\":" + food + "},\"debug\":" + debugShown(mc) + ",\"scroll\":" + listScroll(mc) + ",\"labels\":" + labels(mc) + ",\"rows\":" + rows(mc) + ",\"widgets\":" + widgets(mc) + "}");
 	}
 
 	static String json(final String s) {
