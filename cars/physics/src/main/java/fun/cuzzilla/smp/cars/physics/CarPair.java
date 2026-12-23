@@ -39,6 +39,12 @@ public final class CarPair {
 
     /** Results of the last {@link #solve}: closing speed at the contact before it (m/s), the impulse on A (N·s, world). */
     public double closing, impulseX, impulseY, impulseZ;
+    /** Take the leftover overlap out of the positions in this solve (off for all but the last of several rounds). */
+    public boolean fixPositions = true;
+    /** Solve the speeds (off: a pass that only takes the overlap out of the positions). */
+    public boolean velocities = true;
+    /** A car held where it is (pressed against terrain): the other takes the whole push-out. */
+    public boolean pinA, pinB;
     /** How deep the two overlapped (blocks), 0 = apart. */
     public double overlap;
     /** Contact point (world). */
@@ -187,7 +193,7 @@ public final class CarPair {
             where = where.add(ra[k]);
         }
         Vec3 hitVa = va.add(wa.cross(where.scale(1.0 / count))), hitVb = vb.add(wb.cross(where.scale(1.0 / count).add(d)));
-        for (int round = 0; round < ROUNDS; round++) for (int k = 0; k < count; k++) {
+        for (int round = 0; round < (velocities ? ROUNDS : 0); round++) for (int k = 0; k < count; k++) {
             Vec3 n = normal[k];
             // friction first (bounded by the normal impulse so far), then the normal
             Vec3 v = relative(k), slide = v.addScaled(n, M.neg(v.dot(n)));
@@ -219,13 +225,14 @@ public final class CarPair {
             record(a, out, p, hitVa);
             record(b, out.scale(-1), p, hitVb);
         }
-        if (depth > SLOP) {
+        if (depth > SLOP && fixPositions) {
             // positions only (no speed added), split by each car's resistance along the normal: a parked car standing
             // on its handbrake is held to the ground, so along the ground it counts 10× its mass (a steady push it
             // holds doesn't walk it along); straight up or down, mass alone
             double flat = out.x * out.x + out.z * out.z;
-            double ia = (1 / sa.mass) * (1 - flat * held(a)), ib = (1 / sb.mass) * (1 - flat * held(b)), total = ia + ib;
-            double fix = FIX * (depth - SLOP);
+            double ia = pinA ? 0 : (1 / sa.mass) * (1 - flat * held(a)), ib = pinB ? 0 : (1 / sb.mass) * (1 - flat * held(b)), total = ia + ib;
+            double fix = total > 0 ? FIX * (depth - SLOP) : 0;
+            if (total == 0) total = 1;
             a.setPosition(pa.addScaled(out, fix * ia / total));
             b.setPosition(pb.addScaled(out, M.neg(fix) * ib / total));
         }

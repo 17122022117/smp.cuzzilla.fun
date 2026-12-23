@@ -52,6 +52,8 @@ public final class CarSim {
     double load(int i) { return load[i]; }
     /** Per standing wheel: how much static friction it uses (0 = rolling), its grip, its brake's hold, its axes and arm. */
     private final double[] standing, grip, heldBy, sumF, sumS, invF, invS;
+    /** Per wheel: held by an empty car's parking brake (a locked tyre that never turns: its grip is spec.parkGrip × μN). */
+    private final boolean[] parkLock;
     private final Vec3[] forwardW, sideW, armW;
     /** Per wheel: how steep its ground rises along the car's path (rise per run). */
     private final double[] slope, riseAlong;
@@ -64,6 +66,7 @@ public final class CarSim {
     private final Vec3[] wheelCentre = new Vec3[16], wheelHalf = new Vec3[16];
     private final double[] wheelFloor = new double[16];
     private boolean touching;          // the body rests on or against blocks this step
+    private boolean dead;              // the engine can't run (dry, flooded, disabled): not just switched off
     private double window;             // this step's profile half-width
     private final double bodyBottom;   // lowest body point, car frame y
 
@@ -95,7 +98,7 @@ public final class CarSim {
         lastCompression = new double[n];
         slope = new double[n];
         riseAlong = new double[n];
-        standing = new double[n]; grip = new double[n]; heldBy = new double[n];
+        standing = new double[n]; grip = new double[n]; heldBy = new double[n]; parkLock = new boolean[n];
         sumF = new double[n]; sumS = new double[n]; invF = new double[n]; invS = new double[n];
         forwardW = new Vec3[n]; sideW = new Vec3[n]; armW = new Vec3[n];
         double zf = 0, zr = 0;
@@ -230,6 +233,7 @@ public final class CarSim {
 
         // --- engine on/off: runs dry, stalls in deep fluid, restarts by cranking (throttle held) once it can run
         boolean canRun = s.engineEnabled && s.fuel > 0 && !flooded;
+        dead = !canRun;
         double thr = in.throttle01(), brk = in.brake01();
         if (!canRun) {
             s.running = false;
@@ -269,7 +273,12 @@ public final class CarSim {
         // back but nothing resists it going forward, so it pulls away as soon as the drive is strong enough and a
         // pedal too weak for the slope holds instead of rolling back
         boolean hand = in.handbrake || park > 0;
-        if (idle && !s.running && !s.occupied && !byHand && speed >= 0.5) brake = Math.max(brake, Math.min(1, spec.coastBrake + Math.abs(fwd.y)));   // stops on slopes too
+        // (faded in from 0.25 to 0.75 m/s, not a step at 0.5: a push that settled near the step either dropped through it
+        // and stopped or caught on it and crawled on, 1 to 50 blocks by millimetres of gap)
+        // The coast brake is a share of the weight (coastBrake × m·g over the wheels: the same deceleration for every car,
+        // 0.175 ≈ 2.8 m/s², 3.1 with rolling and air) plus the slope's share of each wheel's brake, so it stops on slopes too. As a share of
+        // brakeNm it only stopped cars through the brake's step-timing (the old explicit path, 2.1 to 6.2 m/s² by car)
+        double coast = idle && !s.running && !s.occupied && !byHand ? clamp((speed - 0.25) / 0.5, 0, 1) : 0;
         if (!s.running) drive = 0;
         // idle creep: armed by the drive pedal, disarmed by the brake pedal (in the gear's sense), the handbrake, an
         // empty seat or a dead engine; armed, an automatic with nothing pressed creeps at walking pace
@@ -280,7 +289,12 @@ public final class CarSim {
         // --- pass 1: suspension rays (the ground profile; a fast tyre bridges a small rise: the window widens)
         // (only near level: on a stair flight the steps must stay steps; and only slab-high steps are bridged: while the
         // window is widened a taller step is a wall, so a fast car never ramps up a full block)
-        window = Math.abs(fwd.y) < 0.3 ? spec.stepWindow * Math.max(1, Math.abs(fwdSpeed) / spec.stepWindowSpeed) : spec.stepWindow;
+        // The widening fades out from a pitch of 0.3 to 0.45, not at once at 0.3: cut at once, a car pitched up past 0.3
+        // by a slab then a block at 14-17 m/s had its ground steepen under it in a step (the ramp it was climbing became
+        // the narrow window's, a rise of a block over a block and a half), which pitched it up further: the rear axle
+        // was kicked into its bump stop at the crest and the car flew 1.0-1.5 blocks above the plateau, nose first
+        double widen = clamp((0.45 - Math.abs(fwd.y)) / 0.15, 0, 1);
+        window = spec.stepWindow * Math.max(1, 1 + widen * (Math.abs(fwdSpeed) / spec.stepWindowSpeed - 1));
         double speedFactor = 0;
         int grounded = 0;
         boolean anyFlat = false;
@@ -297,6 +311,7 @@ public final class CarSim {
             if (flat(s, i)) anyFlat = true;
         }
         speedFactor = grounded > 0 ? speedFactor / grounded : spec.topSpeed;     // the surfaces' mean speed cap
+        double groundSlope = groundSlope(down, fwd);
         if (fluidKind[0] != World.FLUID_NONE && groundDepth > 0.05) speedFactor *= spec.wadingTopSpeed;
 
         // --- pass 2: spring + damper → wheel loads; anti-roll bars
@@ -452,13 +467,14 @@ public final class CarSim {
         idleHold = idle && !creeping ? holdNeed : 0;
         for (int i = 0; i < n; i++) {
             CarSpec.Wheel w = spec.wheels[i];
-            brakeTorque[i] = brake * w.brakeNm + (hand && w.handbrake ? (in.handbrake ? 1 : park) * handNm : 0)
+            brakeTorque[i] = Math.max(brake * w.brakeNm, coast * Math.min(w.brakeNm, spec.coastBrake * m * g * w.radius / n + groundSlope * w.brakeNm))
+                    + (hand && w.handbrake ? (in.handbrake ? 1 : park) * handNm : 0)
                     + hillHold * w.radius;
         }
 
         // --- pass 3: tyres
         Vec3 force = new Vec3(pushX, pushY - m * g, pushZ), torque = Vec3.ZERO;
-        double nominal = m * g / n, totalLoad = 0;
+        double nominal = m * g / n, totalLoad = 0, parkSpare = 0;
         for (int i = 0; i < n; i++) totalLoad += load[i];
         for (int i = 0; i < n; i++) {
             CarSpec.Wheel w = spec.wheels[i];
@@ -467,6 +483,7 @@ public final class CarSim {
             double tw = w.steer != 0 ? ackermann(s.steer * w.steer, M.neg(w.x)) : 0;
             s.steerTan[i] = tw;
             standing[i] = 0;
+            parkLock[i] = false;
             if (!contact[i] || load[i] <= 0) {
                 double sp = brakeSpin(s.spin[i] + wheelTorque[i] * DT / Iw, brakeTorque[i], 0, false, Iw, w);
                 s.spin[i] = behindEngine(s, i, sp, 0) * (1 - 0.5 * DT);                      // bearings
@@ -495,7 +512,27 @@ public final class CarSim {
             double w0 = s.spin[i], Td = wheelTorque[i];
             double kx = 2 * mu * N * stiff / (spec.kappaPeak * D);
             double wLin = (Iw * w0 / DT + Td + kx * R * vlong) / (Iw / DT + kx * R * R);
-            double wB = brakeSpin(wLin, brakeTorque[i], vlong, spec.abs && !locked, Iw, w);
+            // a brake weaker than the torque the road puts through a locked tyre can't lock the wheel: it is a Coulomb
+            // torque inside the implicit solve (the wheel stops only if the brake can hold it). Applied after the solve,
+            // its whole step's spin went at once and a light wheel at a few rad/s stopped dead: the coast brake's 0.15
+            // locked a parked quad's front wheels into a slide that came and went (two steady speeds for one pedal).
+            // A brake as strong as the locked tyre takes the explicit path, as before (ABS, handbrake, a hard stop), and so
+            // does every brake of a car with a driver: its pedal braking is tuned on that path (half a pedal stopped
+            // 25-75 % shorter there than its torque alone would; owner decision before that changes)
+            double sy0 = vlat / D / spec.alphaPeak * stiff, sx0 = M.neg(vlong) / D / spec.kappaPeak * stiff, rho0 = Math.sqrt(sx0 * sx0 + sy0 * sy0);
+            double lockNm = rho0 > 1e-9 ? mu * N * curve(rho0, spec.slideRatio) * Math.abs(sx0) / rho0 * R : 0;
+            boolean weak = !s.occupied && brakeTorque[i] > 0 && brakeTorque[i] < lockNm;
+            // an empty car's parking brake holding its wheels (not the driver's handbrake): along the car its locked tyres
+            // give one constant resistance, spec.parkGrip × μN, from a standstill through a slide (no static peak, no
+            // fall to slideRatio, and the wheel can't spin up, so only the car's own mass bounds the force). A resistance
+            // that fell with speed made a marginal push knife-edge: the pair either stopped or broke away, 1 to 50 blocks
+            // by millimetres of gap. Sideways the tyre is as before
+            boolean parkHold = locked && !in.handbrake && !weak;
+            parkLock[i] = parkHold;
+            double parkF = parkHold ? spec.parkGrip * mu * N : 0;
+            if (parkHold) parkSpare += (1 - spec.parkGrip) * mu * N;
+            double wB = weak ? implicitBrake(Iw * w0 / DT + Td + kx * R * vlong, Iw / DT + kx * R * R, brakeTorque[i])
+                    : brakeSpin(wLin, brakeTorque[i], vlong, spec.abs && !locked, Iw, w);
 
             // combined slip on the friction ellipse
             double sx = (wB * R - vlong) / D / spec.kappaPeak * stiff, sy = vlat / D / spec.alphaPeak * stiff;
@@ -506,7 +543,8 @@ public final class CarSim {
             boolean past = false;                      // the torque beats the curve's peak: the wheel breaks loose
             for (int it = 0; it < 3 && rho > 1e-9 && rho < 1; it++) {
                 double ks = kx * (2 - rho) / 2;
-                double wS = brakeSpin((Iw * w0 / DT + Td + ks * R * vlong) / (Iw / DT + ks * R * R), brakeTorque[i], vlong,
+                double wS = weak ? implicitBrake(Iw * w0 / DT + Td + ks * R * vlong, Iw / DT + ks * R * R, brakeTorque[i])
+                        : brakeSpin((Iw * w0 / DT + Td + ks * R * vlong) / (Iw / DT + ks * R * R), brakeTorque[i], vlong,
                         spec.abs && !locked, Iw, w);
                 double sxS = (wS * R - vlong) / D / spec.kappaPeak * stiff, rhoS = Math.sqrt(sxS * sxS + sy * sy);
                 if (rhoS >= 1) { past = true; break; } // past the peak: the saturated branch below takes it from here
@@ -515,7 +553,7 @@ public final class CarSim {
                 rho = rhoS;
             }
             double F = mu * N * curve(rho, spec.slideRatio);
-            double fx = rho > 1e-9 ? F * sx / rho : 0, fy = rho > 1e-9 ? M.neg(F) * sy / rho : 0;
+            double fx = parkHold ? M.neg(parkF) * Math.signum(vlong) : rho > 1e-9 ? F * sx / rho : 0, fy = rho > 1e-9 ? M.neg(F) * sy / rho : 0;
             // saturated: the spin follows the torque balance explicitly, but never past the linear-region solution
             // (that would flip the slip within one step: the wheel would oscillate, even spin backwards)
             double wNew = wB;
@@ -533,7 +571,7 @@ public final class CarSim {
             // never push the contact past zero slip within one substep (no jitter at low speed)
             double mEff = m * N / totalLoad;                 // this wheel's share of the car's mass
             double wFree = brakeSpin(w0 + Td * DT / Iw, brakeTorque[i], vlong, false, Iw, w);
-            double fxMax = Math.abs(wFree * R - vlong) / (DT * (1 / mEff + R * R / Iw));
+            double fxMax = parkHold ? Math.abs(vlong) * mEff / DT : Math.abs(wFree * R - vlong) / (DT * (1 / mEff + R * R / Iw));
             fx = clamp(fx, M.neg(fxMax), fxMax);
             // sideways with the mass the contact really feels (a light, narrow car rolls instead of stopping: the plain
             // share of its mass would overshoot and shake it)
@@ -543,9 +581,9 @@ public final class CarSim {
             // sideways always, along the car only while the brake/handbrake holds the wheel (a free wheel rolls)
             Vec3 at = r.addScaled(nrm, spec.rollCenterHeight);
             double b = clamp(1 - Math.sqrt(vlong * vlong + vlat * vlat) / spec.lowSpeed, 0, 1);
-            boolean held = b > 0 && brakeTorque[i] > 0 && wFree == 0;
+            boolean held = b > 0 && brakeTorque[i] > 0 && wFree == 0 && !weak;
             standing[i] = b;
-            heldBy[i] = held ? brakeTorque[i] / R : 0;
+            heldBy[i] = held ? (parkHold ? parkF : brakeTorque[i] / R) : 0;
             if (b > 0) {
                 grip[i] = b * mu * N * DT;
                 forwardW[i] = f;
@@ -572,6 +610,10 @@ public final class CarSim {
             advanceAngle(s, i);
         }
         s.airborne = grounded == 0;
+        // a parked car on a slope: the locked tyres' grip beyond parkGrip (up to their full μN, what they held before the
+        // parking brake became one constant resistance) holds what the slope pulls ×1.1, as the idle hill hold does. The
+        // slope is the ground's (0 on the flat whatever the body's pitch), so a push on level ground meets parkGrip × μN alone
+        if (parkSpare > 0) idleHold = Math.min(parkSpare, m * g * groundSlope * 1.1);
         finishEngine(s, fwdSpeed);
 
         // --- fluid: buoyancy and drag by depth over the body
@@ -620,6 +662,7 @@ public final class CarSim {
         s.setAngularVelocity(ang);
 
         touching = false;
+        terrainCount = 0;
         collide(s, prev);
         // a climb it can't make (the "too steep for this car" hint): stalled flat out with the nose up on a grade, or
         // against a step or high-centred on one; not against a wall: something solid 1.5 blocks above the ground the
@@ -695,7 +738,7 @@ public final class CarSim {
         }
         // a brake too weak to hold: the wheel turns with the car
         for (int i = 0; i < n; i++) {
-            if (standing[i] <= 0 || heldBy[i] <= 0) continue;
+            if (standing[i] <= 0 || heldBy[i] <= 0 || parkLock[i]) continue;   // a parked tyre is locked: it slides
             double cap = heldBy[i] * DT * standing[i];
             if (cap < grip[i] && Math.abs(sumF[i]) >= cap * 0.999)
                 s.spin[i] = vel.add(ang.cross(armW[i])).dot(forwardW[i]) / spec.wheels[i].radius;
@@ -886,6 +929,39 @@ public final class CarSim {
         return 1 - (1 - slide) * k * k;
     }
 
+    /**
+     * The slope of the ground the car stands on along its length (sine, ≥ 0): the front tyres' contacts against the rear
+     * tyres' (not the body's pitch: a car that sits nose-down on the flat, like the quad with its rider leaning in, stands
+     * on level ground). With an axle off the ground, the body's pitch.
+     */
+    private double groundSlope(Vec3 down, Vec3 fwd) {
+        double fx = 0, fy = 0, fz = 0, rx = 0, ry = 0, rz = 0;
+        int fronts = 0, rears = 0;
+        for (int i = 0; i < n; i++) {
+            if (!contact[i]) continue;
+            Vec3 cp = mountW[i].addScaled(down, dist[i]);
+            if (spec.wheels[i].z >= 0) {
+                fx += cp.x;
+                fy += cp.y;
+                fz += cp.z;
+                fronts++;
+            } else {
+                rx += cp.x;
+                ry += cp.y;
+                rz += cp.z;
+                rears++;
+            }
+        }
+        if (fronts == 0 || rears == 0) return Math.abs(fwd.y);      // (one axle off the ground: the body's pitch)
+        double dx = fx / fronts - rx / rears, rise = fy / fronts - ry / rears, dz = fz / fronts - rz / rears;
+        return Math.abs(rise) / Math.sqrt(dx * dx + rise * rise + dz * dz);
+    }
+
+    /** A brake weaker than the locked tyre inside the implicit wheel solve: a = the solve's numerator, b its denominator. */
+    private static double implicitBrake(double a, double b, double tb) {
+        return Math.abs(a) <= tb ? 0 : (a - Math.signum(a) * tb) / b;
+    }
+
     /** Brake torque on a spinning wheel (never reverses it); ABS holds the wheel at the peak braking slip. */
     private double brakeSpin(double w, double tb, double vlong, boolean abs, double inertia, CarSpec.Wheel wh) {
         if (tb <= 0) return w;
@@ -1005,7 +1081,10 @@ public final class CarSim {
         }
 
         double engage = 0;
-        if (s.shiftTimer <= 0 || handover) {
+        // an engine that isn't running is never taken up: the car rolls as in neutral (a dead engine taken up by the
+        // wheels when they slowed into first gear's range spun it from 0 to 3500 rpm in a step: a coasting empty
+        // quad lost 2 m/s in 0.1 s at 4.4 m/s)
+        if (s.running && (s.shiftTimer <= 0 || handover)) {
             double idleW = spec.idleRpm / RAD_TO_RPM, fullW = spec.clutchEngageRpm / RAD_TO_RPM;
             double byEngine = drive > 0.02 ? clamp((we - idleW) / (fullW - idleW), 0, 1) : 0;
             double byWheels = clamp((wg - idleW) / (fullW - idleW), 0, 1);
@@ -1089,6 +1168,18 @@ public final class CarSim {
                 }
             }
         }
+        // a dead engine left in gear (ran dry, flooded, disabled) is turned over by the wheels: its friction at the revs
+        // they turn it drags through the drive line, faded in from idle revs to the clutch's take-up revs as a coupled
+        // engine was (so it never turns a wheel round), without the engine's inertia (spun up from rest in a step, it
+        // took 2 m/s off a coasting quad in 0.1 s). An engine only switched off (an empty car) is not taken up at all:
+        // the car rolls as in neutral. Rolling as in neutral after running dry, a sedan from 26 m/s went 1214 blocks
+        // (95 s); with the drag, about 400, as before the neutral coast
+        double deadDrag = 0;
+        if (dead && total != 0 && s.shiftTimer <= 0) {
+            double idleW = spec.idleRpm / RAD_TO_RPM, fullW = spec.clutchEngageRpm / RAD_TO_RPM, turned = Math.abs(wg);
+            double drag = engineBrake * (0.15 + 0.85 * clamp((turned * RAD_TO_RPM - spec.idleRpm) / (spec.redlineRpm - spec.idleRpm), 0, 1));
+            deadDrag = M.neg(Math.signum(wg)) * drag * clamp((turned - idleW) / (fullW - idleW), 0, 1);
+        }
         clutchTorque = clamp((te - friction) * sideAtCrank / (engineInertia + sideAtCrank) + ieq * (we - wg) / DT, M.neg(slipCap), slipCap);
         double ie = engineInertia * total * total * spec.efficiency;
         double loaded = 0;
@@ -1105,6 +1196,7 @@ public final class CarSim {
                 wheelTorque[i] = clutchTorque * total * spec.efficiency * share;
             }
             wheelTorque[i] += creepWheel * share;
+            wheelTorque[i] += deadDrag * total * spec.efficiency * share;
         }
         for (CarSpec.Axle a : spec.axles) {
             if (a.lsd <= 0) continue;
@@ -1440,6 +1532,66 @@ public final class CarSim {
                 vel = vel.addScaled(dj, invM);
                 ang = ang.add(q.rotate(q.unrotate(r.cross(dj)).div(inertia)));
             }
+        }
+        s.setVelocity(vel);
+        s.setAngularVelocity(ang);
+        terrainCount = count;
+    }
+
+    /**
+     * How deep the car's body boxes reach into the world's blocks where it stands now (blocks, 0 = clear): a caller that
+     * moves the car (the car-car push-out) checks it never moves a car into terrain.
+     */
+    public double terrainDepth(CarState s, World world) {
+        terrain.use(world);
+        Quat q = s.rotation();
+        Vec3 pos = s.position();
+        Vec3 u0 = q.rotate(Vec3.LEFT), u1 = q.rotate(Vec3.UP), u2 = q.rotate(Vec3.FORWARD);
+        double r = bodyRadius + 0.05;
+        if (terrain.gather(pos.x - r, pos.y - r, pos.z - r, pos.x + r, pos.y + r, pos.z + r) == 0) return 0;
+        double deepest = 0;
+        for (int b = 0; b < boxCentre.length; b++) {
+            Vec3 c = pos.add(q.rotate(boxCentre[b]));
+            Vec3 h = boxHalf[b];
+            for (int k = 0; k < terrain.boxCount; k++) {
+                if (terrain.overlap(c, u0, u1, u2, h.x, h.y, h.z, k, contactOut)) deepest = Math.max(deepest, contactOut.depth);
+            }
+        }
+        return deepest;
+    }
+
+    /** How many terrain contacts the last step solved (kept for {@link #resolveTerrain}). */
+    private int terrainCount;
+
+    /**
+     * The last step's terrain contacts solved again at the car's present velocity (after other cars pushed it), their
+     * impulses accumulated on from that step: car-car and car-wall contacts solved together, a round at a time.
+     */
+    public void resolveTerrain(CarState s) {
+        if (terrainCount == 0) return;
+        Quat q = s.rotation();
+        Vec3 vel = s.velocity(), ang = s.angularVelocity(), inertia = spec.inertia();
+        double invM = 1 / spec.mass;
+        for (int k = 0; k < terrainCount; k++) {
+            Vec3 n = cN[k], r = cR[k];
+            Vec3 vp = vel.add(ang.cross(r)), slide = vp.addScaled(n, M.neg(vp.dot(n)));
+            double sl = slide.length();
+            if (sl > 1e-9 && cJn[k] > 0) {
+                Vec3 t = slide.scale(1 / sl);
+                Vec3 want = cJt[k].addScaled(t, M.neg(sl) / effective(q, r, t, r));
+                double mu = n.dot(q.rotate(Vec3.UP)) > 0.7 ? spec.floorFriction : spec.contactFriction;
+                double len = want.length(), max = mu * cJn[k];
+                if (len > max) want = want.scale(max / len);
+                Vec3 dj = want.sub(cJt[k]);
+                vel = vel.addScaled(dj, invM);
+                ang = ang.add(q.rotate(q.unrotate(r.cross(dj)).div(inertia)));
+                cJt[k] = want;
+            }
+            double vn = vel.add(ang.cross(r)).dot(n), old = cJn[k];
+            cJn[k] = Math.max(0, old + (cTarget[k] - vn) / cEff[k]);
+            Vec3 dj = n.scale(cJn[k] - old);
+            vel = vel.addScaled(dj, invM);
+            ang = ang.add(q.rotate(q.unrotate(r.cross(dj)).div(inertia)));
         }
         s.setVelocity(vel);
         s.setAngularVelocity(ang);
