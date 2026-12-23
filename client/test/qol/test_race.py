@@ -160,7 +160,8 @@ def path(race, copy=0, every=2.0):
 
 
 def seated(race, who):
-    """The race put them in its car; CarBot has the wheel."""
+    """The race put them in its car; CarBot has the wheel. (A seat the server had to retry shows as seat-miss in the
+    log: RaceGame.seatLater; the test reports it but the player must end up driving.)"""
     wait_for(lambda: (run_of(race, who) or {}).get("carId", -1) >= 0, f"{who}'s race car", 30)
     wait_for(lambda: bot(race, who).get("driving"), f"{who} has the wheel", 30)
     bot(race, who, "drive", 0, 0, 0)
@@ -257,9 +258,11 @@ def test_reset_from_the_car_menu_puts_the_car_back_and_holds_it(race, trialist):
     done = wait_for(lambda: events(race, since, "reset", D), "the reset", 10)[0]
     r = wait_for(lambda: (lambda r: r if math.hypot(r["x"] - done["x"], r["z"] - done["z"]) < 1.5 else None)(run_of(race, D)),
                  f"the car at the reset pose {done}", 3)
-    assert r["held"], "held for a second after the reset"
-    wait_for(lambda: not run_of(race, D)["held"], "released after the hold", 5)
+    rel = wait_for(lambda: events(race, since, "release", D), "released after the hold", 5)[0]
+    assert 0.9 <= rel["at"] - done["at"] <= 2.0, f"held about a second after the reset: {rel['at'] - done['at']:.2f} s"
+    assert not run_of(race, D)["held"]
     assert run_of(race, D)["resetPending"] is False
+    assert not events(race, since, "seat-miss", D)
 
 
 @pytest.fixture(scope="module")

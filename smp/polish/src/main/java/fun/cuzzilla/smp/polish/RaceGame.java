@@ -381,7 +381,38 @@ final class RaceGame {
         r.body = b;
         runs.put(p.getUniqueId(), r);
         byCar.put(b, r);
+        if (net.ridden(p) != b) seatLater(r, loc, 1);
         return r;
+    }
+
+    /**
+     * CarNet.enter takes the seat only for a player within 6 blocks, in the car's world and in no vehicle, and says
+     * nothing when it doesn't (e2e 2026-12-23: the first car after the lobby, ~1500 blocks away, had no driver). Never
+     * leave a player beside a car they can't drive: try again on the next ticks (each miss logged with its reason),
+     * then end the run with a line.
+     */
+    private void seatLater(RaceRun r, Location loc, int attempt) {
+        Player p = r.player;
+        String why = !p.isOnline() ? "offline" : p.isInsideVehicle() ? "in a vehicle" : p.getWorld() != loc.getWorld() ? "another world"
+                : "at " + String.format(Locale.ROOT, "%.1f", p.getLocation().distance(new Location(loc.getWorld(), r.body.at.px, r.body.at.py, r.body.at.pz))) + " blocks";
+        plugin.getLogger().warning("race: " + p.getName() + " not seated in their car (try " + attempt + ": " + why + ")");
+        log("seat-miss", p, Map.of("try", attempt, "why", why));
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (runs.get(p.getUniqueId()) != r || r.ending || !p.isOnline()) return;
+            if (net.ridden(p) == r.body) return;
+            if (p.isInsideVehicle() && net.ridden(p) != r.body) net.eject(p);
+            if (p.getLocation().distanceSquared(new Location(loc.getWorld(), r.body.at.px, r.body.at.py, r.body.at.pz)) > 9) p.teleport(loc);
+            net.enter(p, r.body, 0);
+            if (net.ridden(p) == r.body) {
+                log("seated", p, Map.of("try", attempt + 1));
+                return;
+            }
+            if (attempt < 5) seatLater(r, loc, attempt + 1);
+            else {
+                plugin.messenger().send(p, "race-seat-failed", Messenger.Channel.CHAT);
+                end(r, true);
+            }
+        }, 1L);
     }
 
     /** Takes the run down: the car goes, the copy is free, the HUD is cleared; {@code lobby}: the player goes back there. */
@@ -671,7 +702,7 @@ final class RaceGame {
         r.resetWhy = null;
         place(r, pose, true);
         plugin.hints().offer(r.player, "race-reset");
-        log("reset", r.player, Map.of("why", String.valueOf(why), "x", pose.x(), "z", pose.z()));
+        log("reset", r.player, Map.of("why", String.valueOf(why), "x", pose.x(), "z", pose.z(), "at", now()));
     }
 
     /** Where this run's reset goes (world coordinates): after the last gate passed; races: at the edge off the line. */
@@ -755,7 +786,10 @@ final class RaceGame {
             if (!Double.isNaN(r.holdUntil) && now >= r.holdUntil) {
                 r.holdUntil = Double.NaN;
                 Race race = race(r);
-                if (race == null || !race.s.held()) mods.release(r.body);
+                if (race == null || !race.s.held()) {
+                    mods.release(r.body);
+                    log("release", r.player, Map.of("at", now));
+                }
             }
             watch(r, now);
         }

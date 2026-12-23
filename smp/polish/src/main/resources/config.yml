@@ -1286,6 +1286,7 @@ messages:
   race-menu-title: "<doom>pick a track</doom>"
   race-menu-no-tracks: "<iron>no tracks yet · they're being built</iron>"
   race-fell: "<iron>back to the lobby</iron>"
+  race-seat-failed: "<iron>couldn't get you into the car · back to the lobby, try again</iron>"
   # the race HUD (action bar, boss bar, sidebar, titles) and the racing screens (RaceGame, RaceMenus)
   race-hud: "<clock>  <delta>"
   race-hud-clock: "<text><t></text>"
