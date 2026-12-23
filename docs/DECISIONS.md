@@ -475,6 +475,9 @@
 - 1.8 rod knockback on players (no pull), no ender pearl cooldown, bow boosting, 1.8 projectile trajectory.
 - Kept modern: offhand, totems, elytra, mace + wind charges, spear jab/charge. Every explosion push stays vanilla, your own
   wind charge / Wind Burst launch included (2026-12-22: the bow boost's self-hit rule had been eating it).
+- Wind charges push OTHER players x1.6 vanilla (owner 2026-12-23: as hard as a self-launch, ~1.0-1.1 at close range),
+  same direction and fall-off; `wind-charge.push-others` in config.yml, separate from legacy-combat (holds with 1.8 off,
+  on every server). The thrower's own launch, Wind Burst, breezes, TNT/creepers and fall damage stay vanilla.
 - Kits: warrior + rod, axe Sharpness I, archer Punch I, mace Wind Burst I + Density III (owner 2026-12-22).
 - Client: holding touch Attack / pad R on a mob or player re-hits every 10 ticks (= the hit window, so no edge over
   clicking); modern attack swing sounds muted (sweep only with Sweeping Edge).
