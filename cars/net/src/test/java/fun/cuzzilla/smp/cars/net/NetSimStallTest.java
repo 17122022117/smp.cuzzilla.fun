@@ -503,8 +503,9 @@ class NetSimStallTest {
             assertEquals(CarServer.DRIVEN, rig.server.car(1).mode, what + ": the car is its driver's");
             assertTrue(worst[0] < 0.5, what + ": driving normally within a second: " + worst[0]);
             // (40.5 blocks after 1.6 s both ways and 52.6 at the takeover before RemoteCar.snap passed over a stall's
-            // old snapshots and kept the stand-in line under the server's word; 1.0 is the eased rate correction)
-            assertTrue(worst[1] < 1.5, what + ": a watcher never sees the car jump: " + worst[1]);
+            // old snapshots and kept the stand-in line under the server's word; 0.73-2.10 until a server cut behind the
+            // picture was blended at once (f40e0f3f); worst of 6 cars x 10 draws since: 0.0341, the bar that + a quarter)
+            assertTrue(worst[1] < 0.045, what + ": a watcher never sees the car jump: " + worst[1]);
             assertEquals(0, rig.server.rateHolds, what + ": an honest driver's car is never held for its clock");
         }
         out("");
