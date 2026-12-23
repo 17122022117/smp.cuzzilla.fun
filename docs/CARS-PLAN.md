@@ -2160,8 +2160,15 @@ before that (links not timed yet, the other driver idle or late).
     way: before the start fix the server's least gap was −0.103 at 2.19 s (the judged way, as the pin's comment says);
     now it is −0.164 at 2.70 s, 0.15 s INTO the joint simulation (began 2.55 s; the hung car came in alone for 21
     steps in both), gone by 2.75 s. So the server's group meets the two cars deeper than before, from the reports it
-    started from; what in the reports the start state changed is not yet found. Next: the two cars' base states and
-    `jFrom`/`jS0` at the start, before and after the fix.
+    started from; what in the reports the start state changed is not yet found. **Second look: nothing changed in the
+    physics; the measure samples it.** With and without the start state (a switch for the look, removed) the server's
+    group starts from the same reports (car 1 base 261, jS0 261; car 2 base 209, jS0 230, both on full throttle) and
+    steps the same inputs at the same group steps, so the two cars' path is the same, step for step. Only the wall
+    time of the group's steps moves (first step at 2.70 s instead of 2.75: the inputs come sooner), and the test's
+    least gap is read from the server's published states (`Rig.authority`, once per 50 ms tick), comparing whatever
+    each car was published at: it catches a transient touch of the group's first steps (−0.164 at 2.70, −0.017 by
+    2.75) in one timing and misses it in the other. So the pin 0.15 holds the sampling, not the physics; the deepest
+    overlap step by step is what it should hold (the lean test's `deepest`). Not changed; **asked**.
   - *The 5 s dead line in a browser (the driving-client worker's protocol-6 build, site cars-p6, 16.5 m/s, W held)
     against the simulator's row (5.0 s, 16.7 m/s, pedal held):* during the stall the picture at most 1.4 blocks from
     the server's car (simulator 2.28 after the first second; bar 5); once back, furthest behind 1.3 (simulator 1.49 at
