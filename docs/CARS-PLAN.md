@@ -2126,6 +2126,21 @@ before that (links not timed yet, the other driver idle or late).
     before and after the start fix (0.98 before), and the two pictures differ there by 9 mm. A hand-back frame that
     loses 1 to 1.5 m/s on a sub-centimetre difference: the joint END's hand-back, not the start, and listed as such
     (named miss on draw 7).
+    **Sweep on fd417d2 (6 cars × draws 0 to 9, soft; 0 hard failures in all 60):** soft misses per draw (before
+    287710d in brackets): sedan 0 0 0 1 1 0 0 2 0 0 (0 0 0 1 1 0 0 1 0 0); cagouille 2 3 2 2 3 2 2 2 2 2 (the same);
+    thunderclap 6 5 13 12 14 13 14 19 13 16 (6 3 12 11 13 12 14 17 11 15); diplomat 3 3 4 6 4 3 3 2 6 4 (3 3 4 5 3 3
+    3 2 6 4); quad 2 5 1 9 1 8 5 1 5 6 (7 9 7 14 7 14 10 7 11 11: the T-bone rule and the fence); longhauler 7 7 8 7 7
+    7 7 8 7 7 (8 8 9 7 7 8 7 9 8 8). Gone: every floored-at-once own-car row of the thunderclap, the 3-blocks own-car
+    rows, the longhauler's head-on without jitter. **New, NAMED (the supervisor's bar "no new soft misses" is not met;
+    fallback (a) as ruled):** (1) the late-joint test itself on the thunderclap, own car 1.9 to 3.9: not the defect,
+    its touch came at 1.745 s, before the late start; the test now holds its premise for every car (bfaea38, thunderclap
+    0.00 / 0.00 on draws 0 and 2); (2) "its browser hung 1.4 s, then both floor it": the cars go 0.16 to 0.17 into each
+    other on the server against 0.15 (quad draws 1 and 3, thunderclap 1); (3) the thunderclap's "stall when the joint
+    starts on driver 1, ping 60: the other car" 1.33 / 1.33 against 1.25 (draws 3 and 6); (4) the picture going back to
+    the snapshots at the END of a side touch: thunderclap draw 7 (0.52 / 2.20 / 1.66 against 0.5 / 1.5 / 1.5), diplomat
+    draw 3; (5) "idle driver pushed, ping 250, touching": sedan draw 7 (1.52, traced above: the END hand-back frame),
+    diplomat draw 4. (4) and (5) are the joint END's hand-back, which the start only perturbs (sub-centimetre
+    differences in the picture at the hand-back frame); (2) and (3) are not traced.
   - *The 5 s dead line in a browser (the driving-client worker's protocol-6 build, site cars-p6, 16.5 m/s, W held)
     against the simulator's row (5.0 s, 16.7 m/s, pedal held):* during the stall the picture at most 1.4 blocks from
     the server's car (simulator 2.28 after the first second; bar 5); once back, furthest behind 1.3 (simulator 1.49 at
