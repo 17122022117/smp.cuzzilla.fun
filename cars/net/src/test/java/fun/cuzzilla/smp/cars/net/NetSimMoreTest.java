@@ -718,7 +718,7 @@ class NetSimMoreTest {
         out("");
         out(f("- driver → server: %.0f bytes/s in %.1f messages/s (payload; the exact state dominates)", up, messages));
         out(f("- server → each watcher: %.0f bytes/s", wd));
-        out(f("- server → driver: %.0f bytes/s (nothing while it is not corrected)", dd));
+        out(f("- server → driver: %.0f bytes/s (the beat: two bytes four times a second, so a silent line can be told from a quiet road; nothing else while it is not corrected)", dd));
         out(f("- server time per report, re-simulation included: %.1f µs (6 physics steps per report)", perReport));
         out("");
         assertTrue(wd < 1500, "watcher bytes/s " + wd);

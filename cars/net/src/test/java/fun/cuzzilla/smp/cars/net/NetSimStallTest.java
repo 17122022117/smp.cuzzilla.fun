@@ -216,8 +216,11 @@ class NetSimStallTest {
             assertTrue(len < 7 || parked[1] < 0.01, what + ": parked by then (3.2 s: a sedan is in the middle of its braking): " + parked[1]);
             // (3.2 s: the takeover is 0.7 s old when the line is back, the car in the middle of its braking. Under a
             // second old it is replayed like any correction: the pedal held since counts, 3.4 blocks' worth.)
-            assertTrue(back[0] - from > -0.5 && back[0] - from < (len < 4 ? 4 : 2), what + ": the driver's car is where the server had it, and drives on from there: " + (back[0] - from));
-            assertTrue(back[1] - from > -1.5 && back[1] - from < (len < 4 ? 4 : 2), what + ": and so is the server's: " + (back[1] - from));
+            // (Since protocol 6 the car is braked on, on both sides, until the server has the driver's answer: a car
+            // still moving when the line is back comes less far than its speed then times half a second. Never
+            // behind where the server had it.)
+            assertTrue(back[0] - parked[0] > -0.01 && back[0] - from < (len < 4 ? 4 : 2), what + ": the driver's car is where the server had it, and drives on from there: " + (back[0] - from));
+            assertTrue(back[1] - parked[0] > -0.01 && back[1] - from < (len < 4 ? 4 : 2), what + ": and so is the server's: " + (back[1] - from));
             assertEquals(CarServer.DRIVEN, (int) back[2], what + ": the car is its driver's again");
             assertEquals(1, rig.server.correctedWhy[Net.WHY_TAKEOVER], what + ": one takeover, nothing else: " + java.util.Arrays.toString(rig.server.correctedWhy));
             assertEquals(1, rig.server.corrected, what + ": " + java.util.Arrays.toString(rig.server.correctedWhy) + " jumps " + rig.server.clockJumps + " client jumped " + d.pred.jumped + " corrections " + d.corrections);
