@@ -198,7 +198,8 @@ def test_a_car_on_a_real_server(env):
     adds = watcher.since(t0, "add")
     kinds = sorted(a[3] for a in adds)
     ids = {a[2] for a in adds}
-    assert kinds == ["interaction"] * 3 + ["item_display"] * 3, kinds          # root + 2 seats, 3 click boxes
+    # root + 2 seats; the click boxes are a row of 4 to 6 by the body's length since 8a3cf555 (the sedan: 5)
+    assert kinds == ["interaction"] * 5 + ["item_display"] * 3, kinds
     assert made["entity"] in ids
     REPORT["placed"] = {"entities": kinds, "vanilla packets per second at rest": per_second(watcher, t0 + 1, t0 + 3, ids),
                         "smp:car messages to the vanilla client": sum(1 for p in watcher.payloads if p[1] == "smp:car")}
