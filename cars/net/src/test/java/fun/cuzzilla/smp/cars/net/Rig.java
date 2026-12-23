@@ -69,6 +69,9 @@ final class Rig implements CarServer.Host {
 
         /** The line is dead from deadFrom to deadUntil, both ways (TCP: nothing is lost, all of it comes when it is back, in order). */
         double deadFrom = Double.MAX_VALUE, deadUntil;
+        /** What the dead line held for us comes this far apart when it is back (0: all at one instant), in order. */
+        double deadSpread;
+        int deadHeld;
 
         boolean dead() {
             return net.now >= deadFrom && net.now < deadUntil;
@@ -450,8 +453,9 @@ final class Rig implements CarServer.Host {
     @Override
     public void send(long player, byte[] msg) {
         Client c = clients.get(player);
-        if (c != null && c.dead()) {
-            net.at(c.deadUntil, () -> net.send(c.down, msg, c::receive));
+        if (c != null && (c.dead() || net.now >= c.deadFrom && net.now < c.deadUntil + c.deadSpread * c.deadHeld)) {
+            // (also behind what is still on its way out of the held line: a stream keeps its order)
+            net.at(c.deadUntil + c.deadSpread * c.deadHeld++, () -> net.send(c.down, msg, c::receive));
         } else if (c != null) {
             net.send(c.down, msg, c::receive);
         }
