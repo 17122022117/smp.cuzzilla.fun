@@ -857,6 +857,18 @@ the driver, once per 0.5 s. The car does not slow: a player is 80 kg against 120
   a trench: one correction each, taken, nothing after it.
 - **A block changes in front of the car.** The server knows first. Up to the ping's worth of driving the client may be
   wrong and get one correction (table below).
+- **A driver the client did not know the car of** (racing's e2e, 2026-12-23). A client takes `S_DRIVE` only for a car
+  it was shown (`S_ADD`). A plugin that places a car far away and seats a player in it in the same tick (racing) sent
+  the `S_DRIVE` before Paper tracked the car for them: the client dropped it and the player sat at the wheel with no
+  wheel while the server kept them as the driver. Now the host (`CarNet.watch`), when it shows a car to the player
+  who drives it, sends the car, its seats, then `CarServer.redrive`: the takeover a new driver gets, with the same
+  driver (`S_RELEASE`, a new epoch, `S_DRIVE`; the old run's reports drop by their epoch). And a car is never
+  unwatched for one of its own riders (`CarNet.onUntrack`): Paper untracks and tracks again around a long teleport,
+  and the `S_REMOVE` would have taken the car (and the seat) from their client; they keep it until they are out of
+  it (`onDismount` unwatches then if Paper no longer tracks it for them). Tests: `RedriveTest` (the real `CarClient`
+  on the real server: seated before the car was shown, untracked and tracked again at speed, the picture never jumps
+  more than a driving frame), `qol/test_cars_retrack.py` (real server: a car placed 1500 blocks away and the driver
+  seated in one tick drives; a seated driver taken 1500 blocks in one jump gets no `S_REMOVE` and drives on).
 
 ### Simulator results (the real physics core, tier-2 sedan)
 

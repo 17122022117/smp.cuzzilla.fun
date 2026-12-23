@@ -543,6 +543,27 @@ public final class CarServer {
     }
 
     /**
+     * The driver's client gets the wheel again from the car as it is now: the takeover a new driver gets (S_RELEASE of
+     * the old run, a new epoch, S_DRIVE), with the same driver; reports of the old run are dropped by their epoch. For
+     * the host, right after it shows a driver the car ({@link #watch}): a client takes S_DRIVE only for a car it knows,
+     * so a driver seated in a car their client did not know yet (placed far away and seated at once, before Paper
+     * tracked it for them) sat with no wheel while the server kept them as the driver (racing's e2e, 2026-12-23).
+     */
+    public void redrive(int id, long nowMs) {
+        Car c = cars.get(id);
+        if (c == null || c.driver == 0) {
+            return;
+        }
+        long driver = c.driver;
+        setDriver(id, 0, nowMs);
+        setDriver(id, driver, nowMs);
+        redrives++;
+    }
+
+    /** How many times a driver was handed the wheel again by {@link #redrive} (for the tests). */
+    public int redrives;
+
+    /**
      * The car's status for everyone who sees it: sent when a watcher could tell the difference (health in steps of 1 %),
      * so it may be called every tick. The object is kept: hand over a new one each time.
      */
