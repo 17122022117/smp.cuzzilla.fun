@@ -2149,6 +2149,13 @@ before that (links not timed yet, the other driver idle or late).
     touch hand-back at 250/250 and 20/250 and diplomat draws 3 and 4 (side touch, idle push) gone; the thunderclap's
     60/60 side touch 0.519 against 0.5 stays (it was there before the start fix). 16 classes hard on draws 0 to 2:
     101 passed each.
+    *Item (3), the thunderclap's stall at the joint start, ping 60, traced (draw 3):* the stalled driver's car on the
+    other screen is held on its snapshots (its report in the start is older), which stall with the link and are
+    guessed (1.7 m/s drawn, 1.7 blocks behind the car at 8 m/s); at 2.65 s the group's first real state lets it go
+    and the 0.65 s cubic from (−1.7 blocks, −6.3 m/s) opens with 63 m/s² (1.1 m/s a frame; measured 67). Before the
+    start fix the same ease came at the group's first state from the same stalled picture (0.86 then). It is the
+    cubic ease's first acceleration, the class of "three cars at ping 120" (ruled: a capped ease is a later, separate
+    try). Named miss.
   - *The 5 s dead line in a browser (the driving-client worker's protocol-6 build, site cars-p6, 16.5 m/s, W held)
     against the simulator's row (5.0 s, 16.7 m/s, pedal held):* during the stall the picture at most 1.4 blocks from
     the server's car (simulator 2.28 after the first second; bar 5); once back, furthest behind 1.3 (simulator 1.49 at
