@@ -31,6 +31,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
 import java.util.UUID;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import net.kyori.adventure.bossbar.BossBar;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
@@ -1444,7 +1445,7 @@ final class RaceGame {
                 for (int i = 0; i < 15; i++) {
                     var sc = obj.getScore("#" + i);
                     if (sc.isScoreSet()) side.add(sc.customName() == null ? "#" + i
-                            : net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(sc.customName()));
+                            : PlainTextComponentSerializer.plainText().serialize(sc.customName()));
                 }
             m.put("sidebar", side);
             rs.put(r.name, m);
