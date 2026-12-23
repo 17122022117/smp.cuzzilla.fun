@@ -755,6 +755,42 @@ class CarsTest {
         assertTrue(bad.isEmpty(), "a slab then a block: " + bad);
     }
 
+    /**
+     * The same foot of a slab road at every speed from 12 to 20 m/s at the slab (released 12-22 m/s in quarter steps,
+     * coasting), every car and the sedan: never more than a block above the plateau. The widened ground window used to
+     * be cut at once at a pitch of 0.3, and between 14 and 17 m/s that launched three cars 1.0-1.5 blocks, nose first
+     * (highwayman 1.10, thunderclap 1.45, vandal 1.51), a band the three samples above stepped around. Fading it out to
+     * 0.45 instead: worst 0.66 (prospector at 20.6 m/s).
+     */
+    @Test
+    void aSlabThenABlockNeverLaunchesACarAtAnySpeed() {
+        List<String> bad = new ArrayList<>();
+        String[] ids = java.util.Arrays.copyOf(Cars.IDS, Cars.IDS.length + 1);
+        ids[Cars.IDS.length] = "sedan";
+        for (String id : ids) {
+            CarSpec spec = id.equals("sedan") ? CarSpec.sedan() : spec(id);
+            double front = Double.NEGATIVE_INFINITY;
+            for (int k = 0; k < spec.body.length; k += 6) front = Math.max(front, spec.body[k + 5]);
+            for (double v = 12; v <= 22.001 && v <= spec.topSpeed; v += 0.25) {
+                double vv = v;
+                GridWorld w = new GridWorld(R).fill(-30, 0, 80, 30, 0, 80, Shapes.BOTTOM_SLAB, R)
+                        .fill(-30, 0, 81, 30, 0, 200, Shapes.FULL, R);
+                Rig r = new Rig(spec, w, new Vec3(0.5, 0, 0.5), 0);
+                r.until(1500, t -> along(r, vv, 0), st -> st.pz > 74);
+                r.s.running = false;                                     // coasting: no idle creep adds energy
+                double atSlab = -1, top = 0;
+                for (int t = 0; t < 80; t++) {
+                    r.run(1, CarInput.NONE);
+                    if (atSlab < 0 && r.s.pz + front > 79.9) atSlab = r.s.speed();
+                    top = Math.max(top, r.groundY());
+                }
+                if (atSlab >= 12 && atSlab <= 20 && top - 1 >= 1.0) bad.add(String.format("%s at %.2f m/s: %.2f above the plateau", id, atSlab, top - 1));
+                if (r.minUp <= 0.6) bad.add(String.format("%s at %.2f m/s: tipped (up %.2f)", id, atSlab, r.minUp));
+            }
+        }
+        assertTrue(bad.isEmpty(), "a slab then a block launched: " + bad);
+    }
+
     @Test
     void oneWheelOnASlabAlongItsEdgeDoesntSnagOrSteer() {
         for (String id : Cars.IDS) {

@@ -328,6 +328,16 @@ public final class PhysCar implements CarSim {
         return s.offWheels > 0 && !s.offItsWheels();
     }
 
+    /** How deep the body reaches into the world's blocks now (blocks, 0 = clear). */
+    public double terrainDepth() {
+        return sim.terrainDepth(s, world);
+    }
+
+    /** The last step's terrain contacts again at the present velocity (Push: car-car and car-wall solved together). */
+    public void resolveTerrain() {
+        sim.resolveTerrain(s);
+    }
+
     @Override
     public void engine(boolean on) {
         s.occupied = on;                                     // (a driver at the wheel: it rolls when pushed; empty: parked)

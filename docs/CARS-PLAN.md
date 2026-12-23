@@ -515,10 +515,21 @@ golden state ever held a −0.0 (checked with a hash that folds ±0.0 together, 
   server's "right the car" action (with the car still). A quad straddling a slab strip along its edge leans past its
   tip angle and goes over gently (2.1 rad/s, supervisor: accepted as real): it ends `overturned()` and still.
 - **Brakes and parking**: per wheel, ABS, handbrake on the flagged wheels, TCS per car (`tcsSlip`, 0 = off).
-  - Empty car (`occupied` false): parked. Its handbrake wheels hold what the slope pulls (×1.1) plus `parkResist`
-    (0.1) × its weight, never more than their grip or `handbrakeNm`, fading out between 0.5 and 1 m/s. So an equal car
-    shoves it from about 30-40 % pedal, a quad can't move the truck, and it never creeps on a 1:2 road. Rolling with
-    the engine off it coasts like a car in neutral with a gentle brake (`coastBrake`, stronger on slopes), then parks.
+  - Empty car (`occupied` false): parked. Along the car its locked handbrake tyres resist with one constant
+    `parkGrip` (0.71) × μN, from a standstill through a slide (no static peak, nothing that falls with speed); on a
+    slope the rest of their grip (up to μN) holds what the slope pulls ×1.1, the slope taken from the tyre contacts
+    (0 on the flat whatever the body's pitch). Sideways the tyres are as before. Rolling with the engine off it coasts
+    like a car in neutral with a gentle brake (`coastBrake` 0.175 of its weight plus the ground's slope share, faded in
+    from 0.25 to 0.75 m/s: every car 2.9-3.0 m/s² from 5 and 10 m/s), then parks. A passenger-only car is empty.
+  - **Where this path runs (do not re-tune `parkGrip` expecting parked cars in the world to change):** on the server
+    a FREE driverless car gets `CarInput.stop`/`park` (foot brake above 1 m/s, then the HANDBRAKE input), so it never
+    latches `CarState.parked` and its locked tyres take the driver's-handbrake path. The parked path (and `parkGrip`,
+    the slope hold, the coast brake) applies to an empty car inside a push group (it gets coast input) and to the
+    physics/Bench tests. A dead engine (fuel out, flooded, disabled) is never taken up by the clutch (spun up from rest
+    in a step it kicked the car), but left in gear it is turned over by the wheels: its friction at the revs they turn
+    it drags through the drive line, faded in from idle to take-up revs, so a car that runs dry stops in about 400
+    blocks (sedan from 26 m/s: 385 blocks, 53.5 s; rolling as in neutral it went 1214). An engine only switched off
+    (an empty car) is not taken up: the car rolls as in neutral (owner's list, named feel change).
   - Driver, no input: rolls freely when pushed (engine on or off); a hold stops it only against the slope it stands on
     (hill hold: someone who stops on a hill to type doesn't roll away; any push moves it). The slope is the steeper of
     the body's pitch and the ground under any tyre (a wheel against a block step pulls harder than the tilt shows); the
@@ -613,7 +624,7 @@ golden state ever held a −0.0 (checked with a hash that folds ±0.0 together, 
 | Ground | stepWindow 1.0, stepReach 0.5, climbMax 1.05, stepWindowSpeed 8 m/s, skidHeight 0.3; floorFriction 0.1, contactFriction 0.4, restitution 0.15 above 1.5 m/s |
 | Tyre class | edgeGrip: road 0.3, off-road (4×4s) 0.95 |
 | Load, start | seats per car (pack), seatMass 80 kg, startGrade 0.5 (first gear fitted, `designFirst` keeps the designed ratio) |
-| Parking | handbrakeNm 4000 (cap), parkResist 0.1, coastBrake 0.05; sleep after 1 s still |
+| Parking | handbrakeNm 4000 (cap), parkGrip 0.71 (+ slope hold), coastBrake 0.175 of the weight (faded in 0.25-0.75 m/s); sleep after 1 s still |
 
 All of these are spec or config values (`with(Map)`), never constants.
 
@@ -679,6 +690,42 @@ full throttle under 3°; the slalom, the golden scripts and the honest drives ne
    height and gap on the server. Seen only through the network rig (ping 250, 2 % loss, draw 4); one no-network try in
    a scene unlike the rig's showed one speed. Next: the rig's push scene exactly, no network, with a dip
    (§ Netcode Open, "The quad's 'same push at every ping'").
+
+**Resolved (physics workers P1 + P2, 2026-12-23; goldens re-recorded: `stairs`, then `truck`, the slab hill crossing a pitch of 0.3-0.45 where the ground window now fades).**
+
+- *Knife-edge push of a parked car* (thunderclap / cagouille 60 % leaning: 0.83-49.7 and 4.5-35.9 blocks by
+  millimetres of gap): the coast brake was a step at 0.5 m/s and a parked tyre's resistance fell with slide speed.
+  Now the coast brake fades in, an empty car's weak brake is a Coulomb torque inside the implicit wheel solve, and
+  parked tyres give the constant `parkGrip` × μN. Every push row (12 cars × 60/100 % × leaning / 8 blocks back, 21 gaps
+  × 17 pedal starts) is tight. Flat out on a parked twin, vs f4ca41eb: within 20 % for every car except the quad
+  (+37 % leaning, +31 % from 8 back) and the prospector (+22 %): both rest nose-down, and the coast brake's slope share
+  read the body's pitch, braking 0.92 m/s² (quad) on level ground; its old shoves were inflated by that defect
+  (owner's list: a defect correction). Pins: `ParkedPushTest` (knife edge, one pedal one speed, coasting 3.1 ± 10 %,
+  passengers), `CarPairTest`, `HandlingTest`.
+- *Two steady speeds for one pedal*: reproduced with no network (1.15-1.43 vs 1.75 m/s): the coast brake locked the
+  parked quad's free front wheels into a slide that came and went. Now one speed: 2.723-2.770 m/s over dips (1.7 %,
+  the driven tyres' slip at the rev limiter), read once steady.
+- *Quads wedge under each other* (item 1 above): a push group now solves car-car and car-wall contacts together
+  (`Push.JOINT` = 8 rounds: every pair, then each car's own last terrain contacts again, `CarSim.resolveTerrain`), then
+  takes the overlap out of the positions in its own pass, which never moves a car into terrain (a car it would push
+  deeper is held; the others take the push-out). Group of four against a wall, 12 × 12 pairs, worst ride-height change
+  3.01 → 0.125 block (quad × 4: 0.97 → 0.026; hippo among trucks 3.01 → 0.017); no pair more than 0.021 above
+  f4ca41eb (supervisor's written bar: +0.025, and 0.10 for a pair that got worse). Pin `GroupWedgeTest` (the
+  f4ca41eb matrix inside; no car deeper than 0.05 in the wall: 0.010). Solo cars, climb tables and terrain pins are
+  untouched; server time +1.6 %.
+- Slopes a parked car holds (smooth plane, nose up / down / across), f4ca41eb → now: every car the same or steeper
+  (sedan 30/24/30 → 32/26/32, quad 30/20/26 → 32/22/26, vandal 54/38/50 → 54/48/52), except a chaotic band of the
+  cagouille across (old held 22°, not 23°, then 24°; now 22°: it already failed 24° before this change).
+- *A slab then a block launched three cars* (the foot of a slab road, what /help tells players to build): at 14-17 m/s
+  at the slab the highwayman flew 1.10 blocks above the plateau, the thunderclap 1.45, the vandal 1.51, nose first
+  (f4ca41eb had the same band; the dead-engine coast only moved `CarsTest`'s 15 m/s sample into it). Cause: the
+  speed-widened ground window was cut at once at a pitch of 0.3, so a car pitched up by the rise had its ground
+  steepen under it in a step, pitched further, and its rear axle hit the bump stop at the crest. The widening now fades
+  out from 0.3 to 0.45 (unchanged below 0.3; a stair flight at 0.6-0.7 still gets the narrow window). Worst rise per
+  car over 12-20 m/s at the slab: prospector 0.66, hippo 0.59, thunderclap 0.58, vandal 0.57, highwayman 0.56,
+  crocodile 0.51, quad 0.50, longhauler 0.49, diplomat_estate 0.48, cagouille 0.44, diplomat 0.41, sedan 0.31.
+  Kerb, half-block and stair climb tables byte-identical. Pin `CarsTest.aSlabThenABlockNeverLaunchesACarAtAnySpeed`
+  (every car, 12-20 m/s at the slab in quarter steps of release speed, < 1.0 block, never tipped past up 0.6).
 
 Pins added in wave 3, green on 1f7abcd, built-in specs and pack geometry (`RealCarsTest`, skipped without the
 private geometry file): `HandlingTest.rollPin` (no car rolls, lighter side's load share > 0.05; lowest: built-in
