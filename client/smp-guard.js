@@ -167,9 +167,11 @@
 	} catch (e) {}
 
 	// 9. Opening links (Server Links, chat links). The game opens them from its loop, a moment after the tap: desktop
-	//    browsers allow that, iOS Safari blocks it silently (the game then only copies the URL). On a touch screen the
-	//    game's own pages (kitpvp, season 0, the game) switch in this tab: a second game tab would also blow a phone's
-	//    memory. Anything else that gets blocked shows a "tap to open" button: a real tap may open a tab.
+	//    browsers allow that, iOS Safari blocks it silently (the game then only copies the URL). The game's own pages
+	//    (the smp at / or /game/, kitpvp, the deathmatch, season 0) switch in THIS tab on every device: a second game tab
+	//    kicked the first one ("newest tab wins") and piled tabs up (owner 12-22, "back to the smp" from the deathmatch);
+	//    on a phone it would also blow the memory. Anything else: a new tab on a PC, a "tap to open" button on a touch
+	//    screen (a real tap may open a tab).
 	try {
 		var coarse = function () { try { return matchMedia("(pointer: coarse)").matches; } catch (e) { return false; } };
 		var prompt = function (url) {
@@ -222,7 +224,7 @@
 			var u;
 			try { u = new URL(url, location.href); } catch (e) { return false; }
 			if (u.protocol !== "https:" && u.protocol !== "http:") { return false; }
-			if (coarse() && u.origin === location.origin && /^\/(game|kitpvp|fps|season0)\//.test(u.pathname)) {
+			if (u.origin === location.origin && /^\/(?:$|(?:game|kitpvp|fps|season0)\/)/.test(u.pathname)) {
 				hop(u.href);
 				return true;
 			}
@@ -233,13 +235,13 @@
 				prompt(u.href);
 				return true;
 			}
-			var w = null;
-			try { w = window.open(u.href, "_blank"); } catch (e) { w = null; }
-			if (w) {
-				try { w.opener = null; } catch (e) {}
-				return true;
-			}
-			prompt(u.href);
+			// a PC: a plain new tab, never the phone button. window.open returning null is NOT "blocked" here: the
+			// auth vault adds noopener to every popup, and a noopener window.open returns null even though the tab
+			// opened (that showed the button on top of every new tab, owner 12-22). A real block gets the browser's
+			// own popup-blocked notice in the address bar.
+			var w;
+			try { w = window.open(u.href, "_blank"); } catch (e) { return false; }   // the game copies the URL then
+			if (w) { try { w.opener = null; } catch (e) {} }
 			return true;
 		} });
 	} catch (e) {}

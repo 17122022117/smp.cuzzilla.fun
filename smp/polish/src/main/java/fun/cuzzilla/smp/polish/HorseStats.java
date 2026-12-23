@@ -34,7 +34,7 @@ final class HorseStats {
         if (!plugin.settings().on("mods.horse-stats.enabled")) return;
         int range = plugin.settings().merged().getInt("mods.horse-stats.range");
         for (Player p : Bukkit.getOnlinePlayers()) {
-            if (p.getGameMode() == GameMode.SPECTATOR || !plugin.settings().qol(p.getWorld())) continue;
+            if (p.getGameMode() == GameMode.SPECTATOR || !plugin.settings().play(p.getWorld())) continue;
             if (p.getOpenInventory().getTopInventory().getType() != org.bukkit.event.inventory.InventoryType.CRAFTING) continue;
             Entity t = p.getTargetEntity(range, false);
             if (!(t instanceof AbstractHorse h) || p.getVehicle() == h) continue;

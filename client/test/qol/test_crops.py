@@ -193,6 +193,6 @@ def test_hint_shows_once_on_first_hand_harvest_and_is_branded(qol, farmer):
     msgs = [m for m in qol.con.logs("SMPMSG", mark) if m["to"] == farmer.name]
     msgs = [m for m in msgs if m["key"] == "hint-crops"]      # other one-time hints may arrive meanwhile
     assert len(msgs) == 1, msgs
-    assert msgs[0]["channel"] == "ACTIONBAR"
+    assert msgs[0]["channel"] == "CHAT"       # too wide for the action bar (ConfigTest.WIDE_HINTS): whole, in chat
     qol.brand.assert_ok(msgs)
 

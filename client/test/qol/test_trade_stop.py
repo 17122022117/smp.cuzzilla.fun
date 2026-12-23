@@ -15,6 +15,7 @@ def count(qol, name, item):
 
 def test_a_server_stop_with_a_trade_open_returns_both_offers(qol, two):
     pa, pb = two
+    qol.con.clock(60)          # test_trade.py's last test ends mid-fight, just after a request: neither holds a trade back here
     qol.con.run(f"item replace entity {A} hotbar.0 with diamond 5")
     qol.con.run(f"item replace entity {B} hotbar.0 with emerald 3")
     start(qol, pa, pb)

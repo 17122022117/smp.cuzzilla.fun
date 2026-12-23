@@ -303,7 +303,7 @@ EDITS = [
      "\t\t\t\t\tx *= 2.5;\n\t\t\t\t\ty *= 2.5;\n\t\t\t\t}\n"
      "\t\t\t\tmouseX = clamp(mouseX + (float) x, cssWidth());\n"),
     # --- links (smp-guard.js section 9): iOS blocks window.open from the game loop; our opener switches game pages in
-    #     the same tab on touch screens and offers a "tap to open" button when a tab is blocked. (Upstream's
+    #     the same tab (every device), opens other links in a new tab on a PC and offers a "tap to open" button on touch. (Upstream's
     #     'noopener' also made window.open return null, so it always copied the URL as if blocked.)
     ("target_teavm_263/src/main/java/net/minecraft/client/web/WebMain.java",
      "\t@JSBody(params = { \"url\" }, script = \"try { return !!window.open(url, '_blank', 'noopener,noreferrer'); }\"\n",
@@ -315,6 +315,24 @@ EDITS = [
      "\t@JSBody(params = {\"url\"}, script = \"try { var w = window.open(url, '_blank');",
      "\t@JSBody(params = {\"url\"}, script = \"try { if (window.__smpOpen) { return !!window.__smpOpen(url); }\" // SmpLock\n"
      "\t\t+ \" var w = window.open(url, '_blank');"),
+    # --- fullscreen keyboard lock (owner 12-22: "the windows button is disabled in fullscreen, just make it disable the
+    #     browser hotkeys"): upstream's lock() takes EVERY key, the Windows key included. Every key but the Windows keys
+    #     (and Print Screen, the system's screenshot key; F2 is the game's): browser shortcuts (Ctrl+W/T/N, Ctrl+Tab, F5,
+    #     F11, the browser back key...) still go to the game, and Escape stays in, so holding it still leaves fullscreen.
+    ("target_teavm_263/vendor/lwjgl/org/lwjgl/sdl/SDLBrowser.java",
+     "\t\t+ \"  var p = navigator.keyboard.lock(); if (p && p.catch) { p.catch(function () {}); }\"\n",
+     "\t\t+ \"  var k = ['Escape', 'Tab', 'CapsLock', 'ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight', 'AltLeft',\" // SmpLock\n"
+     "\t\t+ \"   'AltRight', 'Space', 'Enter', 'Backspace', 'Delete', 'Insert', 'Home', 'End', 'PageUp', 'PageDown',\"\n"
+     "\t\t+ \"   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Backquote', 'Minus', 'Equal', 'BracketLeft',\"\n"
+     "\t\t+ \"   'BracketRight', 'Backslash', 'Semicolon', 'Quote', 'Comma', 'Period', 'Slash', 'IntlBackslash', 'IntlRo',\"\n"
+     "\t\t+ \"   'IntlYen', 'ContextMenu', 'NumLock', 'ScrollLock', 'Pause', 'NumpadAdd', 'NumpadSubtract',\"\n"
+     "\t\t+ \"   'NumpadMultiply', 'NumpadDivide', 'NumpadDecimal', 'NumpadEnter', 'NumpadEqual', 'NumpadComma',\"\n"
+     "\t\t+ \"   'BrowserBack', 'BrowserForward', 'BrowserRefresh', 'BrowserHome', 'BrowserSearch', 'BrowserFavorites',\"\n"
+     "\t\t+ \"   'BrowserStop'], i;\"\n"
+     "\t\t+ \"  for (i = 0; i < 26; i++) { k.push('Key' + String.fromCharCode(65 + i)); }\"\n"
+     "\t\t+ \"  for (i = 0; i < 10; i++) { k.push('Digit' + i, 'Numpad' + i); }\"\n"
+     "\t\t+ \"  for (i = 1; i <= 24; i++) { k.push('F' + i); }\"\n"
+     "\t\t+ \"  var p = navigator.keyboard.lock(k); if (p && p.catch) { p.catch(function () {}); }\"\n"),
     # --- first visit (owner 2026-12-21): the game starts once the gun pack is stored, so resources load once (the pack
     #     arriving in the world reloaded everything: ~1 GB peak on a phone). SmpPacks.beforeBoot shows the progress on
     #     the boot screen and gives up after 60 s or a failed download (then the pack loads in the world, as before).
@@ -904,6 +922,15 @@ PATCH_EDITS = [
          "      if (webBeforePostPasses != null) { // SmpTv\n         webBeforePostPasses.run();\n      }\n"
          "      net.minecraft.client.web.shaderpack.ShaderPacks.afterLevel(this, projectionMatrix, this.gameRenderState);\n"
          "      if (webAfterPostPasses != null) { // SmpTv\n         webAfterPostPasses.run();\n      }\n", TWIN),
+        # the projection the world is really drawn with (view shake and nausea warp included): SmpTv places its player by it
+        ("public class GameRenderer implements AutoCloseable, Projector, ResourceManagerReloadListener {\n",
+         "public class GameRenderer implements AutoCloseable, Projector, ResourceManagerReloadListener {\n"
+         "   public static final Matrix4f webLevelProjection = new Matrix4f(); // SmpTv\n", TWIN),
+        ("      RenderSystem.setProjectionMatrix(this.levelProjectionMatrixBuffer.getBuffer(projectionMatrix), ProjectionType.PERSPECTIVE);\n"
+         "      profiler.popPush(\"fog\");\n",
+         "      webLevelProjection.set(projectionMatrix); // SmpTv\n"
+         "      RenderSystem.setProjectionMatrix(this.levelProjectionMatrixBuffer.getBuffer(projectionMatrix), ProjectionType.PERSPECTIVE);\n"
+         "      profiler.popPush(\"fog\");\n", TWIN),
         ("public class GameRenderer implements AutoCloseable, Projector, ResourceManagerReloadListener {\n",
          "public class GameRenderer implements AutoCloseable, Projector, ResourceManagerReloadListener {\n"
          "   public static java.util.function.@Nullable UnaryOperator<net.minecraft.client.CloudStatus> webCloudFilter; // SmpLock\n"

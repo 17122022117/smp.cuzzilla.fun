@@ -80,7 +80,8 @@ def test_joining_goes_through_the_respawn_screen(fps, players):
     for name, other in ((G, S), (S, G)):
         assert_waiting(fps, name, other)
         assert fps.player(name)["open"] != "CRAFTING", f"{name}: the loadout menu is open"
-        assert 1 <= me(fps, name)["deployS"] <= 60, me(fps, name)
+        # nothing touched since joining: no clock (an idle player is never put on the map by it, owner 12-22)
+        assert me(fps, name)["held"], me(fps, name)
     g = players[G]
     g.page.wait_for_timeout(1500)
     g.screenshot("fps-deploy-menu")
@@ -92,6 +93,14 @@ def test_joining_goes_through_the_respawn_screen(fps, players):
     assert st["protected"] and not st["flying"] and st["seenBy"] == [S], st
     assert fps.player(G)["open"] == "CRAFTING", "the menu closed on deploying"
     assert me(fps, S)["waiting"], "S still picking"
+    mark = fps.mark
+    fps.test("clock", 61)                                   # S touched nothing: the clock doesn't put them on the map
+    players[S].g.page.wait_for_timeout(1500)
+    assert me(fps, S)["waiting"] and me(fps, S)["held"], f"an idle player was auto-deployed (a free kill): {me(fps, S)}"
+    assert me(fps, S)["seenBy"] == [], "S stays out of sight"
+    assert not [l for l in fps.logs("SMPFPS", mark) if l["event"] == "deploy" and l["player"] == S]
+    players[S].g.page.keyboard.press("Escape")              # S closes the menu: they are there, the clock starts
+    wait_for(lambda: not me(fps, S)["held"] and 1 <= me(fps, S)["deployS"] <= 60, "S's key press started the clock", 6)
     fps.test("clock", 61)                                   # S's time runs out: in by themselves
     wait_for(lambda: not me(fps, S)["waiting"], "S deployed by the timer", 6)
     assert me(fps, G)["seenBy"] == [S] and me(fps, S)["seenBy"] == [G], "both see each other on the map"
@@ -316,16 +325,19 @@ def test_a_near_miss_cracks_past_the_target(fps, players):
         p.g.page.evaluate(WHIZZ_JS)
         p.grab()                                            # a gesture on the page: the effects AudioContext exists
     fps.run(f"effect give {S} minecraft:resistance 30 4")
-    face_off(fps, players)
-    # just over S's head: beside it, the line grazes the doorway and hip-fire spread put some shots into its frame
-    g.aim(6, FLOOR, -10, at=(14, FLOOR + 2, -10), stand_y=FLOOR, dy=0.6)
-    g.key("1")
-    g.g.page.wait_for_timeout(600)
-    mark = fps.mark
-    g.attack_hold(60)
-    wait_for(lambda: [l for l in fps.logs("SMPGUN", mark) if l.get("player") == G and l["event"] in ("hit", "miss")],
-             "the shot went off")
-    wait_for(lambda: s.g.page.evaluate("() => window.__wz.length") >= 2, "S hears the near miss", 12)
-    durations = s.g.page.evaluate("() => window.__wz")
-    assert any(abs(d - 0.24) < 0.02 for d in durations) and any(d < 0.01 for d in durations), durations
-    assert g.g.page.evaluate("() => window.__wz.length") == 0, "the shooter hears no whizz of their own bullet"
+    try:
+        face_off(fps, players)
+        # just over S's head: beside it, the line grazes the doorway and hip-fire spread put some shots into its frame
+        g.aim(6, FLOOR, -10, at=(14, FLOOR + 2, -10), stand_y=FLOOR, dy=0.6)
+        g.key("1")
+        g.g.page.wait_for_timeout(600)
+        mark = fps.mark
+        g.attack_hold(60)
+        wait_for(lambda: [l for l in fps.logs("SMPGUN", mark) if l.get("player") == G and l["event"] in ("hit", "miss")],
+                 "the shot went off")
+        wait_for(lambda: s.g.page.evaluate("() => window.__wz.length") >= 2, "S hears the near miss", 12)
+        durations = s.g.page.evaluate("() => window.__wz")
+        assert any(abs(d - 0.24) < 0.02 for d in durations) and any(d < 0.01 for d in durations), durations
+        assert g.g.page.evaluate("() => window.__wz.length") == 0, "the shooter hears no whizz of their own bullet"
+    finally:
+        fps.run(f"effect clear {S} minecraft:resistance")   # the next test (or file) gets a mortal S

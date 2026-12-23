@@ -112,7 +112,7 @@ final class Afk implements Listener {
         if (!plugin.settings().on("sleep.enabled")) return;
         int percent = plugin.settings().merged().getInt("sleep.percent");
         for (World w : Bukkit.getWorlds()) {
-            if (!plugin.settings().qol(w)) continue;
+            if (!plugin.settings().play(w)) continue;
             List<Player> active = w.getPlayers().stream().filter(p -> p.getGameMode() != GameMode.SPECTATOR).toList();
             int nonAfk = (int) active.stream().filter(p -> !isAfk(p)).count();
             int rule = SleepMath.rule(active.size(), nonAfk, percent);

@@ -38,7 +38,7 @@ import org.bukkit.persistence.PersistentDataType;
  * Sitting (owner 2026-12-10, mod-style pack): right-click a bottom stair or bottom slab with an empty hand to sit on
  * it (chairs, benches, hanging out in voice chat); sneak to stand up. The seat is an invisible, never-saved display
  * entity the player rides (riding gives the sitting pose); it goes away when the player gets off, leaves, dies or the
- * block is broken, pushed or blown up. One player per block. Season worlds only.
+ * block is broken, pushed or blown up. One player per block. Season worlds + the test plot (Settings.play).
  */
 final class Seats implements Listener {
     /** Seat entity height above the block's bottom (tuned in the e2e: the rider's feet end up on the seat surface). */
@@ -77,7 +77,7 @@ final class Seats implements Listener {
         Player p = e.getPlayer();
         Block b = e.getClickedBlock();
         if (b == null || p.isSneaking() || p.isInsideVehicle()) return;
-        if (p.getGameMode() == GameMode.SPECTATOR || !plugin.settings().on("mods.sit.enabled") || !plugin.settings().qol(b.getWorld())) return;
+        if (p.getGameMode() == GameMode.SPECTATOR || !plugin.settings().on("mods.sit.enabled") || !plugin.settings().play(b.getWorld())) return;
         boolean stairs = b.getBlockData() instanceof Stairs, slab = b.getBlockData() instanceof Slab;
         boolean bottom = b.getBlockData() instanceof Stairs s ? s.getHalf() == Bisected.Half.BOTTOM
                 : b.getBlockData() instanceof Slab sl && sl.getType() == Slab.Type.BOTTOM;

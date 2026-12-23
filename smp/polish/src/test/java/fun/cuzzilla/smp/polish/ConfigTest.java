@@ -63,6 +63,14 @@ class ConfigTest {
         assertEquals("https://github.com/17122022117/smp.cuzzilla.fun", links.get(8).get("url"));
     }
 
+    /** From a side server (deathmatch, arena, season 0) the pause menu's Server Links lead back to the smp (skeptic sd). */
+    @Test void sideServersLinkBackToTheSmp() throws Exception {
+        var side = config().getMapList("side-server-links");
+        assertEquals(1, side.size());
+        assertEquals("https://play.smp.cuzzilla.fun:8443/", side.get(0).get("url"));
+        assertTrue(String.valueOf(side.get(0).get("label")).startsWith("smp.cuzzilla.fun"), "the full name, never bare cuzzilla.fun");
+    }
+
     /** Every kit and streak reward names real 26.x items, enchantments and effects (a typo would silently drop it). */
     @Test void kitpvpKitsAreRealItems() throws Exception {
         var k = config().getConfigurationSection("kitpvp");
@@ -85,12 +93,16 @@ class ConfigTest {
             items.addAll(fun.cuzzilla.smp.polish.core.KitSpec.items(rw.getStringList(n + ".items")));
             effects.addAll(fun.cuzzilla.smp.polish.core.KitSpec.effects(rw.getStringList(n + ".effects")));
         }
-        var enchants = Set.of("sharpness", "power", "infinity", "feather_falling", "unbreaking", "knockback", "protection", "punch");
+        var enchants = Set.of("sharpness", "power", "infinity", "feather_falling", "unbreaking", "knockback", "protection", "punch",
+                "wind_burst", "density");
         for (var it : items) {
             var m = org.bukkit.Material.matchMaterial(it.material());
             assertNotNull(m, it.material());
             for (String e : it.enchants().keySet()) assertTrue(enchants.contains(e), "unknown/unchecked enchantment " + e);
         }
+        // owner 2026-12-22: the mace kit's mace bounces you back up after a smash and hits harder from height
+        assertEquals(java.util.Map.of("wind_burst", 1, "density", 3),
+                fun.cuzzilla.smp.polish.core.KitSpec.item(kits.getStringList("mace.items").get(0)).enchants());
         var known = Set.of("speed", "slowness", "strength", "regeneration", "resistance", "jump_boost");
         for (var e : effects) assertTrue(known.contains(e.type()), "unknown/unchecked effect " + e.type());
     }
@@ -224,6 +236,30 @@ class ConfigTest {
                 assertFalse(c.getString("messages." + k, "").contains("fletching"), k);
     }
 
+    // walkthrough 2026-12-22: the action bar never wraps, and half of the one-time hints were wider than a 16:9 screen's
+    // GUI (427 px): cut at both ends, once, for 3 s. Hints sends those to chat; here: that this is a decision per line
+    // and not an accident. A new hint is either short enough for the bar or reads well as a chat line.
+    @Test void hintsTooWideForTheActionBarAreKnown() throws Exception {
+        YamlConfiguration c = config();
+        java.util.Set<String> wide = new java.util.TreeSet<>();
+        for (String k : c.getConfigurationSection("messages").getKeys(false)) {
+            if (!k.startsWith("hint-")) continue;
+            String plain = c.getString("messages." + k).replaceAll("<[^>]+>", "");
+            if (!Hints.fits(plain)) wide.add(k);
+        }
+        assertEquals(java.util.Set.of(), wide.stream().filter(k -> !WIDE_HINTS.contains(k)).collect(java.util.stream.Collectors.toSet()),
+                "wider than the action bar (410 px): shorten it, or add it to WIDE_HINTS if it reads well in chat");
+        assertEquals(java.util.Set.of(), WIDE_HINTS.stream().filter(k -> !wide.contains(k)).collect(java.util.stream.Collectors.toSet()),
+                "fits the action bar now: take it off WIDE_HINTS");
+    }
+
+    private static final java.util.Set<String> WIDE_HINTS = java.util.Set.of(
+            "hint-armored-elytra", "hint-armored-elytra-how", "hint-chunk-loader", "hint-combat", "hint-crops", "hint-elevator",
+            "hint-fps-deploy", "hint-gallery", "hint-glider", "hint-graves", "hint-gun-bench",
+            "hint-gun-bench-moved", "hint-gunsmith", "hint-kitpvp-streaks", "hint-lucky-recipe",
+            "hint-mailbox-crafted", "hint-mailbox-placed", "hint-radio", "hint-schematics", "hint-signal-drop",
+            "hint-sleep", "hint-sorting", "hint-test-plot", "hint-thermal", "hint-veinminer");
+
     /** Vanilla's default font: pixels a character advances (most are 6). */
     private static int px(String text) {
         int w = 0;
@@ -245,6 +281,31 @@ class ConfigTest {
         for (String key : new String[] {"mailbox-title-own", "mailbox-title-to"}) {
             Component c = MiniMessage.miniMessage().deserialize(m.getString(key),
                     TagResolver.resolver(Messenger.BRAND, Placeholder.unparsed("owner", "WWWWWWWWWWWWWWWW"))).colorIfAbsent(Brand.TEXT);
+            String plain = PlainTextComponentSerializer.plainText().serialize(c);
+            assertTrue(px(plain) <= 160, key + " is " + px(plain) + " px wide with a 16-letter name: " + plain);
+            java.util.ArrayDeque<net.kyori.adventure.text.format.TextColor> colours = new java.util.ArrayDeque<>();
+            net.kyori.adventure.text.flattener.ComponentFlattener.basic().flatten(c, new net.kyori.adventure.text.flattener.FlattenerListener() {
+                @Override public void pushStyle(net.kyori.adventure.text.format.Style st) {
+                    colours.push(st.color() != null ? st.color() : colours.isEmpty() ? Brand.TEXT : colours.peek());
+                }
+                @Override public void popStyle(net.kyori.adventure.text.format.Style st) { colours.pop(); }
+                @Override public void component(String text) {
+                    if (!text.isBlank()) assertEquals(Brand.DOOM, colours.peek(),
+                            key + ": '" + text + "' is not in the dark brand colour (light text can't be read on a window)");
+                }
+            });
+        }
+    }
+
+    // skeptic round 2026-12-22: the same on the vault, a grave, a trade and the arena's kit menu: the name part of the
+    // title ("vault", the grave owner's name, the trade partner's name) was near-white (or light green) on the light
+    // grey window. Every window title is dark and fits now.
+    @Test void everyOtherWindowTitleFitsAndCanBeRead() throws Exception {
+        var m = config().getConfigurationSection("messages");
+        for (String key : new String[] {"vault-title", "grave-title", "trade-title", "kitpvp-menu-title"}) {
+            assertNotNull(m.getString(key), key);
+            Component c = MiniMessage.miniMessage().deserialize(m.getString(key), TagResolver.resolver(Messenger.BRAND,
+                    Placeholder.unparsed("owner", "WWWWWWWWWWWWWWWW"), Placeholder.unparsed("name", "WWWWWWWWWWWWWWWW"))).colorIfAbsent(Brand.TEXT);
             String plain = PlainTextComponentSerializer.plainText().serialize(c);
             assertTrue(px(plain) <= 160, key + " is " + px(plain) + " px wide with a 16-letter name: " + plain);
             java.util.ArrayDeque<net.kyori.adventure.text.format.TextColor> colours = new java.util.ArrayDeque<>();

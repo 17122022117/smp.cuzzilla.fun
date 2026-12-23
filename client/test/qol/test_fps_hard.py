@@ -11,6 +11,8 @@ def grenade(fps, mark, kind):
 
 
 def on_the_map(fps, *names):
+    for n in names:            # a clean slate in any order: test_fps's near-miss test leaves its target Resistance V
+        fps.run(f"effect clear {n}")       # (immune), and a frag then "hits" but never kills (12-22)
     wait_for(lambda: not state(fps)["resting"], "between rounds", 25)
     for n in names:
         if me(fps, n)["waiting"]:

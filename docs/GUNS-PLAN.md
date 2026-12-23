@@ -143,7 +143,8 @@ Starting balance targets (tuned on the deathmatch server, pinned in tests):
   - spawn points chosen farthest from enemies, 2 s spawn protection, instant respawn;
   - respawn screen (owner 2026-12-21, DECISIONS § Deathmatch respawn screen): after a death, on joining and between
     rounds you wait unseen (and out of proximity voice) with the loadout menu and appear only on its green DEPLOY row
-    (or after `fps.deploy-seconds`); the spawn is picked when you deploy;
+    (or after `fps.deploy-seconds`, only once they touched something: idle players stay out, DECISIONS 12-22); the
+    spawn is picked when you deploy;
   - kill feed, streak callouts, per-player sidebar, round results in chat;
   - stats via the existing stats export.
 - Owner tuning loop: `/gun set <id> <stat> <value>` (op only, hidden per the tab-complete rule) + `/gun reload`

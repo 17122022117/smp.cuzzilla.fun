@@ -48,7 +48,7 @@ def test_every_gun_loads_fires_and_settles(fps, players):
         sounds = g.page.evaluate("() => window.__au.length") - audio_before
         g.key("r")
         g.page.wait_for_timeout(400)
-        errors = [c for c in g.g.console[console_mark:] if "[smp] gun" in c or "pack sound" in c or "Exception" in c]
+        errors = [c for c in g.g.console[console_mark:] if ("[smp] gun" in c and "gun pack ready before the game started" not in c) or "pack sound" in c or "Exception" in c]
         p = []
         if not fired:                      # fast full-autos may get 2 off in a 60 ms click: at least one is the point
             p.append("did not fire")

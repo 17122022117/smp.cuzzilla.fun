@@ -54,7 +54,7 @@ final class Fishing implements Listener {
     void onFish(PlayerFishEvent e) {
         Player p = e.getPlayer();
         FishHook hook = e.getHook();
-        if (!plugin.settings().on("fishing.treasure-anywhere") || !plugin.settings().qol(p.getWorld())) return;
+        if (!plugin.settings().on("fishing.treasure-anywhere") || !plugin.settings().play(p.getWorld())) return;
         if (e.getState() == PlayerFishEvent.State.BITE) {
             plugin.testHooks().log("SMPFISH", Map.of("event", "bite", "player", p.getName()));
             return;

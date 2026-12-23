@@ -180,7 +180,7 @@ final class Graves implements Listener {
     void onDeath(PlayerDeathEvent e) {
         Player p = e.getEntity();
         World w = p.getWorld();
-        if (!plugin.settings().qol(w) || plugin.museum().here(w)) return;   // museum: nothing is placed, vanilla drops
+        if (!plugin.settings().play(w) || plugin.museum().here(w)) return;   // museum: nothing is placed, vanilla drops
         Location at = p.getLocation();
         if (!on() || e.getKeepInventory()) {
             pendingDeathLine.put(p.getUniqueId(), deathLine("death-nograve", at));

@@ -34,6 +34,7 @@ public final class SmpTv {
 	private static final Vector4f V = new Vector4f();
 	private static int frames, polyN;
 	private static boolean haveSpec, reversedZ, revKnown;
+	private static boolean blocked;         // the page refused the player frame: no hole either (it would only show black)
 
 	private SmpTv() {
 	}
@@ -64,7 +65,7 @@ public final class SmpTv {
 			player.setYRot(yaw);
 			player.yRotO = yaw;
 		}
-		if (!haveSpec || cam == null || cam.pos == null) {
+		if (!haveSpec || blocked || cam == null || cam.pos == null) {
 			place(false);
 			return;
 		}
@@ -80,7 +81,10 @@ public final class SmpTv {
 		c[3] = bx + rx; c[4] = by + h; c[5] = bz + rz;
 		c[6] = bx + rx; c[7] = by; c[8] = bz + rz;
 		c[9] = bx; c[10] = by; c[11] = bz;
-		Matrix4f m = M.set(cam.projectionMatrix).mul(cam.viewRotationMatrix);
+		// the projection the world is drawn with this frame, not the camera's bare one: GameRenderer.renderLevel adds the
+		// view shake (hurt tilt, view bobbing, a gun's recoil) and the nausea warp, and the hole is drawn with those.
+		// Placed by the bare one, the picture slid out of its hole whenever the view shook
+		Matrix4f m = M.set(net.minecraft.client.renderer.GameRenderer.webLevelProjection).mul(cam.viewRotationMatrix);
 		int front = 0;
 		for (int i = 0; i < 4; i++) {
 			m.transform(V.set(c[i * 3], c[i * 3 + 1], c[i * 3 + 2], 1));
@@ -101,6 +105,10 @@ public final class SmpTv {
 			place(false);
 			return;
 		}
+		if (!place(true)) {                     // no player frame (see jsPlace): leave the screen as the world draws it
+			blocked = true;
+			return;
+		}
 		PoseStack ps = new PoseStack();
 		collector.submitCustomGeometry(ps, SmpRenderTypes.tvHole(), (pose, vc) -> {
 			for (int i = 0; i < 8; i++) {       // both windings: never culled
@@ -113,7 +121,6 @@ public final class SmpTv {
 			revKnown = true;
 		}
 		SmpTvHole.active = true;
-		place(true);
 	}
 
 	private static boolean isReversed(final Matrix4f m) {
@@ -197,9 +204,9 @@ public final class SmpTv {
 
 	/** The player element: a CSS matrix3d straight from the camera (clip x, y, w of the top-left, top-right and
 	 * bottom-left corners), so a corner behind the eye is clipped by the browser instead of flipping. */
-	private static void place(final boolean ok) {
+	private static boolean place(final boolean ok) {
 		float[] q = CLIP;
-		jsPlace(ok, q[0], q[1], q[3], q[4], q[5], q[7], q[12], q[13], q[15], frames);
+		return jsPlace(ok, q[0], q[1], q[3], q[4], q[5], q[7], q[12], q[13], q[15], frames);
 	}
 
 	private static void vertex(final VertexConsumer vc, final PoseStack.Pose pose, final float x, final float y, final float z) {
@@ -217,14 +224,19 @@ public final class SmpTv {
 	private static native float jsYaw();
 
 	/** Pins the player element to the screen, in the same frame the GL draws (ok false = hide). Per frame: no layout
-	 * reads (the canvas box is kept and refreshed on resize/scroll), and the style is only written when it changed. */
+	 * reads (the canvas box is kept and refreshed on resize/scroll), and the style is only written when it changed.
+	 * False: the page won't let us make the frame. The pinned webcraft's account protection (minecraft-web-auth-vault.js)
+	 * blocks every createElement('iframe'); unguarded, that threw out of the world render every frame and the game stood
+	 * still for as long as a screen was in view. Said once in the console; step 2 has to settle where the frame comes from. */
 	@JSBody(params = {"ok", "ax", "ay", "aw", "bx", "by", "bw", "dx", "dy", "dw", "frames"}, script = ""
 		+ "var S = window.__smpTv || (window.__smpTv = {frames: 0, shown: 0}); S.frames = frames;"
 		+ "var t = window.__smpTvSpike, el = S.el;"
-		+ "if (!ok || !t) { if (el && el.style.display !== 'none') { el.style.display = 'none'; S.c.style.background = '#000'; S.tf = ''; } return; }"
+		+ "if (!ok || !t) { if (el && el.style.display !== 'none') { el.style.display = 'none'; S.c.style.background = '#000'; S.tf = ''; } return false; }"
 		+ "var W = 960, H = 540;"
-		+ "if (!el || el.__src !== (t.src || '')) { var c = document.getElementById('game_frame'); if (!c) { return; } if (el) { el.remove(); }"
-		+ "  el = S.el = document.createElement('iframe'); el.id = 'smp-tv'; el.__src = t.src || ''; el.setAttribute('allow', 'autoplay; encrypted-media');"
+		+ "if (!el || el.__src !== (t.src || '')) { var c = document.getElementById('game_frame'); if (!c) { return false; } if (el) { el.remove(); S.el = null; }"
+		+ "  try { el = document.createElement('iframe'); } catch (e) { S.blocked = String(e && e.message || e);"
+		+ "    console.error('[smp] tv: no player frame, the screen stays as it is (' + S.blocked + ')'); return false; }"
+		+ "  S.el = el; el.id = 'smp-tv'; el.__src = t.src || ''; el.setAttribute('allow', 'autoplay; encrypted-media');"
 		+ "  el.style.cssText = 'position:fixed;left:0;top:0;width:' + W + 'px;height:' + H + 'px;border:0;margin:0;padding:0;transform-origin:0 0;z-index:0;pointer-events:none;background:#000;will-change:transform';"
 		+ "  if (t.src) { el.src = t.src; } else { el.srcdoc = '<!doctype html><style>html,body{margin:0;height:100%;overflow:hidden;background:#123}'"
 		+ "    + '@keyframes s{to{transform:translateX(-240px)}}div{position:absolute;left:0;top:0;width:1200px;height:100%;will-change:transform;animation:s 2s linear infinite;'"
@@ -245,7 +257,8 @@ public final class SmpTv {
 		+ "var tf = 'matrix3d(' + [f(U[0]), f(U[1]), 0, f(U[2]), f(V[0]), f(V[1]), 0, f(V[2]), 0, 0, 1, 0, f(A[0]), f(A[1]), 0, f(A[2])].join(',') + ')';"
 		+ "if (tf !== S.tf) { el.style.transform = S.tf = tf; }"
 		+ "if (el.style.display === 'none' || S.c.style.background !== 'transparent') { el.style.display = ''; S.c.style.background = 'transparent'; } S.shown++;"
-		+ "S.corners = aw > 0 && bw > 0 && dw > 0 ? [[A[0] / aw, A[1] / aw], [px(bx, bw) / bw, py(by, bw) / bw], [px(dx, dw) / dw, py(dy, dw) / dw]] : null;")
-	private static native void jsPlace(boolean ok, float ax, float ay, float aw, float bx, float by, float bw, float dx,
+		+ "S.corners = aw > 0 && bw > 0 && dw > 0 ? [[A[0] / aw, A[1] / aw], [px(bx, bw) / bw, py(by, bw) / bw], [px(dx, dw) / dw, py(dy, dw) / dw]] : null;"
+		+ "return true;")
+	private static native boolean jsPlace(boolean ok, float ax, float ay, float aw, float bx, float by, float bw, float dx,
 		float dy, float dw, int frames);
 }

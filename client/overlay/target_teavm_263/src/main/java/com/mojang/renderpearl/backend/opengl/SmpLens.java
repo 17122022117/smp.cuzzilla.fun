@@ -74,6 +74,12 @@ public final class SmpLens {
 		return vision != 0 && (vision < 3 || heat != 0);
 	}
 
+	/** Fully sighted in through plain glass: the eyepiece shows exactly what is behind it, nothing moved or magnified
+	 *  (SmpOptic.lookThrough), so a TV's hole seen through it lines up with its player (SmpStencil "view"). */
+	static boolean straightThrough() {
+		return on && !sensor() && zoom <= 1.02f && Math.abs(fromX - x) + Math.abs(fromY - y) < 0.004f;   // within a pixel or two
+	}
+
 	/** The hand pass' first draw is bound, nothing drawn yet. */
 	static void copy() {
 		copied = on && jsCopy(GlApi.smpGl(), (float) Math.hypot(halfW, halfH) / zoom, fromX, fromY);

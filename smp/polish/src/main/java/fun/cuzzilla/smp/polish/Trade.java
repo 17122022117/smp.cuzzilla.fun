@@ -98,7 +98,7 @@ final class Trade implements Listener {
     }
 
     private boolean on(Player p) {
-        return plugin.settings().on("trade.enabled") && plugin.settings().qol(p.getWorld());
+        return plugin.settings().on("trade.enabled") && plugin.settings().play(p.getWorld());
     }
 
     private void say(Player p, String key, Object... kv) {
@@ -441,7 +441,7 @@ final class Trade implements Listener {
         if (!plugin.settings().on("trade.enabled")) return;
         List<Player> ps = new ArrayList<>(Bukkit.getOnlinePlayers());
         for (Player a : ps) {
-            if (!plugin.settings().qol(a.getWorld()) || plugin.hints().seen(a, "trade")) continue;
+            if (!plugin.settings().play(a.getWorld()) || plugin.hints().seen(a, "trade")) continue;
             for (Player b : ps)
                 if (b != a && b.getWorld() == a.getWorld() && b.getLocation().distanceSquared(a.getLocation()) <= 25) {
                     plugin.hints().offer(a, "trade", Placeholder.unparsed("name", b.getName()));

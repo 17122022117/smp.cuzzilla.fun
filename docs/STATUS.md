@@ -3,20 +3,33 @@ _Short current state, overwritten each session (not appended). The dated history
 why things are the way they are: docs/DECISIONS.md._
 
 ## NEXT SESSION
-- **Branch `integrate` (2026-12-21, NOT on main, NOT deployed): the swarm's work merged so far.** Main's 12-20/21 work
-  (scopes TaCZ-style + see-through glass, gun actions, fixes, armored elytra) plus: deathmatch pick-before-spawning
-  (DEPLOY row, waiting players off voice + radio), phone memory fixes, flaky-test fixes, thermal sights (REAP-IR, XL50,
-  FMP13), lucky blocks (docs/LUCKY-PLAN.md; odds approved by the owner 12-21), guns survival pass + the Gunsmith's
-  Bench block + the owner's balance (Kar98 tier 2, netherite ingot for tier 3, tiered repair, 5 rifle rounds;
-  docs/GUNS-SURVIVAL-REVIEW.md), hand radios, mailboxes. Gradle 241/241, configs + gateway green on the merge.
-  Still to merge: TaCZ lens edge (+ thermal merge, two scope-glass WebGL fixes that main also needs), TV step 2a,
-  first visit waits for the gun pack (owner 12-21), and the **engine switch to webcraft 7852f0e (owner 12-21: switch now)**.
-  Then one build, the full suite, the skeptic swarm led by a Fable agent (owner 12-21; brief prepared in the session scratchpad: 8 testers incl. a confused new player), docs + README teaser shots
-  (owner approves pictures), then deploy with nobody online **only after the owner's yes**.
-- **Waiting for the owner:** deploy approval; README pictures (later).
+- **Branch `testplot-everything` (12-22, NOT deployed, waits for the owner's yes):** the test plot = everything
+  testable (DECISIONS § Pre-season test phase). Every player feature works on the plot (lucky blocks with every outcome,
+  mailboxes, vault, trade, warps, radios, graves, ...); `/gamemode survival|creative` for everyone there (own mode only,
+  /help testplot + a hint); test phase hard + TNT + nights; an op's `/smppolish drop now` lands a test pod on the plot.
+  Deploy: smp-polish on smp (+ fps/kitpvp/museum for parity), help.yml, `./ops.sh phase test` (or the 4 rcon lines in
+  HISTORY 12-22). Not testable there on purpose: horse stats, natural mobs, scheduled drops/finale (ops preview them).
+- **LIVE 2026-12-23 ~07:40:** wind charges throw other players x1.6 (main 4330c6e, watchdog 37/37).
+- **LIVE 2026-12-23 ~05:50 (main e124130, nobody online, backup first, watchdog 37/37):** test plot = everything testable + /gamemode, Server Links/Windows key/Ctrl sprint, wind charge self-launch, mace kit, elytra fixes (HISTORY 12-23).
+- **Before: LIVE 2026-12-22 ~16:40 (main 230b758 deployed with nobody online, backup first, watchdog 37/37):** everything from the
+  `integrate` branch: TaCZ-style scopes + thermal sights, gun actions + balance, Gunsmith's Bench, lucky blocks, hand radios,
+  mailboxes, armored elytra, deathmatch pick-before-spawning (+ welcome once, idle never auto-deployed, Server Links back),
+  cross chat on every server, engine webcraft 7852f0e, the skeptic swarm's fixes. Production client pushed, smp-polish on
+  smp/fps/kitpvp/museum, smp-return rebuilt, gateway + bot rebuilt. `/gun dump` answers on smp + fps only (as intended).
+  README teaser pictures + numbers pushed (owner approved).
+- **Next:** owner test list (below), cars (branch `cars`, supervisor + workers), the 15 engagement features in waves
+  (docs/ENGAGEMENT-PLAN.md), chest shops brainstorm, TV step 2 (needs the vault iframe exception).
+- **Known open (skeptics):** no GPU context-loss handling upstream; aiming flag trusted by the server; eye tolerance 1.5 vs
+  passengers shooting from fast cars (revisit with cars); iPhone/Safari, real lag and real mics untested by agents.
 - **TV:** spike works without shader packs (docs/TV-PLAN.md § Steps); step 2a (shader packs, leaks, edge cases) in
   progress; the full build (plastic, screens, cable, YouTube/Twitch) only once 2a is clean.
 - **Cars (owner 12-21, later):** research done (docs/CARS-RESEARCH.md): no mod can be reused like TaCZ (all assets reserved), so our own engine with Ultimate Car Mod-style survival; owner chose the detailed Immersive Vehicles look (permission granted, private pack only), simple fuel, tyre wear + repairs, elytra-cruise top speed, faster on roads.
+- **Racing mode (owner 12-22, after the cars are finished):** a side server with tracks, a car selection menu, time trials,
+  sprints and circuits. Also a proving ground for tuning the cars. Not started; idea only.
+- **Engagement features (owner 12-22, after launch):** 15 picked from a research list (advancements, records, weekly paper,
+  gun kill counters, trophies + shiny mobs, Field Log, Saturday event night, radio hunts, ...): docs/ENGAGEMENT-PLAN.md.
+- **Chest shops (owner 12-22, to do):** players sell items from chests to each other. Implementation to be brainstormed with
+  the owner first.
 - **Guns LIVE on the smp (2026-12-15 23:4x, deployed with nobody online, watchdog 37/37; `/gun dump` answers on smp +
   fps, unknown on museum + kitpvp).** Owner signed off the balance; "on from day 1". Same deploy: ammo-panel labels
   (mode under the digits, name under the picture), saturation outlines, crash-tip per-tab keys, scope glass. Survival
@@ -30,6 +43,14 @@ why things are the way they are: docs/DECISIONS.md._
 
 ## Owner to-do / to-try (tick when confirmed)
 - [ ] Bolt-action rifles (Kar98, M700): your own arm and hand come right up to the camera while working the bolt and reloading. Owner 12-22: "cool", kept as is; look at it in game and say what you think.
+- [ ] **After the testplot-everything deploy, all on the test plot:** lucky block spins incl. traps, a mailbox to a friend,
+      `/gamemode survival` for gun repair, attachment half-back and frags, `/gamemode creative` back, a thermal sight at night.
+- [ ] **12-22 now live** (with the 12-21 list below): 1) first visit on a fresh browser waits for the gun pack; 2) Gunsmith's
+      Bench: craft a tier-1 gun, repair one; 3) a lucky block (recipe in the recipe book), a few spins; 4) mailbox: post to a
+      friend, they get a ping (and on login); 5) two hand radios on one channel, push-to-talk + the crackle, walk past 24
+      blocks; 6) a thermal sight at night; 7) deathmatch: join, touch nothing (no auto-deploy), DEPLOY, rejoin (one-line
+      welcome), Esc → Server Links → back to the smp; 8) chat on kitpvp/deathmatch/Season 0 shows on the smp + Discord;
+      9) iPhone: a few minutes with guns + radio; 10) Kar98 bolt arm close to the camera: your verdict.
 - [ ] **12-21 after the next deploy** (scopes, actions, fixes): 1) a scoped gun at the hip: the spot under the crosshair is in
       the middle of the glass; 2) aim in/out, reload, run with a few scopes, red dots stay on the sight; 3) HAMR/Vudu: Z
       switches sights; 4) remove an attachment in survival: half the materials back; 5) shoot while running, reload while

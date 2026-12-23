@@ -57,7 +57,7 @@ final class Veinminer implements Listener {
 
     /** The vein group this player could veinmine at b with this tool, if any (sneaking aside). */
     private Optional<Vein.Group> eligible(Player p, Block b, ItemStack tool) {
-        if (!on() || !plugin.settings().qol(b.getWorld())) return Optional.empty();
+        if (!on() || !plugin.settings().play(b.getWorld())) return Optional.empty();
         if (p.getGameMode() != GameMode.SURVIVAL && p.getGameMode() != GameMode.ADVENTURE) return Optional.empty();
         Optional<Vein.Group> g = Vein.group(b.getType().getKey().getKey());
         if (g.isEmpty()) return g;

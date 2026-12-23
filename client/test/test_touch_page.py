@@ -62,6 +62,17 @@ def test_game_pages_switch_in_the_same_tab_on_a_phone(phone, server):
     phone.page.wait_for_url("**/kitpvp/", timeout=10000)
 
 
+def test_back_to_the_smp_at_the_site_root_switches_in_the_same_tab_on_a_phone(phone, server):
+    """The side servers' "back to the smp" link is the site root (smp-polish side-server-links): it's the game too, so
+    a phone switches in place instead of offering the "open" button (owner 12-22)."""
+    booted(phone)
+    n = len(phone.page.context.pages)
+    phone.js("(u) => window.__smpOpen(u)", server + "/")
+    phone.page.wait_for_url("**/game/**", timeout=10000)
+    assert phone.js("() => !document.getElementById('smp-open')")
+    assert len(phone.page.context.pages) == n
+
+
 def test_a_ghost_mouse_click_right_after_a_tap_is_dropped(phone):
     booted(phone)
     # counted on the window AFTER our filter (registered later, same phase): a dropped event never gets here, whatever

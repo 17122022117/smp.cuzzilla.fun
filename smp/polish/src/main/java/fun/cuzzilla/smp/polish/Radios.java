@@ -137,7 +137,7 @@ final class Radios implements Listener {
 
     /** On the air here: season worlds, alive, not a spectator. */
     private boolean allowed(Player p) {
-        return on() && plugin.settings().qol(p.getWorld()) && !p.isDead() && p.getGameMode() != GameMode.SPECTATOR;
+        return on() && plugin.settings().play(p.getWorld()) && !p.isDead() && p.getGameMode() != GameMode.SPECTATOR;
     }
 
     int transmit(Player p) {

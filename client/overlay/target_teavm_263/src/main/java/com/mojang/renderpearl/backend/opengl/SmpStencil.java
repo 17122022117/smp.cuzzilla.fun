@@ -131,10 +131,15 @@ public final class SmpStencil {
 				GlStateManager._depthMask(false);
 				GlApi.glStencilOp(KEEP, KEEP, KEEP);
 				SmpLens.paint(ref);                    // both halves of the glass (the lens sets its own stencil tests)
-				GlApi.glStencilFunc(EQUAL, ref, 255);
-				SmpTvHole.lensOpaque();                // a TV behind: the eyepiece covers it (alpha 1)
-				GlApi.glStencilFunc(EQUAL, ~ref & 255, 255);
-				SmpTvHole.lensOpaque();
+				// a TV behind: the eyepiece covers it (alpha 1), because its picture is a moved, magnified copy of the
+				// screen and the player behind the canvas can't follow that. Fully sighted in nothing is moved: the copy
+				// keeps the hole's alpha, so the TV plays through the scope (it was a black lens; the 8x a black screen)
+				if (!SmpLens.straightThrough()) {
+					GlApi.glStencilFunc(EQUAL, ref, 255);
+					SmpTvHole.lensOpaque();
+					GlApi.glStencilFunc(EQUAL, ~ref & 255, 255);
+					SmpTvHole.lensOpaque();
+				}
 				GlApi.glStencilFunc(NEVER, 0, 255);     // the draw that brought us here has nothing to add
 				hide();
 			}

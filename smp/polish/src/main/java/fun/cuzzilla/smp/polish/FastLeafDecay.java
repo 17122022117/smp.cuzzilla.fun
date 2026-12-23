@@ -35,7 +35,7 @@ final class FastLeafDecay implements Listener {
     }
 
     private boolean on(World w) {
-        return plugin.settings().on("mods.leaf-decay.enabled") && plugin.settings().qol(w);
+        return plugin.settings().on("mods.leaf-decay.enabled") && plugin.settings().play(w);
     }
 
     private int radius() { return plugin.settings().merged().getInt("mods.leaf-decay.radius"); }

@@ -30,6 +30,12 @@ server-links:
   - label: "smp.cuzzilla.fun on GitHub"
     url: "https://github.com/17122022117/smp.cuzzilla.fun"
 
+# On a side server (fps deathmatch, kitpvp arena, season 0) these come first: the way back to the smp (the site's
+# front door, which sends a member straight into the game).
+side-server-links:
+  - label: "smp.cuzzilla.fun (back to the smp)"
+    url: "https://play.smp.cuzzilla.fun:8443/"
+
 # Discord bridge (bot: bot/). Messages from the bridged Discord channel are shown with this line; <name> and <msg>
 # are inserted unparsed (no formatting injection). The [SMP] tag is added in front.
 discord:
@@ -87,7 +93,7 @@ test-guard:
     experience_orb: 16
     tnt: 0
     end_crystal: 0
-    display: 0
+    display: 64       # players can't make displays; ours are the bench/mailbox/lucky-block models (1-2 each). 0 hid them
   # Per-chunk redstone throttle. Points: 1 per redstone change, 4 + blocks moved per piston move, 3 per dispense.
   # A piston door is ~50 points, a small clock ~100/s; lag machines run in the thousands.
   redstone:
@@ -155,13 +161,14 @@ world-rules:
   locator-bar: false           # vanilla locator bar (other players as dots on the XP bar): off everywhere (owner, 2026-12-09)
 
 # ---------------------------------------------------------------- season QoL (docs/QOL-PLAN.md)
-# Worlds where the season QoL features act (the season world and its dimensions; never the test plot).
+# The season worlds (the season world and its dimensions). Player features also work on the test plot (test-guard.worlds,
+# owner 12-22: everything testable there); season-only systems (scheduled drops, finale, welcome, SeasonGuard) act here only.
 qol:
   worlds: [world, world_nether, world_the_end]
 
 # Right-click a fully grown crop → drops minus one seed, replanted at age 0 (sneak + right-click stays vanilla).
 # Farmland can't be trampled by players or mobs.
-# Mod-style pack (owner 2026-12-10, DECISIONS.md § Mod-style gameplay pack). Season worlds only, except the
+# Mod-style pack (owner 2026-12-10, DECISIONS.md § Mod-style gameplay pack). Season worlds + the test plot, except the
 # durability warning (a warning is never a gameplay change).
 mods:
   leaf-decay:            # FastLeafDecay: leaves of a felled tree fall apart within ~2 s (normal drops)
@@ -213,6 +220,27 @@ help:
     /kit: "pick a kit"
     /spawn: "back to spawn (resets your kit)"
     /go: "jump to a place: /go [place]"
+  # /help <word> for words the pages don't contain (page names, near misses like "gun" and words from a page's text
+  # are found without this: core/HelpLookup)
+  aliases:
+    chat: Social
+    crosschat: Servers
+    server: Servers
+    mic: Voice
+    microphone: Voice
+    talk: Voice
+    pvp: Combat
+    fight: Combat
+    attachment: Bench
+    repair: Bench
+    gunsmith: Bench
+    weapon: Guns
+    mail: Mailbox
+    letter: Mailbox
+    elytra: Flying
+    glider: Flying
+    waypoint: Map
+    minimap: Map
 
 crops:
   enabled: true
@@ -372,6 +400,13 @@ legacy-combat:
     offset-side: 0.16
     thrown: [ender_pearl, snowball, egg]
 
+# A player's wind charge bursting near ANOTHER player (direct hit or close by) pushes them this many times vanilla's
+# push: same direction, same fall-off with distance (owner 2026-12-23: as hard as a self-launch; vanilla's burst on others
+# is ~0.6-0.7, a self-launch ~1.09). The thrower's own launch, Wind Burst (mace), breezes, TNT and creepers stay vanilla.
+# Not part of legacy-combat: it holds with 1.8 combat off too. 1 = vanilla. Every server running smp-polish.
+wind-charge:
+  push-others: 1.6
+
 # /trade <player>: request (clickable accept/deny), shared screen, both ready → countdown → swap.
 # Guns (owner 2026-12-14, docs/GUNS-PLAN.md). Models/animations/sounds: TaCZ default pack (CC BY-NC-ND 4.0) in the
 # client's gun pack. Every number here is live-tunable on the fps server (/gun set, /gun reload) and is sent to the
@@ -424,7 +459,7 @@ guns:
       mag2:     {mag: 1.5}
       mag3:     {mag: 2.0}
     ids: {}
-    # survival: fitting one at the Gunsmith's Bench (taking one off is free; the deathmatch is free)
+    # survival: fitting one at the Gunsmith's Bench costs this (taking one off gives part of it back: refund; the deathmatch is free)
     refund: 0.5               # taking one off (or swapping it) gives back this share of its cost, each material rounded down
     cost:
       scope:        {iron_ingot: 2, glass_pane: 2, redstone: 1}
@@ -573,6 +608,7 @@ fps:
   round-end-seconds: 10       # the result on screen: no guns, no damage, the loadout menu works
   spawn-protection-ms: 2000   # ends early the moment you fire
   deploy-seconds: 10          # the respawn screen: waiting out of sight with the loadout menu; Deploy, or by yourself after this
+  idle-seconds: 30            # ... but only if you touched the game in that wait or this shortly before it (no AFK free kills)
   loadout-swap-ms: 6000       # a loadout picked this soon after deploying is equipped at once; later: next spawn
   regen-delay-ms: 4000        # CoD-style health: nothing for this long after a hit ...
   regen-per-second: 6         # ... then this many HP a second
@@ -729,9 +765,9 @@ kitpvp:
     mace:
       name: mace
       icon: mace
-      about: "mace + wind charges · fall on them"
+      about: "mace: wind burst + density III, 8 wind charges"
       armor: [chainmail_helmet, chainmail_chestplate, chainmail_leggings, "iron_boots feather_falling:4"]
-      items: [mace, "wind_charge 8", golden_apple]
+      items: ["mace wind_burst:1 density:3", "wind_charge 8", golden_apple]   # owner 2026-12-22
       effects: []
     spear:
       name: spear
@@ -751,7 +787,7 @@ stats:
 # Proximity voice (VoicePositions.java): positions for the gateway's relay (SMP_VOICE_URL; no URL = off).
 # Hand radios (owner 2026-12-21, Radios): crafted walkie-talkies on open channels 1-99. Hold one + push-to-talk and
 # everyone carrying a radio on that channel hears you anywhere in the season worlds (radio sound, no distance falloff).
-# Season worlds only, so the arena, the deathmatch and Season 0 have none. Routing: the gateway's voice relay.
+# Season worlds + the test plot, so the arena, the deathmatch and Season 0 have none. Routing: the gateway's voice relay.
 radio:
   enabled: true
 
@@ -762,7 +798,7 @@ voice:
   server: smp            # prefix for world names + the stats page's server (Season 0 sends "museum", the arena "kitpvp")
 
 # Chunk loaders (owner, 2026-12-09): an expensive crafted lodestone (obsidian corners, eye of ender on top, 3 diamond
-# blocks + a netherite ingot) that keeps its own chunk loaded. Season worlds only; can't be blown up or pushed. Its look
+# blocks + a netherite ingot) that keeps its own chunk loaded. Season worlds + the test plot; can't be blown up or pushed. Its look
 # (glowing runes) is a model in the client's built-in pack, worn by an item display around the lodestone.
 chunk-loaders:
   enabled: true
@@ -772,7 +808,7 @@ chunk-loaders:
   dormant-days: 3        # a loader whose owner hasn't played this long loads nothing until they're back; 0 = never
 
 # Lucky block (owner 2026-12-21, docs/LUCKY-PLAN.md): a crafted block; a player breaking it by hand rolls the table.
-# Season worlds only (qol.worlds), so the museum, the arena and the deathmatch never register the recipe.
+# Season worlds + the test plot, so the museum, the arena and the deathmatch never register the recipe.
 lucky-blocks:
   enabled: true
   cooldown-seconds: 10   # per player, from one opening to the next: a row of them can't be chained into a mob farm
@@ -827,7 +863,7 @@ lucky-blocks:
 
 # Mailboxes (owner, 2026-12-21): a crafted mailbox (3 iron on top, iron + barrel + iron, a fence below) placed at your
 # base; others right-click it to leave items + a letter (dialog -> written book); the owner gets a ping and a login line,
-# and only they take mail out. One per player; the mail belongs to the player, not the block. Season worlds only.
+# and only they take mail out. One per player; the mail belongs to the player, not the block. Season worlds + the test plot.
 mailbox:
   enabled: true
   rows: 3                 # the owner's mail: 27 slots; a send that doesn't fit is refused whole
@@ -907,7 +943,7 @@ messages:
   hint-graves: "<glow>▚</glow> <text>graves: only you can open yours for <protect> min, anyone until <life> min, then it breaks open</text>"
   grave-locked: "<blood>▚</blood> <text><owner>'s grave</text> <iron>· protected for <time> more</iron>"
   grave-break: "<iron>▚ graves can't be broken · right-click to open</iron>"
-  grave-title: "<doom>✝</doom> <text><owner></text>"
+  grave-title: "<doom>✝ <owner></doom>"                           # window titles: dark, or they can't be read on the light grey window (ConfigTest)
   grave-cap-warn: "<ember>▚</ember> <text>you now have <max> graves, the limit</text> <iron>· one more death breaks open the oldest</iron>"
   grave-cap-broke: "<blood>▚</blood> <text>too many graves: the oldest broke open at</text> <ember><x> <y> <z></ember> <iron>(<world>)</iron>"
   grave-opened: "<ember>▚</ember> <text><who> opened your grave</text>"
@@ -1045,7 +1081,7 @@ messages:
   hint-warps: "<glow>▚</glow> <text>far from home? /warp set gives this spot a secret code you can share</text>"
   hint-twerk: "<glow>▚</glow> <text>crops grow a little faster if you sneak next to them</text> <iron>· yes, really</iron>"
   anvil-cost: "<ember>▚</ember> <text>costs <cost> levels</text> <iron>· no \"too expensive\" here, it works</iron>"
-  vault-title: "<doom>▣</doom> <text>vault</text>"
+  vault-title: "<doom>▣ vault</doom>"
   vault-off: "<iron>▚ the vault opens in the season worlds</iron>"
   vault-combat: "<blood>▚</blood> <text>not in the middle of a fight</text> <iron>· <time> left</iron>"
   hint-vault: "<glow>▚</glow> <text>/vault keeps 9 slots safe forever, even when you die</text>"
@@ -1060,7 +1096,7 @@ messages:
   trade-request: "<glow>▚</glow> <text><name> wants to trade</text> <click:run_command:'/trade accept <name>'><glow>[accept]</glow></click> <click:run_command:'/trade deny <name>'><iron>[deny]</iron></click> <iron>· <seconds> s</iron>"
   trade-no-request: "<iron>▚ no open trade request from <name></iron>"
   trade-denied: "<iron>▚ <name> said no to the trade</iron>"
-  trade-title: "<doom>⇄</doom> <text><name></text>"
+  trade-title: "<doom>⇄ <name></doom>"
   trade-cancelled: "<iron>▚ trade cancelled (<name>) · your items are back</iron>"
   trade-done: "<glow>▚</glow> <text>traded with <name></text>"
   hint-trade: "<glow>▚</glow> <text>/trade <name> swaps items safely, both have to confirm</text>"
@@ -1095,9 +1131,16 @@ messages:
   season0-label: "<glow><name></glow>"
   season0-label-by: "<glow><name></glow><newline><iron>set by <owner></iron>"
   fps-welcome: "<glow>▚</glow> <text>deathmatch.</text> <iron>everyone for themselves · pick your guns, then click the green DEPLOY row at the bottom (or wait <s> s) · nobody sees you while you choose · left-click fires, right-click aims, R reloads, I inspects · first to 30 or 10 minutes · your numbers are on the stats page</iron>"
+  fps-welcome-short: "<glow>▚</glow> <text>deathmatch.</text> <iron>pick your guns, click DEPLOY · /help deathmatch</iron>"
   fps-wait: "<iron>out of sight · deploying in <s> · press any key for your loadout</iron>"
   fps-wait-menu: "<glow>click DEPLOY</glow> <iron>(the green row at the bottom) or wait <s> s</iron>"
   fps-deploy-name: "<glow>▶ DEPLOY · <s> s</glow>"
+  # held: someone who touched nothing since they got here is never put on the map by the clock (no free kills); the
+  # clock starts at their first key, click or look around
+  fps-wait-held: "<iron>out of sight · press any key for your loadout</iron>"
+  fps-wait-menu-held: "<glow>click DEPLOY</glow> <iron>(the green row at the bottom) when you're ready</iron>"
+  fps-deploy-name-held: "<glow>▶ DEPLOY</glow>"
+  fps-deploy-lore-held: "<text><primary> + <sidearm></text> <iron>· when you're ready</iron>"
   fps-deploy-rest: "<iron>next round in <s> · everyone deploys then</iron>"
   fps-deploy-lore: "<text><primary> + <sidearm></text> <iron>· by yourself in <s></iron>"
   fps-deploy-lore-rest: "<text><primary> + <sidearm></text>"
@@ -1207,14 +1250,18 @@ messages:
   kitpvp-spawn-cancel: "<ember>spawn cancelled</ember> <iron>· you moved or got hit</iron>"
   kitpvp-spawn-fight: "<ember>not mid-fight</ember> <iron>· /spawn works once nobody's hit you for a bit</iron>"
   kitpvp-not-here: "<iron>▚ that's an smp thing · here it's /kit and /spawn</iron>"
+  kitpvp-menu-title: "<doom>pick a kit</doom>"
   hint-kitpvp-streaks: "<glow>▚</glow> <text>kill streaks pay:</text> <iron>3 = golden apple · 5 = speed · 10 = strength + 2 apples · and at 5 everyone's hunting you</iron>"
   hint-kitpvp-bounty: "<glow>▚</glow> <text>2 more kills and there's a bounty on you</text> <iron>· you'll glow</iron>"
   hint-image: "<glow>▚</glow> <text>/image link turns a picture into maps on a wall</text>"
   hint-schematics: "<glow>▚</glow> <text>building something big? upload a .litematic on the site (Server Links)</text> <iron>· Options › SMP Settings › Schematics shows it as a guide</iron>"
+  hint-test-plot: "<glow>▚</glow> <text>test plot: everything works here.</text> <iron>/gamemode survival for survival-only things, /gamemode creative to go back · /help testplot</iron>"
+  test-plot-gamemode-self: "<iron>▚ test plot: /gamemode only changes your own mode (/gamemode survival or /gamemode creative)</iron>"
   hint-gallery: "<glow>▚</glow> <text>press F2 for a screenshot</text> <iron>· you can post it to the gallery, everyone in the Discord sees it</iron>"
   hint-combat: "<glow>▚</glow> <text>old-school combat: no cooldown, click fast</text> <iron>· right-click a sword to block (empty off hand) · shields stop arrows</iron>"
   durability-low: "<ember>⚠</ember> <text><item></text> <iron>· <n> uses left · repair it (Mending, anvil)</iron>"
   horse-stats: "<glow>♞</glow> <text><speed> blocks/s</text> <iron>·</iron> <text>jumps <jump> blocks</text> <iron>·</iron> <text><hearts> ❤</text><iron><extra></iron>"
+  hint-armored-elytra-how: "<glow>▚</glow> <text>armored elytra: smithing table</text> <iron>· netherite ingot in the first slot (the template slot), then a chestplate, then the elytra</iron>"
   hint-armored-elytra: "<glow>▚</glow> <text>armour and wings in one</text> <iron>· flying wears the wings, not the plate · a grindstone splits them again for <levels> levels</iron>"
   armored-elytra-levels: "<blood>▚</blood> <text>taking it apart costs <levels> levels</text>"
   armored-elytra-worn: "<blood>▚</blood> <text>the wings are worn out</text> <iron>· split them off at a grindstone and repair the elytra</iron>"
@@ -1234,7 +1281,8 @@ messages:
   help-topic-header: "<glow>▚</glow> <text><topic></text> <iron>· <short></iron>"
   help-topic-line: "<iron>·</iron> <text><head></text><iron><rest></iron>"
   help-back: "<iron>‹ /help for the list</iron>"
-  help-unknown: "<iron>no help for that · /help for the list</iron>"
+  help-more: "<iron>‹ <cmd> for the whole page</iron>"
+  help-unknown: "<iron>no help page for that ·</iron> <glow>/help features</glow> <iron>lists everything</iron>"
   hint-crops: "<glow>▚</glow> <text>right-click a grown crop to harvest and replant it</text> <iron>· farmland here can't be trampled</iron>"
 
 # Screenshot gallery (client F2 + gateway /gallery): only its one-time hint lives here.

@@ -169,7 +169,12 @@ def test_each_hint_comes_once_at_its_moment(qol, opener):
     # 2. near someone's placed one: what it is (the bystander; within 6 blocks, in sight)
     mark = qol.con.mark
     qol.scene.tp(alt.name, bx - 4, y, bz, facing=(bx, y, bz))
-    time.sleep(5)
+    # up to 10 s: the two players 4 blocks apart also get the /trade hint (hints were reset), and a second action-bar
+    # hint waits its turn behind it (3 s); it landed 5.0 s after the tp and a flat 5 s wait missed it (2026-12-22)
+    deadline = time.time() + 10
+    while time.time() < deadline and not hints(qol, mark, "hint-lucky-seen", alt.name):
+        time.sleep(0.25)
+    time.sleep(1.5)                                       # and it doesn't come twice
     seen = hints(qol, mark, "hint-lucky-seen", alt.name)
     assert len(seen) == 1 and "/help lucky" in seen[0]["plain"], seen
     # 3. placing your own: how to open it; 4. after the first opening: where every outcome and the odds are
@@ -180,8 +185,11 @@ def test_each_hint_comes_once_at_its_moment(qol, opener):
     time.sleep(0.3)
     p.aim(bx - 2, y, bz + 3, at=(bx, y - 1, bz + 3), dy=0.9)
     p.use()
-    time.sleep(0.6)
-    assert len(hints(qol, mark, "hint-lucky-block", p.name)) == 1
+    deadline = time.time() + 5        # an action-bar hint waits its turn (3 s) when another one is still up
+    while time.time() < deadline and not hints(qol, mark, "hint-lucky-block", p.name):
+        time.sleep(0.2)
+    assert len(hints(qol, mark, "hint-lucky-block", p.name)) == 1, \
+        f"block there: {qol.con.block(bx, y, bz + 3)}; to them since: {[m['key'] for m in qol.con.logs('SMPMSG', mark) if m['to'] == p.name]}"
     open_it(qol, p, bx, y, bz, "coal")
     time.sleep(4.5)
     after = hints(qol, mark, "hint-lucky-after", p.name)
@@ -387,6 +395,7 @@ def test_trap_mobs_hunt_only_the_opener_drop_nothing_and_leave(qol, opener):
     bx, y, bz = site(qol, 41)
     qol.scene.tp(alt.name, bx - 3, y, bz + 2)                         # right next to the opener
     qol.con.run(f"effect give {p.name} resistance 120 4 true")
+    had = qol.con.player(alt.name)["health"]                          # whatever the tests before left the bystander with
     # mob-seconds shortened instead of `tick sprint`: sprinting the server while zombies knock the opener about got
     # them kicked ("floating too long": the client can't keep up with a sprinting server), every run
     with qol.override({"lucky-blocks.mob-seconds": 9}):
@@ -398,7 +407,7 @@ def test_trap_mobs_hunt_only_the_opener_drop_nothing_and_leave(qol, opener):
         time.sleep(0.6)
         items = around(qol, bx, y, bz, r=10)["items"]
         assert not any(k.startswith("leather_") or k == "rotten_flesh" for k in items), items
-        assert qol.con.player(alt.name)["health"] == 20, "a trap mob hurt the bystander"
+        assert qol.con.player(alt.name)["health"] >= had, f"a trap mob hurt the bystander (had {had})"
         assert lucky(qol)["mobs"], "they left before their time"
         deadline = time.time() + 20                                    # past mob-seconds
         while lucky(qol)["mobs"] and time.time() < deadline:
