@@ -43,6 +43,13 @@ matches**, and the build stops with `apply_smp: anchor found 0x ...` (or `fix_te
      under a shader pack on WebGL; drop it if upstream routes the vertex-less clouds pipeline through gbuffers_clouds;
      and `webCameraShake`, called at the start of `bobHurt` so world and hand both get the gun animation's camera bone),
      `ClientLanguage` (backport of upstream adac51e: renamed translation keys survive a pack's lang entries).
+   - Settings safety (owner 12-23, "no setting may freeze the game"): `ChunkSectionsToRender` + `LevelRenderer`
+     (upstream bug: with Improved Transparency and translucent terrain in view, DrawSeparate's lazy section-info upload
+     ran inside the open OIT render pass and threw; we upload before the pass: check whether upstream fixed it),
+     `FrontendRenderPass.close` (releases the encoder before its "debug groups left open" throw, so an exception inside
+     a pass costs one frame instead of every later one), `WebMain` (frame loop → overlay `SmpRecover`, which rolls back
+     what broke rendering; chunk priority forced quietly; first run seeded on the Low preset) and `Options`
+     (`webQuietly`, `webVisitVideo`, `webAfterPreset` = overlay `SmpPresets`, the preset slider reads Low/Medium/High).
    - Branding touch points (docs/BRANDING.md): `index.html` (title, meta, wordmark instead of the Mojang boot logo,
      inlined `client/smp-brand.css`), `vendor/lwjgl/.../sdl/SDLBrowser.setDocumentTitle` (made a no-op so the tab keeps
      its title), `wasm-gc/minecraft-web-shell.js` (splash stays up until the vanilla loading overlay is gone), and

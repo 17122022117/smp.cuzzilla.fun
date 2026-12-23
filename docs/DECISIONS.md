@@ -999,3 +999,24 @@ time). Button menus cancel every click and hold no items. e2e: `test_menu_reopen
 - Supersedes the 12-09 "kitpvp + museum: vanilla tab list, VoiceTags teams / InputBadges list names" path: TAB owns the
   teams and list names everywhere now (the old code stays as the fallback for a server without TAB).
 - Racing (later): plugs in with `TabLines.source("racing", ...)` (best lap), see smp/plugins/README.md.
+
+## No setting may freeze the game; browser-tuned presets (owner, 2026-12-23)
+Owner: "the player should not be able to crash the game just by changing their settings." The Fabulous! freeze (Improved
+Transparency + water or stained glass in view) was an upstream webcraft bug: a buffer upload inside the open OIT render
+pass threw, and RenderPass.close() then left the encoder "in a pass" forever, so every later frame failed (picture frozen,
+sound and clicks alive, the saved choice back after a reload). Fixed at the cause (upload before the pass) and made
+structurally impossible to repeat (close releases the encoder first: an exception inside any pass costs one frame).
+- Safety net (overlay `SmpRecover`, WebMain's frame loop): after 3 failed frames in a row, roll back the video options and
+  the active shader pack to the last state that drew 90 frames in a row; if that changes nothing or doesn't help, switch
+  the shader pack off; then the Low preset. Persisted, one calm chat line each, never for a single transient failure.
+  The first failed frame's real cause is logged (`[smp] frame failed: ...`). Chosen over hiding settings alone: it also
+  covers what we didn't think of.
+- Presets (overlay `SmpPresets`, owner pick "browser-tuned presets"): the same slider and slots, reading Low / Medium /
+  High; vanilla's values were desktop ones (8/16/32 chunks, Fabulous! = OIT). Low is exactly webcraft's first-run fast
+  defaults, so a new player starts on a named preset (seeded), not "Custom". No preset turns on Improved Transparency.
+  High's render distance follows the smp's per-player cap (view-distance branch: normal 12) unless the browser cost
+  says lower (measurements below). The Render Distance slider itself is unchanged.
+- The label never flips to Custom by itself: values we force (V-Sync: with it off and the game faster than the monitor,
+  mouse input breaks; webcraft's chunk-update priority) are applied under vanilla's preset guard (`Options.webQuietly`)
+  and again after every preset (`Options.webAfterPreset`), so no preset can turn V-Sync off either. Before, the Fast
+  preset became Custom on every reload (webcraft forced chunk priority at boot).

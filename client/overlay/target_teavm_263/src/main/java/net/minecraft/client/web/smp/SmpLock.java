@@ -65,6 +65,7 @@ public final class SmpLock {
 			return;
 		}
 		early = true;
+		SmpPresets.install();   // browser-tuned presets (+ forced values), before Minecraft applies the saved one
 		purge();
 		SmpPacks.sync();
 	}
@@ -285,19 +286,35 @@ public final class SmpLock {
 	 * </ul>
 	 */
 	static void enforceOptions(final Minecraft mc) {
-		boolean dirty = false;
-		if (!mc.options.enableVsync().get()) {
-			mc.options.enableVsync().set(true);
-			dirty = true;
-		}
-		if (mc.options.framerateLimit().get() < 60) {
-			mc.options.framerateLimit().set(net.minecraft.client.Options.UNLIMITED_FRAMERATE_CUTOFF);
-			dirty = true;
-		}
+		boolean dirty = forced(mc.options);
 		dirty |= sprintKey(mc);
 		if (dirty) {
 			mc.options.save();
 		}
+	}
+
+	/**
+	 * Values we force whatever the player picks (V-Sync: with it off and the game faster than the monitor, mouse input
+	 * breaks; webcraft's chunk-update priority). Applied quietly, so they never turn the player's preset into "Custom",
+	 * and again after every preset (Options.webAfterPreset), so no preset undoes them. True when something changed.
+	 */
+	static boolean forced(final net.minecraft.client.Options options) {
+		boolean[] dirty = {false};
+		options.webQuietly(() -> {
+			if (!options.enableVsync().get()) {
+				SmpPresets.put(options.enableVsync(), true);   // (put: an open options screen's widget follows)
+				dirty[0] = true;
+			}
+			if (options.framerateLimit().get() < 60) {
+				SmpPresets.put(options.framerateLimit(), net.minecraft.client.Options.UNLIMITED_FRAMERATE_CUTOFF);
+				dirty[0] = true;
+			}
+			if (options.prioritizeChunkUpdates().get() != net.minecraft.client.PrioritizeChunkUpdates.PLAYER_AFFECTED) {
+				SmpPresets.put(options.prioritizeChunkUpdates(), net.minecraft.client.PrioritizeChunkUpdates.PLAYER_AFFECTED);
+				dirty[0] = true;
+			}
+		});
+		return dirty[0];
 	}
 
 	/** Sprint: Ctrl, vanilla's own default, in and out of fullscreen (owner 12-22). */
