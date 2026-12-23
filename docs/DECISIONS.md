@@ -999,3 +999,35 @@ time). Button menus cancel every click and hold no items. e2e: `test_menu_reopen
 - Supersedes the 12-09 "kitpvp + museum: vanilla tab list, VoiceTags teams / InputBadges list names" path: TAB owns the
   teams and list names everywhere now (the old code stays as the fallback for a server without TAB).
 - Racing (later): plugs in with `TabLines.source("racing", ...)` (best lap), see smp/plugins/README.md.
+
+## QoL batch 4 (owner 2026-12-23; docs/QOL4-PLAN.md)
+### Server group (worker A)
+- Switches live in their own top-level block `qol4-server:` (not `qol4:`), so the client group's keys can't collide in
+  config.yml (a duplicate top-level YAML key would silently drop one block).
+- Portals link back: the stored portal is handed to vanilla as the PlayerPortalEvent destination, so vanilla's own exit
+  search still places the player (no hand-made exit spot). A portal is keyed by world + axis + lowest corner + size; a
+  changed or broken frame makes the link stale (forgotten, vanilla decides). 16 links per player, `portal-links.yml`.
+- Half slabs: done at MONITOR (only when nothing cancelled the break, so every protection had its say), then the vanilla
+  break is cancelled and redone by hand with one slab's loot-table drops, BlockDropItemEvent, tool wear
+  (`tool.damage_per_block`), the mining stat and exhaustion. Sneaking = vanilla (whole block).
+- Pet protection resolves the attacker through the damage source's causing entity: melee, sweeps, projectiles, guns
+  and grenades (their DamageSource names the shooter), TNT, potions and fire all follow from that one rule.
+- Double doors: the partner follows one tick later and only if vanilla really toggled the clicked door, so a refused
+  click (protection, spectator) never moves the partner. Knock = the door's own hit sound, two raps.
+- Ladders: a real BlockPlaceEvent decides each downward ladder; clicking a ladder column with a ladder never does the
+  vanilla side placement (sneak for vanilla).
+- Invisible frames: a frame that loses its item turns visible (no lost empty invisible frames). A /image picture hides
+  and shows as a whole (all tiles of that picture within 8 blocks, one point of shear wear); the maps, renderers and
+  animation pushes don't depend on frame visibility (owner: "must not clash", tested in qol/test_image.py).
+- Death recap: hits are capped at the health left, so the parts always add up to the life lost; a hit by a living
+  source within 10 s before a fall/void/lava death makes it "doomed by". After Graves' line (Graves at +5 ticks, the
+  recap at +6). Not on side servers.
+- Auto-refill: a potion/stew's leftover bottle/bowl swaps places with the refill (no free slot needed, never a copy);
+  milk buckets aren't refilled (the empty bucket stays, as planned for buckets).
+- [item] in chat: the hover is a text card we build (never `show_item` with the raw item), from core/ItemCard caps.
+  It crosses to every server as an opaque base64url code in the bot's chat event; the bot only checks the charset and
+  length, the receiving plugin decodes and re-sanitises (`smppolish fromserveritem`). Discord gets "[Name]" as text.
+- Poser: one dialog with presets, toggles and a button per part; each part opens its own 3-slider dialog (6 × 3
+  sliders in one dialog would be a wall on a phone). Refused on markers, invulnerable stands and stands with plugin data.
+- The test plot has no Nether (`ops.sh phase test`: SMP_ALLOW_NETHER false) and no mobs (TestGuard), so portals, pets
+  and breeding lines can't be tried there; changing that is the owner's call (left as is).
