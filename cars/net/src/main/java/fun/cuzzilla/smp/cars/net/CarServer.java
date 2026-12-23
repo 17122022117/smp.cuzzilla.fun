@@ -59,6 +59,15 @@ public final class CarServer {
         default void note(long player, int reason) {
         }
 
+        /**
+         * A player's client picked a car it draws (C_PICK): the button ({@link Net#PICK_USE}, {@link Net#PICK_OFF_HAND})
+         * and the point in the car's own coordinates, blocks. Only for a car that exists and this player watches, at
+         * most one per pickMs per player. The netcode checks nothing else and changes nothing: reach, line of sight,
+         * the hand and what the click does are the host's to check.
+         */
+        default void pick(long player, int car, int button, double x, double y, double z) {
+        }
+
         /** The driver pressed the horn (at most once per hornMs; the watchers' S_FX went out). */
         default void horn(int car) {
         }
@@ -142,6 +151,8 @@ public final class CarServer {
 /** A car nobody controls is stopped with the foot brake first (false: the handbrake alone, as until 2026-12-22; for measuring). */
         public boolean stopBrake = true;
                 public int noteMs = 1000;
+        /** A client's pick (C_PICK) reaches the host at most this often per player (a held click repeats every 4 ticks). */
+        public int pickMs = 50;
         /**
          * Pushing: a driverless car is given to a driver whose car comes within towMargin blocks plus towLook seconds
          * of its speed, and the driver's round trip of it on top (so the hand-over is there before the bumpers are), and taken back when it
@@ -409,10 +420,18 @@ public final class CarServer {
     private final CarView[] gClaim = {new CarView(), new CarView()};
     public int tows, untows;
 
+    private boolean watches(long player, int car) {
+        Car c = cars.get(car);
+        return c != null && c.watchers.contains(player);
+    }
+
     /** Counters (the /cars debug line, the tests). */
     private final Map<Long, Long> menuAt = new HashMap<>(), noteAt = new HashMap<>();
     /** C_NOTE messages passed to the host, and those over the limit or with a reason we do not know (dropped, no error). */
     public int notes, notesDropped;
+    /** C_PICK messages passed to the host, and those dropped (too many, a car the player does not watch, a button we do not know). */
+    public int picks, picksDropped;
+    private final Map<Long, Long> pickAt = new HashMap<>();
     public int accepted, corrected, dropped, ignoredStale, malformed, resimSteps, takeovers, crashes, crashCorrections;
     public final int[] correctedWhy = new int[8];
 
@@ -538,6 +557,7 @@ public final class CarServer {
         clocks.remove(player);
         menuAt.remove(player);
         noteAt.remove(player);
+        pickAt.remove(player);
         for (Car c : order) {
             c.watchers.remove(player);
             if (c.driver == player) {
@@ -871,6 +891,21 @@ public final class CarServer {
                         noteAt.put(player, nowMs);
                         notes++;
                         host.note(player, reason);
+                    }
+                }
+                case Net.C_PICK -> {
+                    int id = in.varint(), button = in.u8();
+                    double x = in.i24() / 4096.0, y = in.i24() / 4096.0, z = in.i24() / 4096.0;
+                    if (in.left() != 0) {
+                        throw new Wire.Malformed("long");
+                    }
+                    Long last = pickAt.get(player);
+                    if (button > Net.PICK_MAX || !watches(player, id) || last != null && nowMs - last < tune.pickMs) {
+                        picksDropped++;                  // (silently: the car may have gone a moment ago)
+                    } else {
+                        pickAt.put(player, nowMs);
+                        picks++;
+                        host.pick(player, id, button, x, y, z);
                     }
                 }
                 default -> malformed++;

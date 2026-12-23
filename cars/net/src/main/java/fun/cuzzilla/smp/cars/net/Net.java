@@ -28,7 +28,9 @@ public final class Net {
     public static final int MAX_EXACT = 1024, MAX_SPEC = 8192, MAX_BOXES = 16;
 
     // client → server
-    public static final int C_HELLO = 0, C_STATE = 1, C_ENTER = 2, C_EXIT = 3, C_MENU = 4, C_INPUT = 6, C_TIME = 7, C_NOTE = 8;
+    public static final int C_HELLO = 0, C_STATE = 1, C_ENTER = 2, C_EXIT = 3, C_MENU = 4, C_INPUT = 6, C_TIME = 7, C_NOTE = 8, C_PICK = 9;
+    /** C_PICK buttons: bit 0 clear = attack (left click), set = use (right click); bit 1 = the off hand. */
+    public static final int PICK_USE = 1, PICK_OFF_HAND = 2, PICK_MAX = 3;
     /** C_NOTE reasons: something the client swallowed that the server should answer in words. 1: the driver clicked with a weapon in hand. */
     public static final int NOTE_ARMED_CLICK = 1, NOTE_MAX = 1;
     // server → client
