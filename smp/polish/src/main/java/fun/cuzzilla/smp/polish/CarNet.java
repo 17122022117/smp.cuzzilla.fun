@@ -205,6 +205,14 @@ final class CarNet implements Listener, PluginMessageListener {
         /** The player's client speaks our protocol from now on. */
         default void hello(Player who) {
         }
+
+        /**
+         * Read-only pose feed (the racing server's timing, docs/RACING-PLAN.md § Needs 6): the server's state of the car
+         * changed (a driver's report taken, its own step of a car nobody drives). {@code at} is the car's pose as the
+         * server holds it, with {@code at.seq} its step: never write to it, never keep it (it is reused).
+         */
+        default void moved(Body car, CarView at) {
+        }
     }
 
     /** Until the survival layer sets its own: players on foot take damage by speed, nothing else happens. */
@@ -279,6 +287,7 @@ final class CarNet implements Listener, PluginMessageListener {
                 if (b != null) {
                     b.at.set(s);
                     b.moved = true;
+                    rules.moved(b, b.at);
                 }
             }
 
