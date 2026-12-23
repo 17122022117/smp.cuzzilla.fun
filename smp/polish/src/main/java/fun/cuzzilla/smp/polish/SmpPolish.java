@@ -33,6 +33,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private Museum museum;
     private Season0 season0;
     private KitPvp kitpvp;
+    private TabLines tabLines;
     private Warps warps;
     private ChunkLoaders loaders;
     private LuckyBlocks lucky;
@@ -162,10 +163,13 @@ public final class SmpPolish extends JavaPlugin implements Listener {
             for (Player p : Bukkit.getOnlinePlayers()) milestones.update(p);
         }, 100, 100);
         Bukkit.getScheduler().runTaskTimer(this, milestones::dailyTick, 200, 1200);
+        tabLines = new TabLines(this);
         if (Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI")) {
+            tabLines.start();                                 // the tab list's numbers + network counts (TAB via PAPI)
             new PolishExpansion(this).register();
             getLogger().info("PlaceholderAPI placeholders registered (%smppolish_*%)");
         }
+        testHooks.startTabTap();                              // test mode only: what each client's tab list is sent
     }
 
     /** Players whose shader pack lights their own held light (client report via the gateway): DynamicLights skips them. */
@@ -338,5 +342,6 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     Museum museum() { return museum; }
     Season0 season0() { return season0; }
     KitPvp kitpvp() { return kitpvp; }
+    TabLines tabLines() { return tabLines; }
 
 }

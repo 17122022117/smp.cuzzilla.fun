@@ -2,6 +2,30 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-23: the same tab menu on every server (branch tab-everywhere, not deployed)
+Owner: the test plot's tab menu (ping etc.) on every server; own stats per server; a network line with counts per server.
+- TAB 6.2.1 + PlaceholderAPI 2.12.3 now on kitpvp, fps and museum too (same pinned Modrinth versions), all four with ONE
+  config: `smp/plugins/TAB/` mounted on each (`./smp/plugins/TAB:/plugins/TAB:ro`). Shared: header (wordmark + brand
+  line), ping column, input badge, voice mic tag, AFK mark. Per server through smp-polish placeholders (`TabLines`,
+  `core/TabText`): footer `%smppolish_tab_info%` (smp: DAY n / 14; kitpvp: ⚔ kitpvp · kills · K/D · best streak; deathmatch:
+  m:ss left · you n · leader / you lead / nobody yet, between rounds "round over, next in"; Season 0: last year's world ·
+  n visitors so far, a new count in `season0/visitors.txt`), after names `%smppolish_tab_suffix%` (smp ☠ ⏱, arenas ⚔ ☠),
+  under name tags `%smppolish_below%` (smp deaths, arenas kills, off on Season 0 by `%smppolish_server%=museum`).
+- Network line `%smppolish_network%` on every server ("5 online: 3 smp · 1 kitpvp · 1 deathmatch", own server in glow,
+  waiting room = "reconnecting"): smp-return (Velocity) pushes the counts per server over plugin messaging (channel
+  `smp:network`, `NetworkCounts`) after every join/hop/leave (300 ms settle) and every 5 s; it swallows the channel from
+  clients (no forged counts). smp-polish decodes + renders (`core/NetworkLine`, config `tab.network`); no counts for 20 s =
+  "N online" (this server).
+- TAB refresh: default 1000 ms (was 500), ours 1000 ms (voice 100 ms, day 10 s, server 60 s); TabLines works the numbers
+  out on the main thread twice a second and TAB's threads read a cache. belowname title "" (1.20.3+ clients drew the
+  title after the fancy value).
+- Test-only `TabTap` (`smppolish test tab <id> <player>`): a Netty handler records the tab-list packets each client is sent
+  (header/footer, names, scores, teams). The QoL stack runs TAB/PAPI + the shared config on every side server.
+- Tests: `qol/test_tab_everywhere.py` (each server's header/footer/names/below-name, network counts across servers and
+  following a hop, screenshots `client/test/<stack>/shots/tab-*.png`); `qol/test_hidden_commands.py` now types the hidden
+  list (TAB/PAPI commands added) on all four servers and pins kitpvp's and Season 0's trees; `test_kitpvp` badge + mic tests
+  read TAB's output. JUnit: NetworkLineTest, TabTextTest, NetworkCountsTest. /help servers: "hold Tab on any server: how many are on each one" (its "way back" line shortened to fit closed chat).
+
 ## 2026-12-23: wind charge push on others live (main 4330c6e, owner yes, nobody online)
 - Backup first; smp-polish rebuilt; smp, kitpvp, fps, museum restarted; watchdog 37 ok. `wind-charge.push-others: 1.6`.
 

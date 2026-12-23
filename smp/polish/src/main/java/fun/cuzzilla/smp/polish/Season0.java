@@ -60,6 +60,7 @@ import static com.mojang.brigadier.Command.SINGLE_SUCCESS;
  */
 final class Season0 implements Listener {
     static final String LABEL_TAG = "smp-season0-label";
+    static final String VISITORS_FILE = "visitors.txt";
 
     private final SmpPolish plugin;
     private final NamespacedKey labelKey;
@@ -67,6 +68,9 @@ final class Season0 implements Listener {
     private Map<String, String> owners = Map.of();      // uuid → old player name
     private String dates = "";
     private double[] oldSpawn;                          // spawn.txt "x y z" (the old level.dat spawn)
+    /** Everyone who has come by (uuid per line in season0/visitors.txt): the tab list's "12 visitors so far". */
+    private final java.util.Set<String> visitors = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final Object visitorsFile = new Object();
 
     Season0(SmpPolish plugin) {
         this.plugin = plugin;
@@ -105,6 +109,14 @@ final class Season0 implements Listener {
     }
 
     private void loadMeta() {
+        File vf = new File(metaDir(), VISITORS_FILE);
+        if (vf.isFile()) {
+            try {
+                for (String l : Files.readAllLines(vf.toPath())) if (!l.isBlank()) visitors.add(l.strip());
+            } catch (IOException e) {
+                plugin.getLogger().log(Level.WARNING, "season0: could not read " + VISITORS_FILE, e);
+            }
+        }
         Map<String, String> names = new HashMap<>();
         File cache = new File(metaDir(), "usercache.json");
         if (cache.isFile()) {
@@ -326,6 +338,30 @@ final class Season0 implements Listener {
     }
 
     // ------------------------------------------------------------------ visitors
+    /** How many different people have visited (ops not counted). */
+    int visitors() {
+        return visitors.size();
+    }
+
+    /** Off the main thread; the whole (small) list each time, one writer at a time. */
+    private void saveVisitors() {
+        Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
+            synchronized (visitorsFile) {
+                List<String> copy = new ArrayList<>(visitors);   // the set only grows: the latest copy has everyone
+                try {
+                    File dir = metaDir();
+                    dir.mkdirs();
+                    File tmp = new File(dir, VISITORS_FILE + ".tmp");
+                    Files.write(tmp.toPath(), copy);
+                    Files.move(tmp.toPath(), new File(dir, VISITORS_FILE).toPath(),
+                            java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                } catch (IOException ex) {
+                    plugin.getLogger().log(Level.WARNING, "season0: could not save " + VISITORS_FILE, ex);
+                }
+            }
+        });
+    }
+
     private boolean exempt(Player p) {
         return p.hasPermission("smppolish.admin");
     }
@@ -334,6 +370,7 @@ final class Season0 implements Listener {
     void onJoin(PlayerJoinEvent e) {
         if (!active()) return;
         Player p = e.getPlayer();
+        if (!exempt(p) && visitors.add(p.getUniqueId().toString())) saveVisitors();
         if (!exempt(p)) p.setGameMode(GameMode.SPECTATOR);
         if (!p.hasPlayedBefore()) p.teleport(spawn());
         p.showTitle(Title.title(Component.text("SEASON 0", Brand.GLOW), Component.text(dates.isEmpty() ? "last year" : dates, Brand.IRON),
