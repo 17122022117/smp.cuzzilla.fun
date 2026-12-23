@@ -43,6 +43,7 @@ public final class SmpHud {
 					SmpGuns.keyInspect = new KeyMapping("key.smp.inspect", com.mojang.blaze3d.platform.InputConstants.KEY_I, cat),
 					SmpGuns.keyFireMode = new KeyMapping("key.smp.firemode", com.mojang.blaze3d.platform.InputConstants.KEY_G, cat),
 					SmpGuns.keyZoom = new KeyMapping("key.smp.zoom", com.mojang.blaze3d.platform.InputConstants.KEY_Z, cat)};
+			Options.webExtraKeys = SmpCarInput.keys(Options.webExtraKeys, cat);   // cars: horn, headlights
 		} catch (Throwable t) {
 			System.out.println("[smp] hud keys: " + t);
 		}
@@ -80,6 +81,7 @@ public final class SmpHud {
 			moving |= SmpGunFx.hurtArc(g);          // guns: where that shot came from
 			moving |= SmpGunFx.flashOverlay(g);     // a flashbang's white-out
 			moving |= SmpCarRiders.trunkDark(g);    // cars: lying in a closed trunk
+			moving |= SmpCarHud.draw(g);            // cars: speed, gear, revs, fuel
 			moving |= SmpSchematics.drawArrow(g);   // the way to the next missing block of a placed schematic (COVL-15)
 			if (lookAt) {
 				SmpLookAt.draw(g);                // its content is in the fingerprint (webHudFingerprintExtra): no per-tick rebuild

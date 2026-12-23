@@ -208,6 +208,9 @@ public final class SmpTouch {
 			if (mc.player.isSpectator()) {
 				b.append("spec ");
 			}
+			if (SmpCarInput.driving()) {
+				b.append("car ");               // pedals and steering instead of the walking controls
+			}
 			if (SmpGuns.current() != null) {
 				b.append("gun ");
 				if (SmpGuns.aimProgress() > 0.5f) {
@@ -222,6 +225,13 @@ public final class SmpTouch {
 	private static void world(Minecraft mc, Float32Array s) {
 		Options o = mc.options;
 		double mx = s.get(0), my = s.get(1);
+		if (s.getLength() >= 15 && SmpCarInput.driving()) {      // driving: the page shows pedals, and the stick steers
+			double steer = Math.max(-1, Math.min(1, s.get(12)));
+			SmpCarInput.touch(s.get(10), s.get(11), Math.signum(steer) * Math.pow(Math.abs(steer), 1.5), s.get(13) > 0.5, s.get(14) > 0.5);
+			mx = my = 0;
+		} else {
+			SmpCarInput.touchGone();
+		}
 		hold(o.keyUp, my < -MOVE);
 		hold(o.keyDown, my > MOVE);
 		hold(o.keyLeft, mx < -MOVE);
@@ -292,6 +302,8 @@ public final class SmpTouch {
 			case "offhand" -> SmpKeys.click(o.keySwapOffhand);
 			// the capture itself (owner 2026-12-14: a synthetic F2 press did nothing on iPhones, Safari and home-screen app)
 			case "shot" -> SmpGallery.request();
+			case "carmenu" -> { if (playing) SmpCarNet.menu(); }
+			case "carlights" -> { if (playing) SmpCarInput.toggleLights(); }
 			case "aim" -> { if (playing) SmpGuns.toggleAim(); }
 			case "reload" -> { if (playing) SmpGuns.reloadNow(); }
 			case "f1" -> SmpKeys.click(o.keyToggleGui);
@@ -371,6 +383,7 @@ public final class SmpTouch {
 	}
 
 	private static void release() {
+		SmpCarInput.touchGone();
 		if (!held) {
 			return;
 		}

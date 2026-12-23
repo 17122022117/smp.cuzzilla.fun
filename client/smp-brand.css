@@ -115,6 +115,24 @@ html, body { touch-action: none; overscroll-behavior: none; -webkit-text-size-ad
 #smp-touch.st-left .st-reload { right: auto; left: calc(14px + env(safe-area-inset-left)); }
 #smp-touch.st-ads .st-aim { background: rgba(143, 209, 158, .55); }
 /* spectator: fly speed above the jump button */
+/* driving a car: pedals, handbrake, horn and lights replace jump / use / attack (the stick steers, sneak gets out) */
+#smp-touch .st-drive, #smp-touch.st-playing .st-drive { display: none; }
+#smp-touch.st-playing.st-car .st-drive { display: flex; }
+#smp-touch.st-playing.st-car .st-jump, #smp-touch.st-playing.st-car .st-use, #smp-touch.st-playing.st-car .st-attack,
+#smp-touch.st-playing.st-car .st-gun { display: none; }
+#smp-touch .st-gas { right: calc(14px + env(safe-area-inset-right)); bottom: calc(var(--st-u) * 1.3 + env(safe-area-inset-bottom)); width: calc(var(--st-u) * 1.6); height: calc(var(--st-u) * 2.6); border-radius: 18px; }
+#smp-touch .st-brake { right: calc(24px + var(--st-u) * 1.6 + env(safe-area-inset-right)); bottom: calc(var(--st-u) * 1.3 + env(safe-area-inset-bottom)); width: calc(var(--st-u) * 1.9); height: calc(var(--st-u) * 1.6); border-radius: 18px; }
+#smp-touch .st-handbrake { right: calc(24px + var(--st-u) * 1.6 + env(safe-area-inset-right)); bottom: calc(10px + var(--st-u) * 2.9 + env(safe-area-inset-bottom)); border-radius: 50%; }
+#smp-touch .st-horn { right: calc(34px + var(--st-u) * 2.6 + env(safe-area-inset-right)); bottom: calc(10px + var(--st-u) * 2.9 + env(safe-area-inset-bottom)); border-radius: 50%; }
+#smp-touch .st-lights { right: calc(44px + var(--st-u) * 3.6 + env(safe-area-inset-right)); bottom: calc(10px + var(--st-u) * 2.9 + env(safe-area-inset-bottom)); border-radius: 50%; }
+#smp-touch .st-carmenu { right: calc(54px + var(--st-u) * 4.6 + env(safe-area-inset-right)); bottom: calc(10px + var(--st-u) * 2.9 + env(safe-area-inset-bottom)); border-radius: 50%; }
+#smp-touch.st-left .st-carmenu { right: auto; left: calc(54px + var(--st-u) * 4.6 + env(safe-area-inset-left)); }
+#smp-touch.st-left .st-gas { right: auto; left: calc(14px + env(safe-area-inset-left)); }
+#smp-touch.st-left .st-brake { right: auto; left: calc(24px + var(--st-u) * 1.6 + env(safe-area-inset-left)); }
+#smp-touch.st-left .st-handbrake { right: auto; left: calc(24px + var(--st-u) * 1.6 + env(safe-area-inset-left)); }
+#smp-touch.st-left .st-horn { right: auto; left: calc(34px + var(--st-u) * 2.6 + env(safe-area-inset-left)); }
+#smp-touch.st-left .st-lights { right: auto; left: calc(44px + var(--st-u) * 3.6 + env(safe-area-inset-left)); }
+
 #smp-touch .st-fly, #smp-touch.st-playing .st-fly { display: none; }
 #smp-touch.st-playing.st-spec .st-fly { display: flex; }
 #smp-touch .st-faster { right: calc(14px + env(safe-area-inset-right)); bottom: calc(var(--st-u) * 4.1 + env(safe-area-inset-bottom)); }

@@ -347,15 +347,104 @@ final class CarNet implements Listener, PluginMessageListener {
         Bukkit.getMessenger().registerIncomingPluginChannel(plugin, Net.CHANNEL, this);
         Bukkit.getMessenger().registerOutgoingPluginChannel(plugin, Net.CHANNEL);
         Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 1, 1);
+        // "car-spawn <player>": the generic sedan 4 blocks in front of the player. "car-spawn <player> <model> [ahead]":
+        // a launch car on its real pack geometry (SMP_CARS_GEOMETRY = the private cars-geometry.json), its seats the
+        // pack's, [ahead] blocks in front (default 6); the driving client's tests drive these.
         plugin.testHooks().state("car-spawn", a -> {
-            Player p = Bukkit.getPlayerExact(a.trim());
+            String[] arg = a.trim().split(" +");
+            Player p = Bukkit.getPlayerExact(arg[0]);
             if (p == null) {
                 return Map.of("error", "no such player");
             }
-            Location at = p.getLocation().add(p.getLocation().getDirection().setY(0).normalize().multiply(4));
-            Body b = spawn(at, p.getLocation().getYaw(), CarSpec.tier(2), "sedan", new double[][] {{0.45, 0.55, 0.1}, {-0.45, 0.55, 0.1}});
-            return Map.of("car", b.id, "entity", b.root.getEntityId());
+            if (arg.length == 1) {
+                Location at = p.getLocation().add(p.getLocation().getDirection().setY(0).normalize().multiply(4));
+                Body b = spawn(at, p.getLocation().getYaw(), CarSpec.tier(2), "sedan", new double[][] {{0.45, 0.55, 0.1}, {-0.45, 0.55, 0.1}});
+                return Map.of("car", b.id, "entity", b.root.getEntityId());
+            }
+            String file = System.getenv("SMP_CARS_GEOMETRY");
+            if (file == null || !new java.io.File(file).isFile()) {
+                return Map.of("error", "no SMP_CARS_GEOMETRY file");
+            }
+            try (java.io.Reader r = java.nio.file.Files.newBufferedReader(java.nio.file.Path.of(file))) {
+                Map<?, ?> all = (Map<?, ?>) new com.google.gson.Gson().fromJson(r, Map.class).get("cars");
+                @SuppressWarnings("unchecked") Map<String, ?> g = (Map<String, ?>) all.get(arg[1]);
+                if (g == null) {
+                    return Map.of("error", "no such car");
+                }
+                CarSpec spec = fun.cuzzilla.smp.cars.physics.CarGeometry.forCar(arg[1], g);
+                List<double[]> seats = new ArrayList<>();
+                for (Object o : (List<?>) g.get("seats")) {
+                    List<?> at = (List<?>) ((Map<?, ?>) o).get("pos");
+                    double[] v = {((Number) at.get(0)).doubleValue(), ((Number) at.get(1)).doubleValue(), ((Number) at.get(2)).doubleValue()};
+                    if (Boolean.TRUE.equals(((Map<?, ?>) o).get("driver"))) {
+                        seats.add(0, v);
+                    } else {
+                        seats.add(v);
+                    }
+                }
+                double ahead = arg.length > 2 ? Double.parseDouble(arg[2]) : 6;
+                Location at = p.getLocation().add(p.getLocation().getDirection().setY(0).normalize().multiply(ahead));
+                Body b = spawn(at, p.getLocation().getYaw(), spec, arg[1], seats.toArray(new double[0][]));
+                return Map.of("car", b.id, "entity", b.root.getEntityId(), "seats", seats.size());
+            } catch (java.io.IOException | RuntimeException e) {
+                return Map.of("error", String.valueOf(e));
+            }
         });
+        // "car-blocks <file>": what this server's world adapter answers for every block state there is, one line each
+        // ("state|surface fluid height boxes..." with the numbers as raw bits), each state set in turn at one place
+        // (8 200 8 of the main world; a shape that depends on the place depends on x and z). The driving client's
+        // parity test compares its own adapter's answers with these (docs/CARS-PLAN.md § Driving client).
+        plugin.testHooks().state("car-blocks", a -> {
+            World w = Bukkit.getWorlds().get(0);
+            org.bukkit.block.Block at = w.getBlockAt(8, 200, 8);
+            BlockData before = at.getBlockData();
+            PaperWorld pw = new PaperWorld(w);
+            double[] box = new double[6 * fun.cuzzilla.smp.cars.physics.World.MAX_BOXES];
+            int n = 0;
+            try (java.io.Writer out = java.nio.file.Files.newBufferedWriter(java.nio.file.Path.of(a.trim()))) {
+                for (org.bukkit.block.BlockType type : org.bukkit.Registry.BLOCK) {
+                    for (BlockData d : type.createBlockDataStates()) {
+                        at.setBlockData(d, false);
+                        int boxes = pw.shape(8, 200, 8, box);
+                        StringBuilder sb = new StringBuilder(d.getAsString()).append('|').append(pw.surface(8, 200, 8)).append(' ')
+                                .append(pw.fluid(8, 200, 8)).append(' ').append(Double.doubleToLongBits(pw.fluidHeight(8, 200, 8)))
+                                .append(' ').append(boxes);
+                        for (int k = 0; k < boxes * 6; k++) {
+                            sb.append(' ').append(Double.doubleToLongBits(box[k]));
+                        }
+                        out.write(sb.append('\n').toString());
+                        n++;
+                    }
+                }
+            } catch (java.io.IOException e) {
+                return Map.of("error", String.valueOf(e));
+            } finally {
+                at.setBlockData(before, false);
+            }
+            return Map.of("states", n);
+        });
+        // "car-clicks": every right-click on an entity this server saw since the last ask, after every handler ran
+        // (was it one of a car's entities, did a handler cancel it, was the player seated by then): the driving
+        // client's tests tell "the click never reached the server" from "the server refused it" with this.
+        if (plugin.testHooks().active()) {
+            List<Map<String, Object>> clicks = new ArrayList<>();
+            Bukkit.getPluginManager().registerEvents(new Listener() {
+                @EventHandler(priority = EventPriority.MONITOR)
+                public void seen(PlayerInteractEntityEvent e) {
+                    Body b = byEntity.get(e.getRightClicked().getEntityId());
+                    Location l = e.getPlayer().getLocation();
+                    clicks.add(Map.of("player", e.getPlayer().getName(), "type", e.getRightClicked().getType().name(), "car", b == null ? 0 : b.id,
+                            "cancelled", e.isCancelled(), "hand", e.getHand().name(), "seated", e.getPlayer().isInsideVehicle(),
+                            "tick", Bukkit.getCurrentTick(),
+                            "from centre", b == null ? -1 : Math.sqrt(l.distanceSquared(new Location(b.world, b.at.px, b.at.py, b.at.pz)))));
+                }
+            }, plugin);
+            plugin.testHooks().state("car-clicks", a -> {
+                List<Map<String, Object>> out = new ArrayList<>(clicks);
+                clicks.clear();
+                return Map.of("clicks", out);
+            });
+        }
         plugin.testHooks().state("cars", a -> {
             List<Map<String, Object>> out = new ArrayList<>();
             for (Body b : cars.values()) {

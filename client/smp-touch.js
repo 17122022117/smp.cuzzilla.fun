@@ -65,7 +65,8 @@
 	} catch (e) {}
 	document.addEventListener("pointerlockchange", function () { if (shown) { releasePointerLock(); } }, true);
 
-	var st = { mx: 0, my: 0, ldx: 0, ldy: 0, jump: 0, sneak: 0, use: 0, attack: 0, sprint: 0, list: 0, useP: 0, attackP: 0 };
+	var st = { mx: 0, my: 0, ldx: 0, ldy: 0, jump: 0, sneak: 0, use: 0, attack: 0, sprint: 0, list: 0, useP: 0, attackP: 0,
+		gas: 0, brake: 0, hb: 0, horn: 0 };
 	var queue = [];
 	var playing = false, container = false, flags = "", shiftMode = false, cssPerGui = 2, ready = false;
 	function flag(name) { return (" " + flags + " ").indexOf(" " + name + " ") >= 0; }
@@ -73,28 +74,31 @@
 
 	// ---- the bridge SmpTouch.java polls -----------------------------------------------------------------------------
 	window.__smpTouch = {
-		/** [mx, my, lookDx, lookDy, jump, sneak, use, attack, sprint, list] (look in CSS px since the last read) */
+		/** [mx, my, lookDx, lookDy, jump, sneak, use, attack, sprint, list, gas, brake, steer (right positive), handbrake,
+		 *  horn] (look in CSS px since the last read; the last four only while driving a car, when mx steers) */
 		state: function () {
-			var a = new Float32Array(10);
+			var a = new Float32Array(15);
 			a[0] = st.mx; a[1] = st.my; a[2] = st.ldx * S.look; a[3] = st.ldy * S.look; st.ldx = 0; st.ldy = 0;
 			a[4] = st.jump; a[5] = st.sneak; a[6] = st.use || st.useP; a[7] = st.attack || st.attackP;
 			a[8] = st.sprint; a[9] = st.list;
+			a[10] = st.gas; a[11] = st.brake; a[12] = st.mx; a[13] = st.hb; a[14] = st.horn;
 			st.useP = st.attackP = 0;                  // a tap shorter than a frame still clicks once
 			return a;
 		},
 		events: function () { if (!queue.length) { return ""; } var s = queue.join("\n"); queue.length = 0; return s; },
 		/** in the world or in a menu; container = a slot screen (shows "move stacks"); f = CSS px per GUI px; fl = space-
-		 *  separated flags: "chat" (chat open), "fly" (flying), "spec" (spectator), "gun" (a gun in hand), "ads" (aiming) */
+		 *  separated flags: "chat" (chat open), "fly" (flying), "spec" (spectator), "gun" (a gun in hand), "ads" (aiming), "car" (driving a car: pedals and steering instead of the walking controls) */
 		mode: function (p, c, f, fl) {
 			cssPerGui = f > 0 ? f : cssPerGui;
 			fl = fl || "";
 			syncTalk();
 			if (p === playing && c === container && fl === flags) { layoutHotbar(); return; }
-			var wasFlying = flag("fly"), wasChat = flag("chat");
+			var wasFlying = flag("fly"), wasChat = flag("chat"), wasCar = flag("car");
 			playing = p; container = c; flags = fl;
 			if (!p) { releaseWorld(); } else { guardBack(); if (shown) { portraitTip(); } }
 			if (!c) { setShift(false); }
 			if (flag("fly") !== wasFlying) { setSneak(0); }          // a latched sneak would fly down forever
+			if (flag("car") !== wasCar) { releaseWorld(); setSneak(0); }   // nothing held carries over between walking and driving
 			// chat closed some other way than Enter (Back, Esc, the game): put the phone keyboard away too
 			if (wasChat && !flag("chat") && field && document.activeElement === field) { field.blur(); }
 			if (root) {
@@ -104,6 +108,7 @@
 				root.classList.toggle("st-spec", p && flag("spec"));
 				root.classList.toggle("st-gun", p && flag("gun"));
 				root.classList.toggle("st-ads", p && flag("ads"));
+				root.classList.toggle("st-car", p && flag("car"));
 				layoutHotbar();
 			}
 		},
@@ -153,7 +158,14 @@
 		up: '<path d="M8 3l5 6h-3v4H6V9H3z"/>',
 		down: '<path d="M8 13l5-6h-3V3H6v4H3z"/>',
 		aim: '<path d="M7.25 1h1.5v3h-1.5zM7.25 12h1.5v3h-1.5zM1 7.25h3v1.5H1zM12 7.25h3v1.5h-3z"/><circle cx="8" cy="8" r="4.6" fill="none" stroke="#fff" stroke-width="1.4"/><circle cx="8" cy="8" r="1"/>',
-		reload: '<path d="M8 2.5a5.5 5.5 0 1 0 5.4 6.5h-1.6A4 4 0 1 1 8 4v2l3.2-2.75L8 .5z"/>'
+		reload: '<path d="M8 2.5a5.5 5.5 0 1 0 5.4 6.5h-1.6A4 4 0 1 1 8 4v2l3.2-2.75L8 .5z"/>',
+		// driving
+		gas: '<path d="M5 1.5h6a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1zM6 4v1h4V4zm0 2.5v1h4v-1zM6 9v1h4V9zm0 2.5v1h4v-1z"/>',
+		brake: '<path d="M2.5 5h11a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM4 6.5v3h1v-3zm2.5 0v3h1v-3zm2.5 0v3h1v-3zm2.5 0v3h1v-3z"/>',
+		handbrake: '<circle cx="8" cy="8" r="6" fill="none" stroke="#e9ecef" stroke-width="1.4"/><path d="M6.2 4.5h2.4a2.2 2.2 0 0 1 0 4.4H7.6v2.6H6.2zM7.6 5.8v1.8h1a.9.9 0 0 0 0-1.8z"/>',
+		horn: '<path d="M2 6h3l5-3.5v11L5 10H2zM11.5 5.5a4 4 0 0 1 0 5l-.9-.8a2.8 2.8 0 0 0 0-3.4zM13.3 3.8a6.5 6.5 0 0 1 0 8.4l-.9-.8a5.3 5.3 0 0 0 0-6.8z"/>',
+		lights: '<path d="M9 3a5 5 0 0 1 0 10H7.5V3zM1.5 4.5h4.5v1.2H1.5zm0 2.9h4.5v1.2H1.5zm0 2.9h4.5v1.2H1.5z"/>',
+		carmenu: '<path d="M2 3.5h12v1.8H2zm0 3.6h12v1.8H2zm0 3.6h12v1.8H2z"/>'
 	};
 	function svg(name) { return '<svg viewBox="0 0 16 16" aria-hidden="true">' + ICON[name] + '</svg>'; }
 	function button(cls, label, icon, parent) {
@@ -201,6 +213,8 @@
 
 	function releaseWorld() {
 		st.mx = st.my = 0; st.jump = st.use = st.attack = st.sprint = 0;
+		st.gas = st.brake = st.hb = st.horn = 0;
+		if (root) { Array.prototype.forEach.call(root.querySelectorAll(".st-drive.on"), function (b) { b.classList.remove("on"); }); }
 		joy = null; look = null;
 		if (joyBase) { joyBase.style.display = "none"; }
 		if (window.__smpVoice && window.__smpVoice.ptt) { window.__smpVoice.ptt(false); }
@@ -585,6 +599,16 @@
 		// guns (docs/GUNS-PLAN.md): shown only with a gun in hand; attack = fire (hold for full auto), these two are extra
 		tappable(button("st-gun st-aim st-w", "Aim down sights (toggle)", "aim"), function () { ev("aim"); });
 		tappable(button("st-gun st-reload st-w", "Reload", "reload"), function () { ev("reload"); });
+
+		// driving a car (flag "car", docs/CARS-PLAN.md "Driving controls"): the movement stick steers (how far = how much),
+		// pedals under the right thumb, handbrake, horn and headlights above them; the sneak button gets out, the camera
+		// view is in "…" as always. Held buttons, so two can be down at once (brake and the handbrake)
+		[["st-gas", "Throttle", "gas", "gas"], ["st-brake", "Brake / reverse", "brake", "brake"],
+			["st-handbrake", "Handbrake", "handbrake", "hb"], ["st-horn", "Horn", "horn", "horn"]].forEach(function (d) {
+			holdable(button("st-drive " + d[0], d[1], d[2]), function (on) { st[d[3]] = on ? 1 : 0; });
+		});
+		tappable(button("st-drive st-lights", "Headlights", "lights"), function () { ev("carlights"); });
+		tappable(button("st-drive st-carmenu", "Car menu", "carmenu"), function () { ev("carmenu"); });
 
 		hotbar = el("div", "st-hotbar st-w", root);
 		hotbar.setAttribute("aria-label", "Hotbar");
