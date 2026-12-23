@@ -3,54 +3,60 @@ package fun.cuzzilla.smp.polish;
 import fun.cuzzilla.smp.polish.core.race.CarBars;
 import fun.cuzzilla.smp.polish.core.race.LapTime;
 import fun.cuzzilla.smp.polish.core.race.Medals;
+import fun.cuzzilla.smp.polish.core.race.RaceMenuPlan;
+import fun.cuzzilla.smp.polish.core.race.RaceMenuPlan.Button;
 import fun.cuzzilla.smp.polish.core.race.RaceSession;
 import fun.cuzzilla.smp.polish.core.race.RaceVote;
 import fun.cuzzilla.smp.polish.core.race.Records;
+import io.papermc.paper.dialog.Dialog;
+import io.papermc.paper.registry.data.dialog.ActionButton;
+import io.papermc.paper.registry.data.dialog.DialogBase;
+import io.papermc.paper.registry.data.dialog.action.DialogAction;
+import io.papermc.paper.registry.data.dialog.body.DialogBody;
+import io.papermc.paper.registry.data.dialog.type.DialogType;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.function.Consumer;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.TextDecoration;
+import net.kyori.adventure.text.event.ClickCallback;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import org.bukkit.Bukkit;
-import org.bukkit.Material;
 import org.bukkit.entity.Player;
-import org.bukkit.inventory.Inventory;
-import org.bukkit.inventory.InventoryHolder;
-import org.bukkit.inventory.ItemFlag;
-import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.meta.ItemMeta;
 
 /**
- * Every racing screen (docs/RACING-PLAN.md § Car selection, § Car-game review "Lazy flow", "Restart loop", "Phones"):
- * the lobby menu (the hotbar item) with "Quick race" and "Time trial (last track)" on top, one click from the lobby to
- * sitting in the car; a track's modes; the car list with class, 1-5 bars, best time and medals; the car menu (R, or
- * the touch / gamepad car button) with restart lap and reset first; the race-again vote. Nothing here needs chat or a
- * key a phone doesn't have.
+ * Every racing screen as a vanilla server dialog (docs/RACING-PLAN.md § Menus; car-nerd review G4 item 1): real text
+ * buttons, one tap on a phone, navigable with a controller, a short body above them. The lobby (the hotbar item) with
+ * "Quick race" and "Time trial: <last track>" on top; a track's modes; the cars (class, 1-5 bars and best time in the
+ * button's tooltip); the car menu (R, or the touch / gamepad car button) with restart and reset first and retiring
+ * last; the results with the race-again vote under them. What each dialog offers, in order: core.race.RaceMenuPlan.
+ *
+ * Every dialog waits for the server's answer (like the mailbox's letter dialog): a button's action either shows the
+ * next dialog, which replaces the waiting one, or the dialog is dismissed. A click on an older dialog's button (one
+ * the player already left) does nothing.
  */
 final class RaceMenus {
-    /** A racing screen: nothing can be taken out; a click on a slot with an action runs it. */
-    static final class Screen implements InventoryHolder {
-        Inventory inv;
-        final String kind;
-        final Map<Integer, Consumer<Player>> act = new HashMap<>();
+    /** Dialog geometry the e2e computes button positions from (body line count, columns, the buttons in order). */
+    static final int BODY_WIDTH = 300, WIDE = 220, NARROW = 150;
 
-        Screen(String kind) {
-            this.kind = kind;
-        }
+    /** What a player has on screen now (from the server's side), for the test hooks. */
+    record Shown(String kind, int seq, List<String> buttons, int bodyLines, int columns) {
+    }
 
-        @Override
-        public Inventory getInventory() {
-            return inv;
-        }
+    private record Choice(String id, Component label, Component tip, Consumer<Player> action) {
     }
 
     private final SmpPolish plugin;
     private final Racing racing;
     private final RaceGame game;
     private Map<String, CarBars.Bars> bars;
+    private final Map<UUID, Shown> shown = new HashMap<>();
+    private final Map<UUID, Map<String, Consumer<Player>>> actions = new HashMap<>();
+    private int seq;
 
     RaceMenus(SmpPolish plugin, Racing racing, RaceGame game) {
         this.plugin = plugin;
@@ -59,48 +65,116 @@ final class RaceMenus {
     }
 
     private Component m(String key, TagResolver... v) {
-        return game.msg(key, v).decoration(TextDecoration.ITALIC, false);
+        return game.msg(key, v);
     }
 
     private static TagResolver ph(String k, String v) {
         return RaceGame.ph(k, v);
     }
 
-    private static ItemStack item(Material mat, Component name, List<Component> lore) {
-        ItemStack it = new ItemStack(mat);
-        ItemMeta meta = it.getItemMeta();
-        meta.displayName(name.decoration(TextDecoration.ITALIC, false));
-        List<Component> l = new ArrayList<>();
-        for (Component c : lore) l.add(c.decoration(TextDecoration.ITALIC, false));
-        meta.lore(l);
-        meta.addItemFlags(ItemFlag.values());
-        it.setItemMeta(meta);
-        return it;
+    private static Component lines(List<Component> l) {
+        return Component.join(net.kyori.adventure.text.JoinConfiguration.newlines(), l);
     }
 
-    private Screen screen(String kind, int size, Component title) {
-        Screen s = new Screen(kind);
-        s.inv = Bukkit.createInventory(s, size, title);
-        return s;
+    private Choice choice(Button b, Component label, List<Component> tip, Consumer<Player> action) {
+        return choice(b.name().toLowerCase(java.util.Locale.ROOT), label, tip, action);
     }
 
-    private void set(Screen s, int slot, ItemStack it, Consumer<Player> action) {
-        s.inv.setItem(slot, it);
-        if (action != null) s.act.put(slot, action);
+    private Choice choice(String id, Component label, List<Component> tip, Consumer<Player> action) {
+        return new Choice(id, label, tip == null || tip.isEmpty() ? null : lines(tip), action);
     }
 
-    private void open(Player p, Screen s) {
-        p.openInventory(s.inv);
-        plugin.testHooks().log("SMPRACE", Map.of("event", "screen", "player", p.getName(), "kind", s.kind,
-                "slots", s.act.keySet().stream().sorted().toList()));
+    /**
+     * Shows a dialog: {@code body} lines (each short: no wrapping at BODY_WIDTH, so the e2e knows the height), the
+     * buttons in {@code columns}, and the exit button (Escape does the same).
+     */
+    private void show(Player p, String kind, Component title, List<Component> body, List<Choice> choices, Choice exit, int columns) {
+        UUID id = p.getUniqueId();
+        int mine = ++seq;
+        int width = columns == 1 ? WIDE : NARROW;
+        ClickCallback.Options once = ClickCallback.Options.builder().uses(1).lifetime(Duration.ofMinutes(10)).build();
+        Map<String, Consumer<Player>> acts = new LinkedHashMap<>();
+        List<ActionButton> buttons = new ArrayList<>();
+        for (Choice c : choices) {
+            acts.put(c.id(), c.action());
+            buttons.add(button(c, width, id, mine, once));
+        }
+        acts.put(exit.id(), exit.action());
+        ActionButton ex = button(exit, 150, id, mine, once);
+        List<DialogBody> b = body.isEmpty() ? List.of() : List.of(DialogBody.plainMessage(lines(body), BODY_WIDTH));
+        p.showDialog(Dialog.create(f -> f.empty()
+                .base(DialogBase.builder(title).canCloseWithEscape(true).pause(false)
+                        .afterAction(DialogBase.DialogAfterAction.WAIT_FOR_RESPONSE).body(b).build())
+                .type(DialogType.multiAction(buttons, ex, columns))));
+        List<String> ids = choices.stream().map(Choice::id).toList();
+        shown.put(id, new Shown(kind, mine, ids, body.size(), columns));
+        actions.put(id, acts);
+        plugin.testHooks().log("SMPRACE", Map.of("event", "screen", "player", p.getName(), "kind", kind, "buttons", ids,
+                "exit", exit.id(), "bodyLines", body.size(), "columns", columns));
     }
 
-    /** A click in a racing screen (Racing cancels every click there): run the slot's action, after closing it. */
-    void click(Player p, Screen s, int slot) {
-        Consumer<Player> a = s.act.get(slot);
-        if (a == null) return;
-        p.closeInventory();
-        a.accept(p);
+    private ActionButton button(Choice c, int width, UUID who, int mine, ClickCallback.Options once) {
+        ActionButton.Builder ab = ActionButton.builder(c.label()).width(width)
+                .action(DialogAction.customClick((view, audience) -> Bukkit.getScheduler().runTask(plugin, () -> pressed(who, mine, c.id())), once));
+        if (c.tip() != null) ab.tooltip(c.tip());
+        return ab.build();
+    }
+
+    /** A button of dialog {@code mine} was pressed (on the main thread). */
+    private void pressed(UUID who, int mine, String button) {
+        Player p = Bukkit.getPlayer(who);
+        Shown s = shown.get(who);
+        if (p == null || s == null || s.seq() != mine) return;                 // an older dialog: nothing
+        choose(p, button);
+    }
+
+    /** Runs a button of the dialog the player has open (also the test hook "race-do choose"): false = no such button. */
+    boolean choose(Player p, String button) {
+        UUID who = p.getUniqueId();
+        Shown s = shown.get(who);
+        Map<String, Consumer<Player>> acts = actions.get(who);
+        if (s == null || acts == null || !acts.containsKey(button)) return false;
+        shown.remove(who);
+        actions.remove(who);
+        plugin.testHooks().log("SMPRACE", Map.of("event", "choose", "player", p.getName(), "kind", s.kind(), "button", button));
+        Consumer<Player> a = acts.get(button);
+        if (a != null) a.accept(p);
+        if (!shown.containsKey(who) || shown.get(who).seq() <= s.seq()) dismiss(p);
+        return true;
+    }
+
+    /**
+     * Ends the client's "waiting for response" when no dialog follows (Mailboxes.dismiss: a clear alone doesn't end
+     * the waiting screen; a new, empty dialog replaces it and is cleared in the same tick).
+     */
+    private void dismiss(Player p) {
+        if (!p.isOnline()) return;
+        p.showDialog(Dialog.create(f -> f.empty()
+                .base(DialogBase.builder(Component.empty()).canCloseWithEscape(true).build())
+                .type(DialogType.notice())));
+        p.closeDialog();
+    }
+
+    /** What the player has open from racing (kind, or ""), for the test hooks. */
+    Shown shown(Player p) {
+        return shown.get(p.getUniqueId());
+    }
+
+    /** Takes a racing dialog down (the run it was about ended, the player was moved). */
+    void close(Player p) {
+        if (shown.remove(p.getUniqueId()) != null) {
+            actions.remove(p.getUniqueId());
+            p.closeDialog();
+        }
+    }
+
+    void quit(Player p) {
+        shown.remove(p.getUniqueId());
+        actions.remove(p.getUniqueId());
+    }
+
+    private Choice closeButton() {
+        return choice("close", m("race-menu-close"), null, pl -> { });
     }
 
     // ------------------------------------------------------------------ the lobby menu
@@ -114,28 +188,31 @@ final class RaceMenus {
     }
 
     void lobby(Player p) {
-        Screen s = screen("lobby", 54, m("race-menu-title"));
         boolean any = game.world.tracks().values().stream().anyMatch(t -> t.ready);
         if (!any) {
-            set(s, 22, item(Material.BARRIER, m(game.world.tracks().isEmpty() ? "race-menu-no-tracks" : "race-menu-building"), List.of()), null);
-            open(p, s);
+            show(p, "lobby", m("race-menu-title"), List.of(m(game.world.tracks().isEmpty() ? "race-menu-no-tracks" : "race-menu-building")),
+                    List.of(), closeButton(), 1);
             return;
         }
+        List<Choice> c = new ArrayList<>();
+        List<Component> body = new ArrayList<>();
         // quick race: join the forming race, else open one on the last track in its one-make car
         RaceGame.Race forming = game.forming();
         RaceWorld.Track qt = forming != null ? forming.track : quickTrack(p);
         if (qt != null) {
-            List<Component> lore = new ArrayList<>();
+            List<Component> tip = new ArrayList<>();
             if (forming != null) {
-                lore.add(m("race-menu-quick-join", ph("track", forming.track.name), ph("n", Integer.toString(forming.s.drivers().size())),
-                        ph("max", Integer.toString(forming.s.rules().maxPlayers())), ph("s", Long.toString((long) Math.ceil(forming.s.formingLeft(game.now()))))));
-                lore.add(m("race-menu-car", ph("car", game.carName(forming.car != null ? forming.car : firstOf(game.classCars(forming.cls))))));
+                Component line = m("race-menu-quick-join", ph("track", forming.track.name), ph("n", Integer.toString(forming.s.drivers().size())),
+                        ph("max", Integer.toString(forming.s.rules().maxPlayers())), ph("s", Long.toString((long) Math.ceil(forming.s.formingLeft(game.now())))));
+                body.add(line);
+                tip.add(line);
+                tip.add(m("race-menu-car", ph("car", game.carName(forming.car != null ? forming.car : firstOf(game.classCars(forming.cls))))));
             } else {
-                lore.add(m("race-menu-quick-open", ph("track", qt.name)));
-                lore.add(m("race-menu-car", ph("car", game.carName(game.oneMake(qt)))));
+                tip.add(m("race-menu-quick-open", ph("track", qt.name)));
+                tip.add(m("race-menu-car", ph("car", game.carName(game.oneMake(qt)))));
             }
-            lore.add(m("race-menu-one-click"));
-            set(s, 11, item(Material.FIREWORK_ROCKET, m("race-menu-quick"), lore), this::quickRace);
+            tip.add(m("race-menu-one-click"));
+            c.add(choice(Button.QUICK, m(forming != null ? "race-menu-quick-join-button" : "race-menu-quick"), tip, this::quickRace));
         }
         // time trial on the last track, in the last car
         String[] last = racing.lastTrial(p);
@@ -144,35 +221,39 @@ final class RaceMenus {
         if (tt != null) {
             String car = last != null && tt.id.equals(last[0]) && game.carsFor(tt).contains(last[1]) ? last[1] : game.oneMake(tt);
             RaceWorld.Track ft = tt;
-            List<Component> lore = new ArrayList<>(bestLines(p, tt, car));
-            lore.add(m("race-menu-one-click"));
-            set(s, 13, item(Material.CLOCK, m("race-menu-trial-last", ph("track", tt.name), ph("car", game.carName(car))), lore),
-                    pl -> game.trial(pl, ft, car));
+            List<Component> tip = new ArrayList<>();
+            tip.add(m("race-menu-car", ph("car", game.carName(car))));
+            tip.addAll(bestLines(p, tt, car));
+            tip.add(m("race-menu-one-click"));
+            c.add(choice(Button.TRIAL_LAST, m("race-menu-trial-last", ph("track", tt.name)), tip, pl -> game.trial(pl, ft, car)));
         }
         // the proving ground
         for (RaceWorld.Track t : game.world.tracks().values()) {
             if (!t.proving() || !t.ready) continue;
-            set(s, 15, item(Material.SPYGLASS, m("race-menu-proving"), List.of(m("race-menu-proving-lore"))), pl -> cars(pl, t, null));
+            c.add(choice(Button.PROVING, m("race-menu-proving"), List.of(m("race-menu-proving-lore")), pl -> cars(pl, t, null)));
+            break;
         }
         // every track
-        int slot = 28;
         for (RaceWorld.Track t : game.world.tracks().values()) {
-            if (t.proving() || slot > 34) continue;
-            List<Component> lore = new ArrayList<>();
-            lore.add(m(t.circuit() ? "race-menu-track-circuit" : "race-menu-track-sprint", ph("len", Long.toString(Math.round(t.built.length))),
+            if (t.proving() || !t.ready) continue;
+            List<Component> tip = new ArrayList<>();
+            tip.add(m(t.circuit() ? "race-menu-track-circuit" : "race-menu-track-sprint", ph("len", Long.toString(Math.round(t.built.length))),
                     ph("laps", Integer.toString(t.built.spec.laps))));
             Records.Best pb = racing.records().personalOnTrack(t.id, p.getUniqueId().toString());
-            lore.add(m("race-menu-track-best", ph("t", pb == null ? "-" : LapTime.format(pb.lap()))));
+            tip.add(m("race-menu-track-best", ph("t", pb == null ? "-" : LapTime.format(pb.lap()))));
+            String state = "";
             for (RaceGame.Race r : game.races)
-                if (r.track == t && r.s.phase() != RaceSession.Phase.CLOSED)
-                    lore.add(m(r.s.phase() == RaceSession.Phase.FORMING ? "race-menu-track-forming" : "race-menu-track-racing",
-                            ph("n", Integer.toString(r.s.drivers().size()))));
-            if (!t.ready) lore.add(m("race-menu-building"));
-            set(s, slot++, item(t.circuit() ? Material.FILLED_MAP : Material.MAP, m("race-menu-track", ph("track", t.name)), lore),
-                    t.ready ? pl -> track(pl, t) : null);
+                if (r.track == t && r.s.phase() != RaceSession.Phase.CLOSED) {
+                    Component st = m(r.s.phase() == RaceSession.Phase.FORMING ? "race-menu-track-forming" : "race-menu-track-racing",
+                            ph("n", Integer.toString(r.s.drivers().size())));
+                    tip.add(st);
+                    state = r.s.phase() == RaceSession.Phase.FORMING ? "forming" : "racing";
+                }
+            String key = state.isEmpty() ? "race-menu-track-button" : "race-menu-track-button-" + state;
+            c.add(choice("track:" + t.id, m(key, ph("track", t.name)), tip, pl -> track(pl, t)));
         }
-        set(s, 49, item(Material.OAK_DOOR, m("race-menu-close"), List.of()), pl -> { });
-        open(p, s);
+        if (body.isEmpty()) body.add(m("race-menu-lobby-body"));
+        show(p, "lobby", m("race-menu-title"), body, c, closeButton(), 1);
         plugin.hints().offerAfterScreen(p, "race-menu");
     }
 
@@ -201,36 +282,44 @@ final class RaceMenus {
 
     /** One track: time trial, a one-make race, class races (or join the race forming there). */
     void track(Player p, RaceWorld.Track t) {
-        Screen s = screen("track", 27, m("race-menu-track-title", ph("track", t.name)));
-        set(s, 10, item(Material.CLOCK, m("race-menu-trial"), List.of(m("race-menu-trial-lore"))), pl -> cars(pl, t, null));
         RaceGame.Race here = null;
         for (RaceGame.Race r : game.races) if (r.track == t && r.s.phase() != RaceSession.Phase.CLOSED) here = r;
-        if (here != null && here.s.phase() == RaceSession.Phase.FORMING) {
-            RaceGame.Race h = here;
-            List<Component> lore = List.of(m("race-menu-join-lore", ph("n", Integer.toString(h.s.drivers().size())),
-                    ph("max", Integer.toString(h.s.rules().maxPlayers()))),
-                    m("race-menu-car", ph("car", h.car != null ? game.carName(h.car) : h.cls)));
-            set(s, 12, item(Material.FIREWORK_ROCKET, m("race-menu-join"), lore),
-                    pl -> { if (h.car != null) game.join(pl, h, h.car); else cars(pl, t, h.cls); });
-        } else if (here != null) {
-            set(s, 12, item(Material.BARRIER, m("race-menu-busy"), List.of()), null);
-        } else {
-            String car = game.oneMake(t);
-            set(s, 12, item(Material.FIREWORK_ROCKET, m("race-menu-race-one-make"), List.of(m("race-menu-car", ph("car", game.carName(car))),
-                    m("race-menu-laps", ph("laps", Integer.toString(t.circuit() ? t.built.spec.laps : 1))))), pl -> {
-                RaceGame.Race r = game.open(pl, t, car, null);
-                if (r != null) game.join(pl, r, car);
-            });
-            int slot = 14;
-            for (String cls : game.classesFor(t)) {
-                if (slot > 16) break;
-                set(s, slot++, item(Material.MINECART, m("race-menu-race-class", ph("class", cls)),
-                        List.of(m("race-menu-class-cars", ph("cars", String.join(", ", game.classCars(cls).stream().map(game::carName).toList()))))),
-                        pl -> cars(pl, t, cls));
+        boolean forming = here != null && here.s.phase() == RaceSession.Phase.FORMING;
+        List<String> classes = here == null ? game.classesFor(t) : List.of();
+        List<Component> body = new ArrayList<>();
+        body.add(m(t.circuit() ? "race-menu-track-circuit" : "race-menu-track-sprint", ph("len", Long.toString(Math.round(t.built.length))),
+                ph("laps", Integer.toString(t.built.spec.laps))));
+        Records.Best pb = racing.records().personalOnTrack(t.id, p.getUniqueId().toString());
+        body.add(m("race-menu-track-best", ph("t", pb == null ? "-" : LapTime.format(pb.lap()))));
+        if (here != null && !forming) body.add(m("race-menu-busy"));
+        List<Choice> c = new ArrayList<>();
+        RaceGame.Race h = here;
+        int ci = 0;
+        for (Button b : RaceMenuPlan.track(forming, here != null && !forming, Math.min(3, classes.size()))) {
+            switch (b) {
+                case TRIAL -> c.add(choice(b, m("race-menu-trial"), List.of(m("race-menu-trial-lore")), pl -> cars(pl, t, null)));
+                case JOIN -> c.add(choice(b, m("race-menu-join", ph("n", Integer.toString(h.s.drivers().size())),
+                                ph("max", Integer.toString(h.s.rules().maxPlayers()))),
+                        List.of(m("race-menu-car", ph("car", h.car != null ? game.carName(h.car) : h.cls))),
+                        pl -> { if (h.car != null) game.join(pl, h, h.car); else cars(pl, t, h.cls); }));
+                case RACE_ONE_MAKE -> {
+                    String car = game.oneMake(t);
+                    c.add(choice(b, m("race-menu-race-one-make", ph("car", game.carName(car))),
+                            List.of(m("race-menu-laps", ph("laps", Integer.toString(t.circuit() ? t.built.spec.laps : 1)))), pl -> {
+                                RaceGame.Race r = game.open(pl, t, car, null);
+                                if (r != null) game.join(pl, r, car);
+                            }));
+                }
+                case RACE_CLASS -> {
+                    String cls = classes.get(ci++);
+                    c.add(choice("class:" + cls, m("race-menu-race-class", ph("class", cls)),
+                            List.of(m("race-menu-class-cars", ph("cars", String.join(", ", game.classCars(cls).stream().map(game::carName).toList())))),
+                            pl -> cars(pl, t, cls)));
+                }
+                default -> { }
             }
         }
-        set(s, 22, item(Material.ARROW, m("race-menu-back"), List.of()), this::lobby);
-        open(p, s);
+        show(p, "track", m("race-menu-track-title", ph("track", t.name)), body, c, choice("back", m("race-menu-back"), null, this::lobby), 1);
     }
 
     private Map<String, CarBars.Bars> bars() {
@@ -243,36 +332,33 @@ final class RaceMenus {
 
     /** The cars for a time trial ({@code cls} null) or a class race on this track. */
     void cars(Player p, RaceWorld.Track t, String cls) {
-        Screen s = screen("cars", 54, m(cls == null ? "race-menu-cars-title" : "race-menu-cars-class-title", ph("track", t.name),
-                ph("class", cls == null ? "" : cls)));
         List<String> list = new ArrayList<>(game.carsFor(t));
         if (cls != null) list.retainAll(game.classCars(cls));
         Map<String, String> classOf = racing.classOf();
-        int slot = 10;
+        List<Choice> c = new ArrayList<>();
         for (String car : list) {
-            if (slot % 9 == 8) slot += 2;
-            if (slot > 43) break;
-            List<Component> lore = new ArrayList<>();
-            lore.add(m("race-menu-car-class", ph("class", String.valueOf(classOf.get(car)))));
+            List<Component> tip = new ArrayList<>();
+            tip.add(m("race-menu-car-class", ph("class", String.valueOf(classOf.get(car)))));
             CarBars.Bars b = bars().get(car);
             if (b != null) {
-                lore.add(m("race-menu-bar-speed", ph("bar", CarBars.text(b.speed()))));
-                lore.add(m("race-menu-bar-grip", ph("bar", CarBars.text(b.grip()))));
-                lore.add(m("race-menu-bar-accel", ph("bar", CarBars.text(b.accel()))));
+                tip.add(m("race-menu-bar-speed", ph("bar", CarBars.text(b.speed()))));
+                tip.add(m("race-menu-bar-grip", ph("bar", CarBars.text(b.grip()))));
+                tip.add(m("race-menu-bar-accel", ph("bar", CarBars.text(b.accel()))));
             }
-            if (!t.proving()) lore.addAll(bestLines(p, t, car));
-            String c = car;
-            set(s, slot++, item(Material.MINECART, m("race-menu-car-name", ph("car", game.carName(car))), lore), pl -> {
+            if (!t.proving()) tip.addAll(bestLines(p, t, car));
+            String label = b == null ? game.carName(car) : game.carName(car) + " " + CarBars.text(b.speed());
+            c.add(choice("car:" + car, m("race-menu-car-name", ph("car", label)), tip, pl -> {
                 if (cls == null) {
-                    game.trial(pl, t, c);
+                    game.trial(pl, t, car);
                     return;
                 }
                 RaceGame.Race r = game.open(pl, t, null, cls);
-                if (r != null) game.join(pl, r, c);
-            });
+                if (r != null) game.join(pl, r, car);
+            }));
         }
-        set(s, 49, item(Material.ARROW, m("race-menu-back"), List.of()), pl -> { if (t.proving()) lobby(pl); else track(pl, t); });
-        open(p, s);
+        List<Component> body = List.of(m(cls == null ? "race-menu-cars-body" : "race-menu-cars-class-body", ph("class", cls == null ? "" : cls)));
+        show(p, "cars", m(cls == null ? "race-menu-cars-title" : "race-menu-cars-class-title", ph("track", t.name), ph("class", cls == null ? "" : cls)),
+                body, c, choice("back", m("race-menu-back"), null, pl -> { if (t.proving()) lobby(pl); else track(pl, t); }), c.size() > 5 ? 2 : 1);
     }
 
     /** Best, medal and the next medal's time for this player on this track in this car. */
@@ -296,61 +382,79 @@ final class RaceMenus {
 
     // ------------------------------------------------------------------ in the car
 
-    /** The car menu (R, or the touch / gamepad car button): restart and reset first. */
-    void carMenu(Player p, RaceRun r) {
-        Screen s = screen("car", 27, m("race-car-menu-title", ph("track", r.track.name)));
-        switch (r.mode) {
-            case TRIAL -> {
-                if (r.track.circuit())
-                    set(s, 10, item(Material.FEATHER, m("race-car-restart-flying"), List.of(m("race-car-restart-flying-lore"))), pl -> game.restart(r, false));
-                set(s, 11, item(Material.REPEATER, m("race-car-restart-standing"), List.of(m("race-car-restart-standing-lore"))), pl -> game.restart(r, true));
-                set(s, 12, item(Material.ENDER_PEARL, m("race-car-reset"), List.of(m("race-car-reset-lore-trial"))), pl -> game.requestReset(r, "menu"));
-                set(s, 14, item(Material.MINECART, m("race-car-change"), List.of()), pl -> cars(pl, r.track, null));
-                set(s, 15, item(Material.COMPASS, m("race-car-other-track"), List.of()), this::lobby);
-                set(s, 16, item(Material.OAK_DOOR, m("race-car-lobby"), List.of()), pl -> game.end(r, true));
-            }
-            case PROVING -> {
-                set(s, 10, item(Material.REPEATER, m("race-car-drag"), List.of(m("race-car-drag-lore"))), pl -> game.provingPlace(r, false));
-                set(s, 11, item(Material.RED_CONCRETE, m("race-car-braking"), List.of(m("race-car-braking-lore"))), pl -> game.provingPlace(r, true));
-                set(s, 12, item(Material.ENDER_PEARL, m("race-car-reset"), List.of()), pl -> game.requestReset(r, "menu"));
-                set(s, 14, item(Material.MINECART, m("race-car-change"), List.of()), pl -> cars(pl, r.track, null));
-                set(s, 16, item(Material.OAK_DOOR, m("race-car-lobby"), List.of()), pl -> game.end(r, true));
-            }
+    /** Where the driver is, for the car menu. */
+    private RaceMenuPlan.Where where(RaceRun r) {
+        return switch (r.mode) {
+            case TRIAL -> RaceMenuPlan.Where.TRIAL;
+            case PROVING -> RaceMenuPlan.Where.PROVING;
             case RACE -> {
                 RaceGame.Race race = game.race(r);
                 RaceSession.Phase ph = race == null ? RaceSession.Phase.CLOSED : race.s.phase();
                 RaceSession.Driver d = race == null ? null : race.s.driver(r.id.toString());
-                if (ph == RaceSession.Phase.FORMING && d != null) {
-                    set(s, 11, item(d.ready ? Material.LIME_DYE : Material.GRAY_DYE, m(d.ready ? "race-car-unready" : "race-car-ready"),
-                            List.of(m("race-car-ready-lore"))), game::ready);
-                    set(s, 15, item(Material.OAK_DOOR, m("race-car-leave-race"), List.of()), pl -> game.leaveRace(pl, race));
-                } else if (ph == RaceSession.Phase.RESULTS) {
-                    voteItems(s);
-                } else {
-                    boolean canReset = ph == RaceSession.Phase.RACING && d != null && !d.finished && !d.dnf;
-                    if (canReset) set(s, 11, item(Material.ENDER_PEARL, m("race-car-reset"), List.of(m("race-car-reset-lore-race"))),
-                            pl -> game.requestReset(r, "menu"));
-                    set(s, 15, item(Material.OAK_DOOR, m(d != null && (d.finished || d.dnf) ? "race-car-lobby" : "race-car-retire"),
-                            List.of()), pl -> game.end(r, true));
-                }
+                if (ph == RaceSession.Phase.FORMING && d != null) yield RaceMenuPlan.Where.FORMING;
+                if (ph == RaceSession.Phase.RESULTS) yield RaceMenuPlan.Where.RESULTS;
+                if (ph == RaceSession.Phase.GRID || ph == RaceSession.Phase.LIGHTS) yield RaceMenuPlan.Where.GRID;
+                if (ph == RaceSession.Phase.RACING && d != null && !d.finished && !d.dnf) yield RaceMenuPlan.Where.RACING;
+                yield RaceMenuPlan.Where.DONE;
             }
+        };
+    }
+
+    /** The car menu (R, or the touch / gamepad car button): restart and reset first, retiring last. */
+    void carMenu(Player p, RaceRun r) {
+        RaceMenuPlan.Where w = where(r);
+        if (w == RaceMenuPlan.Where.RESULTS) {
+            vote(p);
+            return;
         }
-        open(p, s);
+        RaceGame.Race race = game.race(r);
+        RaceSession.Driver d = race == null ? null : race.s.driver(r.id.toString());
+        List<Choice> c = new ArrayList<>();
+        for (Button b : RaceMenuPlan.carMenu(w, r.track.circuit(), d != null && d.ready)) {
+            c.add(switch (b) {
+                case RESTART_FLYING -> choice(b, m("race-car-restart-flying"), List.of(m("race-car-restart-flying-lore")), pl -> game.restart(r, false));
+                case RESTART_STANDING -> choice(b, m(r.track.circuit() ? "race-car-restart-standing" : "race-car-restart-sprint"),
+                        List.of(m("race-car-restart-standing-lore")), pl -> game.restart(r, true));
+                case RESET -> choice(b, m("race-car-reset"), List.of(m(r.mode == RaceRun.Mode.RACE ? "race-car-reset-lore-race" : "race-car-reset-lore-trial")),
+                        pl -> game.requestReset(r, "menu"));
+                case DRAG -> choice(b, m("race-car-drag"), List.of(m("race-car-drag-lore")), pl -> game.provingPlace(r, false));
+                case BRAKING -> choice(b, m("race-car-braking"), List.of(m("race-car-braking-lore")), pl -> game.provingPlace(r, true));
+                case CHANGE_CAR -> choice(b, m("race-car-change"), null, pl -> cars(pl, r.track, null));
+                case OTHER_TRACK -> choice(b, m("race-car-other-track"), null, this::lobby);
+                case LOBBY -> choice(b, m("race-car-lobby"), null, pl -> game.end(r, true));
+                case READY -> choice(b, m("race-car-ready"), List.of(m("race-car-ready-lore")), game::ready);
+                case UNREADY -> choice(b, m("race-car-unready"), List.of(m("race-car-ready-lore")), game::ready);
+                case LEAVE_RACE -> choice(b, m("race-car-leave-race"), null, pl -> game.leaveRace(pl, race));
+                case RETIRE -> choice(b, m("race-car-retire"), List.of(m("race-car-retire-lore")), pl -> game.end(r, true));
+                default -> throw new IllegalStateException("not a car menu button: " + b);
+            });
+        }
+        List<Component> body = List.of(m("race-car-menu-body-" + w.name().toLowerCase(java.util.Locale.ROOT), ph("car", game.carName(r.car))));
+        show(p, "car-" + w.name().toLowerCase(java.util.Locale.ROOT), m("race-car-menu-title", ph("track", r.track.name)), body, c,
+                choice("drive", m("race-car-drive-on"), null, pl -> { }), 1);
     }
 
-    private void voteItems(Screen s) {
-        set(s, 11, item(Material.FIREWORK_ROCKET, m("race-vote-same"), List.of()), pl -> game.vote(pl, RaceVote.Choice.SAME));
-        set(s, 13, item(Material.COMPASS, m("race-vote-next"), List.of()), pl -> game.vote(pl, RaceVote.Choice.NEXT));
-        set(s, 15, item(Material.OAK_DOOR, m("race-car-lobby"), List.of()), pl -> {
-            RaceRun r = game.run(pl);
-            if (r != null) game.end(r, true);
-        });
+    /**
+     * After a race: the results as the body, race again / next track / the lobby under them (car-nerd review G4
+     * item 2: opened a few seconds after the results title and the chat table). {@code results}: the table's lines.
+     */
+    void vote(Player p, List<Component> results) {
+        List<Choice> c = new ArrayList<>();
+        for (Button b : RaceMenuPlan.vote()) {
+            c.add(switch (b) {
+                case VOTE_SAME -> choice(b, m("race-vote-same"), null, pl -> game.vote(pl, RaceVote.Choice.SAME));
+                case VOTE_NEXT -> choice(b, m("race-vote-next"), null, pl -> game.vote(pl, RaceVote.Choice.NEXT));
+                default -> choice(b, m("race-car-lobby"), null, pl -> {
+                    RaceRun r = game.run(pl);
+                    if (r != null) game.end(r, true);
+                });
+            });
+        }
+        show(p, "vote", m("race-vote-title"), results, c, choice("close", m("race-vote-later"), null, pl -> { }), 1);
     }
 
-    /** After the results: race again on the same track or the next one (or back to the lobby). */
+    /** The vote from the car menu (R) while the results are up. */
     void vote(Player p) {
-        Screen s = screen("vote", 27, m("race-vote-title"));
-        voteItems(s);
-        open(p, s);
+        vote(p, game.resultsOf(p));
     }
 }

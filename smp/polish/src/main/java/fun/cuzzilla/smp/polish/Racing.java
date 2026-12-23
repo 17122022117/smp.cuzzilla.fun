@@ -139,8 +139,10 @@ final class Racing implements Listener {
                 m.put("z", p.getZ());
                 m.put("menuItem", slotOfMenuItem(p));
                 var holder = p.getOpenInventory().getTopInventory().getHolder();
-                m.put("menuOpen", holder instanceof Menu || holder instanceof RaceMenus.Screen);
-                m.put("screen", holder instanceof RaceMenus.Screen sc ? sc.kind : "");
+                RaceMenus.Shown shown = menus == null ? null : menus.shown(p);
+                m.put("menuOpen", holder instanceof Menu || shown != null);
+                m.put("screen", shown == null ? "" : shown.kind());
+                m.put("buttons", shown == null ? List.of() : shown.buttons());
                 m.put("mode", p.getGameMode().name());
                 players.put(p.getName(), m);
             }
@@ -382,6 +384,28 @@ final class Racing implements Listener {
         p.getInventory().setHeldItemSlot(MENU_SLOT);
     }
 
+    static final int RESTART_SLOT = 3;
+
+    /**
+     * The time trial's restart item (car-nerd review G4 item 10): one tap on a phone restarts the lap (flying on a
+     * circuit, from the start on a sprint), the same as the car menu's first button. Beside the menu item.
+     */
+    void giveRestartItem(Player p) {
+        ItemStack it = new ItemStack(Material.CLOCK);
+        ItemMeta meta = it.getItemMeta();
+        Component name = plugin.messenger().render("race-restart-item", Messenger.Channel.ACTIONBAR);
+        meta.displayName((name == null ? Component.text("restart lap") : name).decoration(TextDecoration.ITALIC, false));
+        meta.getPersistentDataContainer().set(menuKey, PersistentDataType.BYTE, (byte) 2);
+        it.setItemMeta(meta);
+        p.getInventory().setItem(RESTART_SLOT, it);
+    }
+
+    private boolean isRestartItem(ItemStack it) {
+        if (it == null || !it.hasItemMeta()) return false;
+        Byte b = it.getItemMeta().getPersistentDataContainer().get(menuKey, PersistentDataType.BYTE);
+        return b != null && b == 2;
+    }
+
     private boolean isMenuItem(ItemStack it) {
         return it != null && it.hasItemMeta() && it.getItemMeta().getPersistentDataContainer().has(menuKey, PersistentDataType.BYTE);
     }
@@ -427,6 +451,12 @@ final class Racing implements Listener {
         if (!active() || e.getHand() != EquipmentSlot.HAND) return;
         if (isMenuItem(e.getItem()) && (e.getAction() == Action.RIGHT_CLICK_AIR || e.getAction() == Action.RIGHT_CLICK_BLOCK)) {
             e.setCancelled(true);
+            if (isRestartItem(e.getItem())) {
+                RaceRun r = game == null ? null : game.run(e.getPlayer());
+                if (r != null && r.mode == RaceRun.Mode.TRIAL) game.restart(r, !r.track.circuit());
+                plugin.testHooks().log("SMPRACE", Map.of("event", "restart-item", "player", e.getPlayer().getName()));
+                return;
+            }
             openMenu(e.getPlayer());
             return;
         }
@@ -438,17 +468,6 @@ final class Racing implements Listener {
         if (!active()) return;
         if (e.getInventory().getHolder() instanceof Menu) {
             e.setCancelled(true);
-            return;
-        }
-        if (e.getInventory().getHolder() instanceof RaceMenus.Screen s) {
-            e.setCancelled(true);
-            // a right click only points (phones: a long-press is a right click and leaves the pointer on the slot, so
-            // its name shows the way hovering shows it on a computer); a left click / tap acts
-            if (e.getClick().isRightClick()) return;
-            if (e.getWhoClicked() instanceof Player p && e.getClickedInventory() == e.getInventory() && menus != null) {
-                int slot = e.getSlot();
-                Bukkit.getScheduler().runTask(plugin, () -> menus.click(p, s, slot));
-            }
             return;
         }
         if (isMenuItem(e.getCurrentItem()) || isMenuItem(e.getCursor())) e.setCancelled(true);   // the menu item stays put
@@ -464,12 +483,12 @@ final class Racing implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST)
     void onDrag(InventoryDragEvent e) {
-        if (active() && (e.getInventory().getHolder() instanceof Menu || e.getInventory().getHolder() instanceof RaceMenus.Screen)) e.setCancelled(true);
+        if (active() && (e.getInventory().getHolder() instanceof Menu)) e.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     void onOpen(InventoryOpenEvent e) {
-        if (!active() || e.getInventory().getHolder() instanceof Menu || e.getInventory().getHolder() instanceof RaceMenus.Screen) return;
+        if (!active() || e.getInventory().getHolder() instanceof Menu) return;
         InventoryType t = e.getInventory().getType();
         if (t != InventoryType.PLAYER && t != InventoryType.CRAFTING && e.getPlayer() instanceof Player p && !exempt(p))
             e.setCancelled(true);
@@ -496,6 +515,7 @@ final class Racing implements Listener {
         if (!active()) return;
         if (game != null) game.quit(e.getPlayer());
         if (cars != null) cars.forget(e.getPlayer());
+        if (menus != null) menus.quit(e.getPlayer());
         lastNag.remove(e.getPlayer().getUniqueId());
         pickedTrack.remove(e.getPlayer().getUniqueId());
         bestLabel.remove(e.getPlayer().getUniqueId());
