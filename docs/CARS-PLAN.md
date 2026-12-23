@@ -1937,6 +1937,18 @@ picture): 9 corrections, the largest 0.88 block, the car never through the other
 two join and the push goes on (62 blocks). The test's "out of sight and back" step is therefore not there for safety;
 it stays in the normal run so the driver has the true picture and the run can ask for 0 corrections.
 
+**The correction's own state is never inside another car (P3, 2026-12-24, `CarServer.keepOut`).** A report that is
+corrected is re-run from the last base on the driver's inputs, and that run knows only the car and its group. A
+driver whose reports keep being corrected while it drives into another driver's car (its client keeps a wrong picture
+of that car) was taken into it by those runs: each correction started where the last run ended, inside the other car
+(judge pushes apart only the car we step between reports, never the correction's base), and the next run drove on from
+there. `NetSimStalePictureTest`, a client that keeps a ghost of the car ahead (frozen where it stood), seed 1 with a
+0.4 s hitch: closest centre gap 0.37 blocks against 4.20 nose to nose, 37 corrections. Now the run's end is judged
+against every car outside the group like a touch seen here (`hit`), put out of the other car and its speed into it
+taken out (`stopInto`) before the correction goes out: closest gap 4.19. (The same row first went red through a fault
+of the test rig, not the client: `Rig` kept a car's old picture when it was told about the car again, `CarClient` never
+did; the rig now does what the client does, and the ghost is that row's explicit subject.)
+
 Honest pushes, shoves, head-ons and T-bones: 0 corrections on all 10 draws, as before (every table above). In normal
 play two driven cars are one simulation before they touch, where no report counts at all; the rule covers the time
 before that (links not timed yet, the other driver idle or late).

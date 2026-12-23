@@ -50,8 +50,29 @@ class NetSimStalePictureTest {
         "150, 0.5, 0.02, 0.6, 6.4, 0.3",
     })
     void aPusherWithAStalePictureNeverGoesThroughTheCarAhead(double rtt, double jitter, double loss, double hitch, double hitchAt, double stall) {
+        push(rtt, jitter, loss, hitch, hitchAt, stall, false);
+    }
+
+    /**
+     * The same, with a pusher's client that keeps its old picture of the car ahead as well, frozen where it stood
+     * (a broken or modified client; every Rig client did this by mistake until 2026-12-24, which is how the row with the
+     * 0.4 s hitch found it): every report it sends from the touch on is corrected, and the server's own runs of the
+     * car (the re-simulated reports, the car while it waits for the answer) must still never put it in the car ahead.
+     */
+    @ParameterizedTest(name = "a ghost of the car ahead: rtt {0} ms, jitter {1}, loss {2}, the pusher frames hitch {3} s at {4} s, server stall {5} s")
+    @CsvSource({
+        "60, 0.3, 0, 0, 0, 0",
+        "60, 0.3, 0, 0.4, 6.2, 0",
+        "150, 0.5, 0.02, 0.6, 6.4, 0.3",
+    })
+    void aPusherThatKeepsAGhostOfTheCarAheadNeverGoesThroughIt(double rtt, double jitter, double loss, double hitch, double hitchAt, double stall) {
+        push(rtt, jitter, loss, hitch, hitchAt, stall, true);
+    }
+
+    private static void push(double rtt, double jitter, double loss, double hitch, double hitchAt, double stall, boolean ghost) {
         Rig rig = new Rig(23, new Bench.World());
         Rig.Client a = rig.client(1, rtt, jitter, loss), b = rig.client(2, rtt, jitter, loss);
+        a.keepsOldPictures = ghost;
         rig.car(1, 0, 0, 0);
         rig.car(2, 0, 2 * Bench.NOSE + 8, 0);                    // 8 blocks ahead of its bumper, as the live test places them
         List<byte[]> heard = new ArrayList<>();
@@ -88,8 +109,8 @@ class NetSimStalePictureTest {
         }
         rig.net.run(16);
         double z1 = rig.server.car(1).now.pz, z2 = rig.server.car(2).now.pz;
-        System.out.printf("STALE PUSH rtt %.0f loss %.2f hitch %.1f@%.1f stall %.1f: pusher %.2f, ahead %.2f, closest gap %.2f (noses %.2f),"
-                + " corrected %d, touches refused %d, joints %d/%d%n", rtt, loss, hitch, hitchAt, stall, z1 - 10.5, z2 - 10.5 - 2 * Bench.NOSE,
+        System.out.printf("STALE PUSH%s rtt %.0f loss %.2f hitch %.1f@%.1f stall %.1f: pusher %.2f, ahead %.2f, closest gap %.2f (noses %.2f),"
+                + " corrected %d, touches refused %d, joints %d/%d%n", ghost ? " (ghost)" : "", rtt, loss, hitch, hitchAt, stall, z1 - 10.5, z2 - 10.5 - 2 * Bench.NOSE,
                 worst[0], 2 * Bench.NOSE, rig.server.corrected, rig.server.touchesRefused, rig.server.jointsBegun, rig.server.jointsEnded);
         assertTrue(worst[0] > 2 * Bench.NOSE - 0.5, "the pusher's car never in the car ahead: closest centre gap " + worst[0]);
         assertTrue(z1 < z2, "never through it: pusher at " + z1 + ", the car ahead at " + z2);
