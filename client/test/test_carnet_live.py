@@ -28,6 +28,8 @@ from mcclient import McClient
 from qol_fixtures import Console
 
 SMP = Path(__file__).resolve().parents[2]
+# the protocol version, from the netcode itself (a hard-coded 6 went stale with protocol 7)
+NET_VERSION = int(re.search(r"VERSION = (\d+);", (SMP / "cars/net/src/main/java/fun/cuzzilla/smp/cars/net/Net.java").read_text()).group(1))
 CLASSES = SMP / "smp" / "polish" / "build" / "classes" / "java"
 FLOOR = -60                       # the top of the grass in Minecraft's default flat world
 SPOT = (1000.5, FLOOR, 1000.5)    # away from the spawn, untouched ground
@@ -225,7 +227,7 @@ def test_a_car_on_a_real_server(env):
     # first as a browser with an older cached client: the survival layer is told once (Rules.mismatched, counted by
     # the test hook) and gets not one car message, whatever it sends
     t2 = time.time()
-    driver.plugin("smp:car", bytes([0, 0, 0, 0, 3]))                 # C_HELLO, version 3 (the one before): not the server's
+    driver.plugin("smp:car", bytes([0, 0, 0, 0, 3]))                 # C_HELLO, an old version: not the server's
     wait(lambda: cars(s)["net"]["outdated"] == 1)
     driver.plugin("smp:car", bytes([0, 0, 0, 0, 2]))
     driver.plugin("smp:car", bytes([2, 1, 255]))                      # C_ENTER car 1, any seat: not read
@@ -234,7 +236,7 @@ def test_a_car_on_a_real_server(env):
     assert cars(s)["net"]["outdated"] == 1, "told once"
     REPORT["outdated client"] = {"car messages": 0, "told": 1}
     t2 = time.time()
-    driver.plugin("smp:car", bytes([0, 0, 0, 0, 6]))                 # C_HELLO, version 6 (Net.VERSION)
+    driver.plugin("smp:car", bytes([0, 0, 0, 0, NET_VERSION]))       # C_HELLO, the server's own version (Net.VERSION)
     wait(lambda: 3 in car_msgs(t2))                                   # S_HELLO (0), then S_ADD (3) for the car it sees
     assert car_msgs(t2)[0] == 0
     t2 = time.time()

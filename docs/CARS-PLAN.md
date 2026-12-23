@@ -3166,6 +3166,19 @@ aims a player (a first capture after aiming sometimes turned the view to the sky
   libmanette-0.2-0, libenchant-2-2 and libhyphen0, and no system package was installed. iOS itself: not run; the
   determinism test and the first drive must be run on a real iPhone before go-live.
 
+### Leftovers checked (worker D4, 2026-12-23)
+- **Gear-lever sound order (both readings, ours kept).** The diplomat's pack plays its lever sound while
+  `engine_clutch_upshift` is 1 with `engine_gear` in -1..1 (and `_downshift` with -1..0). The public variable list
+  (IV wiki, "Pack Making JSON Animation Variables") says the clutch variables hold for the engine's `clutchTime` but not
+  whether `engine_gear` reads the old or the new gear meanwhile. Ours (SmpCarVars): the gear changes first, then the
+  clutch window, so the lever clicks on N->1, R->1 and into reverse, not on 1->2 or higher. The other reading (clutch
+  first, old gear) would also click 1->2 (and R->N). No public source settles it; we keep ours. Browser check:
+  cars/test_leftovers.py (one sound per lever shift, none past first).
+- **Race HUD.** A car whose spec (the server's, in S_ADD) has no fuel use has no fuel bar or "out of fuel" note; no
+  wear, no tyre dots (unless one is flat). Server hook `car-spawn <player> <model> <ahead> race`.
+- **Pad buzz on the roll cap.** One short buzz (0.3 strong, 70 ms) as the cap starts holding the wheel back, at most
+  every 0.6 s.
+
 ## § Pack (worker B)
 **What:** `tools/cars_pack.py` builds `client/cars/smp-cars.zip` (gitignored) and the server's private
 `smp/private/cars-geometry.json` (gitignored) from the two pinned Immersive Vehicles (IV) packs.
