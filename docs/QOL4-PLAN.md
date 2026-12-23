@@ -100,8 +100,8 @@ or assets, and player-facing text never names them. Branch `qol4`. Nothing gets 
   (the first air or replaceable spot below the clicked column, max 64 down, needs a solid backing wall). It uses one
   ladder (none in creative), plays the place sound and fires a real `BlockPlaceEvent` so protections apply. Sneak +
   right-click places normally (vanilla).
-- **Faster climbing:** owner's wording was "climb faster while sneaking". Vanilla sneaking *holds* you on a ladder, so
-  we ask the coordinator which one is meant (**open question**). Either way it is client-side movement in our overlay:
+- **Faster climbing (owner 12-23):** climbing up or down is faster when not sneaking; sneaking still holds you like
+  vanilla. It is client-side movement in our overlay:
   the speed is applied in the port's climbing code, capped so Paper's movement checks never flag it, and the server
   only tells the client the feature is on.
 - **Tests:** e2e: placing down from the top, a gap in the backing wall stops it, the item count, creative, and climb
@@ -287,6 +287,7 @@ or assets, and player-facing text never names them. Branch `qol4`. Nothing gets 
 - Heavy runs go through `heavy.sh`. Browser e2e runs with SMP_GPU=1. Rerun a failing test with its whole file.
 - Notes and handovers: `~/webcraft-sites/qol4-notes/`.
 
-## Open questions (owner, through the coordinator)
-- Ladders: "climb faster while sneaking". Vanilla sneaking holds you on a ladder. Faster climbing while *not* sneaking
-  (sneak still holds), or a sneak-to-climb-fast switch?
+## Owner answers (12-23)
+- Ladders: climbing is faster when *not* sneaking; sneaking still holds you like vanilla (owner chose (a)).
+- The supervisor's small calls stand: sneaking breaks the whole double slab, an owner's sneak-attack hurts their pet,
+  double doors are wood and copper only, ping is on X, the trash undo is lost on disconnect or death.
