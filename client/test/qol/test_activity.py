@@ -94,8 +94,10 @@ def test_invisible_players_show_nothing(qol, two):
     qol.con.run(f"effect give {A} invisibility 30 0 true")
     a.page.keyboard.press("t")
     try:
-        b.page.wait_for_timeout(1500)
-        assert marks(b).get(A) is None, marks(b)
+        b.page.wait_for_timeout(800)
+        assert qol.con.test("state", "activity", A)["id"] == 0      # the server never shows it to anyone
+        b.page.wait_for_timeout(3500)                                # no repeats: anything from before is forgotten
+        assert marks(b).get(A) is None, (marks(b), qol.con.test("state", "activity", A))
     finally:
         a.close_screen()                                             # chat isn't a server screen: close it here
         qol.con.run(f"effect clear {A}")
