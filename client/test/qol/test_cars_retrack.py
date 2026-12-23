@@ -103,8 +103,17 @@ def test_a_driver_taken_to_another_world_leaves_the_car_and_no_watcher_is_left(c
     q.con.run(f"execute in minecraft:the_nether run tp {C} 20.5 70 20.5")
     wait(lambda: q.con.player(C)["world"].endswith("_nether"), "C in the nether")
     wait(lambda: car(q, cid)["riders"][0] == "", "C out of the seat (vanilla puts a rider out on a world change)")
-    wait(lambda: C not in _watched(q, net)[0] and C not in _watched(q, net)[1],
-         f"no watcher left behind: {_watched(q, net)}", timeout=5)
+    seen = []
+
+    def left_behind():
+        w = _watched(q, net)
+        seen.append((round(time.time() - t0, 2), w))
+        return C not in w[0] and C not in w[1]
+    t0 = time.time()
+    try:
+        wait(left_behind, "no watcher left behind", timeout=5)
+    except AssertionError:
+        raise AssertionError(f"C is still counted as a watcher: {seen[::3]}; C {q.con.player(C)}") from None
     wait(lambda: not bot(q, C)["driving"], "C's client let go of the wheel")
     wait(lambda: car(q, cid)["speed"] < 0.3, "the car stops by itself", timeout=15, step=0.1)
     c = car(q, cid)
