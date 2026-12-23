@@ -185,11 +185,12 @@ def test_a_dead_line_for_five_seconds_with_the_pedal_down(scene):
     end, sc = car_of(state(a), car), server_car(env, car)
     apart = max(abs(sc[k] - end[k]) for k in "xyz")
     text = "\n".join(map(str, log))
+    moved = state(a)["moved"] - m0                          # (read while still at the wheel: the count is the drive's)
     REPORT["a dead line for 5 s with W held"] = {
         "speed when the line died": round(before["speed"], 1),
         "the server's car 4.7 s into the dead line (speed, blocks past where the line died)": [round(sv_mid["speed"], 2), round(sv_mid["z"] - sv_before["z"], 1)],
         "the driver's own picture then (speed, blocks past)": [round(mid["speed"], 2), round(mid["z"] - before["z"], 1)],
-        "corrections received": state(a)["corrections"] - c0, "corrections that moved the picture": state(a)["moved"] - m0,
+        "corrections received": state(a)["corrections"] - c0, "corrections that moved the picture": moved,
         "furthest behind the server's car once the line is back (blocks)": None, "driving again (speed 2.5 s after)": round(after["speed"], 1),
         "driver and server apart at rest": apart, "log": log}
     get_out(a)
@@ -200,7 +201,7 @@ def test_a_dead_line_for_five_seconds_with_the_pedal_down(scene):
     t_dead = next(r[0] for r in log if r[1].startswith("W, dead line"))
     ahead = max(abs(r[2][1] - r[3][1]) for r in log if r[1].startswith("W, dead line") and r[0] - t_dead >= 1.0)
     REPORT["a dead line for 5 s with W held"]["the picture's furthest from the server's car after the first second (blocks)"] = round(ahead, 1)
-    assert state(a)["moved"] - m0 == 1, f"{state(a)['moved'] - m0} corrections moved the picture, not the one takeover\n{text}"
+    assert moved == 1, f"{moved} corrections moved the picture, not the one takeover\n{text}"
     # once the line is back the car is never shown BEHIND where the server parked it (it was: at full speed)
     behind = max((r[3][1] - r[2][1] for r in log if r[1] in ("W, line back", "W, driving on")), default=0)
     REPORT["a dead line for 5 s with W held"]["furthest behind the server's car once the line is back (blocks)"] = round(behind, 1)
