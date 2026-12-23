@@ -153,7 +153,7 @@ public final class SmpHudKit {
 		CAR,
 		/** right edge, above the car slot and below the minimap: the pickup feed (lines stack upwards). */
 		FEED,
-		/** bottom right, the gun's ammo panel (SmpGunFx, ~130x48); shares the corner with CAR (never both at once). */
+		/** bottom right, the gun's ammo panel (SmpGunFx, ~130x48); seated in a vehicle it stacks above CAR. */
 		AMMO
 	}
 
@@ -178,6 +178,11 @@ public final class SmpHudKit {
 		return offhand || indicator ? 29 : 0;
 	}
 
+	/** In a vehicle with a gun in hand (a passenger): car HUD at the bottom, ammo above it, the feed above both. */
+	static boolean stacked(final Minecraft mc) {
+		return mc.player != null && mc.player.isPassenger() && SmpGuns.current() != null;
+	}
+
 	public static Rect slot(final Slot s, final int w, final int h) {
 		Minecraft mc = Minecraft.getInstance();
 		int hotLeft = w / 2 - 91 - hotbarSide(mc, true), hotRight = w / 2 + 91 + hotbarSide(mc, false);
@@ -188,8 +193,11 @@ public final class SmpHudKit {
 			case MAP -> new Rect(w - 4 - Math.max(SmpMinimap.shownSize, 32) - 2, 2, w - 2, mapBottom);
 			case VOICE -> new Rect(2, h - 24, Math.max(2, hotLeft - 3), h - 2);
 			case CAR -> new Rect(Math.max(hotRight + 3, w - 2 - 78), h - 2 - 53, w - 2, h - 2);
-			case FEED -> new Rect(Math.max(hotRight + 3, w - 2 - 120), Math.min(h - 59, mapBottom + 4), w - 2, h - 2 - 53 - 4);
-			case AMMO -> new Rect(Math.max(hotRight + 3, w - 132), h - 50, w - 2, h - 2);
+			case FEED -> new Rect(Math.max(hotRight + 3, w - 2 - 120), Math.min(h - 59, mapBottom + 4), w - 2,
+				stacked(mc) ? h - 2 - 53 - 4 - 48 - 4 : h - 2 - 53 - 4);
+			// a seated passenger may drive nothing but hold a gun: the ammo panel then stacks above the car HUD
+			case AMMO -> stacked(mc) ? new Rect(Math.max(hotRight + 3, w - 132), h - 2 - 53 - 4 - 48, w - 2, h - 2 - 53 - 4)
+				: new Rect(Math.max(hotRight + 3, w - 132), h - 50, w - 2, h - 2);
 		};
 	}
 }

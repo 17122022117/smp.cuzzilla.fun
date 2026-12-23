@@ -126,7 +126,8 @@ final class SmpGunFx {
 	private static void ammoPanel(final GuiGraphicsExtractor g, final Minecraft mc, final SmpGuns.Gun gun, final int w, final int h) {
 		int mag = SmpGunNet.ammo(gun.id), max = (int) SmpGunNet.num(gun.id, "mag", 30), res = SmpGunNet.reserve(gun.id);
 		boolean low = max > 2 && mag <= Math.max(1, max / 4);   // a launcher / double-barrel is "1 of 1", never "low"
-		int right = w - 10, base = h - 12;
+		SmpHudKit.Rect slot = SmpHudKit.slot(SmpHudKit.Slot.AMMO, w, h);   // bottom right; above the car HUD when seated
+		int right = slot.x1() - 8, base = slot.y1() - 10;
 		// magazine: 3 digits at 2x, dimmed leading zeros
 		String digits = String.format(java.util.Locale.ROOT, "%03d", Math.min(999, Math.max(0, mag)));
 		int lead = 0;
