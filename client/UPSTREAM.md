@@ -209,3 +209,12 @@ handlers instead.
   (`webGunItem`), with the stack carried in `ItemClusterRenderState` / `ItemFrameRenderState` (`webStack`).
 - `SoundEngine` `webBeforePlay` + `Library.webSteal` + `Channel.webRank/webStolen` (`SmpSounds`): when all 30 slots are
   taken, the least important sound gives way.
+
+## webcraft gaps
+
+- **Sidebar rows with per-score display names don't render** (found 2026-12-23): a sidebar objective whose rows are
+  set with `Score.customName(...)` (the score display-name field) shows only its title in the webcraft client, no rows.
+  Plain entry names and team prefixes on invisible entries do render (KitPvp's sidebar, the racing sidebar
+  `RaceHud.sidebar`). Evidence: racing e2e run 6 (customName rows: title only, while the server held the rows) against
+  run 7 (team prefixes: every row visible; the objective's blank number format is fine). Don't build a customName
+  sidebar for this client.
