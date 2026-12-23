@@ -58,6 +58,7 @@ public final class SmpHud {
 
 	public static void install() {
 		Hud.webHudExtra = SmpHud::draw;
+		SmpVoiceTags.install();                   // the voice mic beside other players' name tags (in the world)
 		Hud.webCrosshair = SmpGunFx::crosshair;   // guns: blooming crosshair, none while aiming
 		Hud.webFoodOverlay = (g, p, y, x) -> food && SmpFood.draw(g, p, y, x);
 		// every frame only while waypoint markers are on screen (they follow the camera); the minimap is fine per tick

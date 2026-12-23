@@ -509,8 +509,57 @@ PATCH_EDITS = [
         ("   protected void extractNameTags(final T entity, final S state, final float partialTicks) {\n",
          "   public static java.util.function.Predicate<Entity> webHeat; // SmpThermal: is this a heat source right now\n\n"
          "   protected void extractNameTags(final T entity, final S state, final float partialTicks) {\n"),
+        # the voice mic beside other players' name tags (SmpVoiceTags, owner 2026-12-23): asked only while vanilla shows
+        # the tag, drawn one box to its right with the tag's own plane, light and see-through rules
+        ("   public Font getFont() {\n",
+         "   public static java.util.function.Function<EntityRenderState, Component> webNameMark; // SmpVoiceTags\n\n"
+         "   public Font getFont() {\n"),
+        ("      if (state.nameTag != null) {\n"
+         "         submitNodeCollector.submitNameTag(poseStack, state.nameTagAttachment, offset, state.nameTag, !state.isDiscrete, state.lightCoords, camera);\n"
+         "      }\n",
+         "      if (state.nameTag != null) {\n"
+         "         submitNodeCollector.submitNameTag(poseStack, state.nameTagAttachment, offset, state.nameTag, !state.isDiscrete, state.lightCoords, camera);\n"
+         "         if (webNameMark != null && submitNodeCollector instanceof net.minecraft.client.renderer.SubmitNodeStorage webStorage) { // SmpVoiceTags\n"
+         "            Component webMark = webNameMark.apply(state);\n"
+         "            if (webMark != null) {\n"
+         "               webStorage.order(0).webSubmitNameMark(poseStack, state.nameTagAttachment, offset, state.nameTag, webMark, !state.isDiscrete, state.lightCoords, camera);\n"
+         "            }\n"
+         "         }\n"
+         "      }\n"),
     ]),
     ("net/minecraft/client/renderer/SubmitNodeCollection", [
+        # SmpVoiceTags: a second text right of a name tag (the voice mic), built exactly like the tag itself
+        ("   private static net.minecraft.client.renderer.feature.TextFeatureRenderer.Submit nameTag(\n",
+         "   public void webSubmitNameMark(\n"
+         "      final PoseStack poseStack, final @Nullable Vec3 nameTagAttachment, final int offset, final Component name, final Component mark,\n"
+         "      final boolean seeThrough, final int lightCoords, final CameraRenderState camera\n"
+         "   ) {\n"
+         "      if (nameTagAttachment != null) {\n"
+         "         Minecraft minecraft = Minecraft.getInstance();\n"
+         "         poseStack.pushPose();\n"
+         "         poseStack.translate(nameTagAttachment.x, nameTagAttachment.y + 0.5, nameTagAttachment.z);\n"
+         "         poseStack.rotate(camera.orientation);\n"
+         "         poseStack.scale(0.025F, -0.025F, 0.025F);\n"
+         "         Matrix4f pose = new Matrix4f(poseStack.last().pose());\n"
+         "         float x = minecraft.font.width(name) / 2.0F + 3.0F;\n"
+         "         float backgroundAlpha = minecraft.gameRenderer.gameRenderState().optionsRenderState.getBackgroundOpacity(0.25F);\n"
+         "         int backgroundColor = ARGB.color(backgroundAlpha, -16777216);\n"
+         "         float textAlpha = Math.max((backgroundAlpha + 0.75F) * 0.5F, 0.5F);\n"
+         "         int textColor = ARGB.color(textAlpha, -1);\n"
+         "         FormattedCharSequence visualOrderMark = mark.getVisualOrderText();\n"
+         "         if (seeThrough) {\n"
+         "            this.submitNameTagPart(\n"
+         "               nameTag(pose, x, offset, visualOrderMark, LightCoordsUtil.lightCoordsWithEmission(lightCoords, 2), -1, 0, DisplayMode.NORMAL)\n"
+         "            );\n"
+         "            this.seeThrough\n"
+         "               .submit((TranslucentSubmit)nameTag(pose, x, offset, visualOrderMark, lightCoords, textColor, backgroundColor, DisplayMode.SEE_THROUGH));\n"
+         "         } else {\n"
+         "            this.submitNameTagPart(nameTag(pose, x, offset, visualOrderMark, lightCoords, textColor, backgroundColor, DisplayMode.NORMAL));\n"
+         "         }\n\n"
+         "         poseStack.popPose();\n"
+         "      }\n"
+         "   }\n\n"
+         "   private static net.minecraft.client.renderer.feature.TextFeatureRenderer.Submit nameTag(\n"),
         ("   public final SimpleFeatureRenderPhase outline = new SimpleFeatureRenderPhase();\n",
          "   public final SimpleFeatureRenderPhase outline = new SimpleFeatureRenderPhase();\n"
          "   public final SimpleFeatureRenderPhase webThermal = new SimpleFeatureRenderPhase(); // SmpThermal\n"),

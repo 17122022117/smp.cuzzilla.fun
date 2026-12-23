@@ -419,24 +419,26 @@ def test_the_input_badge_shows_in_the_arena_tab_list(qol, arena, fighters):
 
 
 
-def test_muting_puts_the_struck_mic_in_the_name_tag(arena, fighters):
-    """TAB owns the arena's teams too (since 2026-12-23): the voice mark (U+E104 = muted) is TAB's tag suffix
-    (%smppolish_voice%), read off what the fighter's client is sent (TabTap).
-    Muting needs no microphone: the voice socket says "muted" and the gateway hands it back with the positions post."""
+def test_muting_in_the_arena_puts_nothing_in_the_name(arena, fighters):
+    """The mic is drawn beside name tags by each client since 2026-12-23 (SmpVoiceTags); it used to be TAB's tag suffix
+    (U+E104 = muted), which showed in chat too. The arena's server still learns the state (gateway → VoicePositions),
+    but no name carries a glyph: TabTap reads what the fighter's client is sent."""
     d = fighters[FIGHTER]
     d.close_any_screen()
     d.g.js("() => window.__smpVoice.set('on', 'true')")
     import json
     wait_for(lambda: json.loads(d.g.js("() => window.__smpVoice.debug()"))["ws"], "voice socket open", 20)
 
-    def team():
-        return arena.test("tab", FIGHTER)["tags"].get(FIGHTER, {}).get("suffix")
+    def mark():
+        return arena.test("state", "voice-tags").get(FIGHTER, {}).get("mark")
     d.page.keyboard.press("m")
     try:
-        wait_for(lambda: team() == " \ue104", f"struck mic in the name tag: {arena.test('tab', FIGHTER)['tags']}", 10)
+        wait_for(lambda: mark() == "muted", f"the arena knows: {arena.test('state', 'voice-tags')}", 10)
+        t = json.dumps(arena.test("tab", FIGHTER), ensure_ascii=False)
+        assert "\ue103" not in t and "\ue104" not in t, t
     finally:
         d.page.keyboard.press("m")
-    wait_for(lambda: team() == "", "unmuted: the mark is gone", 10)
+    wait_for(lambda: mark() == "", "unmuted", 10)
 
 
 def test_a_phone_hops_from_the_smp_to_the_arena_cleanly(qol, arena):

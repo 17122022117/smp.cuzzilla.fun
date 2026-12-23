@@ -567,7 +567,7 @@
 	// Desktop: SmpVoiceHud.java draws your badge, the radio label and these hints in the HUD (bottom left; owner
 	// 2026-12-23: the old canvas floated over the game). It gets them back from every frame's pose() call as one string.
 	// Phones: nothing (no badge under the thumb; the talk button shows the state, the radio pill stays at the top).
-	var hintUntil = 0, noteUntil = 0, hudSeen = "{}", phone = false, phoneAt = -1e9;
+	var hintUntil = 0, noteUntil = 0, hudSeen = "{}", tagsSeen = "{}", phone = false, phoneAt = -1e9;
 	/** touchOnly(), looked up at most once a second (it runs every frame here) */
 	function phoneNow() {
 		var now = performance.now();
@@ -588,6 +588,23 @@
 		}
 		var r = radioState();
 		return [kind, lvl, r.cls, r.want, hint].join("\u0001");
+	}
+
+	/** Other players' marks for the mic beside their name tag (SmpVoiceTags.java draws it in the name-tag pass, on
+	 * phones too): "name:t3,name:m,name:d" = talking (level 1..6) / muted / deafened. Talking = audio in the last 350 ms,
+	 * their own voice or over a radio (the gateway's states alone lag and a silent held key is no talking). */
+	function marksString() {
+		var now = performance.now(), out = [];
+		for (var n in speakers) {
+			var s = speakers[n];
+			if (s.radio) { continue; }
+			var r = speakers["\u0001r" + n], heard = now - s.lastAudio < 350, viaRadio = r && now - r.lastAudio < 350;
+			if ((heard || viaRadio) && s.state !== "muted" && s.state !== "deafened") {
+				var lv = heard ? s.level : r.level;
+				out.push(n + ":t" + Math.max(1, Math.min(6, Math.floor(lv * 60))));
+			} else if (s.state === "muted" || s.state === "deafened") { out.push(n + ":" + s.state.charAt(0)); }
+		}
+		return out.join(",");
 	}
 
 	// ---------------------------------------------------------------- keys
@@ -622,7 +639,7 @@
 		} else if (!pose && wasIn) { wasIn = false; transmitting = false; setTimeout(function () { if (!pose) { disconnect(); } }, 10000); }
 		updateListener();
 		radioHud();
-		return hudString();
+		return hudString() + "\u0002" + marksString();
 	}
 
 	/** Phones, once: how should voice work? A tap on a choice is the gesture the mic prompt (and iOS audio) needs. */
@@ -721,10 +738,11 @@
 		state: myState,
 		askMic: askMic,
 		hud: function (j) { if (typeof j === "string" && j.length < 4000) { hudSeen = j; } },   // SmpVoiceHud: what the HUD shows
+		tags: function (j) { if (typeof j === "string" && j.length < 8000) { tagsSeen = j; } }, // SmpVoiceTags: marks drawn by tags
 
 		debug: function () {                                          // e2e tests
 			return JSON.stringify({ state: myState(), mic: micState, notice: performance.now() < deniedUntil ? "mic-blocked" : "", codec: codec, ws: !!(ws && ws.readyState === 1),
-				me: me, sent: stats.sent, recv: stats.recv, icons: stats.icons, ptt: pttLog.slice(), hud: JSON.parse(hudSeen),
+				me: me, sent: stats.sent, recv: stats.recv, icons: stats.icons, ptt: pttLog.slice(), hud: JSON.parse(hudSeen), tags: JSON.parse(tagsSeen), marks: marksString(),
 				speakers: Object.keys(speakers).filter(function (n) { return !speakers[n].radio; }).map(function (n) {
 					var a = speakers[n].ac || {};
 					return { name: n, state: speakers[n].state, level: speakers[n].level,

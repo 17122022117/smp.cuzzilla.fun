@@ -2,9 +2,9 @@
 relay and the smp-polish position feed. docs/QOL3-PLAN.md V.
 
 What each test proves happens across the WHOLE path (mic → Opus → /voice → server-side range gate → the other
-browser's decoder → name tag mark): near players hear each other, far / other-world / deafened ones don't, the talk
-modes and keys work, and the speaker's name tag carries the mic (smp-polish VoiceTags via TAB's tagsuffix; owner
-2026-12-09: replaces the client-drawn icon over heads, which lagged).
+browser's decoder → the mic beside the name tag): near players hear each other, far / other-world / deafened ones don't,
+the talk modes and keys work, and the listener's client draws the mic beside the speaker's name tag in the game's own
+name-tag pass (SmpVoiceTags, owner 2026-12-23; before that a glyph in the name via TAB, which showed in chat too).
 """
 import io
 import json
@@ -31,8 +31,19 @@ def recv_from(p, name):
 
 
 def tag(qol, name):
-    """What smp-polish puts in NAME's name tag: {"mark": talking|muted|"", "placeholder": TAB tagsuffix text}."""
+    """Who smp-polish says talks / is muted (the gateway's view; radios use it): {"mark": talking|muted|""}."""
     return qol.con.test("state", "voice-tags").get(name, {})
+
+
+def marks(p):
+    """What P's name-tag pass drew beside other players' tags last frame: {name: talking|muted|deafened[:sneak]}."""
+    return dbg(p).get("tags") or {}
+
+
+def no_glyph_in_names(qol, viewer):
+    """The old mic glyphs (U+E103 / U+E104) are in no name: not the tab list, not team prefixes / suffixes (TabTap)."""
+    t = json.dumps(qol.con.test("tab", viewer), ensure_ascii=False)
+    assert "\ue103" not in t and "\ue104" not in t, t
 
 
 def wait(cond, what, timeout=20):
@@ -72,7 +83,9 @@ def test_a_near_player_hears_and_sees_the_talking_icon(qol, pair):
     wait(lambda: recv_from(pb, A) > before + 20, f"B receives A's voice: {dbg(pb)}")
     assert dbg(pa)["codec"] in (1, 2) and dbg(pa)["state"] == "talking"
     wait(lambda: tag(qol, A).get("mark") == "talking", f"mic in A's name tag: {tag(qol, A)}", timeout=5)
-    assert tag(qol, A)["placeholder"] == " &#8fd19e\ue103", tag(qol, A)       # brand glow mic after the name
+    # the mic is drawn beside A's name tag by B's own client (SmpVoiceTags, owner 2026-12-23), never inside a name
+    wait(lambda: marks(pb).get(A) == "talking", f"mic beside A's tag on B's screen: {dbg(pb).get('tags')}", timeout=5)
+    no_glyph_in_names(qol, B)
     assert not dbg(pb)["icons"], "no client-drawn icons over heads any more"
     # Chromium's fake microphone beeps (silence in between): some decoded frame must carry the tone
     def loud():
@@ -151,6 +164,7 @@ def test_mute_and_deafen_keys_and_their_icons(qol, pair):
     time.sleep(1.5)
     assert recv_from(pb, A) <= n + 2, "a muted player was heard"
     wait(lambda: tag(qol, A).get("mark") == "muted", f"struck mic in A's name tag: {tag(qol, A)}", timeout=5)
+    wait(lambda: marks(pb).get(A) == "muted", f"struck mic beside A's tag on B's screen: {dbg(pb).get('tags')}", timeout=5)
     pa.page.keyboard.press("m")                                  # unmute
     wait(lambda: dbg(pa)["state"] == "talking", "A talking again")
     pb.page.keyboard.press("n")                                  # B deafens: hears nothing
@@ -159,8 +173,49 @@ def test_mute_and_deafen_keys_and_their_icons(qol, pair):
     n = recv_from(pb, A)
     time.sleep(1.5)
     assert recv_from(pb, A) == n, "a deafened player still got audio"
-    wait(lambda: tag(qol, B).get("mark") == "muted", f"deafened shows the struck mic: {tag(qol, B)}", timeout=5)
+    wait(lambda: tag(qol, B).get("mark") == "muted", f"deafened (the server's view): {tag(qol, B)}", timeout=5)
+    wait(lambda: marks(pa).get(B) == "deafened", f"struck headset beside B's tag on A's screen: {dbg(pa).get('tags')}", timeout=5)
     pb.page.keyboard.press("n")
+    wait(lambda: B not in marks(pa), "undeafened: B's mark gone", timeout=5)
+
+
+def test_the_mic_beside_a_name_tag_follows_the_tags_own_rules(qol, pair):
+    """Vanilla decides when a name tag shows; the mic beside it is asked only then (SmpVoiceTags). B muted (a mark with
+    no microphone involved), seen from A: sneaking draws it like a sneaking tag (dimmed, hidden behind walls), an
+    invisible, a spectator, F1 and your own (third person) show none. Someone who muted before walking up shows it too."""
+    pa, pb = pair
+    qol.con.run(f"tp {B} {X + 120} {GROUND} {Z}")                # far away first ...
+    time.sleep(1)
+    pb.page.keyboard.press("m")
+    wait(lambda: dbg(pb)["state"] == "muted", "B muted")
+    time.sleep(1)
+    pb.aim(X + 10, GROUND, Z, at=(X, GROUND + 1, Z), dy=0.8)    # ... then near: the gateway tells A (state_sync)
+    try:
+        wait(lambda: marks(pa).get(B) == "muted", f"B's struck mic on A's screen: {dbg(pa).get('tags')}")
+        pb.page.keyboard.down("Shift")
+        wait(lambda: marks(pa).get(B) == "muted:sneak", f"drawn like a sneaking tag: {dbg(pa).get('tags')}")
+        pb.page.keyboard.up("Shift")
+        wait(lambda: marks(pa).get(B) == "muted", "standing again")
+        qol.con.run(f"effect give {B} minecraft:invisibility 60 0 true")
+        wait(lambda: B not in marks(pa), f"invisible: no mark: {dbg(pa).get('tags')}")
+        qol.con.run(f"effect clear {B} minecraft:invisibility")
+        wait(lambda: marks(pa).get(B) == "muted", "visible again")
+        pa.page.keyboard.press("F1")
+        wait(lambda: B not in marks(pa), f"F1: no mark: {dbg(pa).get('tags')}")
+        pa.page.keyboard.press("F1")
+        wait(lambda: marks(pa).get(B) == "muted", "F1 off")
+        pa.page.keyboard.press("m")                              # A muted too, looking at itself in third person
+        pa.page.keyboard.press("F5")
+        pa.page.keyboard.press("F5")
+        time.sleep(1.5)
+        assert A not in marks(pa), f"your own mark over your head: {dbg(pa).get('tags')}"
+        pa.page.keyboard.press("F5")
+        pa.page.keyboard.press("m")
+        no_glyph_in_names(qol, A)
+    finally:
+        pb.page.keyboard.up("Shift")
+        qol.con.run(f"effect clear {B}")
+        pb.page.keyboard.press("m")
 
 
 # ---------------------------------------------------------------- your own badge, in the game's HUD (owner 2026-12-23)

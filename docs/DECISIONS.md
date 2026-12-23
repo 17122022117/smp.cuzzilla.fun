@@ -1024,3 +1024,20 @@ Chat + the F3+X key every frame). The owner ticked them from an audit:
   Rotate with Minecarts. Skin: Cape.
 - No half rows: a lone option at a section's end becomes full width; a button whose partner was hidden pairs with the
   next option. The Graphics Preset is a separate change (browser-tuned presets, branch shader-switch-fix).
+
+## Voice mic beside the name tag, drawn by the client (owner 2026-12-23)
+- Owner: the popular voice mod draws the mic *beside* the name above the head, natively, and it follows perfectly; ours
+  was a glyph in the name (TAB tagsuffix `%smppolish_voice%`), so it also showed in chat. Now each client draws it:
+  overlay `SmpVoiceTags`, hooked into the game's own name-tag pass (PATCH_EDITS: `EntityRenderer.webNameMark`,
+  `SubmitNodeCollection.webSubmitNameMark`): a second text one box right of the tag, same plane, scale, light and
+  see-through rules. It is asked only when vanilla shows the tag, so sneaking (dimmed, hidden behind walls), invisibility,
+  team tag visibility, F1, spectators, the 64-block distance and "never your own" all hold by construction.
+- Icons: bitmap font `smp:voice` (client/icons/make_voice_tags.py) generated from the HUD badge's grids (talking with the
+  voice level, muted, deafened); a config test keeps them in sync.
+- Who: smp-voice.js (audio in the last 350 ms = talking, own voice or radio; muted / deafened from the gateway's states).
+  The gateway now also sends a speaker's state to whoever comes near later (`Relay.state_sync`, with each positions post;
+  "off" when they drift apart), since `set_state` only reached who was near at the moment of the change.
+- smp-polish `VoiceTags` keeps knowing who talks (radios need it) but writes no name: `%smppolish_voice%` is "", TAB's
+  tagsuffix is empty, `voice.name-tags` is gone, the old `smpv.*` teams a saved scoreboard kept are removed at start.
+- The 12-09 client-drawn icon over heads lagged because it was a separate overlay; this one is the name tag's own pass.
+

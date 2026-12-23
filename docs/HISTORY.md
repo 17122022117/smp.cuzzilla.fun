@@ -16,6 +16,12 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
   1920x1080@60 on a 240 Hz screen). Fullscreen ON/OFF stays.
 - The owner's ticked settings are hidden and pinned (DECISIONS "Hidden settings"; overlay SmpOptions + WebOptionsList
   edits; rows still pair up).
+- HUD kit (overlay SmpHudKit: pixel grids, brand panel, text, layout slots; docs/BRANDING.md "HUD"): every overlay of our
+  features in the game's HUD. The finale's static is drawn by the game now (SmpSignal; smp-signal.js is a state shim),
+  the look-at panel uses the kit frame, the gun ammo panel sits in the AMMO slot (above the car HUD for a seated passenger).
+- Other players' voice mic is drawn beside their name tag in the game's name-tag pass (SmpVoiceTags), no longer a glyph in
+  the name (it showed in chat); follows every vanilla tag rule. Gateway: late-comers learn a speaker's state
+  (state_sync). DECISIONS "Voice mic beside the name tag".
 
 ## 2026-12-23: deployed the same tab menu on every server (main cf58689)
 - ~16:00 (GMT+4), nobody online, backup first: build-return + build-polish, old data/smp/plugins/TAB/{config,groups}.yml

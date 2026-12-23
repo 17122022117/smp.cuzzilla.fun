@@ -202,3 +202,8 @@ handlers instead.
   (`webGunItem`), with the stack carried in `ItemClusterRenderState` / `ItemFrameRenderState` (`webStack`).
 - `SoundEngine` `webBeforePlay` + `Library.webSteal` + `Channel.webRank/webStolen` (`SmpSounds`): when all 30 slots are
   taken, the least important sound gives way.
+
+### Voice mic beside name tags (2026-12-23)
+PATCH_EDITS on the isolated families EntityRenderer (`webNameMark` hook, asked right after the name tag is submitted) and
+SubmitNodeCollection (`webSubmitNameMark`: the tag's own submit code, x shifted right of the name). Overlay SmpVoiceTags.
+
