@@ -205,6 +205,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         pm.registerEvents(new DeathRecaps(this), this);         // #16 death recap (after the grave line)
         pm.registerEvents(new Refills(this), this);             // #8 auto-refill hotbar
         lookInfo = new LookInfo(this);                          // #13 + #17 look-at lines (QolNet answers with them)
+        lookNet.entityLines = lookInfo::lines;                  // A's animal lines through B's look requests
         itemChat = new ItemChat(this);                          // #15 [item] in chat (+ the card through the bot)
         pm.registerEvents(itemChat, this);
         pm.registerEvents(new Poser(this), this);               // #19 armor stand poser (dialog)
