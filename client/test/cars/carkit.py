@@ -110,6 +110,11 @@ def clicks(env) -> list[dict]:
     return env.con.test("state", "car-clicks")["clicks"]
 
 
+def picks(env) -> list[dict]:
+    """Every pick of a car a client sent (C_PICK) and what the server judged, since the last ask (test hook car-picks)."""
+    return env.con.test("state", "car-picks")["picks"]
+
+
 def seats_of(model: str) -> list:
     """The model's seats as the server numbers them (the driver's first): [left, up, forward] from the model's origin."""
     import os

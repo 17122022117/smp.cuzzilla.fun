@@ -441,6 +441,16 @@ INDEX_EDITS = [
 # Mojang-class patch edits: (manifest family, [(anchor, replacement), ...]) applied to the generated source.
 TWIN = "target_teavm_263/"   # an edit for a class's browser twin only (it can reference our classes)
 PATCH_EDITS = [
+    # Cars (SmpCarPick): the moment a mouse button goes down (between frames), the car picture on screen is noted, so the
+    # click on a passing car is judged on what the player saw, not on the tick that runs it up to 50 ms later.
+    ("net/minecraft/client/MouseHandler", [
+        ("public class MouseHandler {\n",
+         "public class MouseHandler {\n"
+         "   public static java.util.function.@Nullable Consumer<Key> webKeyClick; // SmpCarPick\n"),
+        ("            if (pressed) {\n               KeyMapping.click(mouseKey);\n            }\n",
+         "            if (pressed) {\n               KeyMapping.click(mouseKey);\n"
+         "               if (webKeyClick != null) { // SmpCarPick\n                  webKeyClick.accept(mouseKey);\n               }\n            }\n"),
+    ]),
     # thermal sights (SmpThermal): a heat source's outline colour carries a mark in its alpha byte (vanilla's glow is always
     # opaque): 0x01 = only hot, 0xFE = glowing and hot. SubmitNodeCollection sends hot submits to their own phase (white),
     # glowing ones to the outline phase as before; LevelRenderer has that phase drawn into SmpThermal's mask.
@@ -664,6 +674,32 @@ PATCH_EDITS = [
     # 1.8 block-hit (SmpCombat, review COMBAT-11): vanilla drops attack clicks while an item is in use; with a blocking
     # sword the click lets go of the block, hits, and the held use key blocks again in the same tick
     ("net/minecraft/client/Minecraft", [
+        # Cars (docs/CARS-PLAN.md § Driving client, "Clicking a car that drives past"): a passing car is picked as it is
+        # DRAWN (SmpCarPick, after vanilla's pick), not by its click boxes (vanilla moves those every third tick, no
+        # interpolation); a use or attack click on such a car goes to the server as C_PICK instead of an entity click,
+        # judged on the picture that was on screen when the button went down (the tick that runs the click comes later).
+        ("   private void pick(final float partialTicks) {\n",
+         "   public static java.util.function.@Nullable BiFunction<HitResult, Float, HitResult> webPick; // SmpCarPick\n"
+         "   public static java.util.function.@Nullable UnaryOperator<HitResult> webCarUse; // SmpCarPick: null = sent as C_PICK\n"
+         "   public static java.util.function.@Nullable UnaryOperator<HitResult> webCarAttack; // SmpCarPick: the hit the click meant\n"
+         "   public static java.util.function.@Nullable Predicate<HitResult> webCarAttackSent; // SmpCarPick: true = sent as C_PICK\n\n"
+         "   private void pick(final float partialTicks) {\n"),
+        ("            this.hitResult = this.player.raycastHitResult(partialTicks, cameraEntity);\n",
+         "            this.hitResult = this.player.raycastHitResult(partialTicks, cameraEntity);\n"
+         "            if (webPick != null) { // SmpCarPick\n               this.hitResult = webPick.apply(this.hitResult, partialTicks);\n            }\n"),
+        ("         this.rightClickDelay = 4;\n         if (!this.player.isHandsBusy()) {\n",
+         "         this.rightClickDelay = 4;\n         if (!this.player.isHandsBusy()) {\n"
+         "            if (webCarUse != null) { // SmpCarPick\n"
+         "               HitResult smpHit = webCarUse.apply(this.hitResult);\n"
+         "               if (smpHit == null) {\n                  return;\n               }\n\n"
+         "               this.hitResult = smpHit;\n            }\n\n"),
+        ("               switch (this.hitResult.getType()) {\n                  case ENTITY:\n                     AttackRange customItemRange",
+         "               if (webCarAttack != null) { // SmpCarPick\n                  this.hitResult = webCarAttack.apply(this.hitResult);\n               }\n\n"
+         "               switch (this.hitResult.getType()) {\n                  case ENTITY:\n                     AttackRange customItemRange"),
+        ("                        this.gameMode.attack(this.player, ((EntityHitResult)this.hitResult).getEntity());\n",
+         "                        if (webCarAttackSent == null || !webCarAttackSent.test(this.hitResult)) { // SmpCarPick\n"
+         "                           this.gameMode.attack(this.player, ((EntityHitResult)this.hitResult).getEntity());\n"
+         "                        }\n"),
         ("   private void handleKeybinds() {\n",
          "   public static java.util.function.@Nullable BooleanSupplier webBlockHit; // SmpCombat: 1.8 block-hit\n\n"
          "   private void handleKeybinds() {\n"),
