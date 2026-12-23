@@ -197,6 +197,15 @@ reset: a private group, then back. With this, time trial no longer needs instanc
   feedback on the format. First tracks (proposal): a proving ground, a short technical circuit for road cars, a fast
   circuit for sport cars, an off-road rally sprint for the 4×4s and the quad.
 
-## Open (owner questions are sent through the coordinator)
-- Classes vs one-make vs any-car races; collisions in races; tyre wear in races; Discord record posts; ghost from the
-  record holder or only your own; client race panel now or later; drift mode after the physics.
+## Owner decisions (2026-12-23, do not re-litigate)
+- **Who races what:** one-make by default (everyone gets the same car) + class races (Sport / Road / Off-road / Heavy).
+- **Contact in races:** on; a car is see-through (no contact) for 3 s after a reset. This needs the collision groups
+  (spec above, cars team's queue). Until they exist: a reset waits until its reset pose is clear of other cars (then
+  places), so a reset never drops a car onto another; the 3 s see-through comes with the groups.
+- **Tyre wear and fuel in races:** neither.
+- **Client race panel + ghost cars:** after phase 1 plays well with the vanilla HUD.
+- **Discord:** a new track record posts one line (records only). Plan default, reversible; the coordinator confirms
+  with the owner when it is built.
+
+## Open
+- Elimination and drift modes (drift after the cars' physics can hold one); events (track of the week).
