@@ -242,6 +242,9 @@ reset: a private group, then back. With this, time trial no longer needs instanc
   places), so a reset never drops a car onto another; the 3 s see-through comes with the groups.
 - **Tyre wear and fuel in races:** neither.
 - **Client race panel + ghost cars:** after phase 1 plays well with the vanilla HUD.
+- **Default race grid (12-23):** reverse of best lap (`race.races.grid: reverse`).
+- **Medals (12-23):** bronze/silver/gold per track × car in time trial, from the reference lap, shown in the menu and
+  the results (`race.medals: true`).
 - **Discord:** a new track record posts one line (records only). Plan default, reversible; the coordinator confirms
   with the owner when it is built.
 
@@ -280,5 +283,4 @@ Binding for the workers; numbers are the reviewer's. M = before go-live, S = sho
 - **Pit lane:** no pit rules (no wear/fuel). Keep only if used as the time-trial start/exit.
 - **Spectating (S, after G4):** lobby players can follow a car in a running race.
 - **Later:** night series points, pursuit/handicap start, speed traps/zones with boards, track of the week.
-- **Owner questions (via the coordinator):** default grid (reverse of best lap recommended / random / qualifying);
-  medals per track × car from the reference lap (recommended yes).
+- **Owner answers:** reverse grid, medals yes (§ Owner decisions).
