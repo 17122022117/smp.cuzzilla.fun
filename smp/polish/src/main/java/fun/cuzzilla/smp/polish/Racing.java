@@ -456,6 +456,12 @@ final class Racing implements Listener {
                 && isMenuItem(p.getInventory().getItem(e.getHotbarButton()))) e.setCancelled(true);
     }
 
+    /** The sneak key's presses, for "sneak again to retire" (RaceCars.mayLeave counts presses, not dismount attempts). */
+    @EventHandler
+    void onInput(org.bukkit.event.player.PlayerInputEvent e) {
+        if (active() && cars != null) cars.input(e.getPlayer(), e.getInput().isSneak());
+    }
+
     @EventHandler(priority = EventPriority.HIGHEST)
     void onDrag(InventoryDragEvent e) {
         if (active() && (e.getInventory().getHolder() instanceof Menu || e.getInventory().getHolder() instanceof RaceMenus.Screen)) e.setCancelled(true);
@@ -489,6 +495,7 @@ final class Racing implements Listener {
     void onQuit(PlayerQuitEvent e) {
         if (!active()) return;
         if (game != null) game.quit(e.getPlayer());
+        if (cars != null) cars.forget(e.getPlayer());
         lastNag.remove(e.getPlayer().getUniqueId());
         pickedTrack.remove(e.getPlayer().getUniqueId());
         bestLabel.remove(e.getPlayer().getUniqueId());

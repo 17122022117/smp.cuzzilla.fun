@@ -38,9 +38,8 @@ final class RaceCars implements CarNet.Rules {
     BiConsumer<CarNet.Body, CarNet.Body> onContact = (a, b) -> { };
     /** Racing: is this driver in a race that is still running (leaving now = retiring, so it asks first)? */
     java.util.function.Predicate<Player> racing = p -> false;
-    /** When each driver last asked to get out (sneak twice within {@link #AGAIN_MS} to leave a running race). */
-    private final Map<UUID, Long> asked = new HashMap<>();
-    static final long AGAIN_MS = 2000;
+    /** Sneak twice (two PRESSES, core.race.LeaveAsk) within 2 s to leave a running race. */
+    private final fun.cuzzilla.smp.polish.core.race.LeaveAsk asked = new fun.cuzzilla.smp.polish.core.race.LeaveAsk();
     private final List<String> log = new ArrayList<>();          // tests: what the rules heard
 
     RaceCars(SmpPolish plugin, CarNet net) {
@@ -223,17 +222,29 @@ final class RaceCars implements CarNet.Rules {
     @Override
     public boolean mayLeave(CarNet.Body car, int seat, Player who) {
         if (!isRaceCar(car) || who == null || !racing.test(who)) return true;
-        long now = plugin.clock().millis();
-        Long last = asked.get(who.getUniqueId());
-        if (last != null && now - last <= AGAIN_MS) {
-            asked.remove(who.getUniqueId());
-            note("leave " + who.getName());
-            return true;
+        switch (asked.attempt(who.getUniqueId(), plugin.clock().millis())) {
+            case LEAVE -> {
+                note("leave " + who.getName());
+                return true;
+            }
+            case SAME_PRESS -> {
+                return false;                                    // the key is still down: the same press, asked already
+            }
+            default -> {
+                note("leave asked " + who.getName());
+                plugin.messenger().send(who, "race-leave-ask", Messenger.Channel.ACTIONBAR);
+                return false;
+            }
         }
-        asked.put(who.getUniqueId(), now);
-        note("leave asked " + who.getName());
-        plugin.messenger().send(who, "race-leave-ask", Messenger.Channel.ACTIONBAR);
-        return false;
+    }
+
+    /** The client's sneak key went down or up (Racing's PlayerInputEvent): "sneak again" counts presses of it. */
+    void input(Player p, boolean sneak) {
+        asked.input(p.getUniqueId(), sneak);
+    }
+
+    void forget(Player p) {
+        asked.forget(p.getUniqueId());
     }
 
     @Override

@@ -292,7 +292,8 @@ def test_a_corner_cut_over_the_runoff_is_caught(race, trialist):
     cut = [p for p in pts if p[6] > 0 and abs(p[4]) > 0.02]
     assert cut, "a corner with run-off on its inside"
     apex = max(cut, key=lambda p: abs(p[4]))
-    s0, s1 = apex[3] - 25, apex[3] + 25
+    s0, s1 = apex[3] - 35, apex[3] + 35      # an unmistakable cut: deep in the run-off, the whole corner (run 6: a
+    #                                          mid-run-off line saved ~0.4 s and sometimes kept a wheel on the kerb)
 
     def aim(p):                                                   # through the run-off, mid-way, near the apex
         if not (s0 <= p[3] <= s1) or p[6] <= 0:
@@ -302,7 +303,7 @@ def test_a_corner_cut_over_the_runoff_is_caught(race, trialist):
         hx, hz = b[0] - a[0], b[2] - a[2]
         h = math.hypot(hx, hz)
         nx, nz = (hz / h, -hx / h) if p[4] >= 0 else (-hz / h, hx / h)
-        d = (p[5] + p[6]) / 2
+        d = p[5] + 0.75 * (p[6] - p[5])
         return p[0] + nx * d, p[2] + nz * d
 
     since = mark(race)

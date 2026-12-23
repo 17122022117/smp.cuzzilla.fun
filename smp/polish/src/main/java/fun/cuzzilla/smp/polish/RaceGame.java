@@ -1123,8 +1123,10 @@ final class RaceGame {
         race.runs.put(id, r);
         if (!race.group.contains(id)) race.group.add(id);
         racing.picked(p, race.track.id);
+        // (racers see who is in and who is ready in the sidebar; the action bar, not chat, so the grid and the lights
+        // later have a clean screen: supervisor 12-23)
         for (RaceRun o : race.runs.values())
-            plugin.messenger().send(o.player, "race-joined", Messenger.Channel.CHAT, ph("who", p.getName()),
+            plugin.messenger().send(o.player, "race-joined", Messenger.Channel.ACTIONBAR, ph("who", p.getName()),
                     ph("n", Integer.toString(race.s.drivers().size())), ph("max", Integer.toString(race.s.rules().maxPlayers())));
         plugin.hints().offer(p, "race-forming");
         log("join", p, Map.of("track", race.track.id, "car", car, "slot", slot));
@@ -1163,7 +1165,7 @@ final class RaceGame {
                 case JOINED, LEFT, FORMING_LEFT, POSITIONS -> { }
                 case READY -> {
                     if (who != null && o.value() > 0)
-                        all(race, r -> plugin.messenger().send(r.player, "race-ready", Messenger.Channel.CHAT, ph("who", who.name)));
+                        all(race, r -> plugin.messenger().send(r.player, "race-ready", Messenger.Channel.ACTIONBAR, ph("who", who.name)));
                 }
                 case CANCELLED -> all(race, r -> {
                     plugin.messenger().send(r.player, "race-cancelled", Messenger.Channel.CHAT);
