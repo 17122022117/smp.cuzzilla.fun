@@ -110,7 +110,8 @@ boards: [60, 40, 20]   # braking boards 3/2/1 before every slow corner (radius �
 chevrons: true         # chevron walls (red/white, a block higher) outside corners of radius ≤ 25 (default: on)
 runoff: {width: 6, block: gravel}          # default ro; block = the run-off ground (off track)
 barrier: {block: white_concrete, height: 2}  # full block; built on EVERY cell outside but touching an allowed cell
-ground: {block: grass_block, fill: stone, margin: 12}   # grass inside the lap + a margin; fill under raised road
+ground: {block: grass_block, fill: stone, margin: 12, hull: true}   # grass inside the lap + a margin; fill under
+                       # raised road; hull: also the track's convex hull (no void in an open infield or a notch)
 start: {at: 0}         # blocks along the centerline from the first point (sprint default: room for the grid)
 finish: {at: 900}      # sprints only (default: 60 before the end; at least 20 blocks to stop after it)
 sectors: [0.33, 0.66]  # sector lines as fractions of the lap
@@ -118,12 +119,14 @@ checkpoints: 24        # gates spread by 1 + 40·|curvature| (more where it bend
 grid: {slots: 8, spacing: 8, stagger: 4, pole: left}   # two columns; pole slot's ground point 8 blocks behind the line
 pit: {from: 0.95, to: 0.05, side: left, width: 6}     # circuits; lane behind a 1-high pit wall, 20-block tapers
                        # (no track has one: no pit rules, no wear/fuel; 12-23)
-limits: {off-track: all-wheels, cut-seconds: 1.0, warn-after: 3}   # passed through to the timing
+limits: {off-track: all-wheels, cut-seconds-trial: 0.2, cut-seconds-race: 0.5, warn-after: 3}   # passed through to the timing
+                       # (the old single cut-seconds is refused: time trial/records 0.2 s, races 0.5 s)
 reset: {each: 1}       # a reset pose 3 blocks past every N-th lap gate
 surfaces: [{from: 120, to: 160, block: gravel}]   # stretches of another surface (blocks along the centerline)
 gantry: true           # start gantry: pillars outside the barriers, beam 7 above the road, 5 lamps (start lights)
 # proving ground pieces (any kind may use them):
-lines: [{name: "100", at: 120}]            # named timing lines (gates of kind LINE, not part of a lap)
+lines: [{name: "100", at: 120, label: "0-100"}]   # named timing lines (gates of kind LINE, not part of a lap); label:
+                       # block letters (A-Z 0-9 - / .; "|" = next line, 6 a line) on a board outside the left barrier
 pads: [{name: apron, rect: [x0, z0, x1, z1], y: 0, block: smooth_stone}]   # flat paved areas (road); a later pad
                        # overrides an earlier one's cells; `hole: true` cuts a pad's cells out again (walls, gaps)
 rings: [{name: skidpad, x: 0, z: 0, r: 25, w: 1, block: yellow_concrete}]   # painted circles on pads
@@ -193,8 +196,8 @@ must not flag at 0.9 × reference on its own (see Timing).
 - A lap counts when every checkpoint was crossed in order since the last start/finish crossing. Crossing gates out of
   order, or backwards, says "wrong way" (title, once) and doesn't count.
 - Off track: all four wheels outside the on-track polygon. Time spent off track is added up; if the time it saved
-  (measured against the reference line over the same stretch) exceeds `cut-seconds`, the lap is invalid in time trial
-  ("lap invalid: track limits" in the action bar) and gets a warning, then a time penalty, in races.
+  (measured against the reference line over the same stretch) exceeds `cut-seconds-trial` (0.2 s), the lap is invalid in time trial
+  ("lap invalid: track limits" in the action bar) and gets a warning, then a time penalty, in races (above `cut-seconds-race`, 0.5 s).
 - Reset: from the menu key (R, the cars' menu key, gets a "reset to track" entry on the race server) or automatically
   when the car is upside down / stuck for 3 s / below the track: the car is placed on the last reset pose, held 1 s,
   no collisions for 3 s; a reset lap is invalid in time trial and costs the time it takes in a race.
@@ -312,6 +315,18 @@ Binding for the workers; numbers are the reviewer's. M = before go-live, S = sho
   checked on the 844×390 touch layout. Bot references also with keyboard-quantised steering: every corner drivable
   within ~5 % of analog (S, tracks).
 - **Leaving mid-race (S):** car removed at once, DNF, back to the lobby on rejoin.
+- **Track rules (circuits, `TrackRulesTest`):** pole → T1 ≥ 120 b, T1 slow and 14-16 wide; 8-12 corners: 2-3 slow,
+  3-4 medium, 2-3 fast; 2 straights ≥ 150 b; an overtaking pair (slow, ≥ 120 b straight, slow, 14+ wide at its braking
+  zone's end); widths 9-16; run-off 10+ outside fast corners and at the end of slow corners' braking zones, 2-4
+  inside; boards before every slow corner; fastest lap 35-55 s. **Corner classes go by speed, not radius (12-23,
+  second look):** the share of their top speed the pace-setters of the track's fastest class (that class's cars with a
+  top speed within 90 % of the fastest) keep through the corner, from their measured steady circles
+  (`RaceRig.Grip`), averaged: slow < 60 %, medium 60-85 %, fast ≥ 85 % (flat, a lift or a light brake). Why: the
+  reviewer's radius bands (slow ≤ 16, medium 20-40, fast 50-110) assumed about 0.8 g; our cars grip more (a sport car
+  is flat at its top speed through r55), so a radius said little about the braking it asks for. With the generic
+  stand-in cars (no private geometry, CI) the radius bands stand in and the counts are only printed. Sprints: the
+  first bend 12+ wide or 120+ b from the pole. Two road stretches side by side keep 3+ blocks of grass between their
+  barriers.
 - **Pit lane:** no pit rules (no wear/fuel). Keep only if used as the time-trial start/exit. (Tracks, 12-23: Ridgeway's
   pit lane removed; the time trial starts on the grid or flying, so no lane is needed.)
 - **Spectating (S, after G4):** lobby players can follow a car in a running race.

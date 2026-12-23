@@ -10,6 +10,7 @@ import fun.cuzzilla.smp.polish.core.race.BuiltTrack.Sample;
 import java.util.ArrayList;
 import java.util.ArrayDeque;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -586,6 +587,24 @@ public final class TrackBuild {
         for (int c = 0; c < cells; c++) {
             if (!footprint[c] && (dist[c] <= spec.groundMargin || !outside[c])) kinds[c] = (byte) Kind.GROUND.ordinal();
         }
+        if (spec.groundHull) {
+            // the convex hull of the ground so far (each row's first and last cell), filled: no void in a notch
+            List<long[]> pts = new ArrayList<>();
+            for (int cz = 0; cz < sizeZ; cz++) {
+                int first = -1, last = -1;
+                for (int cx = 0; cx < sizeX; cx++) {
+                    if (kinds[cz * sizeX + cx] != Kind.NONE.ordinal()) { if (first < 0) first = cx; last = cx; }
+                }
+                if (first >= 0) { pts.add(new long[]{first, cz}); if (last != first) pts.add(new long[]{last, cz}); }
+            }
+            List<long[]> hull = hull(pts);
+            for (int cz = 0; cz < sizeZ; cz++) {
+                for (int cx = 0; cx < sizeX; cx++) {
+                    int c = cz * sizeX + cx;
+                    if (kinds[c] == Kind.NONE.ordinal() && insideHull(hull, cx, cz)) kinds[c] = (byte) Kind.GROUND.ordinal();
+                }
+            }
+        }
 
         // --- blocks
         // the arc length along each wall (an offset curve: ds (1 − d κ), d its side offset, left +) for the chevrons
@@ -707,6 +726,63 @@ public final class TrackBuild {
                 }
                 boards.add(new BuiltTrack.Board(number, sb, cn.turnIn(), cols));
             }
+        }
+
+        // --- lettered boards beside the named lines (proving: "0-100", "SPEED|TRAP"): outside the left barrier,
+        // facing the driver, a black panel with white 3x5 letters (a column between letters, a black border), its
+        // bottom at the barrier's top, posts at both ends; ground is laid under it where the margin ends
+        List<BuiltTrack.Label> labels = new ArrayList<>();
+        for (TrackSpec.Line l : spec.lines) {
+            if (l.label() == null) continue;
+            String[] rows = l.label().split("\\|");
+            int len = 0;
+            for (String row : rows) len = Math.max(len, row.length());
+            int w = 4 * len + 3, h = 6 * rows.length + 1;
+            double sl = l.at() - startRaw;
+            int i = sampleAt(sl, ss, closed, length, step, count);
+            double nx = hz[i], nz = -hx[i];                  // the left side
+            double cell = 1 / Math.max(Math.abs(nx), Math.abs(nz));
+            int[][] cols = null;
+            for (int shift = 0; shift <= 4 && cols == null; shift++) {
+                int[][] tryCols = new int[w][];
+                boolean ok = true;
+                for (int j = 0; j < w && ok; j++) {
+                    double lat = awL[i] + 2 + (shift + j) * cell;
+                    int x = (int) Math.floor(sx[i] + nx * lat), z = (int) Math.floor(sz[i] + nz * lat);
+                    int cx = x - minX, cz = z - minZ;
+                    ok = cx >= 0 && cz >= 0 && cx < sizeX && cz < sizeZ
+                            && (kinds[cz * sizeX + cx] == Kind.GROUND.ordinal() || kinds[cz * sizeX + cx] == Kind.NONE.ordinal());
+                    for (BuiltTrack.Board o : boards) for (int[] q : o.cells()) if (q[0] == x && q[1] == z) ok = false;
+                    tryCols[j] = new int[]{x, z};
+                }
+                if (ok) cols = tryCols;
+            }
+            if (cols == null) {
+                throw bad(spec, String.format(java.util.Locale.ROOT, "no room for the label of line '%s' (s=%.0f) outside the left barrier: "
+                        + "leave %d blocks beside the barrier there (or widen the box)", l.name(), l.at(), w + 2));
+            }
+            int top = (int) Math.ceil(Math.floor(sy[i] * 2 + 0.5) / 2) + spec.barrierHeight;
+            for (int j = 0; j < w; j++) {
+                int x = cols[j][0], z = cols[j][1], c = (z - minZ) * sizeX + (x - minX);
+                if (kinds[c] == Kind.NONE.ordinal()) {
+                    kinds[c] = (byte) Kind.GROUND.ordinal();
+                    out.add(x, groundY - 1, z, spec.groundBlock);
+                }
+                int col = w - 1 - j - 2;                        // the driver's left to right: the far column first
+                if (j == 0 || j == w - 1) for (int y = groundY; y < top; y++) out.add(x, y, z, "black_concrete");
+                for (int r = 0; r < h; r++) {                    // r = 0: the top row
+                    boolean lit = false;
+                    int line = (r - 1) / 6, gr = (r - 1) % 6;
+                    if (r >= 1 && gr < 5 && line < rows.length && col >= 0) {
+                        String row = rows[line];
+                        int centre = (len - row.length()) * 2;   // centred
+                        int k = col - centre;
+                        if (k >= 0 && k % 4 < 3 && k / 4 < row.length()) lit = glyph(row.charAt(k / 4))[gr].charAt(k % 4) == '#';
+                    }
+                    out.add(x, top + h - 1 - r, z, lit ? "white_concrete" : "black_concrete");
+                }
+            }
+            labels.add(new BuiltTrack.Label(l.label(), sl, cols));
         }
 
         // --- markers (carpets on a level road)
@@ -864,11 +940,74 @@ public final class TrackBuild {
         int[] kerbBits = new int[count];
         for (int i = 0; i < count; i++) kerbBits[i] = (kerbL[i] ? 1 : 0) | (kerbR[i] ? 2 : 0);
         return new BuiltTrack(spec, length, 0, closed ? Double.NaN : length, samples, gates, resets, grid, pitLane, markers, lights, edges,
-                corners, boards, chevrons, kerbBits,
+                corners, boards, labels, chevrons, kerbBits,
                 minX, minZ, sizeX, sizeZ, kinds, hgt, nearest, out.palette(), out.xs(), out.ys(), out.zs(), out.ids());
     }
 
     /** The board numbers as 3 × 5 glyphs ('#' lit), top row first. */
+    /** Andrew's monotone chain, counter-clockwise in (x, z), collinear points dropped. */
+    static List<long[]> hull(List<long[]> in) {
+        List<long[]> p = new ArrayList<>(in);
+        p.sort((a, b) -> a[0] != b[0] ? Long.compare(a[0], b[0]) : Long.compare(a[1], b[1]));
+        if (p.size() < 3) return p;
+        long[][] h = new long[2 * p.size()][];
+        int k = 0;
+        for (long[] q : p) {
+            while (k >= 2 && cross(h[k - 2], h[k - 1], q) <= 0) k--;
+            h[k++] = q;
+        }
+        for (int i = p.size() - 2, lo = k + 1; i >= 0; i--) {
+            long[] q = p.get(i);
+            while (k >= lo && cross(h[k - 2], h[k - 1], q) <= 0) k--;
+            h[k++] = q;
+        }
+        return new ArrayList<>(Arrays.asList(h).subList(0, k - 1));
+    }
+
+    private static long cross(long[] o, long[] a, long[] b) {
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    }
+
+    /** Inside or on a counter-clockwise convex polygon. */
+    static boolean insideHull(List<long[]> h, long x, long z) {
+        if (h.size() < 3) return false;
+        long[] q = {x, z};
+        for (int i = 0; i < h.size(); i++) if (cross(h.get(i), h.get((i + 1) % h.size()), q) < 0) return false;
+        return true;
+    }
+
+    /** A 3x5 block letter ('#' lit), or null if there is none for that character. */
+    static String[] glyph(char ch) {
+        return FONT.get(Character.toUpperCase(ch));
+    }
+
+    private static final Map<Character, String[]> FONT = new HashMap<>();
+    static {
+        String[] src = {
+            "0", "###", "#.#", "#.#", "#.#", "###",   "1", ".#.", "##.", ".#.", ".#.", "###",
+            "2", "###", "..#", "###", "#..", "###",   "3", "###", "..#", ".##", "..#", "###",
+            "4", "#.#", "#.#", "###", "..#", "..#",   "5", "###", "#..", "###", "..#", "###",
+            "6", "###", "#..", "###", "#.#", "###",   "7", "###", "..#", ".#.", ".#.", ".#.",
+            "8", "###", "#.#", "###", "#.#", "###",   "9", "###", "#.#", "###", "..#", "###",
+            "A", ".#.", "#.#", "###", "#.#", "#.#",   "B", "##.", "#.#", "##.", "#.#", "##.",
+            "C", "###", "#..", "#..", "#..", "###",   "D", "##.", "#.#", "#.#", "#.#", "##.",
+            "E", "###", "#..", "##.", "#..", "###",   "F", "###", "#..", "##.", "#..", "#..",
+            "G", "###", "#..", "#.#", "#.#", "###",   "H", "#.#", "#.#", "###", "#.#", "#.#",
+            "I", "###", ".#.", ".#.", ".#.", "###",   "J", "..#", "..#", "..#", "#.#", "###",
+            "K", "#.#", "#.#", "##.", "#.#", "#.#",   "L", "#..", "#..", "#..", "#..", "###",
+            "M", "#.#", "###", "###", "#.#", "#.#",   "N", "##.", "#.#", "#.#", "#.#", "#.#",
+            "O", "###", "#.#", "#.#", "#.#", "###",   "P", "###", "#.#", "###", "#..", "#..",
+            "Q", "###", "#.#", "#.#", "###", "..#",   "R", "##.", "#.#", "##.", "#.#", "#.#",
+            "S", "###", "#..", "###", "..#", "###",   "T", "###", ".#.", ".#.", ".#.", ".#.",
+            "U", "#.#", "#.#", "#.#", "#.#", "###",   "V", "#.#", "#.#", "#.#", "#.#", ".#.",
+            "W", "#.#", "#.#", "###", "###", "#.#",   "X", "#.#", "#.#", ".#.", "#.#", "#.#",
+            "Y", "#.#", "#.#", ".#.", ".#.", ".#.",   "Z", "###", "..#", ".#.", "#..", "###",
+            "-", "...", "...", "###", "...", "...",   "/", "..#", "..#", ".#.", "#..", "#..",
+            ".", "...", "...", "...", "...", ".#.",   " ", "...", "...", "...", "...", "...",
+        };
+        for (int k = 0; k < src.length; k += 6) FONT.put(src[k].charAt(0), new String[]{src[k + 1], src[k + 2], src[k + 3], src[k + 4], src[k + 5]});
+    }
+
     private static final String[][] DIGITS = {null,
             {".#.", "##.", ".#.", ".#.", "###"},
             {"###", "..#", "###", "#..", "###"},
