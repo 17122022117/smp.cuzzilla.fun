@@ -289,7 +289,8 @@ Binding for the workers; numbers are the reviewer's. M = before go-live, S = sho
 The grid hold (engine running + brake + handbrake, no jump-start penalty) lives in one adapter, `RaceMods`; at GO the
 server releases every held car on the same server step. The release still reaches each driver's client after their
 own one-way latency, so a driver at ping 250 starts pulling away about half the ping difference later than one at
-ping 20 (the NetSim test in G3.4 prints the effective launch step for both; the measured numbers go here). **Not compensated, on purpose:** staggering the release by
+ping 20. Measured (RaceLaunchTest, NetSim, floored from before the lights): the car really moves 83 ms (10 car steps)
+after GO at ping 20 and 217 ms (26 steps) at ping 250, a 133 ms (16 steps) difference. **Not compensated, on purpose:** staggering the release by
 measured latency was refused by the cars supervisor because latency is client-influenced (beat replies can be held
 back), so a driver could fake a high ping and get an earlier, invisible jump start. No latency-based compensation of
 any kind. **The fix** is the cars team's step-stamped S_MODS (N6): a release stamped with a future server step that
