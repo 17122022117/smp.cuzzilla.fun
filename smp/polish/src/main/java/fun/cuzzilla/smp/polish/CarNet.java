@@ -88,6 +88,8 @@ final class CarNet implements Listener, PluginMessageListener {
         final fun.cuzzilla.smp.polish.core.CarClickBoxes.Placed boxesAt;
         /** The click boxes' size as last sent (see place). */
         double boxWide, boxTall;
+        /** Tests only (see boxLag): before and after the last placing, and the speed then. */
+        double boxLagBefore, boxLagAfter, boxLagSpeed;
         final Set<Long> watchers = new HashSet<>();
         final CarView at = new CarView();
         boolean moved = true;
@@ -889,7 +891,15 @@ final class CarNet implements Listener, PluginMessageListener {
             }
             if (b.moved) {
                 b.moved = false;
+                boolean probe = plugin.testHooks().active();
+                if (probe) {
+                    b.boxLagBefore = boxLag(b);          // (how far the pose moved on since the boxes were last placed)
+                    b.boxLagSpeed = b.at.speed();
+                }
                 place(b);
+                if (probe) {
+                    b.boxLagAfter = boxLag(b);
+                }
                 ram(b, now);
             }
             if (cars.containsKey(b.id)) {
@@ -904,6 +914,26 @@ final class CarNet implements Listener, PluginMessageListener {
                 }
             }
         }
+    }
+
+    /**
+     * Tests only: how far the click boxes' row stands from where the pose the server holds now would put it, along the
+     * car's heading (blocks; negative: the boxes trail the pose).
+     */
+    double boxLag(Body b) {
+        CarView v = b.at;
+        var n = PhysCar.bodySpec(b.spec);
+        var want = new fun.cuzzilla.smp.polish.core.CarClickBoxes.Placed(b.boxes.length);
+        fun.cuzzilla.smp.polish.core.CarClickBoxes.place(new double[] {v.qx, v.qy, v.qz, v.qw}, new double[] {v.px, v.py, v.pz},
+                new double[] {n.cx, n.cy, n.cz}, new double[] {n.hx, n.hy, n.hz}, want);
+        double dx = 0, dz = 0;
+        for (int i = 0; i < b.boxes.length; i++) {
+            dx += (b.boxes[i].getX() - want.at[i][0]) / b.boxes.length;
+            dz += (b.boxes[i].getZ() - want.at[i][2]) / b.boxes.length;
+        }
+        double[] f = new double[3];
+        M.rotate(v.qx, v.qy, v.qz, v.qw, 0, 0, 1, f);
+        return dx * f[0] + dz * f[2];
     }
 
     private final double[] t3 = new double[3];
@@ -1204,8 +1234,13 @@ final class CarNet implements Listener, PluginMessageListener {
             return;
         }
         Body b = byEntity.get(e.getRightClicked().getEntityId());
+        // where the clicker's look meets the car's body as the server holds it now, along the body from its middle
+        // (blocks, + towards the nose; -99: the look misses the body), and the car's speed
+        Click at = b == null ? null : clicked(b, e.getPlayer());
+        double along = at == null ? -99 : at.point()[2] - b.spec.comZ - PhysCar.bodySpec(b.spec).cz;
         plugin.testHooks().log("SMPCAR", Map.of("event", "entity-click", "player", e.getPlayer().getName(), "entity", e.getRightClicked().getType().name(),
-                "car", b == null ? -1 : b.id, "hand", String.valueOf(e.getHand()), "sneaking", e.getPlayer().isSneaking(), "at", e instanceof org.bukkit.event.player.PlayerInteractAtEntityEvent));
+                "car", b == null ? -1 : b.id, "hand", String.valueOf(e.getHand()), "sneaking", e.getPlayer().isSneaking(), "at", e instanceof org.bukkit.event.player.PlayerInteractAtEntityEvent,
+                "along", along, "speed", b == null ? 0.0 : b.at.speed()));
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -1495,6 +1530,18 @@ final class CarNet implements Listener, PluginMessageListener {
     /** Players moving from one seat of a car to another: their dismount places nobody. */
     private final Set<UUID> changingSeat = new HashSet<>();
 
+    /**
+     * Someone who dies in a car is out of it at once. Vanilla keeps a dead player on what they rode until the body is
+     * gone, a second later: a dead driver held the wheel that long, and at 15 m/s the car was 17 blocks on before it
+     * began to brake (e2e 2026-12-23). After everyone else's say (the grave is made where they died).
+     */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onDeath(org.bukkit.event.entity.PlayerDeathEvent e) {
+        if (on && ridden(e.getPlayer()) != null) {
+            e.getPlayer().leaveVehicle();                // (the dismount handler frees the seat and the wheel)
+        }
+    }
+
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onDismount(EntityDismountEvent e) {
         Body b = on ? byEntity.get(e.getDismounted().getEntityId()) : null;
@@ -1503,7 +1550,7 @@ final class CarNet implements Listener, PluginMessageListener {
         }
         for (int i = 0; i < b.riders.length; i++) {
             if (b.riders[i] == p) {
-                if (!changingSeat.contains(p.getUniqueId())) {
+                if (!changingSeat.contains(p.getUniqueId()) && !p.isDead()) {      // (the dead are put nowhere)
                     Location to = exitSpot(b, i, p);
                     if (to != null) {
                         exits.put(p.getUniqueId(), to);
