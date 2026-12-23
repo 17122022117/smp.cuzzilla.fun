@@ -1801,12 +1801,48 @@ before that (links not timed yet, the other driver idle or late).
   last heard it: half a beat, a trip and a tick, about 0.2 s at ping 60), and a stall of the driver's sendings alone
   is not mirrored (the client hears the server and keeps the pedal): over 1.5 s of it costs one `rate` correction of
   the driving the clock does not credit (11 blocks at 25 m/s after 2 s).
-- **A faked slow link, measured against an honest link that late (2026-12-23).** Not a usable reference: an honest
-  client whose reports really are 0.45 s late ends 5 to 7 blocks behind per governor ramp, 1 s late 140 behind, while
-  the fake at 0.45 s reads -39.5 / +6.97 / +1.79 on draws 0 / 3 / 7. The sedan's own "at most 1 block" still misses
-  on draws 3 and 7. A cheat that is late for good (0.45 s or 1 s from the start, never taking the new values) ends
-  171 / 180 blocks behind per ramp: the credit is for being later than one's own recent best (`lateBase`, which
-  follows a standing lateness at 2 % a second), so a standing lateness buys nothing.
+- **Bad news taken late: OPEN, the bar is not met (2026-12-23).** The supervisor's bar: a client that delays the
+  server's new values is at most 1 block ahead of an honest driver after a minute. Measured
+  (`NetSimMoreTest.delayingBadNewsOverAMinute`: 80 s of honest driving, then seven governor ramps in a minute, 27 to
+  12 m/s over a second, two seconds there, up again; ping 60; against an honest driver on the same link and draws,
+  who covers about 1,400 blocks in that minute; draw 0):
+  - the cheat of the older row (never takes new values, holds its reports back 0.45 s after each): 155 blocks
+    **behind**, 13 corrections. That row's "+6.97 / +1.79 per ramp" on draws 3 and 7 was measured against an honest
+    driver with no faked lateness, and was the knife edge of whether its corrections land (the same draws read
+    -6.57 and -11.56 since the beat moved every draw);
+  - a cheat that takes each **lower** limit 0.75 s late and each higher one at once: **+62.7 blocks** (9 per ramp),
+    no correction. This is the grace (`modsGraceMs`, 0.85 s: sized for ping 250 and a packet sent again), which every
+    client has at every ping: 0.75 s × 15 m/s per ramp;
+  - the same with a claimed lateness (the car clock a second ahead for half a second, once, so that every later
+    report looks a second late; the clock rule lets a client that was never late do that once in 75 s): +72.9,
+    32 corrections; toggled every 4 s (0.12 s ahead for half a second, as often as the clock rule allows): **+94.0**
+    (13.4 per ramp), 23 corrections. The claim repeats with every toggle and is worth up to 31 blocks a minute on
+    top of the grace.
+  So the hole is the grace itself; the lateness credit (`modsLateMs`, `lateBase`) is the smaller part. A late link
+  for good buys nothing (171 / 180 blocks behind per ramp), an honest link that late does worse than either
+  (5 to 7 behind per ramp at 0.45 s, 140 at 1 s). The test holds the rows to what the grace is worth
+  (7 × 15 m/s × 0.85 s = 89 blocks; with a claim × 1.85 s = 194) so the hole cannot grow unseen, prints the miss
+  against the bar, and keeps the bar as `MINUTE_AHEAD`. **Proposed, not built:** `S_MODS` names the car step from
+  which the values hold (the server's estimate of the client's step when the message arrives, plus a margin from
+  the measured round trip); the client switches at that step, the server re-simulates each report switching there,
+  and the grace and the lateness credit go. A client that hears it late is inside the agreement for a ramp step
+  (0.75 m/s for 0.1 s: 0.004 block, 0.05 m/s) or gets one correction. Left to a cheat: the margin, about 2 blocks
+  a ramp. Smaller step: a `lateBase` that cannot fall faster than the 2 % a second it rises by ends the clock-ahead
+  claim (the 31 blocks), not the grace's 63.
+- **A clock that runs fast (2026-12-23).** A second `rate` correction within 5 s of the last holds the car on the
+  server for 5 s whatever the client answers (`rateAgainMs`, `rateHoldMs`). With the client's clock put back by a
+  rate correction (see "One stall, one correction" in the rules), a clock running × 1.5 was accepted again for a
+  quarter of a second after each and stood 0.17 block into the other car in a lean (pin 0.1); held, under 0.1.
+  An honest driver meets the hold only with two stalls of its own sendings of over 1.5 s within 5 s.
+- **A watcher's picture through another driver's stall (2026-12-23, two defects older than the beat, fixed in
+  `RemoteCar.snap`).** A stall's reports come back oldest first over a frame or two: the first replaced the server's
+  stand-in line and the car was drawn where the stall began until the rest were in (40.5 blocks back for one frame
+  after 1.6 s at 25 m/s, 46.9 after 2.4 s; nobody corrected). A driver's snapshot older than the picture is now
+  passed over while the stand-in line is drawn. And at a takeover the stand-in line was dropped, so the picture
+  fell back on the driver's last word, 2.5 s old (52.6 blocks back for a frame); it is kept under the server's own
+  word. Both read 0.00 to 0.01 block now (`NetSimStallTest.aStallUnderTheTakeoverCostsAtMostOneCorrection`, the
+  watcher's column). Tried first and taken back: blending once per frame instead of once per snapshot (it broke the
+  hand-overs of a joint simulation: hundreds of m/s in a frame).
 - **A creeping car pushes an unbraked car along, on purpose.** An automatic in gear creeps until its driver brakes
   (0.98 m/s the quad, 1.12 the cagouille, 1.2 to 1.27 the sedan), and a driver with no pedal down only holds against
   a slope, so the two go on at walking pace until either driver brakes
