@@ -213,6 +213,14 @@ final class CarNet implements Listener, PluginMessageListener {
          */
         default void moved(Body car, CarView at) {
         }
+
+        /**
+         * Someone seated wants out (sneak, a dismount that can be refused): false keeps them in (the racing server asks
+         * first, docs/RACING-PLAN.md § Needs 7). Not asked for the dead, a seat change or a player leaving the server.
+         */
+        default boolean mayLeave(Body car, int seat, Player who) {
+            return true;
+        }
     }
 
     /** Until the survival layer sets its own: players on foot take damage by speed, nothing else happens. */
@@ -350,7 +358,7 @@ final class CarNet implements Listener, PluginMessageListener {
                     return;
                 }
                 if (car == 0) {
-                    p.leaveVehicle();
+                    eject(p);
                 } else {
                     enter(p, cars.get(car), seat);
                 }
@@ -748,7 +756,7 @@ final class CarNet implements Listener, PluginMessageListener {
         }
         for (int i = 0; i < b.riders.length; i++) {
             if (b.riders[i] != null) {
-                b.riders[i].leaveVehicle();
+                eject(b.riders[i]);
             }
         }
         if (!removeRoot) {
@@ -1215,7 +1223,7 @@ final class CarNet implements Listener, PluginMessageListener {
             return;
         }
         long id = pid(e.getPlayer());
-        e.getPlayer().leaveVehicle();                    // (the dismount handler frees the seat and the wheel)
+        eject(e.getPlayer());                            // (the dismount handler frees the seat and the wheel)
         server.quit(id, now());
         for (Body b : cars.values()) {
             b.watchers.remove(id);
@@ -1577,7 +1585,36 @@ final class CarNet implements Listener, PluginMessageListener {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onDeath(org.bukkit.event.entity.PlayerDeathEvent e) {
         if (on && ridden(e.getPlayer()) != null) {
-            e.getPlayer().leaveVehicle();                // (the dismount handler frees the seat and the wheel)
+            eject(e.getPlayer());                        // (the dismount handler frees the seat and the wheel)
+        }
+    }
+
+    /** Players the plugin itself is taking out of a seat (the car goes, they quit or died): never asked mayLeave. */
+    private final java.util.Set<UUID> ejecting = new java.util.HashSet<>();
+
+    /** Out of the car, whatever Rules.mayLeave would say (the plugin's own reasons). */
+    void eject(Player p) {
+        ejecting.add(p.getUniqueId());
+        try {
+            p.leaveVehicle();
+        } finally {
+            ejecting.remove(p.getUniqueId());
+        }
+    }
+
+    /** Rules.mayLeave: a rider who may not get out yet stays in (asked before anything else sees the dismount). */
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onDismountAsk(EntityDismountEvent e) {
+        Body b = on ? byEntity.get(e.getDismounted().getEntityId()) : null;
+        if (b == null || !(e.getEntity() instanceof Player p) || p.isDead() || !p.isOnline() || !plugin.isEnabled()
+                || changingSeat.contains(p.getUniqueId()) || ejecting.contains(p.getUniqueId())) {
+            return;
+        }
+        for (int i = 0; i < b.riders.length; i++) {
+            if (b.riders[i] == p && !rules.mayLeave(b, i, p)) {
+                e.setCancelled(true);
+                return;
+            }
         }
     }
 
