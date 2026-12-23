@@ -123,7 +123,7 @@ final class Racing implements Listener {
         Bukkit.getScheduler().runTask(plugin, () -> {
             setUp(Bukkit.getWorlds().get(0));
             if (world != null) {
-                world.load(Bukkit.getWorlds().get(0), Math.max(1, cfg().getInt("instances", 4)));
+                world.load(Bukkit.getWorlds().get(0), Math.max(1, cfg().getInt("instances")));
                 for (RaceWorld.Track t : world.tracks().values()) trackName(t.id, t.name);
                 game.layouts();
             }
@@ -165,7 +165,7 @@ final class Racing implements Listener {
     /** Class id → its cars (config race.classes), in order. */
     Map<String, List<String>> classes() {
         Map<String, List<String>> out = new LinkedHashMap<>();
-        ConfigurationSection c = cfg() == null ? null : cfg().getConfigurationSection("classes");
+        ConfigurationSection c = section("classes");
         if (c != null) for (String k : c.getKeys(false)) out.put(k, List.copyOf(c.getStringList(k)));
         return out;
     }
@@ -265,7 +265,7 @@ final class Racing implements Listener {
             save();
             refreshBest(p.getUniqueId());
         }
-        if ((r.classRecord() || r.carRecord()) && cfg().getBoolean("record-posts", true) && plugin.relay() != null)
+        if ((r.classRecord() || r.carRecord()) && cfg().getBoolean("record-posts") && plugin.relay() != null)
             plugin.relay().record(p.getName(), trackNames.getOrDefault(track, track), car,
                     r.classRecord() ? classOf().get(car) : null, lap);
         return r;
@@ -279,8 +279,27 @@ final class Racing implements Listener {
         }
     }
 
+    /**
+     * The race section of the merged config. Read scalars WITHOUT an explicit default (getInt(path), not getInt(path, d):
+     * an explicit default skips the public layer) and sub-sections through {@link #section}.
+     */
     private ConfigurationSection cfg() {
         return plugin.settings().merged().getConfigurationSection("race");
+    }
+
+    /**
+     * race.{@code path} as a section: the private file's if it has keys, else the shipped one. On the racing server the
+     * private polish.yml has its own race: section, and a merged section's getKeys leaves the public defaults out (the
+     * e2e of 2026-12-23 found no classes, so no cars, that way).
+     */
+    ConfigurationSection section(String path) {
+        return section(plugin.settings().merged(), "race." + path);
+    }
+
+    static ConfigurationSection section(org.bukkit.configuration.Configuration merged, String path) {
+        ConfigurationSection own = merged.isSet(path) ? merged.getConfigurationSection(path) : null;
+        if (own != null && !own.getKeys(false).isEmpty()) return own;
+        return merged.getDefaults() == null ? own : merged.getDefaults().getConfigurationSection(path);
     }
 
     // ------------------------------------------------------------------ the world
@@ -296,14 +315,14 @@ final class Racing implements Listener {
         w.setGameRule(GameRules.FALL_DAMAGE, false);
         w.setGameRule(GameRules.SHOW_ADVANCEMENT_MESSAGES, false);
         w.setGameRule(GameRules.SHOW_DEATH_MESSAGES, false);
-        w.setTime(cfg().getLong("time", 6000));
+        w.setTime(cfg().getLong("time"));
         w.setStorm(false);
         for (Lobby.Block b : Lobby.blocks()) {
             Material m = Material.matchMaterial(b.type());
             if (m == null) continue;
             w.getBlockAt(b.x(), LOBBY_Y + b.y(), b.z()).setType(m, false);
         }
-        lobby = new Location(w, 0.5, LOBBY_Y, 0.5, cfg().getInt("lobby-yaw", 0), 0);
+        lobby = new Location(w, 0.5, LOBBY_Y, 0.5, cfg().getInt("lobby-yaw"), 0);
         w.setSpawnLocation(lobby);
     }
 

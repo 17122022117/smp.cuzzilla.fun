@@ -93,7 +93,7 @@ final class RaceGame {
         this.cars = cars;
         this.mods = mods;
         this.net = plugin.carNet();
-        this.instances = new Instances(Math.max(1, cfg().getInt("instances", 4)));
+        this.instances = new Instances(Math.max(1, cfg().getInt("instances")));
         cars.onMoved = this::moved;
         cars.onContact = (a, b) -> {
             double now = now();
@@ -230,7 +230,7 @@ final class RaceGame {
         racing.classes().forEach((cls, list) -> {
             for (String c : t.built.spec.classes) if (norm(c).equals(norm(cls))) for (String car : list) if (!out.contains(car)) out.add(car);
         });
-        ConfigurationSection only = cfg().getConfigurationSection("one-make-only");   // in by class, never in a class race
+        ConfigurationSection only = racing.section("one-make-only");   // in by class, never in a class race
         if (only != null)
             for (String car : only.getKeys(false))
                 for (String c : t.built.spec.classes) if (norm(c).equals(norm(String.valueOf(only.getString(car)))) && !out.contains(car)) out.add(car);
@@ -269,7 +269,7 @@ final class RaceGame {
     String layoutKey(RaceWorld.Track t, String car) {
         var m = cars.model(car);
         String spec = m == null ? "?" : Integer.toHexString(java.util.Arrays.hashCode(fun.cuzzilla.smp.polish.core.race.RaceSpec.of(m.spec()).encode()));
-        return t.built.hash().substring(0, 16) + ":" + spec + ":b" + cfg().getInt("balance-version", 1);
+        return t.built.hash().substring(0, 16) + ":" + spec + ":b" + cfg().getInt("balance-version");
     }
 
     /** Sets the layout of every track × car (archives boards whose layout changed). Once the tracks are known. */
@@ -295,7 +295,7 @@ final class RaceGame {
     }
 
     boolean medalsOn() {
-        return cfg().getBoolean("medals", true);
+        return cfg().getBoolean("medals");
     }
 
     /** The medal this player holds on this track in this car (their PB against the car's reference lap). */
@@ -361,7 +361,7 @@ final class RaceGame {
             }
         }
         TrackCourse course = r.track.courses.get(r.copy);
-        r.trial = new TimeTrial(course, r.track.ref.reference(r.track.built, r.car), cfg().getDouble("trial.cut-seconds", 0.2), splits, best);
+        r.trial = new TimeTrial(course, r.track.ref.reference(r.track.built, r.car), cfg().getDouble("trial.cut-seconds"), splits, best);
     }
 
     static BuiltTrack.Pose startPose(RaceWorld.Track t) {
@@ -728,7 +728,7 @@ final class RaceGame {
     void restart(RaceRun r, boolean standing) {
         if (r.mode != RaceRun.Mode.TRIAL) return;
         BuiltTrack.Pose p = standing || !r.track.circuit() ? startPose(r.track)
-                : ResetPoses.flying(r.track.built, cfg().getDouble("trial.flying-back", 40));
+                : ResetPoses.flying(r.track.built, cfg().getDouble("trial.flying-back"));
         if (p == null) p = startPose(r.track);
         r.resetAsked = Double.NaN;
         place(r, r.track.world(r.copy, p), false);
@@ -958,7 +958,7 @@ final class RaceGame {
     // ------------------------------------------------------------------ races
 
     RaceSession.Rules rules(RaceWorld.Track t) {
-        ConfigurationSection c = cfg().getConfigurationSection("races");
+        ConfigurationSection c = racing.section("races");
         RaceSession.Rules d = RaceSession.Rules.defaults(Math.max(1, t.circuit() ? t.built.spec.laps : 1));
         if (c == null) return d;
         RaceSession.Grid grid;
@@ -1035,7 +1035,7 @@ final class RaceGame {
             return;
         }
         r.timing = new Timing(race.track.courses.get(0), false);
-        r.limits = new Limits(race.track.courses.get(0), race.track.ref.reference(race.track.built, car), cfg().getDouble("races.cut-seconds", 0.5));
+        r.limits = new Limits(race.track.courses.get(0), race.track.ref.reference(race.track.built, car), cfg().getDouble("races.cut-seconds"));
         race.runs.put(id, r);
         if (!race.group.contains(id)) race.group.add(id);
         mods.hold(r.body);

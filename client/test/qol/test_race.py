@@ -177,7 +177,8 @@ def test_every_track_is_built_with_its_reference_and_line(built):
         assert t["ready"], tid
         if t["kind"] != "PROVING":
             assert t["ref"], f"{tid}: ref.json for this layout"
-            assert t["oneMake"] != "None", tid
+            assert t["cars"], f"{tid}: no cars (race.classes didn't come through the merged config)"
+            assert t["oneMake"] in t["cars"], (tid, t["oneMake"], t["cars"])
 
 
 @pytest.fixture
@@ -254,8 +255,9 @@ def test_reset_from_the_car_menu_puts_the_car_back_and_holds_it(race, trialist):
     since = mark(race)
     act(race, D, "reset")
     done = wait_for(lambda: events(race, since, "reset", D), "the reset", 10)[0]
-    r = run_of(race, D)
-    assert math.hypot(r["x"] - done["x"], r["z"] - done["z"]) < 1.5 or r["held"], (r, done)
+    r = wait_for(lambda: (lambda r: r if math.hypot(r["x"] - done["x"], r["z"] - done["z"]) < 1.5 else None)(run_of(race, D)),
+                 f"the car at the reset pose {done}", 3)
+    assert r["held"], "held for a second after the reset"
     wait_for(lambda: not run_of(race, D)["held"], "released after the hold", 5)
     assert run_of(race, D)["resetPending"] is False
 
