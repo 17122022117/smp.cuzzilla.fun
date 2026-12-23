@@ -326,6 +326,67 @@ services:
       - ./smp/plugins/smp-polish.jar:/plugins/smp-polish.jar:ro
       - ./fps/polish.yml:/private/polish.yml:ro          # fps.server: true (deathmatch mode), guns on
 
+  # Racing: the cars' side server (docs/RACING-PLAN.md, race/README.md), its own small server, adventure mode, a flat
+  # void world the plugin builds the tracks into (from race/tracks/*.yml). Players reach it from the site's /race/ page
+  # (Server Links); Velocity's forced host "race.track" routes them here. Never part of the SMP; records live in the
+  # plugin's own JSON store, nothing else a player does is kept.
+  race:
+    image: itzg/minecraft-server:latest@sha256:d924139adbd5c112308600274584465e6f5f82e33c0f7029523047bb4ac7e0f4
+    restart: unless-stopped
+    logging: *logging
+    stop_grace_period: 1m
+    tty: true
+    stdin_open: true
+    environment:
+      EULA: "TRUE"
+      TYPE: PAPER
+      VERSION: ${SMP_VERSION:-26.3}
+      PAPER_BUILD: ${PAPER_BUILD:-277}
+      MEMORY: ${RACE_MEMORY:-1536M}      # the cars' physics runs here for every race car
+      USE_AIKAR_FLAGS: "true"
+      ONLINE_MODE: "FALSE"
+      MOTD: "smp.cuzzilla.fun racing"
+      LEVEL: race
+      LEVEL_TYPE: minecraft:flat        # void: one air layer, the_void biome; the plugin builds every track (and its copies)
+      GENERATOR_SETTINGS: '{"layers":[{"block":"minecraft:air","height":1}],"biome":"minecraft:the_void"}'
+      ENFORCE_SECURE_PROFILE: "FALSE"
+      MODE: adventure
+      FORCE_GAMEMODE: "true"
+      DIFFICULTY: peaceful
+      GENERATE_STRUCTURES: "false"
+      SPAWN_MONSTERS: "false"
+      SPAWN_ANIMALS: "false"
+      SPAWN_NPCS: "false"
+      ALLOW_NETHER: "false"
+      PVP: "false"
+      MAX_PLAYERS: "20"
+      VIEW_DISTANCE: "10"               # a car at speed needs the road ahead loaded (the physics treats unloaded as a wall)
+      SIMULATION_DISTANCE: "6"
+      SPAWN_PROTECTION: "0"
+      ENABLE_WHITELIST: "FALSE"         # the Discord gateway is the whitelist
+      OPS: ${SMP_OPS:-}
+      RCON_PASSWORD: ${RCON_PASSWORD_RACE:-${RCON_PASSWORD}}   # its own (review REG-13; ./ops.sh secrets)
+      REPLACE_ENV_VARIABLES: "TRUE"
+      REPLACE_ENV_IN_PLACE: "FALSE"     # like the smp: only synced /config files are interpolated
+      REPLACE_ENV_DURING_SYNC: "TRUE"
+      COPY_CONFIG_DEST: /data
+      CFG_FORWARDING_SECRET_FILE: /run/secrets/forwarding
+      SMP_POLISH_PRIVATE: /private/polish.yml
+      SMP_CARS_GEOMETRY: /cars/cars-geometry.json    # the private car geometry (gitignored, the smp's own copy)
+      SMP_RACE_TRACKS: /tracks                       # race/tracks/*.yml, built into the world on start
+      SMP_VOICE_URL: http://gateway:8080/internal/voice/positions   # voice (positions keyed by world)
+      SMP_STATS_URL: http://gateway:8080/internal/stats              # race records on /stats
+      SMP_BOT_URL: http://bot:8090                   # its chat -> Discord, tagged "race" (chat, owner notes, track records)
+      SMP_BOT_SECRET: ${RACE_EVENT_SECRET:-}         # its own: the bot takes only chat + owner notes + records with it
+    secrets: [forwarding]
+    volumes:
+      - ${SMP_DATA_DIR:-./data}/race:/data
+      - ./race/config:/config:ro                       # config/paper-global.yml (Velocity forwarding), help.yml
+      - ./smp/plugins/smp-polish.jar:/plugins/smp-polish.jar:ro
+      - ./race/polish.yml:/private/polish.yml:ro          # race.server: true (racing mode), cars on
+      - ./race/tracks:/tracks:ro                          # the track files (tracked: our own designs)
+      - ./smp/private/cars-geometry.json:/cars/cars-geometry.json:ro
+
   # Discord bot: online status, transmission posts, #general <-> game chat, day recap. The only live Discord
   # connection (the gateway uses the same token for REST only). Talks to the smp over RCON; reads bound names
   # from the gateway DB (WAL: needs the volume writable for the -shm file, opens the DB read-only).

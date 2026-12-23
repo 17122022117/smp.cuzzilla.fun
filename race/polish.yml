@@ -1,0 +1,13 @@
+# smp-polish private config for the racing server (public on purpose: nothing secret here).
+# Racing mode + cars on (race cars only: server-spawned, nothing persists); every SMP feature that keys on the season
+# worlds is off because there are none here.
+race:
+  server: true
+cars:
+  enabled: true
+qol:
+  worlds: []
+voice:
+  server: race
+guns:
+  enabled: false          # guns are for the smp + the fps deathmatch (docs/GUNS-PLAN.md)

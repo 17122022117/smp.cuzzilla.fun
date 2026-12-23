@@ -43,6 +43,7 @@ final class PolishCommands {
         r.register(plugin.warps().node(), "Secret warps: /warp set [label] · /warp <code> · /warp list · /warp delete <code>");
         r.register(plugin.guns().adminNode(), "Guns admin (ops): give | set | dump | reload");
         r.register(plugin.deathmatch().adminNode(), "Deathmatch admin (ops): spawn add | round end");
+        r.register(plugin.racing().adminNode(), "Racing admin (ops): lobby [player]");
         r.register(admin(), "smp.cuzzilla.fun polish admin (console)");
     }
 

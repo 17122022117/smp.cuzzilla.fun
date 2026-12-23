@@ -21,6 +21,8 @@ server-links:
     url: "https://play.smp.cuzzilla.fun:8443/kitpvp/"
   - label: "fps deathmatch"
     url: "https://play.smp.cuzzilla.fun:8443/fps/"
+  - label: "racing"
+    url: "https://play.smp.cuzzilla.fun:8443/race/"
   - label: "stats (leaderboards)"
     url: "https://play.smp.cuzzilla.fun:8443/stats"
   - label: "screenshot gallery"
@@ -30,7 +32,7 @@ server-links:
   - label: "smp.cuzzilla.fun on GitHub"
     url: "https://github.com/17122022117/smp.cuzzilla.fun"
 
-# On a side server (fps deathmatch, kitpvp arena, season 0) these come first: the way back to the smp (the site's
+# On a side server (fps deathmatch, kitpvp arena, racing, season 0) these come first: the way back to the smp (the site's
 # front door, which sends a member straight into the game).
 side-server-links:
   - label: "smp.cuzzilla.fun (back to the smp)"
@@ -225,6 +227,8 @@ help:
   aliases:
     chat: Social
     crosschat: Servers
+    racing: Servers
+    race: Servers
     server: Servers
     mic: Voice
     microphone: Voice
@@ -615,6 +619,15 @@ fps:
   default-primary: m4a1
   default-secondary: glock_17
   grenades: [frag, flash]   # handed out every life
+  time: 6000
+
+# Racing (docs/RACING-PLAN.md): only with race.server: true (race/polish.yml), the cars' side server.
+race:
+  server: false
+  instances: 4                # each track is built this many times: a time trialist drives a copy of their own
+  menu-item: clock            # the hotbar item that opens the race menu (players never type /race)
+  lobby-yaw: 0
+  record-posts: true          # a new track record posts one line to Discord through the bot (records only)
   time: 6000
 
 trade:
@@ -1230,6 +1243,14 @@ messages:
   fps-end-you: "<text><place> · <kills> kills · <deaths> deaths</text>"
   fps-end-next: "<iron>next round in <s> · pick your guns with the compass · everyone deploys when it starts</iron>"
   fps-not-here: "<iron>▚ that's an smp thing · here it's just guns</iron>"
+  race-welcome: "<glow>▚</glow> <text>racing.</text> <iron>the race menu in your hotbar: track, mode, car</iron><newline><iron>every lap is timed · all four wheels off: it doesn't count</iron><newline><iron>stuck or upside down? R, then reset to track · /help racing</iron>"
+  race-welcome-short: "<glow>▚</glow> <text>racing.</text> <iron>the race menu is in your hotbar · /help racing</iron>"
+  race-not-here: "<iron>▚ that's an smp thing · here it's the race menu in your hotbar</iron>"
+  race-menu-item: "<glow>race menu</glow> <iron>· right-click</iron>"
+  race-menu-title: "<doom>pick a track</doom>"
+  race-menu-no-tracks: "<iron>no tracks yet · they're being built</iron>"
+  race-fell: "<iron>back to the lobby</iron>"
+  hint-race-menu: "<glow>▚</glow> <text>a track, then a mode, then a car</text> <iron>· your best times show on each</iron>"
   kitpvp-welcome: "<glow>▚</glow> <text>kitpvp arena.</text> <iron>1.8 combat: click fast, right-click a sword to block, shields stop arrows · right-click the compass (or /kit) for a kit · walk out of spawn to fight · kill streaks earn golden apples + effects, 5 in a row puts a bounty on you · /spawn resets your kit · your numbers are on the stats page · <credit></iron>"
   kitpvp-need-kit: "<ember>pick a kit first</ember> <iron>· right-click the compass</iron>"
   kitpvp-no-hiding: "<ember>no hiding in spawn</ember> <iron>· /spawn takes you back (and resets your kit)</iron>"

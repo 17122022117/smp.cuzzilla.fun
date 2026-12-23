@@ -49,6 +49,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private Guns guns;
     private CarNet carNet;
     private Deathmatch deathmatch;
+    private Racing racing;
     private Gunsmith gunsmith;
     private GunBench gunBench;
     private SurvivalCars cars;
@@ -167,6 +168,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         kitpvp = new KitPvp(this);
         deathmatch = new Deathmatch(this);
         getServer().getPluginManager().registerEvents(deathmatch, this);
+        racing = new Racing(this);                             // racing (docs/RACING-PLAN.md): only with race.server
+        if (racing.active()) getServer().getPluginManager().registerEvents(racing, this);
         new VoicePositions(this);
         new StatsExport(this);
         getServer().getPluginManager().registerEvents(season0, this);
@@ -224,9 +227,9 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         }, 40);
     }
 
-    /** The deathmatch, the kitpvp arena or the Season 0 museum: not the smp itself. */
+    /** The deathmatch, the kitpvp arena, the racing server or the Season 0 museum: not the smp itself. */
     boolean sideServer() {
-        return settings().on("fps.server") || settings().on("kitpvp.server") || settings().on("season0.server");
+        return settings().on("fps.server") || settings().on("kitpvp.server") || settings().on("race.server") || settings().on("season0.server");
     }
 
     /** Pause menu → "Server Links…" (vanilla dialog). https only; anything else in the config is refused loudly. */
@@ -330,6 +333,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     TestHooks testHooks() { return testHooks; }
     Guns guns() { return guns; }
     Deathmatch deathmatch() { return deathmatch; }
+    Racing racing() { return racing; }
     Gunsmith gunsmith() { return gunsmith; }
     GunBench gunBench() { return gunBench; }
     SurvivalCars cars() { return cars; }

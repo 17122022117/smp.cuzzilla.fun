@@ -305,7 +305,7 @@ def test_velocity_down(tmp_path):
 
 
 @pytest.mark.parametrize("path,host", [("/connect/season0", "season0.museum"), ("/connect/kitpvp", "kitpvp.arena"),
-                                       ("/connect/fps", "fps.arena")])
+                                       ("/connect/fps", "fps.arena"), ("/connect/race", "race.track")])
 def test_side_server_route_sends_its_host_same_identity(tmp_path, path, host):
     """/connect/season0 and /connect/kitpvp (the site's /season0/ and /kitpvp/ pages) differ from /connect ONLY in the
     handshake address (Velocity's forced host for that server); the login name is still forced, auth + origin still

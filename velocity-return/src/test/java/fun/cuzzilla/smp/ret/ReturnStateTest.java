@@ -57,6 +57,10 @@ class ReturnStateTest {
         assertEquals("deathmatch", ReturnState.destination("fps.arena", "season0.museum", "kitpvp.arena", "fps.arena"));
         assertNull(ReturnState.destination("fps.arena", "season0.museum", "kitpvp.arena"), "no fps host configured");
         assertEquals("fps", ReturnState.serverFor("deathmatch"));
+        assertEquals("racing", ReturnState.destination("Race.Track:25565", "season0.museum", "kitpvp.arena", "fps.arena", "race.track"));
+        assertNull(ReturnState.destination("race.track", "season0.museum", "kitpvp.arena", "fps.arena"), "no race host configured");
+        assertEquals("race", ReturnState.serverFor("racing"));
+        assertEquals("racing opened in another tab", ReturnState.replacedLines("racing", true)[0]);
     }
 
     @Test void onlyALiveFirstLoginReplacesTheOnlineSession() {

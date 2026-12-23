@@ -258,7 +258,7 @@ class Stack:
                     BOT_EVENT_SECRET=self.bot_secret,                     # the smp's (also its voice/stats secret)
                     BOT_URL=f"http://127.0.0.1:{self.ports['bot']}",      # gallery posts reach the fake bot
                     MUSEUM_EVENT_SECRET=self.bot_secret + "-museum", KITPVP_EVENT_SECRET=self.bot_secret + "-kitpvp",
-                    FPS_EVENT_SECRET=self.bot_secret + "-fps")
+                    FPS_EVENT_SECRET=self.bot_secret + "-fps", RACE_EVENT_SECRET=self.bot_secret + "-race")
         for suffix in ("", "-wal", "-shm"):      # a leftover WAL from the previous stack corrupts a fresh DB ("disk I/O error")
             (STACK / f"gateway.db{suffix}").unlink(missing_ok=True)
         gw_py = SMP / "gateway" / ".venv" / "bin" / "python"

@@ -530,6 +530,8 @@ def test_online_shows_the_arena_and_no_voice_glyph():
     t = c.online_text("There are 1 of a max of 20 players online: bob", "There are 0 of a max of 20 players online:",
                       "There are 2 of a max of 20 players online: kai, amy")
     assert t == "**1** on the smp: bob\n2 in the arena: amy, kai"
+    t = c.online_text("There are 0 of a max of 20 players online:", None, None, None, "There are 1 of a max of 20 players online: zed")
+    assert t == "nobody on the smp right now\n1 racing: zed"
 
 
 def test_a_malformed_rcon_reply_drops_the_connection():
@@ -666,8 +668,8 @@ def test_game_chat_crosses_to_every_other_server():
             self.got.append(cmd)
             return self.reply
 
-    smp, kit, museum, fps = Fake("smp"), Fake("kitpvp"), Fake("museum"), Fake("fps")
-    bot = SimpleNamespace(rcon=smp, kitpvp_rcon=kit, museum_rcon=museum, fps_rcon=fps)
+    smp, kit, museum, fps, race = Fake("smp"), Fake("kitpvp"), Fake("museum"), Fake("fps"), Fake("race")
+    bot = SimpleNamespace(rcon=smp, kitpvp_rcon=kit, museum_rcon=museum, fps_rcon=fps, race_rcon=race)
     bot.servers = lambda: SmpBot.servers(bot)
     bot.relay = lambda r, who, msg, command=None: SmpBot.relay(bot, r, who, msg, command)
     seen = []
@@ -676,31 +678,35 @@ def test_game_chat_crosses_to_every_other_server():
         seen.append((where, name, msg))
         await SmpBot.mirror(bot, where, name, msg)
 
-    kit_secret, museum_secret, fps_secret = "k" * 40, "m" * 40, "f" * 40
+    kit_secret, museum_secret, fps_secret, race_secret = "k" * 40, "m" * 40, "f" * 40, "r" * 40
 
     async def go():
         async def send(_m): pass
         async def post(_m, everyone=False): pass
         app = make_app(SECRET, Outbox(send), post, side_secrets={kit_secret: "kitpvp", museum_secret: "season 0",
-                                                                 fps_secret: "deathmatch"}, mirror=mirror)
+                                                                 fps_secret: "deathmatch", race_secret: "racing"}, mirror=mirror)
         async with TestClient(TestServer(app)) as c:
             chat = {"type": "chat", "name": "bob", "msg": "anyone\nup for a 1v1?"}
             assert (await c.post("/event", json=chat, headers={"X-SMP-Secret": SECRET})).status == 204
             assert (await c.post("/event", json={**chat, "name": 'a"l', "msg": "gg"}, headers={"X-SMP-Secret": kit_secret})).status == 204
             assert (await c.post("/event", json={**chat, "msg": "old world"}, headers={"X-SMP-Secret": museum_secret})).status == 204
             assert (await c.post("/event", json={**chat, "msg": "1 more round"}, headers={"X-SMP-Secret": fps_secret})).status == 204
+            assert (await c.post("/event", json={**chat, "msg": "1:02.4 lap"}, headers={"X-SMP-Secret": race_secret})).status == 204
             for _ in range(20):
                 await asyncio.sleep(0.01)
     run(go())
-    assert len(seen) == 4
+    assert len(seen) == 5
+    lap = 'smppolish fromserver race "bob" 1:02.4 lap'
     assert smp.got == ['smppolish fromserver arena "a\\"l" gg', 'smppolish fromserver season_0 "bob" old world',
-                       'smppolish fromserver deathmatch "bob" 1 more round']
+                       'smppolish fromserver deathmatch "bob" 1 more round', lap]
     assert kit.got == ['smppolish fromserver smp "bob" anyone up for a 1v1?', 'smppolish fromserver season_0 "bob" old world',
-                       'smppolish fromserver deathmatch "bob" 1 more round']
+                       'smppolish fromserver deathmatch "bob" 1 more round', lap]
     assert museum.got == ['smppolish fromserver smp "bob" anyone up for a 1v1?', 'smppolish fromserver arena "a\\"l" gg',
-                          'smppolish fromserver deathmatch "bob" 1 more round']
+                          'smppolish fromserver deathmatch "bob" 1 more round', lap]
     assert fps.got == ['smppolish fromserver smp "bob" anyone up for a 1v1?', 'smppolish fromserver arena "a\\"l" gg',
-                       'smppolish fromserver season_0 "bob" old world']
+                       'smppolish fromserver season_0 "bob" old world', lap]
+    assert race.got == ['smppolish fromserver smp "bob" anyone up for a 1v1?', 'smppolish fromserver arena "a\\"l" gg',
+                        'smppolish fromserver season_0 "bob" old world', 'smppolish fromserver deathmatch "bob" 1 more round']
 
 
 def test_a_relayed_line_echoed_back_is_not_logged_as_refused(caplog):
@@ -834,7 +840,7 @@ def test_a_lagging_side_server_does_not_hold_up_chat_to_the_others(tmp_path):
         lag_srv, lag_port = await stuck_rcon("pw", lag_seen, stuck)
         gone = lambda: Rcon("127.0.0.1", 1, "pw", timeout=0.2)          # not running: refuses at once
         bot = _relay_bot(tmp_path, dict(rcon=Rcon("127.0.0.1", smp_port, "pw"), museum_rcon=Rcon("127.0.0.1", lag_port, "pw", timeout=1.0),
-                                        kitpvp_rcon=gone(), fps_rcon=gone()))
+                                        kitpvp_rcon=gone(), fps_rcon=gone(), race_rcon=gone()))
         loop = asyncio.ensure_future(bot.inbox_loop())
         t0 = asyncio.get_running_loop().time()
         for i in range(4):
@@ -868,7 +874,7 @@ def test_lines_stuck_behind_a_lagging_server_are_dropped_not_shown_minutes_late(
         stuck.set()
         lag_srv, lag_port = await stuck_rcon("pw", lag_seen, stuck)
         r = Rcon("127.0.0.1", lag_port, "pw", timeout=0.4)
-        bot = _relay_bot(tmp_path, dict(rcon=r, museum_rcon=r, kitpvp_rcon=r, fps_rcon=r))
+        bot = _relay_bot(tmp_path, dict(rcon=r, museum_rcon=r, kitpvp_rcon=r, fps_rcon=r, race_rcon=r))
         old = [asyncio.ensure_future(bot.relay(r, "bob", f"old {i}")) for i in range(6)]
         await asyncio.sleep(0.9)                                         # two of them timed out; the rest still wait
         stuck.clear()                                                    # the lag spike is over
