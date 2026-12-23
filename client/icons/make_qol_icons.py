@@ -1,5 +1,5 @@
 """The inventory button icons (QoL batch 4, overlay SmpInvBar) as an 8x8 bitmap font strip: U+E110..U+E115 = sort,
-stack into chests, rotate, spread, clear, trash (font/default.json). White pixels, so the text colour tints them. Run to
+stack into chests, rotate, spread, clear, trash (font smp:qol, assets/smp/font/qol.json). White pixels, so the text colour tints them. Run to
 regenerate the PNG."""
 from pathlib import Path
 from PIL import Image
@@ -73,7 +73,7 @@ for i, g in enumerate(GLYPHS):
         for x, c in enumerate(row):
             if c == "#":
                 img.putpixel((i * 8 + x, y), (255, 255, 255, 255))
-out = Path(__file__).parent / "assets/minecraft/textures/font/smp_qol.png"
+out = Path(__file__).parent / "assets/smp/textures/font/qol.png"
 img.save(out)
 img.resize((8 * len(GLYPHS) * 16, 8 * 16), Image.NEAREST).save(Path(__file__).parent / "preview-qol.png")
 print("wrote", out)

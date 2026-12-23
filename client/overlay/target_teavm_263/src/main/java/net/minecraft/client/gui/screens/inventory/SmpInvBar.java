@@ -40,6 +40,9 @@ public final class SmpInvBar implements AbstractContainerScreen.WebBar {
 	private static final Identifier BUTTON = Identifier.withDefaultNamespace("widget/button");
 	private static final Identifier BUTTON_HOVER = Identifier.withDefaultNamespace("widget/button_highlighted");
 	private static final Identifier BUTTON_OFF = Identifier.withDefaultNamespace("widget/button_disabled");
+	// own font (never minecraft:default: other features own that file)
+	static final net.minecraft.network.chat.Style ICONS = net.minecraft.network.chat.Style.EMPTY.withFont(
+		new net.minecraft.network.chat.FontDescription.Resource(net.minecraft.resources.Identifier.fromNamespaceAndPath("smp", "qol")));
 	// glyphs of the icon pack (client/icons/make_qol_icons.py), U+E110.. in this order
 	static final String SORT = "\ue110", QUICK = "\ue111", ROTATE = "\ue112", SPREAD = "\ue113", CLEAR = "\ue114", TRASH = "\ue115";
 
@@ -187,7 +190,7 @@ public final class SmpInvBar implements AbstractContainerScreen.WebBar {
 			}
 			Identifier sprite = !b.active() ? BUTTON_OFF : b == hover ? BUTTON_HOVER : BUTTON;
 			g.blitSprite(RenderPipelines.GUI_TEXTURED, sprite, x, y, b.w(), b.h());
-			g.text(s.getFont(), b.glyph(), x + (b.w() - 8) / 2 + 1, y + (b.h() - 8) / 2 + 1, b.active() ? 0xFFFFFFFF : 0xFFA0A0A0, true);
+			g.text(s.getFont(), Component.literal(b.glyph()).withStyle(ICONS), x + (b.w() - 8) / 2 + 1, y + (b.h() - 8) / 2 + 1, b.active() ? 0xFFFFFFFF : 0xFFA0A0A0, true);
 		}
 		if (hover != null && s.menu.getCarried().isEmpty() || hover != null && hover.id().equals("trash")) {
 			g.setTooltipForNextFrame(hover.tip(), mouseX, mouseY);
