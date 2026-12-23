@@ -286,57 +286,89 @@ class NetSimStallTest {
     /**
      * While its line is silent the driver's client shows what the server's own car does (supervisor's ruling,
      * 2026-12-23): the last controls for half a second, then nothing pressed, and from 2.5 s the brake
-     * (Predictor.advance, by the silence since the server's last word, which comes every 250 ms). Until then the
-     * client drove on with the held pedal: 31 blocks ahead of the truth after 5 s in a real browser (here 70).
-     * A line silent for up to 300 ms changes nothing.
+     * (Predictor.advance, by the silence since the server's last word, which comes every 250 ms: S_BEAT). Until then
+     * the client drove on with the held pedal: 23 / 70 / 204 blocks ahead of the server's car after 3.2 / 5 / 10 s.
+     * The bars (supervisor, restated 2026-12-23): during the stall the picture is within 5 blocks of the server's car
+     * after the first second; from the moment the line is back it is never further from it than it was just before,
+     * or 2.5 blocks; within a second of the last held message being answered it is under half a block; exactly one
+     * correction moves the picture. A line silent for up to 300 ms changes nothing a driver can see.
+     * "The picture" is the drawn car (Predictor.view, the blend included). "From the server's car": the drawn car's
+     * offset from the client's own simulated car, plus how far that simulated car was from the server's at the
+     * server's step. (Position against position at one instant would count the trip a driver's own car is always
+     * ahead by: 1 block at 10 m/s on this link, stall or no stall. The raw number is printed beside it.)
      */
     @Test void aSilentLineShowsTheDriverWhatTheServersCarDoes() {
-        for (double len : new double[] {0.3, 3.2, 5, 10}) {
-            Rig rig = new Rig(7, new Bench.World());
-            Rig.Client d = rig.client(1, 60, 0.3, 0);
-            d.script = t -> t < 1 ? 0 : CarInput.pack(1, 0, 0, 0);
-            rig.car(1, 0, 0, 0);
-            d.start();
-            rig.net.at(0.6, () -> {
-                rig.server.watch(1, 1);
-                rig.server.setDriver(1, 1, rig.ms());
-            });
-            d.deadFrom = 3;
-            d.deadUntil = 3 + len;
-            d.deadSpread = 0.04;
-            double[] worst = new double[4];
-            int[] before = new int[1];
-            CarView v = new CarView();
-            for (double t = 3; t < 3 + len + 1.5; t += 1 / 60.0) {
-                double at = t;
-                rig.net.at(t, () -> {
-                    d.pred.bodyNow(v);
-                    double off = Math.abs(rig.server.car(1).now.pz - v.pz);
-                    if (at < 3 + len) {
-                        worst[0] = at > 4 ? Math.max(worst[0], off) : worst[0];      // during, after the first second
-                        worst[1] = off;                                              // just before it is back
-                        before[0] = d.pred.corrections;
-                    } else if (at > 3 + len + 0.1) {
-                        worst[2] = Math.max(worst[2], off);                          // after
-                    }
+        out("### A driver's line silent for seconds, both ways (ping 60; what the line held comes back in order, 40 ms apart)");
+        out("");
+        out("| silent from (s), at (m/s) | for (s) | pedal | picture from the server's car during it, after the first second (blocks) | just before the line is back | from then on, worst: at the server's step (position against position) | a second after the last held message is answered | corrections that move the picture (the biggest, blocks) | sendings that change nothing | steps run as the server runs them |");
+        out("|---|---|---|---|---|---|---|---|---|---|");
+        for (int k = 0; k < 18; k++) {
+            double len = new double[] {0.3, 1, 2, 3.2, 5, 10}[k % 6], dead = k < 12 ? 3 : 9;
+            {
+                boolean lift = k >= 6 && k < 12;             // the pedal held through it; and lifted in the middle of it
+                if (lift && len < 2) {
+                    continue;
+                }
+                Rig rig = new Rig(7, new Bench.World());
+                Rig.Client d = rig.client(1, 60, 0.3, 0);
+                d.script = t -> t < 1 || lift && t > dead + len / 2 ? 0 : CarInput.pack(1, 0, 0, 0);
+                rig.car(1, 0, 0, 0);
+                d.start();
+                rig.net.at(0.6, () -> {
+                    rig.server.watch(1, 1);
+                    rig.server.setDriver(1, 1, rig.ms());
                 });
+                d.deadFrom = dead;
+                double[] speed = new double[1];
+                rig.net.at(dead, () -> speed[0] = d.pred.state().speed());
+                d.deadUntil = dead + len;
+                d.deadSpread = 0.04;
+                double[] worst = new double[6];
+                int[] before = new int[2];
+                CarView v = new CarView(), body = new CarView(), at = new CarView();
+                for (double t = dead; t < dead + len + 4; t += 1 / 60.0) {
+                    double now = t;
+                    rig.net.at(t, () -> {
+                        d.pred.view(v);
+                        d.pred.bodyNow(body);
+                        CarView srv = rig.server.car(1).now;
+                        double raw = M.len(srv.px - v.px, srv.py - v.py, srv.pz - v.pz);
+                        double off = M.len(body.px - v.px, body.py - v.py, body.pz - v.pz)
+                                + (d.pred.stateAt(srv.seq, at) ? M.len(srv.px - at.px, srv.py - at.py, srv.pz - at.pz) : raw);
+                        double answered = d.deadUntil + d.deadSpread * Math.max(0, d.deadHeld - 1);
+                        if (now < dead + len) {
+                            worst[0] = now > dead + 1 ? Math.max(worst[0], raw) : worst[0];     // during, after the first second
+                            worst[1] = raw;                                              // just before it is back
+                            before[0] = d.pred.corrections;
+                            before[1] = d.pred.confirmed;
+                        } else {
+                            worst[2] = Math.max(worst[2], off);                          // from the moment it is back
+                            worst[4] = Math.max(worst[4], raw);
+                            if (now > answered + 1) {
+                                worst[3] = Math.max(worst[3], off);                      // a second after the last answer
+                                worst[5] = Math.max(worst[5], raw);
+                            }
+                        }
+                    });
+                }
+                rig.net.run(dead + len + 4.5);
+                String what = "a line silent for " + len + " s from " + dead + " s, pedal " + (lift ? "lifted in the middle" : "held");
+                int seen = d.pred.corrections - before[0];
+                out(f("| %.0f, %.1f | %.1f | %s | %.2f | %.2f | %.2f (%.2f) | %.3f (%.2f) | %d (%.3f block) | %d | %d |", dead, speed[0], len, lift ? "lifted" : "held", worst[0], worst[1], worst[2], worst[4], worst[3], worst[5], seen,
+                        d.pred.biggestCorrection, d.pred.confirmed - before[1], d.pred.mirrored));
+                if (len <= 0.3) {
+                    assertEquals(0, d.pred.mirrored, what + ": the driver's own controls drive every step");
+                    assertEquals(0, d.pred.corrections + rig.server.corrected, what + ": nobody is corrected");
+                    continue;
+                }
+                assertTrue(d.pred.mirrored > 0, what + ": the client ran the server's ladder");
+                assertTrue(worst[0] < 5, what + ": the picture stays within 5 blocks of the server's car after the first second: " + worst[0]);
+                assertTrue(seen <= 1, what + ": one correction moves the picture when it is back: " + seen);
+                assertTrue(worst[2] <= Math.max(worst[1], 2.5), what + ": from the moment it is back the picture is never further from the server's car than just before (" + worst[1] + ") or 2.5 blocks: " + worst[2]);
+                assertTrue(worst[3] < 0.5, what + ": under half a block a second after the last held message is answered: " + worst[3]);
             }
-            rig.net.run(3 + len + 3);
-            String what = "a line silent for " + len + " s, pedal held";
-            if (len <= 0.3) {
-                assertEquals(0, d.pred.mirrored, what + ": the driver's own controls drive every step");
-                assertEquals(0, d.pred.corrections + rig.server.corrected, what + ": nobody is corrected");
-                continue;
-            }
-            assertTrue(d.pred.mirrored > 0, what + ": the client ran the server's ladder");
-            assertTrue(worst[0] < 5, what + ": the picture stays within 5 blocks of the server's car after the first second: " + worst[0]);
-            int seen = d.pred.corrections - before[0];
-            assertTrue(seen <= 1 || seen == 2 && d.pred.lastCorrection < 0.2, what + ": one correction when it is back: " + seen);
-            // (after: the pedal is down again, the client a trip ahead of the server's car as ever)
-            assertTrue(worst[2] <= Math.max(worst[1], 1.5) + 0.01, what + ": no sample further from the truth than just before it came back (" + worst[1] + "): " + worst[2]);
-            System.out.println(String.format("SILENT | %.1f | during, after 1 s: %.2f | just before: %.2f | after: %.2f | corrections %d (%.3f block), confirmed %d |", len, worst[0], worst[1], worst[2], seen,
-                    d.pred.biggestCorrection, d.pred.confirmed));
         }
+        out("");
     }
 
     /**

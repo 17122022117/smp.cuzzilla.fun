@@ -103,13 +103,35 @@ public final class Predictor {
     static final double BEAT = 0.25, SILENT = BEAT + 0.3 + 0.05, TAKEN_AFTER = 2.5;
     private double heardAt = Double.NaN;
     private int silentHeld;
-    private double takenUntil = Double.NEGATIVE_INFINITY;
+    /**
+     * The car is the server's, which is stopping it: we run its steps as the server does (CarInput.stop) and our keys
+     * drive nothing. {@code told}: a takeover said so (else we only reckon it, from the length of the silence).
+     */
+    private boolean serverHas, told;
+    private int yours;
     /** Steps run as the server runs a silent driver's car (see advance). */
     public int mirrored;
 
     /** Any message of the server's has come, at this instant on the clock of {@link #advance}. Never called: no mirror. */
     public void heard(double now) {
         heardAt = now;
+    }
+
+    /**
+     * An S_BEAT: whose the car is, as the server has it (Net.BEAT_*). After a takeover the car is ours again when the
+     * server says so, which it does once it has our answer: until then it brakes the car on, and so do we, so every
+     * later sending of the takeover finds us where it is, and the keys bite from one step on both sides. (Driving on
+     * from the first sending, the keys ran up to 0.3 s ahead of a server that was still braking: a second correction
+     * of half a block.) A takeover we only reckoned: the line gives back at most one beat from before it died that
+     * says "yours" (the server stands in after 150 ms, a beat comes every 250), so the second in a row counts.
+     */
+    public void beat(int says) {
+        if (says != Net.BEAT_YOURS) {
+            yours = 0;
+        } else if (told || ++yours >= 2) {
+            serverHas = false;
+            told = false;
+        }
     }
     /** The server's Tuning.restSteps: a car it stops is stepped until it has been at rest this long. */
     static final int REST_STEPS = 120;
@@ -757,13 +779,12 @@ public final class Predictor {
         // heard us (its word comes every 250 ms, so the line died up to that long after; taken as the middle).
         double silence = M.nan(heardAt) || joint ? 0 : now - heardAt;
         // (Silent for longer than the server waits: it has taken the car, and its word of that is on its way behind
-        // whatever else the line held. Until it is here, or a second has passed, the car is still the server's.)
-        if (silence > TAKEN_AFTER + BEAT / 2) {
-            takenUntil = Double.POSITIVE_INFINITY;
-        } else if (takenUntil == Double.POSITIVE_INFINITY) {
-            takenUntil = now + 1;
+        // whatever else the line held. The car stays the server's until a beat says otherwise, see beat.)
+        if (silence > TAKEN_AFTER + BEAT / 2 && !serverHas) {
+            serverHas = true;
+            yours = 0;
         }
-        boolean taken = now < takenUntil;
+        boolean taken = serverHas && !joint && !M.nan(heardAt);
         if (silence <= SILENT && !taken) {
             silentHeld = input;
         }
@@ -928,7 +949,10 @@ public final class Predictor {
 
     private void corrected(CarCodec.Correct m) {
         body(a);
-        takenUntil = Double.NEGATIVE_INFINITY;               // (the server's word of the car: ours again from here)
+        // (the server's word of the car: a takeover, and it is the server's until a beat says it has our answer;
+        // anything else, and it is ours from that state on)
+        serverHas = told = m.why == Net.WHY_TAKEOVER;
+        yours = 0;
         ack = m.id;
         forceSend = true;
         if (!modsNext.isEmpty()) {                           // the server put these into the state it just sent
@@ -943,17 +967,17 @@ public final class Predictor {
         // It too is the state we have for that step.)
         boolean same = false;
         if (m.why == Net.WHY_TAKEOVER && m.pushed == 0 && nBodies == 0 && tookAt != Integer.MIN_VALUE && m.seq >= tookAt && m.seq <= cur.seq
-                && m.seq <= tookAt + Net.STEP_HZ) {
+                && m.seq > oldest) {
             byte[] ours = sim.save();
             sim.load(m.exact);
             sim.view(b);
             sim.load(ours);
             CarView had = states[m.seq & HIST - 1];
-            same = M.len(had.px - b.px, had.py - b.py, had.pz - b.pz) < 0.01 && M.len(had.vx - b.vx, had.vy - b.vy, had.vz - b.vz) < 0.05 && had.atRest();
+            same = M.len(had.px - b.px, had.py - b.py, had.pz - b.pz) < 0.01 && M.len(had.vx - b.vx, had.vy - b.vy, had.vz - b.vz) < 0.05;
         }
         if (same || m.why == Net.WHY_TAKEOVER && m.pushed == 0 && nBodies == 0 && tookAt != Integer.MIN_VALUE && m.seq < tookAt && cur.seq >= tookAt) {
             confirmed++;
-            sentSeq = Math.min(sentSeq, tookAt);             // (what we reported since went unread: it answered an older sending)
+            sentSeq = Math.min(sentSeq, same ? m.seq : tookAt);   // (what we reported since went unread: it answered an older sending)
             return;
         }
         // the cars we push are, from this step on, exactly the ones the correction names, at its states

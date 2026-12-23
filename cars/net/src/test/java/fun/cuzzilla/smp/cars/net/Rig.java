@@ -195,7 +195,7 @@ final class Rig implements CarServer.Host {
         }
 
         void receive(byte[] data) {
-            if (pred != null) {
+            if (pred != null && !modified) {
                 pred.heard(net.now * timeScale);
             }
             Wire.In in = new Wire.In(data);
@@ -333,6 +333,11 @@ final class Rig implements CarServer.Host {
                         });
                     } else if (pred != null && pred.car == m.car && !modified) {
                         pred.mods(m.version, m.blob);
+                    }
+                }
+                case Net.S_BEAT -> {
+                    if (pred != null && !modified) {
+                        pred.beat(in.u8());
                     }
                 }
                 default -> {

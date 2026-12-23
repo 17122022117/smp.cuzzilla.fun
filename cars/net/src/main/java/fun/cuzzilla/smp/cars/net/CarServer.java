@@ -82,7 +82,7 @@ public final class CarServer {
          * (browser clocks drift); a client more than clockBehind seconds behind is counted as that far behind, so
          * nobody can save up time by standing still and spend it driving fast.
          */
-        public double clockSlack = 1.02, clockLead = 0.1, clockBehind = 1.5;
+        public double clockSlack = 1.02, clockLead = 0.1, clockBehind = 2.75;
         /** Reports per second and how many may arrive at once. */
         public double reportsPerSec = 45, reportBank = 150;
         /** Most steps one report may cover with inputs before the server stops re-simulating it. */
@@ -191,6 +191,8 @@ public final class CarServer {
         final CarView pre = new CarView();
         int epoch, track, pending, nextCorr;
         long lastReportMs, renewedMs, lastStepMs, beatMs;
+        /** What the last S_BEAT said (−1: none yet), and why the correction that is pending was sent. */
+        int beatSaid = -1, pendingWhy;
         /** Steps in a row that ended at rest (counted step by step while the server simulates it). */
         int restSteps;
         double clock, clockMs = -1, reports, reportsMs = -1, stepOwed;
@@ -316,6 +318,8 @@ public final class CarServer {
     public int jointsLeft, jointsMerged;
     /** Reports whose clock had jumped past ours (see report): re-simulated over the steps they carry. */
     public int clockJumps;
+    /** S_BEAT messages sent. */
+    public int beats;
     /** The most steps a car ran alone on its way into a joint simulation (see enter). */
     public int soloLongest;
     /** Joint simulations that ended with the emptied car handed to the driver that was left, as a pushed car. */
@@ -354,8 +358,6 @@ public final class CarServer {
     private final Map<Long, Clock> clocks = new HashMap<>();
 
     /** Another driven car within timeRange: only then two step clocks may have to be lined up. */
-    private static final byte[] BEAT = {(byte) Net.S_BEAT};
-
     private boolean driverNear(Car c) {
         for (int i = 0; i < order.size(); i++) {
             Car o = order.get(i);
@@ -883,6 +885,9 @@ public final class CarServer {
             return;
         }
         c.reports -= 1;
+        // (the answer to a takeover: the steps between our state and the first one it has inputs for were ours,
+        // stopping the car, and are run so below)
+        boolean wasStopping = c.pending != 0 && c.pendingWhy == Net.WHY_TAKEOVER;
         if (c.pending != 0) {
             c.pending = 0;
         }
@@ -1037,6 +1042,11 @@ public final class CarServer {
         push.clear();
         for (int k = n - 1; k >= 0; k--) {
             int in = k < have ? m.inputAt(k) : CarInput.coast(c.base.input);
+            if (k >= have && wasStopping && tune.stopBrake) {
+                c.sim.view(restView);
+                M.unrotate(restView.qx, restView.qy, restView.qz, restView.qw, restView.vx, restView.vy, restView.vz, stopV);
+                in = CarInput.stop(c.base.input, stopV[2], restView.gear);
+            }
             if (g == 0) {
                 c.sim.step(in);
             } else {
@@ -1498,6 +1508,7 @@ public final class CarServer {
         correctedWhy[why & 7]++;
         c.nextCorr = c.nextCorr % 255 + 1;
         c.pending = c.nextCorr;
+        c.pendingWhy = why;
         takeMods(c);                                     // so the state we send holds everything sent before it
         c.base.set(c.now);
         c.baseExact = c.sim.save();
@@ -1656,12 +1667,6 @@ public final class CarServer {
             if (c.driver != 0 && hello.contains(c.driver) && driverNear(c)) {   // a driver's link is timed (see ranAt)
                 time(c.driver, nowMs, tune.timeMs);
             }
-            // and never silent: one byte that asks for no answer (S_BEAT), so a driver's client can tell a dead line
-            // from a quiet road (Predictor.heard)
-            if (c.driver != 0 && hello.contains(c.driver) && nowMs - c.beatMs >= tune.beatMs) {
-                c.beatMs = nowMs;
-                host.send(c.driver, BEAT);
-            }
 
             switch (c.mode) {
                 case DRIVEN -> {
@@ -1716,6 +1721,21 @@ public final class CarServer {
                     }
                 }
                 default -> {
+                }
+            }
+            // and never silent: two bytes that ask for no answer (S_BEAT), so a driver's client can tell a dead line
+            // from a quiet road (Predictor.heard), and knows whose the car is: 0 the driver's (we take its reports),
+            // 1 we stand in for a silent driver or wait for the answer to a correction, 2 we are stopping the car
+            // (a takeover, until it is answered). Every beatMs, and at once when what it says changes: the client
+            // drives nothing after a takeover until a beat says 0 (Predictor.beat).
+            if (c.driver != 0 && hello.contains(c.driver)) {
+                int says = c.joint != null || c.mode == DRIVEN ? Net.BEAT_YOURS
+                        : c.mode == TAKEN && c.pending != 0 && c.pendingWhy == Net.WHY_TAKEOVER || stopping(c, nowMs) ? Net.BEAT_STOPPING : Net.BEAT_STANDIN;
+                if (says != c.beatSaid || nowMs - c.beatMs >= tune.beatMs) {
+                    c.beatMs = nowMs;
+                    c.beatSaid = says;
+                    host.send(c.driver, new byte[] {(byte) Net.S_BEAT, (byte) says});
+                    beats++;
                 }
             }
         }

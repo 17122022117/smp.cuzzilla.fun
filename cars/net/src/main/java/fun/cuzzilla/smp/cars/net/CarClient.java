@@ -246,6 +246,11 @@ public final class CarClient {
                     releases++;
                 }
             }
+            case Net.S_BEAT -> {
+                if (pred != null) {
+                    pred.beat(in.u8());
+                }
+            }
             default -> {
             }
         }
