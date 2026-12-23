@@ -455,6 +455,52 @@ class NetSimStallTest {
     }
 
     /**
+     * A driver's browser freezes for 2 s (under the takeover) at 26 m/s. Back, the client makes up one second
+     * (Predictor.MAX_STEPS_PER_FRAME), so its car's clock is a second behind the line the server stood in with, for
+     * good, and the car is 21 blocks behind where the server had carried it: an honest report, taken. A watcher's
+     * picture must go back to the driver's line. With the rule for a stall's burst as first built (the driver's old
+     * snapshots are passed over until its line comes up to the picture) it never did: the picture ran out of the
+     * stand-in line, eased to a stop 0.6 s after the freeze and stood there while the car drove on (54 blocks behind
+     * 3.5 s later, and further every second). Judged from 2 s after the freeze: the second before that is the picture
+     * going back 21 to 25 blocks (a slide of up to 12 blocks, or a jump where it is more: Blend.maxPos), and its clock
+     * finding the car's new zero (20 snapshots that are all late, RemoteCar.snap), as before the rule.
+     */
+    @Test void aWatcherFindsACarAgainWhoseDriversBrowserFroze() {
+        double at = 6, len = 2.0;
+        Rig rig = new Rig(7, new Bench.World());
+        Rig.Client d = rig.client(1, 60, 0.3, 0), w = rig.client(2, 60, 0.3, 0);
+        d.script = t -> t < 1 ? 0 : CarInput.pack(1, 0, 0, 0);
+        rig.car(1, 0, 0, 0);
+        d.start();
+        w.start();
+        rig.net.at(0.6, () -> {
+            rig.server.watch(1, 1);
+            rig.server.watch(2, 1);
+            rig.server.setDriver(1, 1, rig.ms());
+        });
+        d.hitchAt = at;
+        d.hitchLen = len;
+        double[] worst = new double[2];
+        worst[1] = Double.MAX_VALUE;
+        CarView o = new CarView();
+        for (double t = at + len + 2; t < at + len + 4; t += 1 / 60.0) {
+            rig.net.at(t, () -> {
+                w.remotes.get(1).view(rig.net.now, o);
+                worst[0] = Math.max(worst[0], Math.abs(o.pz - rig.server.car(1).now.pz));
+                worst[1] = Math.min(worst[1], o.vz);
+            });
+        }
+        rig.net.run(at + len + 4.1);
+        System.out.println(f("FROZEN BROWSER from 2 s after it: the watcher's picture at most %.2f blocks from the server's car, slowest %.2f m/s; corrections %d", worst[0], worst[1], rig.server.corrected));
+        assertEquals(0, rig.server.corrected, "an honest report: the car is where its driver's client has it");
+        assertEquals(0, rig.server.rateHolds);
+        assertTrue(worst[1] > 20, "the picture drives on with the car: slowest " + worst[1] + " m/s");
+        // (a picture may run ping + 250 ms behind, and does after a clock that went back; the server's car is a report
+        // old: 0.03 + 0.25 + 0.05 s at 26.7 m/s are 8.8 blocks. Measured 7.38)
+        assertTrue(worst[0] < 9, "and is on the car: " + worst[0] + " blocks from the server's");
+    }
+
+    /**
      * Seconds of driving the server cannot re-simulate are not taken on the car's limits. A client goes quiet for 2.4 s
      * (under the takeover) at about 16 m/s and then says its car stands 30 blocks further on, with inputs for the last
      * 6 steps only. Until 2026-12-22 that passed: 30 blocks is inside what a car may do in 2.4 s. A wall in between

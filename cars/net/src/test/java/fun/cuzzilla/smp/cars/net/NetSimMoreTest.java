@@ -409,6 +409,30 @@ class NetSimMoreTest {
         out("");
     }
 
+    /**
+     * A new driver's line is a round trip behind the line the server stood in with until its first report (its clock
+     * starts when S_DRIVE reaches it). A watcher that waits on the stand-in line for the driver's to come up to it
+     * (RemoteCar.snap, the rule for a stall's burst) waits for a line that never comes: on the screen of the driver who
+     * got out the car eased to a stop for 0.4 s and started again, 1.97 / 2.63 / 2.55 m/s in a frame at ping 250 on
+     * draws 2, 3 and 5 (bar 1.5; 1.13 / 1.35 / 1.41 with the wait bounded by what the stand-in line still has to draw).
+     * This is draw 3's network, on draw 0.
+     */
+    @Test void aNewDriversLineIsNotWaitedFor() {
+        Rig rig = oneCar(250, 0, new Bench.World(), 9 + 3 * 1000003L);
+        Rig.Client third = rig.client(3, 250, 0.3, 0);
+        third.start();
+        rig.clients.get(2L).script = t -> CarInput.pack(0.5, 0, 0, 0);
+        rig.net.at(0.6, () -> rig.server.watch(3, 1));
+        rig.net.at(6.0, () -> rig.server.setDriver(1, 0, rig.ms()));
+        rig.net.at(7.0, () -> rig.server.setDriver(1, 2, rig.ms()));
+        rig.net.run(10);
+        List<Rig.Frame> seen = rig.clients.get(1L).drawn.get(1);
+        double a = worstDv(seen, 5.5, 9.5);
+        System.out.println(f("NEWDRIVER the first driver's screen: worst frame Δv %.3f", a));
+        assertEquals(0, rig.server.corrected);
+        assertTrue(a < 1.5, "no visible kink on the first driver's screen: " + a);
+    }
+
     // ------------------------------------------------------------------ cheats (the client lockdown is UX only)
 
     /** How far the server's car got along +z by the end. */

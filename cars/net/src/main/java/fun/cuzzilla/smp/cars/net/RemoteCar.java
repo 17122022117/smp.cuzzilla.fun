@@ -60,7 +60,7 @@ public final class RemoteCar {
     private boolean ranOn;                               // the last frame was a guess past the newest snapshot
     private double over;                                 // ... by this long
     private final CarView raw = new CarView(), before = new CarView(), shown = new CarView();
-    /** A driver's snapshot older than the picture by more than this, while the server's stand-in line is drawn, is passed over (see snap). */
+    /** A driver's snapshot older than the picture by more than this, while the server's stand-in line still has snapshots to draw, is passed over (see snap). */
     private static final double HOLD_BACK = 0.25;
     private final double[] q = new double[4], t3 = new double[3];
     private double fSteer = Double.NaN, fRpm;
@@ -112,12 +112,19 @@ public final class RemoteCar {
             base = Double.NaN;
             rewrites = true;
         } else if (m.track != track && hadPose && n > 0 && standIn[n - 1] && (m.flags & (Net.SNAP_SERVER | Net.SNAP_GUESS)) == 0
-                && s.seq * Net.STEP < play - HOLD_BACK) {
+                && s.seq * Net.STEP < play - HOLD_BACK && play <= buf[n - 1].seq * Net.STEP) {
             // The driver speaks again after the server stood in for it, and begins with what its line held back: the
             // reports of the whole silence, oldest first, over a frame or two. They are of a past the picture went
             // through on the server's stand-in line; the picture stays on that line until the driver's own reaches
             // it. (Taken as they came, the first of them left the car where the silence began until the rest were
             // in: after a stall of 1.6 s at speed the car was drawn 40 blocks back for one frame.)
+            // Only while that line still has something to draw: the picture runs `delay()` behind the newest
+            // snapshot, so for that long passing costs nothing. A driver's line that has not come up by then never
+            // will, because its clock is behind the stand-in's for good: a new driver's (it starts a round trip
+            // after the step it was handed), or a browser that froze for longer than a second (the client makes up
+            // one second at most). Waited for, the car stood still on a watcher's screen for as long as the
+            // playback's clock took to slew over to it: 0.4 s at a handover at ping 250 (1.97 to 2.63 m/s in a
+            // frame on 3 draws of 10), and from 0.6 s after a 2 s freeze for good, while the car drove on.
             return;
         } else if (m.track != track) {
             // the car's timeline changed hands (driver ↔ server): what we hold from this step on is superseded
