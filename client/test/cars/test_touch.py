@@ -221,13 +221,18 @@ def test_a_phone_gets_in_drives_brakes_and_gets_out(scene):
         shot(d, SHOTS, f"70-touch-06-view-{views[-1] or 'none'}")
     REPORT["views from … > Camera view"] = views
     assert set(views) >= {"seat", "chase", "front"}, f"the camera view item does not go through the three views: {views}"
-    # a drag on the right half looks around (the look zone)
-    yaw_before = state(d)["cam"]
-    f.start(3, 600, 150)
-    f.move(3, 680, 150)
+    # a drag on the free part of the screen looks around (the look zone): where the server says the player looks
+    def looks():
+        me = env.con.player(d.name)
+        return {"yaw": round(me["yaw"], 1), "pitch": round(me["pitch"], 1), "view": state(d)["cam"]["mode"]}
+    before = looks()
+    f.start(3, 420, 150)
+    f.move(3, 540, 190, steps=12, ms=400)
     f.end(3)
-    g.page.wait_for_timeout(400)
-    REPORT["look drag while driving"] = {"before": {k: yaw_before.get(k) for k in ("mode", "yawOff")}, "after": {k: state(d)["cam"].get(k) for k in ("mode", "yawOff")}}
+    g.page.wait_for_timeout(600)
+    after = looks()
+    turned = abs((after["yaw"] - before["yaw"] + 180) % 360 - 180)
+    REPORT["look drag while driving (120 px right, 40 px down)"] = {"before": before, "after": after, "looks around": turned > 2}
     # get out: Sneak
     sneak = box(g, ".st-sneak")
     f.tap(sneak[0], sneak[1], ms=150)

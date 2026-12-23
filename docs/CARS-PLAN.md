@@ -2354,7 +2354,13 @@ sneak gets out, F5 the views. The steering ramp, the lock that shrinks with spee
 open (chat, a menu) releases everything; the lights stay as they are. Gamepad: triggers are the pedals (analog), the
 left stick steers (curve 1.6), A handbrake, L3 horn, d-pad up lights, X car menu, d-pad right the view; it shakes on a
 crash where the browser can. Touch: the movement stick steers (curve 1.5), pedals under the right thumb, handbrake,
-horn, lights and car menu above them; sneak gets out. Whoever has the wheel attacks and uses nothing (the clicks are
+horn, lights and car menu above them; sneak gets out. Measured on a phone-sized touch screen (844×390,
+`cars/test_touch.py`): one tap on Use seats in 0.45 s; throttle 74×120 CSS px, brake 87×74, the four round buttons
+and sneak 46×46; the stick gives 0.30 a little off centre and 1.0 at its edge; throttle and handbrake hold together
+(two fingers); "More → Camera view" goes seat, chase, front; walking controls come back on getting out, 0
+corrections; a drag on the free screen looks around from the seat (120 px turned the head 38°). Not there on touch:
+Use, attack and jump are hidden at the wheel, so a touch driver cannot eat (a keyboard driver can). A finding,
+nothing was built for it. Whoever has the wheel attacks and uses nothing (the clicks are
 swallowed before guns or vanilla see them), except with food or a drink in a hand: those clicks are vanilla's, a
 driver may eat; passengers keep everything (the server hides a car's click boxes from its own riders, so their
 right-click is a use of the held item). The front wheels are drawn at the physics' own angle, wheel by wheel (the
@@ -2456,11 +2462,16 @@ with a gun: one line from the server, no shot, no round, and the passenger shoot
 (`SMP_CAR_LAG=1`: the same drive on three links through `cars/lagproxy.py`; a drive past 150 blocks fails with a
 quarter-second log of pedals, wheel, both sides' positions and the client's counters; a line dead for 5 s with the
 pedal down: the server parks the car, the driver's picture stays within 5 blocks of it, one correction, the held
-pedal drives on; a 300 ms hiccup shows nothing), `cars/test_get_in.py` (one click seats, the moment a car appears,
+pedal drives on; a 300 ms hiccup shows nothing; the log and the debug object tell `corrections` (every one
+received) from `moved` (those that moved the picture, the core's `Predictor.corrections`) and `confirmed`),
+`cars/test_get_in.py` (one click seats, the moment a car appears,
 low and tall cars; from the nose, the tail and a corner the wheel, from a side a seat on that side, every passenger
 door of an empty car its own seat), `cars/test_views.py` (one's own body in the outside views, the chase angle
 pictures, twelve door clicks beside a seated driver, driver and passenger eat in their seats and the panel names
-nothing of their own car), `cars/test_camera.py` (the chase view still at rest and on a straight, its lag in a
+nothing of their own car, and two pictures from every launch car's driver's seat at FOV 70, at rest and on
+full lock, for the owner to judge pillars, gauges and arms), `cars/test_touch.py` (a phone-sized touch player: get
+in, pedals, stick, handbrake, horn, lights, car menu, the views, out; a report of what is shown and how big),
+`cars/test_camera.py` (the chase view still at rest and on a straight, its lag in a
 steady bend, strips of eight drives through each view, how often and how fast it goes round to the car's other end),
 `cars/test_keep.py` (`SMP_CAR_KEEP=1`: not a test, the stack kept up with a window to
 drive by hand; with `SMP_CAR_KEEP_SECONDS` its own headless check). The harness gives the game the mouse BEFORE it
@@ -2469,8 +2480,16 @@ aims a player (a first capture after aiming sometimes turned the view to the sky
 (private, never committed).
 
 ### Open
-- Firefox and Safari (iOS): not run (only Chromium is installed here). The determinism test and the first drive must
-  be run on both before go-live.
+- Firefox (Playwright's Firefox 159 on Linux, WebGL2; `SMP_BROWSER=firefox`; not a real user's Firefox): the
+  determinism gate's hashes are the JVM's (goldens, the long drive, pairs: 4 of 5 cases pass); the fifth case pins
+  which setup-only operations agree with the JVM in Chromium, and in Firefox three more agree (`StrictMath.tan`,
+  `Math.acos`, `Math.atan`), so its list is per browser, not a difference in the core. The first drive cannot run:
+  from the first frame in the world every other frame fails with "Close the existing render pass before performing
+  additional commands" and the client leaves the server 2 to 3 s after joining (twice of two). Not looked into
+  further (whether it is the cars or the client as a whole in that Firefox is not known).
+- Safari: Linux WebKit (not iOS Safari either) does not start here: the host lacks libicu74, libharfbuzz-icu0,
+  libmanette-0.2-0, libenchant-2-2 and libhyphen0, and no system package was installed. iOS itself: not run; the
+  determinism test and the first drive must be run on a real iPhone before go-live.
 
 ## § Pack (worker B)
 **What:** `tools/cars_pack.py` builds `client/cars/smp-cars.zip` (gitignored) and the server's private
