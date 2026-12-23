@@ -210,6 +210,9 @@ public final class SmpTouch {
 			}
 			if (SmpCarInput.driving()) {
 				b.append("car ");               // pedals and steering instead of the walking controls
+				if (SmpCarNet.eatsOrDrinks()) {
+					b.append("eat ");           // food or a drink in a hand: the Use button is back (a driver may eat)
+				}
 			}
 			if (SmpGuns.current() != null) {
 				b.append("gun ");

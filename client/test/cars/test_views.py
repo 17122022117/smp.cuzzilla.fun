@@ -181,6 +181,8 @@ def test_riders_eat_in_their_seats_and_the_panel_names_nothing_of_their_own_car(
 
 LAUNCH = [c["id"] for c in json.loads((Path(__file__).resolve().parents[2] / "cars.json").read_text())["launch"]]
 
+PLAYED_BEFORE: list = []
+
 
 @pytest.mark.parametrize("model", LAUNCH)
 def test_pictures_of_what_the_driver_sees_at_rest_and_on_full_lock(scene, model):
@@ -188,6 +190,25 @@ def test_pictures_of_what_the_driver_sees_at_rest_and_on_full_lock(scene, model)
     standing, and with the wheel held hard right. For eyes: how much of the picture the arms, the wheel and the
     pillars take."""
     env, a, b = scene
+    if not PLAYED_BEFORE:
+        # a new browser profile is a first-time player: vanilla's "Look around" / "Move" toasts would sit in every
+        # picture. These are for judging arms and pillars, so this profile has played before (its options say so) and
+        # the game is loaded again with them. Nothing in the client changes: a first-time player still gets the toasts.
+        g = a.g
+        done = g.page.evaluate("""() => { let n = 0; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i);
+            if (!k.startsWith('mc:') || !k.endsWith('options.txt')) continue;
+            const t = localStorage.getItem(k).split('\\n').filter(l => !l.startsWith('tutorialStep:'));
+            while (t.length && t[t.length - 1] === '') t.pop();
+            localStorage.setItem(k, t.join('\\n') + '\\ntutorialStep:none\\n'); n++; } return n; }""")
+        assert done == 1, f"the client's options were not found in this profile ({done})"
+        g.in_world = False
+        g.open()
+        g.wait_until(lambda: g.in_world, f"{A} being in the world again")
+        a.page.wait_for_timeout(2500)
+        a.close_any_screen()
+        wait(lambda: state(a) and state(a)["hello"], why=f"{A}: the car channel never came back")
+        PLAYED_BEFORE.append(True)
+    env.con.run(f"clear {A}")
     x, z = 14000.5 + 200 * next(SPOT), 3000.5
     place(env, a, x, z, pitch=18)
     car = spawn(env, A, model, 6)["car"]
@@ -195,7 +216,7 @@ def test_pictures_of_what_the_driver_sees_at_rest_and_on_full_lock(scene, model)
     get_in(a, car, 0, env)
     wait(lambda: state(a)["cam"]["mode"] == "seat", 3, why=lambda: f"not the seat's view: {state(a)['cam']}")
     ask(a, "pitch 0")
-    a.page.wait_for_timeout(900)
+    a.page.wait_for_timeout(4200)                           # (vanilla's "Press … to dismount" line has faded)
     shot(a, SHOTS, f"80-driver-view-{model}-rest")
     fov = a.g.js("() => (window.__smpHud ? JSON.parse(window.__smpHud).fov : null)")
     a.page.keyboard.down("d")

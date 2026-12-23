@@ -87,18 +87,19 @@
 		},
 		events: function () { if (!queue.length) { return ""; } var s = queue.join("\n"); queue.length = 0; return s; },
 		/** in the world or in a menu; container = a slot screen (shows "move stacks"); f = CSS px per GUI px; fl = space-
-		 *  separated flags: "chat" (chat open), "fly" (flying), "spec" (spectator), "gun" (a gun in hand), "ads" (aiming), "car" (driving a car: pedals and steering instead of the walking controls) */
+		 *  separated flags: "chat" (chat open), "fly" (flying), "spec" (spectator), "gun" (a gun in hand), "ads" (aiming), "car" (driving a car: pedals and steering instead of the walking controls), "eat" (at the wheel with food or a drink in a hand: the Use button is back, beside the brake) */
 		mode: function (p, c, f, fl) {
 			cssPerGui = f > 0 ? f : cssPerGui;
 			fl = fl || "";
 			syncTalk();
 			if (p === playing && c === container && fl === flags) { layoutHotbar(); return; }
-			var wasFlying = flag("fly"), wasChat = flag("chat"), wasCar = flag("car");
+			var wasFlying = flag("fly"), wasChat = flag("chat"), wasCar = flag("car"), wasEat = flag("eat");
 			playing = p; container = c; flags = fl;
 			if (!p) { releaseWorld(); } else { guardBack(); if (shown) { portraitTip(); } }
 			if (!c) { setShift(false); }
 			if (flag("fly") !== wasFlying) { setSneak(0); }          // a latched sneak would fly down forever
 			if (flag("car") !== wasCar) { releaseWorld(); setSneak(0); }   // nothing held carries over between walking and driving
+			if (wasEat && !flag("eat")) { st.use = 0; }             // the food is gone and the button with it: nothing stays held
 			// chat closed some other way than Enter (Back, Esc, the game): put the phone keyboard away too
 			if (wasChat && !flag("chat") && field && document.activeElement === field) { field.blur(); }
 			if (root) {
@@ -109,6 +110,7 @@
 				root.classList.toggle("st-gun", p && flag("gun"));
 				root.classList.toggle("st-ads", p && flag("ads"));
 				root.classList.toggle("st-car", p && flag("car"));
+				root.classList.toggle("st-eat", p && flag("car") && flag("eat"));
 				layoutHotbar();
 			}
 		},
@@ -602,7 +604,8 @@
 
 		// driving a car (flag "car", docs/CARS-PLAN.md "Driving controls"): the movement stick steers (how far = how much),
 		// pedals under the right thumb, handbrake, horn and headlights above them; the sneak button gets out, the camera
-		// view is in "…" as always. Held buttons, so two can be down at once (brake and the handbrake)
+		// view is in "…" as always. With food or a drink in a hand the Use button comes back left of the brake (a driver
+		// eats, as a keyboard driver does with a right-click; attack stays away: both hands on the wheel). Held buttons, so two can be down at once (brake and the handbrake)
 		[["st-gas", "Throttle", "gas", "gas"], ["st-brake", "Brake / reverse", "brake", "brake"],
 			["st-handbrake", "Handbrake", "handbrake", "hb"], ["st-horn", "Horn", "horn", "horn"]].forEach(function (d) {
 			holdable(button("st-drive " + d[0], d[1], d[2]), function (on) { st[d[3]] = on ? 1 : 0; });

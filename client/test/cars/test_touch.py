@@ -187,6 +187,34 @@ def test_a_phone_gets_in_drives_brakes_and_gets_out(scene):
     f.end(2)
     f.end(1)
     REPORT["driving"]["input with throttle and handbrake held together"] = both
+    # food in a hand at the wheel: Use comes back, left of the brake; eating with the throttle held (two fingers)
+    assert box(g, ".st-use") is None, "Use is shown at the wheel with an empty hand (it would do nothing)"
+    env.con.food(NAME, 8)
+    env.con.run(f"item replace entity {NAME} weapon.mainhand with cooked_beef 4")
+    wait(lambda: box(g, ".st-use"), 5, why="no Use button at the wheel with food in the hand")
+    use = box(g, ".st-use")
+    apart = (gas[0] - gas[2] / 2) - (use[0] + use[2] / 2)                # from Use's right edge to the throttle's left edge
+    assert box(g, ".st-attack") is None and box(g, ".st-jump") is None, "attack or jump is shown at the wheel"
+    assert apart > 60, f"Use sits {apart:.0f} px from the throttle: a thumb on the pedal could hit it"
+    f.start(1, gas[0], gas[1])
+    g.page.wait_for_timeout(700)
+    v0 = car_of(state(d), car)["speed"]
+    f.start(2, use[0], use[1])
+    g.page.wait_for_timeout(1000)
+    mid = state(d)["input"]
+    shot(d, SHOTS, "70-touch-045-eating")
+    wait(lambda: env.con.player(NAME)["food"] > 8, 6, why=lambda: f"holding Use with food did not feed the driver: {env.con.player(NAME)['food']}")
+    f.end(2)
+    v1, fed = car_of(state(d), car)["speed"], env.con.player(NAME)["food"]
+    f.end(1)
+    env.con.run(f"item replace entity {NAME} weapon.mainhand with air")
+    wait(lambda: box(g, ".st-use") is None, 5, why="Use stayed at the wheel after the food left the hand")
+    REPORT["eating at the wheel"] = {"Use button, centre and size (CSS px)": [round(v) for v in use], "px between Use and the throttle": round(apart),
+                                     "food level before/after": [8, fed], "input while eating": mid, "speed before/after eating (m/s)": [round(v0, 1), round(v1, 1)]}
+    assert mid["throttle"] == 1.0 and v1 > v0 and v1 > 6, f"the car did not keep driving while its driver ate: {REPORT['eating at the wheel']}"
+    f.start(1, brake[0], brake[1])
+    wait(lambda: abs(car_of(state(d), car)["speed"]) < 0.5, 12, why="the brake button did not stop the car after the meal")
+    f.end(1)
     # horn (held), lights (tap), car menu (tap)
     fx0 = state(d)["fx"]
     horn = drive["horn"]
