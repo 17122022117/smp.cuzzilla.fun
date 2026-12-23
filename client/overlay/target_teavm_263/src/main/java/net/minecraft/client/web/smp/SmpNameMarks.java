@@ -56,7 +56,7 @@ public final class SmpNameMarks {
 		if (!(e instanceof Player p) || p == mc.player) {
 			return null;
 		}
-		Component out = null;
+		net.minecraft.network.chat.MutableComponent out = null;
 		for (Provider pr : PROVIDERS) {
 			Component m;
 			try {
