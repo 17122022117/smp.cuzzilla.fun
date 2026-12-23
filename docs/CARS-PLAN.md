@@ -2272,8 +2272,9 @@ before that (links not timed yet, the other driver idle or late).
     its "same push at every ping". Knife-edge rows (draws 4 and 8 checked, the range does not depend on the draw):
     thunderclap 60 % leaning (0.83-49.7), cagouille 60 % leaning (4.54-35.9); cause: the empty car's coast brake steps
     in at 0.5 m/s. Every other pack-car row is tight and passes (thunderclap 74.16 / 143.66 now inside 74.9-77.3 /
-    137.9-144.9). Still red, named: the quad's "same push at every ping" (11.05 to 14.1 at 60 % leaning; physics alone
-    10.71-13.84 is itself wider than that bar's 5 %). **Physics list:** the coast brake as a smooth fade instead of a
+    137.9-144.9). A pack car's tight row holds "the same push at every ping" to the same physics-alone range (+ 3 %
+    + 0.3; ruled): the quad's 11.05 to 14.1 at 60 % leaning against 10.71-13.84 passes (that spread is the physics'
+    own, wider than the sedan's 5 %). **Physics list:** the coast brake as a smooth fade instead of a
     step at 0.5 m/s (not now: physics goldens change only by the owner's decision). Also open, not netcode:
     NetSimStallTest's late-joint premise ("it begins just before the touch", bfaea38b) misses for the quad, cagouille
     and longhauler (touch 0.48-0.55 s after the start; the loop only moves the pedals later), the same at 3621d94b.
