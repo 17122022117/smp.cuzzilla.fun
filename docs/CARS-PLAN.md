@@ -2248,8 +2248,11 @@ before that (links not timed yet, the other driver idle or late).
     two trucks, 60 % from 1 to 11 s, the parked one on its handbrake: 0.205 to 0.209 (pedal 0 to 60 steps after it
     settled). At 70 % it shoves it 33 to 34 blocks, at 100 % 42 to 44 (the sedan at 60 %: 69 to 76; the quad: 24 to
     25). So 60 % sits under what moves a parked truck's locked wheels; the rig gives the physics' number at every ping.
-    The bar was made for the sedan. **Asked:** hold a pack car's push distance to the physics alone (as the T-bone
-    rows), and whether 60 % should move a parked truck is a physics question.
+    The bar was made for the sedan. **Ruled and built:** a pack car's push distance is held to the physics alone
+    (`NetSimCarsTest.pushAloneRange`: the same scene, the pedal 12 steps early to 12 late, the parked car with nothing
+    pressed as the server has it; the rig within that range + 3 % + 0.3, the network may not widen it); the sedan
+    keeps > 0.3. All five pack cars pass it on draws 0 and 3 at every ping (the quad's and thunderclap's "same push
+    at every ping" misses are separate and stay listed). Whether 60 % should move a parked truck: physics list.
   - *The 5 s dead line in a browser (the driving-client worker's protocol-6 build, site cars-p6, 16.5 m/s, W held)
     against the simulator's row (5.0 s, 16.7 m/s, pedal held):* during the stall the picture at most 1.4 blocks from
     the server's car (simulator 2.28 after the first second; bar 5); once back, furthest behind 1.3 (simulator 1.49 at
