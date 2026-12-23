@@ -66,8 +66,8 @@ def shared_look(t: dict):
 
 def screenshot_tab(g, name: str, shots) -> str:
     """Hold Tab in the game and keep a picture of the open tab menu. The first-visit toasts (new recipes, the Social
-    Interactions tutorial) sit over the right edge: the recipe ones time out, the tutorial goes once its screen (P) was
-    opened."""
+    Interactions and movement tutorials) sit over the right edge: the recipe ones time out, the tutorials go once their
+    screen (P) was opened and the player walked, jumped and looked around (like gun_sheets.past_tutorial)."""
     page = g.page
     page.mouse.click(VIEW[0] // 2, VIEW[1] // 2)                             # focus the game (no screen open)
     page.wait_for_timeout(300)
@@ -78,6 +78,16 @@ def screenshot_tab(g, name: str, shots) -> str:
         page.wait_for_timeout(100)
     if "SocialInteractionsScreen" in g.screens[n:]:
         page.keyboard.press("Escape")
+    page.wait_for_timeout(300)
+    page.mouse.click(VIEW[0] // 2, VIEW[1] // 2)
+    page.keyboard.down("w")                                                  # past the "Move with WASD" tutorial
+    for i in range(6):
+        page.keyboard.press("Space")
+        page.wait_for_timeout(300)
+    page.keyboard.up("w")
+    for i in range(48):                                                      # ... and "Look around" (its bar fills slowly)
+        page.mouse.move(VIEW[0] // 2 + (400 if i % 2 else -400), VIEW[1] // 2, steps=4)
+        page.wait_for_timeout(80)
     page.wait_for_timeout(5500)
     page.keyboard.down("Tab")
     try:
@@ -196,6 +206,7 @@ def test_the_deathmatch_shows_time_left_your_score_and_the_leader(qol, me, shots
 def test_season_zero_shows_last_years_world_and_its_visitors(qol, me, shots):
     museum = qol.stack.museum
     ctx, g = side_page(qol, MUSEUM_PLAYER[0], "/season0/", f"{VISITOR} in season 0")
+    at = museum.player(VISITOR)                                              # the screenshot walks: put them back after
     try:
         want = {"total": 2, "smp": 1, "season 0": 1}
         wait_network(museum, VISITOR, want)
@@ -207,6 +218,8 @@ def test_season_zero_shows_last_years_world_and_its_visitors(qol, me, shots):
         assert "☠" not in t["list"][VISITOR] and "⏱" not in t["list"][VISITOR], t["list"]
         print("screenshot:", screenshot_tab(g, "season0", shots))
     finally:
+        museum.run(f"tp {VISITOR} {at['x']} {at['y']} {at['z']} {at['yaw']} {at['pitch']}")
+        time.sleep(0.5)
         ctx.close()
     wait_network(qol.con, A, {"total": 1, "smp": 1})
 
