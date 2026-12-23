@@ -798,11 +798,11 @@ class NetSimMoreTest {
         // for): a core shared with a neighbour's thread and probes in every branch make all of the code slower, the
         // physics too. So each pass also times a yardstick right after itself, on the same thread: the same car
         // alone on the same road for 100 s of the same drive (REF_STEPS physics steps; 9.1 to 9.7 µs each in a plain
-        // JVM on a quiet machine, REF_STEP), and a pass counts as its reading × REF_STEP ÷ the yardstick's, never
-        // more than its reading. The bar, 200 µs, is then in a quiet machine's microseconds: a report may cost 21
+        // JVM on a quiet machine, REF_STEP), and the figure is the best pass's reading × REF_STEP ÷ the yardstick's
+        // best, never more than the reading. The bar, 200 µs, is then in a quiet machine's microseconds: a report may cost 21
         // physics steps (it costs 5.5 to 6). What this cannot see: the physics itself getting slower (the physics
         // module times its own steps).
-        double up = 0, wd = 0, dd = 0, perReport = Double.MAX_VALUE, messages = 0, rawBest = 0, stepBest = 0;
+        double up = 0, wd = 0, dd = 0, perReport, messages = 0, rawBest = Double.MAX_VALUE, stepBest = Double.MAX_VALUE;
         StringBuilder passes = new StringBuilder();
         for (int pass = 0, flat = 0; pass < 60 && flat < 4; pass++) {
             Rig rig = new Rig(42, NetSimTest.arena());
@@ -833,15 +833,13 @@ class NetSimMoreTest {
             for (int i = 0; i < REF_STEPS; i++) {
                 ref.step(NetSimTest.drive(1 + i % 2400 * Net.STEP));
             }
-            double step = (Rig.cpuNanos() - t0) / 1000.0 / REF_STEPS, took = raw * Math.min(1, REF_STEP / step);
+            double step = (Rig.cpuNanos() - t0) / 1000.0 / REF_STEPS;
             passes.append(f(" %.0f/%.1f", raw, step));
-            flat = took < perReport * 0.97 ? 0 : flat + 1;
-            if (took < perReport) {
-                perReport = took;
-                rawBest = raw;
-                stepBest = step;
-            }
+            flat = raw < rawBest * 0.97 ? 0 : flat + 1;
+            rawBest = Math.min(rawBest, raw);                // each by its own best pass: one pass's yardstick may still
+            stepBest = Math.min(stepBest, step);             // be half compiled when its drive no longer is (61 / 15.0)
         }
+        perReport = rawBest * Math.min(1, REF_STEP / stepBest);
         System.out.println(f("SERVERTIME %.1f µs per report (as read %.1f, a physics step %.2f: %.1f steps); passes:%s", perReport, rawBest, stepBest, rawBest / stepBest, passes));
         out("### Cost (one car driven for 20 s; the exact state of a four-wheel car is " + fun.cuzzilla.smp.cars.physics.CarState.exactBytes(4) + " bytes)");
         out("");
