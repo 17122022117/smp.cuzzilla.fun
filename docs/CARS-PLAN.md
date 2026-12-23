@@ -1859,7 +1859,7 @@ before that (links not timed yet, the other driver idle or late).
   second stall's rate correction, 12.0 blocks, drawn as a jump (over the 12 a blend slides); then 5 corrections half
   a second apart, 0.22, 0.13, 0.26, 0.36 and 0.53 block, while the server runs the car as a silent driver's; 2.6 s
   in the car is braked to a stop and stands, keys dead, until the 5 s are over; then the keys bite and nothing
-  further is corrected (25 m/s again 8.6 s after the hold began). So for a driver it is: a jump, half-second
+  further is corrected (at 24 m/s, 0.9 of its top speed, again 8.4 s after the hold began). So for a driver it is: a jump, half-second
   twitches for 2.5 s, a stop, 2.5 s standing. **No run without a clock cheat meets it:** the simulator rig fails any
   run in which `rateHolds` moves unless a client of that run cheats its clock (`Rig.tick`): the honest grid, every
   stall, hang and burst row, every sweep row of all six cars on 10 draws.

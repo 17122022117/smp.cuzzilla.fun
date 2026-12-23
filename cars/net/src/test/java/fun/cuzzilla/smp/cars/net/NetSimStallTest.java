@@ -505,7 +505,7 @@ class NetSimStallTest {
                 }
                 if (!Double.isNaN(holdAt[0])) {
                     slowest[0] = Math.min(slowest[0], v.vz);
-                    if (Double.isNaN(backAt[0]) && tt > holdAt[0] + 5 && v.vz > 25) {
+                    if (Double.isNaN(backAt[0]) && tt > holdAt[0] + 5 && v.vz > 0.9 * Bench.TOP) {
                         backAt[0] = tt;
                     }
                 }
@@ -532,14 +532,14 @@ class NetSimStallTest {
         }
         out("### The rate hold on the driver's screen (ping 60, flat out; the driver's sendings held 6 to 8 s and 9.5 to 11.5 s, the server's word arrives)");
         out("");
-        out("| the hold begins (s) | corrections before it (the first stall) | during its 5 s | the biggest shift on the screen (blocks) | the shifts together | after it | the last correction, after the hold began (s) | slowest drawn speed from the hold on (m/s) | at 25 m/s again, after the hold began (s) |");
+        out("| the hold begins (s) | corrections before it (the first stall) | during its 5 s | the biggest shift on the screen (blocks) | the shifts together | after it | the last correction, after the hold began (s) | slowest drawn speed from the hold on (m/s) | at at 0.9 of its top speed again, after the hold began (s) |");
         out("|---|---|---|---|---|---|---|---|---|");
         out(f("| %.2f | %d | %d | %.2f | %.2f | %d | %.2f | %.2f | %.2f |", holdAt[0], before, during, biggest, sum, after, lastAt - holdAt[0], slowest[0], backAt[0] - holdAt[0]));
         out("");
         out("Each correction, seconds after the hold began and the shift it left:" + list);
         out("");
         System.out.println("RATEHOLD begins " + holdAt[0] + ", before " + before + ", during " + during + " biggest " + biggest + " sum " + sum + ", after " + after + ", last " + (lastAt - holdAt[0])
-                + ", slowest " + slowest[0] + ", back at 25 m/s " + (backAt[0] - holdAt[0]) + ";" + list);
+                + ", slowest " + slowest[0] + ", back at 0.9 of its top speed " + (backAt[0] - holdAt[0]) + ";" + list);
         assertEquals(1, before, "the first stall: one correction");
         assertEquals(CarServer.DRIVEN, rig.server.car(1).mode, "the car is its driver's again");
         assertTrue(!Double.isNaN(backAt[0]), "and drives at speed again");
