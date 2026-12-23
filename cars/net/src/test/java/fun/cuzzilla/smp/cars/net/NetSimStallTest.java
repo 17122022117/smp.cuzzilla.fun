@@ -336,7 +336,12 @@ class NetSimStallTest {
                         d.pred.bodyNow(body);
                         CarView srv = rig.server.car(1).now;
                         double raw = M.len(srv.px - v.px, srv.py - v.py, srv.pz - v.pz);
-                        double off = M.len(body.px - v.px, body.py - v.py, body.pz - v.pz)
+                        // Once the client is corrected while the server still runs the car itself, the car is at
+                        // no step of the driver's: the client's record of the step the server last took from it is
+                        // from before the correction, and adding that to the blend counts the one correction twice
+                        // (2.74 blocks as 5.47, pack sports car). Then: the picture against the server's car.
+                        double off = rig.server.car(1).mode != CarServer.DRIVEN && d.pred.corrections > before[0] ? raw
+                                : M.len(body.px - v.px, body.py - v.py, body.pz - v.pz)
                                 + (d.pred.stateAt(srv.seq, at) ? M.len(srv.px - at.px, srv.py - at.py, srv.pz - at.pz) : raw);
                         double answered = d.deadUntil + d.deadSpread * Math.max(0, d.deadHeld - 1);
                         if (now < dead + len) {
@@ -367,7 +372,8 @@ class NetSimStallTest {
                 assertTrue(d.pred.mirrored > 0, what + ": the client ran the server's ladder");
                 assertTrue(worst[0] < 5, what + ": the picture stays within 5 blocks of the server's car after the first second: " + worst[0]);
                 assertTrue(seen <= 1, what + ": one correction moves the picture when it is back: " + seen);
-                assertTrue(worst[2] <= Math.max(worst[1], 2.5), what + ": from the moment it is back the picture is never further from the server's car than just before (" + worst[1] + ") or 2.5 blocks: " + worst[2]);
+                // (a millimetre for two readings of a standing car: 2.7442836 before, 2.7442894 after, pack sports car)
+                assertTrue(worst[2] <= Math.max(worst[1] + 1e-3, 2.5), what + ": from the moment it is back the picture is never further from the server's car than just before (" + worst[1] + ") or 2.5 blocks: " + worst[2]);
                 assertTrue(worst[3] < 0.5, what + ": under half a block a second after the last held message is answered: " + worst[3]);
                 assertEquals(0, rig.server.rateHolds, what + ": an honest driver's car is never held for its clock");
             }
