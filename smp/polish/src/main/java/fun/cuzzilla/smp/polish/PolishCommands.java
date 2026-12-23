@@ -231,6 +231,24 @@ final class PolishCommands {
                                             plugin.relay().showFromServer(where, name, msg);
                                             return SINGLE_SUCCESS;
                                         })))))
+                // the same with an [item] card (QoL batch 4 #15): smppolish fromserveritem <tag> "<name>" <code> <message>
+                .then(Commands.literal("fromserveritem")
+                        .then(Commands.argument("where", StringArgumentType.word())
+                                .then(Commands.argument("name", StringArgumentType.string())
+                                        .then(Commands.argument("item", StringArgumentType.word())
+                                                .then(Commands.argument("message", StringArgumentType.greedyString()).executes(c -> {
+                                                    String where = StringArgumentType.getString(c, "where");
+                                                    String name = StringArgumentType.getString(c, "name").strip();
+                                                    String msg = StringArgumentType.getString(c, "message").strip();
+                                                    if (!DiscordRelay.SERVER_TAG.matcher(where).matches() || name.isEmpty() || msg.isEmpty()
+                                                            || name.length() > 32 || msg.length() > 256) {
+                                                        say(c.getSource().getSender(), "refused: unknown server, empty or too long.");
+                                                        return 0;
+                                                    }
+                                                    var card = fun.cuzzilla.smp.polish.core.ItemCard.decode(StringArgumentType.getString(c, "item"));
+                                                    plugin.relay().showFromServer(where, name, msg, card);   // a bad card: the plain line
+                                                    return SINGLE_SUCCESS;
+                                                }))))))
                 .build();
     }
 }

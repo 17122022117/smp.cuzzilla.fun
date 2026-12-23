@@ -75,8 +75,9 @@ final class Refills implements Listener {
         Player p = e.getPlayer();
         ItemStack broken = e.getBrokenItem();
         PlayerInventory inv = p.getInventory();
-        int slot = inv.getItemInMainHand().isSimilar(broken) ? inv.getHeldItemSlot()
-                : inv.getItemInOffHand().isSimilar(broken) ? 40 : -1;
+        // by type: the broken copy's damage may already differ from what the slot shows
+        int slot = inv.getItemInMainHand().getType() == broken.getType() ? inv.getHeldItemSlot()
+                : inv.getItemInOffHand().getType() == broken.getType() ? 40 : -1;
         if (slot >= 0) watch(p, slot, broken, true);       // armour breaking isn't a hand slot: nothing to refill
     }
 

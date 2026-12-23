@@ -105,15 +105,16 @@ general-topics:
       right-click an empty slot sorts that inventory
       30% of the awake players can skip the night
       /help loot: tools, anvils, bows, fishing, signal drops
-      /help extras: portals, pets, death recap, refill
+      /help extras: portals, pets, death recap, [item]
   Extras:
-    shortText: portals, pets, death recap, refill
+    shortText: portals, pets, death recap, refill, [item]
     permission: bukkit.command.help
     fullText: |
       a nether portal leads back to the portal you came through
-      your own hits don't hurt your tamed animals (sneak to hit anyway)
-      after a death: who killed you and every hit of the last 20 s (hover it)
-      a hand stack that runs out or a tool that breaks refills from your inventory
+      your own hits don't hurt your pets (sneak to hit anyway)
+      after a death: who killed you + the last 20 s of hits
+      a used-up stack or broken tool refills from your inventory
+      [item] in chat shows what you hold (hover it)
   Loot:
     shortText: gear and loot
     permission: bukkit.command.help
@@ -132,15 +133,16 @@ general-topics:
       lights: a held or dropped torch, lantern or glowstone glows; held, red marks show where monsters spawn (yellow: at night)
       /help flying: hang glider, armored elytra
       /help machines: chunk loader, schematics
-      /help blocks: slabs, doors, ladders, hidden frames
+      /help blocks: slabs, doors, ladders, frames, poses
   Blocks:
-    shortText: slabs, doors, ladders, frames
+    shortText: slabs, doors, ladders, frames, poses
     permission: bukkit.command.help
     fullText: |
-      double slabs break one half at a time, the half you aim at (sneak: both)
-      double doors open together; left-click a door with an empty hand to knock
-      right-click a ladder with a ladder: the new one goes at the bottom
-      sneak + right-click a framed item with shears hides the frame (a whole /image picture at once)
+      a double slab breaks half by half, the one you aim at (sneak: both)
+      double doors open together; left-click one empty-handed to knock
+      ladder on a ladder: it goes to the bottom of the column
+      sneak + shears on a framed item hides the frame (a whole picture too)
+      sneak + right-click an armor stand, empty-handed: pose it
   Flying:
     shortText: hang glider, armored elytra
     permission: bukkit.command.help

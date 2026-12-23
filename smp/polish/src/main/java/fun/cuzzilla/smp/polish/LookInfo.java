@@ -36,11 +36,14 @@ final class LookInfo {
             Player viewer = p.length == 2 ? Bukkit.getPlayerExact(p[0]) : null;
             Entity target = null;
             try {
-                target = p.length == 2 ? Bukkit.getEntity(UUID.fromString(p[1])) : null;
+                if (p.length == 2 && p[1].startsWith("@")) {            // a selector, e.g. @e[tag=cow,limit=1]
+                    var found = Bukkit.selectEntities(Bukkit.getConsoleSender(), p[1]);
+                    target = found.isEmpty() ? null : found.get(0);
+                } else if (p.length == 2) target = Bukkit.getEntity(UUID.fromString(p[1]));
             } catch (IllegalArgumentException ignored) {
-                // not a uuid
+                // not a uuid / not a selector
             }
-            if (viewer == null || target == null) return Map.of("error", "state look-info <viewer> <entity uuid>");
+            if (viewer == null || target == null) return Map.of("error", "state look-info <viewer> <entity uuid | selector>");
             return Map.of("lines", lines(viewer, target), "looking", looksAt(viewer, target));
         });
     }

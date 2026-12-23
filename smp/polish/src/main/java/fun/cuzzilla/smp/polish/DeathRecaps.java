@@ -112,8 +112,13 @@ final class DeathRecaps implements Listener {
             String n = PlainTextComponentSerializer.plainText().serialize(it.getData(io.papermc.paper.datacomponent.DataComponentTypes.CUSTOM_NAME));
             if (!n.isBlank()) return n.length() > 32 ? n.substring(0, 32) + "…" : n;
         }
+        return words(it.getType().getKey().getKey());
+    }
+
+    /** "diamond_sword" → "Diamond Sword". */
+    static String words(String key) {
         StringBuilder b = new StringBuilder();
-        for (String w : it.getType().getKey().getKey().split("_")) {
+        for (String w : key.split("_")) {
             if (w.isEmpty()) continue;
             if (!b.isEmpty()) b.append(' ');
             b.append(Character.toUpperCase(w.charAt(0))).append(w.substring(1));

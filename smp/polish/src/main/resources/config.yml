@@ -923,6 +923,10 @@ qol4-server:
     enabled: true
   look-info:            # #13 breeding cooldown, baby growth, pet owner in the look-at panel (asked over smp:qol)
     enabled: true
+  poser:                # #19 sneak + right-click an armor stand with an empty hand: a pose dialog
+    enabled: true
+  item-chat:            # #15 "[item]" in chat shows the held item with a hover card (every server, through cross chat)
+    enabled: true
 
 # Player-facing messages (Messenger). MiniMessage with BRAND colour tags only: <glow> <iron> <ember> <blood> <doom>
 # <text> (ConfigTest rejects raw colours). Chat messages get the [SMP] tag in front; action-bar ones don't.
@@ -946,6 +950,33 @@ messages:
   recap-self-with: "<blood>☠</blood> <text>killed by your own</text> <weapon>"
   recap-died: "<blood>☠</blood> <text>died:</text> <glow><killer></glow>"
   recap-parts: "<iron>last 20 s:</iron> <text><parts></text>"
+  hint-item-chat: "<glow>▚</glow> <text>everyone can hover your item now</text>"
+  hint-poser: "<glow>▚</glow> <text>sneak + right-click with an empty hand to pose an armor stand</text>"
+  poser-title: "<doom>pose the armor stand</doom>"
+  poser-body: "<text>pick a pose, or a part to bend</text>"
+  poser-arms: "<text>arms</text>"
+  poser-small: "<text>small</text>"
+  poser-base: "<text>base plate</text>"
+  poser-name: "<text>show its name</text>"
+  poser-preset-stand: "<text>stand</text>"
+  poser-preset-wave: "<text>wave</text>"
+  poser-preset-walk: "<text>walk</text>"
+  poser-preset-sit: "<text>sit</text>"
+  poser-preset-salute: "<text>salute</text>"
+  poser-preset-zombie: "<text>zombie</text>"
+  poser-preset-point: "<text>point</text>"
+  poser-part-head: "<text>head…</text>"
+  poser-part-body: "<text>body…</text>"
+  poser-part-left_arm: "<text>left arm…</text>"
+  poser-part-right_arm: "<text>right arm…</text>"
+  poser-part-left_leg: "<text>left leg…</text>"
+  poser-part-right_leg: "<text>right leg…</text>"
+  poser-axis-x: "<text>tilt</text>"
+  poser-axis-y: "<text>turn</text>"
+  poser-axis-z: "<text>lean</text>"
+  poser-apply: "<glow>apply</glow>"
+  poser-back: "<text>back</text>"
+  poser-done: "<text>done</text>"
   # --- end of QoL batch 4 (worker A)
   # short on purpose (owner 2026-12-13): 3 things + a click to /help features, which lists everything
   welcome: "<glow>▚</glow> <text>signal acquired.</text> <iron>survival with a few extras: graves keep your things · sneak-mine whole veins and trees · hold V to talk to people near you · map, stats + more in the pause menu ·</iron> <click:run_command:'/help features'><hover:show_text:'/help features'><glow>everything else: /help features</glow></hover></click>"
