@@ -616,9 +616,27 @@ final class Rig implements CarServer.Host {
         double guessed;               // share of frames drawn more than 50 ms past the newest snapshot
         int frames;
         double pathMaxAt, dvExcessAt;     // when the worst of each happened (to look at it)
+        // frames while the true car is pressed against a wall (left out of the jerk; see compare): how many, the
+        // furthest from the true line (blocks), and the most a frame's velocity change differs from the true one (m/s)
+        int wallFrames;
+        double jerkRatioOffWall;      // the jerk ratio with those frames left out
+        double wallPath, wallDv, wallDvAt;
     }
 
+    /** A frame's true velocity change (m/s) that makes it a bump against a wall, not pressing or sliding along it. */
+    static final double WALL_BUMP = 0.25;
+
     static Report compare(List<Frame> drawn, List<Frame> truth, double from, double to, double nominalDt) {
+        return compare(drawn, truth, from, to, nominalDt, null);
+    }
+
+    /**
+     * {@code wall}: is the true car pressed against a wall at this instant (null: never asked)? Those frames are left out
+     * of the jerk and held to their own measures instead: the body's velocity into a wall is not its motion there (the
+     * contact pushes it back every step), and the picture's cubic through positions and velocities ripples by a
+     * millimetre or two at the snapshot rate, which an RMS jerk magnifies a hundredfold (see the plan, the cagouille).
+     */
+    static Report compare(List<Frame> drawn, List<Frame> truth, double from, double to, double nominalDt, java.util.function.DoublePredicate wall) {
         Report r = new Report();
         // the lag: the shift that fits best
         double best = Double.MAX_VALUE;
@@ -643,7 +661,8 @@ final class Rig implements CarServer.Host {
         List<double[]> dvs = new ArrayList<>();          // {t, drawn Δv, true Δv}
         int ti = 0;
         double jd = 0, jt = 0;
-        List<double[]> jerks = new ArrayList<>();        // {t, drawn jerk², true jerk²}
+        List<double[]> jerks = new ArrayList<>();        // {t, drawn jerk², true jerk², pressed against a wall}
+        List<double[]> wallDvs = new ArrayList<>();      // {t, |drawn Δv − true Δv|} while pressed against a wall
         int jn = 0, guessed = 0;
         Frame p1 = null, p2 = null, p3 = null;
         double worstPath = -1;
@@ -703,13 +722,18 @@ final class Rig implements CarServer.Host {
                     double[] nPrev = at(truth, p1.t), nPrev2 = at(truth, p2.t);
                     double ndv = Math.hypot((now[0] - nPrev[0]) / dt - (nPrev[0] - nPrev2[0]) / dt1, (now[1] - nPrev[1]) / dt - (nPrev[1] - nPrev2[1]) / dt1);
                     dvs.add(new double[] {f.t, dv, tdv, ndv});
+                    if (wall != null && wall.test(f.t - lag)) {
+                        r.wallFrames++;
+                        r.wallPath = Math.max(r.wallPath, near);
+                        wallDvs.add(new double[] {f.t, Math.hypot(ax - tax, az - taz)});
+                    }
                     if (p3 != null && p2.t - p3.t < nominalDt * 1.8) {
                         double dt2 = p2.t - p3.t;
                         double[] tPrev3 = at(truth, p3.t - lag);
                         double pax = (p1.x - p2.x) / dt1 - (p2.x - p3.x) / dt2, paz = (p1.z - p2.z) / dt1 - (p2.z - p3.z) / dt2;
                         double ptax = (tPrev[0] - tPrev2[0]) / dt1 - (tPrev2[0] - tPrev3[0]) / dt2, ptaz = (tPrev[1] - tPrev2[1]) / dt1 - (tPrev2[1] - tPrev3[1]) / dt2;
                         double j = Math.hypot(ax - pax, az - paz) / (dt * dt), tj = Math.hypot(tax - ptax, taz - ptaz) / (dt * dt);
-                        jerks.add(new double[] {f.t, j * j, tj * tj});
+                        jerks.add(new double[] {f.t, j * j, tj * tj, wall != null && wall.test(f.t - lag) ? 1 : 0});
                     }
                 }
             }
@@ -730,12 +754,36 @@ final class Rig implements CarServer.Host {
                 hits.add(d[0]);
             }
         }
+        double wd2 = 0, wt2 = 0;
+        // (a bump against the wall, the true car's velocity changing by over WALL_BUMP in a frame, is the frame Δv
+        // excess's, below: the picture may take it a frame sooner or later. What is left is the car pressed or sliding
+        // along it, where a frame's change on screen should be the true one)
+        List<Double> bumps = new ArrayList<>();
+        for (double[] d : dvs) {
+            if (d[2] > WALL_BUMP || d[3] > WALL_BUMP) {
+                bumps.add(d[0]);
+            }
+        }
+        for (double[] w : wallDvs) {
+            boolean hit = false;
+            for (double h : bumps) {
+                hit |= Math.abs(h - w[0]) <= 0.12;
+            }
+            if (!hit && w[1] > r.wallDv) {
+                r.wallDv = w[1];
+                r.wallDvAt = w[0];
+            }
+        }
         for (double[] j : jerks) {
             boolean hit = false;
             for (double h : hits) {
                 hit |= Math.abs(h - j[0]) <= 0.12;
             }
             if (!hit) {
+                wd2 += j[1];
+                wt2 += j[2];
+            }
+            if (!hit && j[3] == 0) {
                 jd += j[1];
                 jt += j[2];
                 jn++;
@@ -774,7 +822,8 @@ final class Rig implements CarServer.Host {
         r.errMax = errs.get(errs.size() - 1);
         r.headP95 = heads.get((int) (heads.size() * 0.95));
         r.headMax = heads.get(heads.size() - 1);
-        r.jerkRatio = jn == 0 || jt == 0 ? 1 : Math.sqrt(jd / jt);   // (hits left out, see above)
+        r.jerkRatio = wt2 == 0 ? 1 : Math.sqrt(wd2 / wt2);         // (hits left out, see above)
+        r.jerkRatioOffWall = jn == 0 || jt == 0 ? 1 : Math.sqrt(jd / jt);
         r.jerkDrawn = jn == 0 ? 0 : Math.sqrt(jd / jn);
         r.jerkTrue = jn == 0 ? 0 : Math.sqrt(jt / jn);
         r.guessed = guessed / (double) r.frames;
