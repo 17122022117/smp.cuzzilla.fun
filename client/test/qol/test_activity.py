@@ -10,7 +10,7 @@ from qol_fixtures import GROUND
 
 X, Z = 6000, 1300                     # its own chunks
 A, B = "smptester", "smpalt"
-ON = {"qol4-client.activity.enabled": True}
+ON = {"qol4-client.activity.enabled": True}           # the default too; explicit so the file doesn't depend on it
 
 
 def marks(p):
@@ -127,15 +127,34 @@ def test_forged_ids_and_spam(qol, two):
     qol.con.test("state", "qol-reset", "")
 
 
-def test_off_by_config(qol):
-    b = qol.player(B)
-    a = qol.player(A)
-    a.key("3")                                                       # awake (an earlier test may leave them away)
-    a.key("1")
-    b.page.wait_for_timeout(3500)                                    # older marks are forgotten (3 s)
-    a.page.keyboard.press("t")
+def test_the_icon_shows_beside_the_name_tag(qol, two):
+    """A picture for the eye: B looks at A while A has a chest open (the mark is drawn by SmpNameMarks)."""
+    import shutil
+    from pathlib import Path
+    a, b = two
+    a.aim(X, GROUND, Z, at=(X, GROUND, Z - 1))
+    a.open_screen(lambda: a.use())
     try:
-        b.page.wait_for_timeout(1500)
-        assert marks(b).get(A) is None, marks(b)                      # the default (off until the name marks land)
+        qol.con.run(f"tp {B} {X + 0.5} {GROUND} {Z + 3.5} 180 -10")   # facing A, three blocks away
+        wait_mark(b, A, 2, "a chest")
+        b.page.wait_for_timeout(600)
+        shots = Path("/tmp/claude-1000/s/962768514991/scratchpad/qol4-shots")
+        shots.mkdir(parents=True, exist_ok=True)
+        shutil.copy(b.screenshot("qol4-activity"), shots / "activity.png")
     finally:
         a.close_screen()
+
+
+def test_off_by_config(qol):
+    with qol.override({"qol4-client.activity.enabled": False}):
+        b = qol.player(B)
+        a = qol.player(A)
+        a.key("3")                                                   # awake (an earlier test may leave them away)
+        a.key("1")
+        b.page.wait_for_timeout(3500)                                # older marks are forgotten (3 s)
+        a.page.keyboard.press("t")
+        try:
+            b.page.wait_for_timeout(1500)
+            assert marks(b).get(A) is None, marks(b)
+        finally:
+            a.close_screen()
