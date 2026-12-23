@@ -7,7 +7,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class ViewCapTest {
     // the shipped defaults (config.yml view-distance)
     static ViewCap.Limits limits() {
-        return new ViewCap.Limits(8, 12, 16, 40, 10, 50, 25, 15, 60, 300, 8, 40);
+        return new ViewCap.Limits(8, 12, 16, 40, 10, 50, 25, 15, 60, 300, 8, 20, 15);
     }
 
     private static final int SAMPLE = 5000;
@@ -126,18 +126,30 @@ class ViewCapTest {
         assertEquals(2, ViewCap.forPlayer(1, 12), "Paper's minimum");
     }
 
+    @Test void aPlayerGeneratingTerrainFastGetsTheFloor() {
+        var c = new ViewCap(limits());
+        assertEquals(12, c.forPlayer(32, 3.0), "a walker exploring: the cap");
+        assertEquals(8, c.forPlayer(32, 30.0), "an elytra into fresh terrain: the floor");
+        assertEquals(6, c.forPlayer(6, 30.0), "never more than asked for");
+        c.sample(80, 3, 0, 0);
+        c.sample(80, 3, 0, 10_000);
+        c.sample(80, 3, 0, 20_000);
+        assertEquals(8, c.cap());
+        assertEquals(8, c.forPlayer(32, 30.0), "the floor is the floor");
+    }
+
     @Test void newLimitsClampTheCap() {
         var c = new ViewCap(limits());
         feed(c, 5, 3, 0, 0, 3_600_000);
         assertEquals(16, c.cap());
-        c.limits(new ViewCap.Limits(8, 10, 12, 40, 10, 50, 25, 15, 60, 300, 8, 40));
+        c.limits(new ViewCap.Limits(8, 10, 12, 40, 10, 50, 25, 15, 60, 300, 8, 40, 15));
         assertEquals(12, c.cap());
         assertEquals(ViewCap.Reason.CONFIG, c.reason());
     }
 
     @Test void badLimitsAreRefused() {
-        assertThrows(IllegalArgumentException.class, () -> new ViewCap.Limits(10, 8, 16, 40, 10, 50, 25, 15, 60, 300, 8, 40));
-        assertThrows(IllegalArgumentException.class, () -> new ViewCap.Limits(8, 12, 40, 40, 10, 50, 25, 15, 60, 300, 8, 40));
-        assertThrows(IllegalArgumentException.class, () -> new ViewCap.Limits(1, 12, 16, 40, 10, 50, 25, 15, 60, 300, 8, 40));
+        assertThrows(IllegalArgumentException.class, () -> new ViewCap.Limits(10, 8, 16, 40, 10, 50, 25, 15, 60, 300, 8, 40, 15));
+        assertThrows(IllegalArgumentException.class, () -> new ViewCap.Limits(8, 12, 40, 40, 10, 50, 25, 15, 60, 300, 8, 40, 15));
+        assertThrows(IllegalArgumentException.class, () -> new ViewCap.Limits(1, 12, 16, 40, 10, 50, 25, 15, 60, 300, 8, 40, 15));
     }
 }

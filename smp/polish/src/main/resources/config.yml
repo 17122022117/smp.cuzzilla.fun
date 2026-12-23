@@ -1207,4 +1207,6 @@ view-distance:
   up-seconds: 60
   hold-seconds: 300          # no step up within this long after a step down (no pumping)
   crowd: 8                   # more players than this online: no more than normal
-  gen-per-second: 40         # new chunks generated per second (20 s average) at or over this: no more than normal
+  gen-per-second: 20         # new chunks generated per second, server-wide (20 s average) at or over this: no more than normal
+  player-gen-per-second: 15  # a player generating this many new chunks/s near them (10 s average; an elytra or a car into
+                             # never-generated terrain): that player gets the floor until it calms down

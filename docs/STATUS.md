@@ -3,6 +3,11 @@ _Short current state, overwritten each session (not appended). The dated history
 why things are the way they are: docs/DECISIONS.md._
 
 ## NEXT SESSION
+- **Branch `view-distance` (12-23, NOT deployed, waits for the owner's yes):** dynamic view distance per player
+  (docs/VIEW-DISTANCE-PLAN.md): cap 8-16 by tick time, players and new terrain (normal 12, was a fixed 10), a player
+  flying into fresh terrain gets the floor; the Render Distance slider says "16 (actual: 12)". Deploy: smp-polish on smp
+  (+ fps/kitpvp/museum for parity, `auto` = off there), compose VIEW_DISTANCE 12 (recreate smp), help.yml, gateway
+  rebuild (/stats line), production client + push-client. Owner questions: plan § Open.
 - **Branch `tab-everywhere` (12-23, NOT deployed, waits for the owner's yes):** the same tab menu on every server (TAB +
   PAPI on kitpvp/fps/museum, one shared config, own numbers per server, network line with counts per server from
   smp-return). Deploy: smp-return rebuilt (Velocity restart), smp-polish on all four, compose up for kitpvp/fps/museum

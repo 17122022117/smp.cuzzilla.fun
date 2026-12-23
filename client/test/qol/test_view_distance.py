@@ -19,7 +19,7 @@ from qol_fixtures import PLAYERS, VIEW, gui_geometry, stack_mod
 ME = "smptester"
 UID, NAME = PLAYERS[2]          # its own browser, with render distance 16 set before boot
 # the shipped shape, scaled down (a 4-chunk test world) and fast
-FAST = {"view-distance.enabled": True, "view-distance.sample-seconds": 1, "view-distance.floor": 3,
+FAST = {"view-distance.enabled": True, "view-distance.gen-per-second": 20, "view-distance.player-gen-per-second": 15, "view-distance.sample-seconds": 1, "view-distance.floor": 3,
         "view-distance.normal": 5, "view-distance.ceiling": 7, "view-distance.down-seconds": 2,
         "view-distance.up-seconds": 2, "view-distance.hold-seconds": 0}
 SHOTS = Path(os.environ.get("SMP_VIEW_SHOTS", "/tmp/claude-1000/s/962768514991/scratchpad/viewdist"))
@@ -53,9 +53,10 @@ def show_slider(g):
     g.page.mouse.move(VIEW[0] / 2, VIEW[1] / 2)
     for _ in range(40):
         l = label(g)
-        if l and l["y"] >= l["top"] and l["y"] + l["h"] <= l["bottom"]:
+        placed = l and (l["x"] or l["y"])              # a row that was never drawn has no position yet
+        if placed and l["y"] >= l["top"] and l["y"] + l["h"] <= l["bottom"]:
             return l
-        g.page.mouse.wheel(0, 60 if l and l["y"] > l["top"] else -60)
+        g.page.mouse.wheel(0, -60 if placed and l["y"] < l["top"] else 60)
         g.page.wait_for_timeout(150)
     raise AssertionError(f"the slider never came into view: {label(g)}")
 
@@ -143,6 +144,18 @@ def test_each_player_gets_the_lower_of_their_setting_and_the_cap_and_the_slider_
             shot(g, "actual-7")
             mine = view(qol)["players"][ME]
             assert mine["view"] == min(mine["asked"], 7), mine
+
+            # this player flies into never-generated terrain: they alone get the floor (the others keep the cap)
+            qol.con.test("state", "view-gen", f"{NAME} 50")
+            deadline = time.time() + 15
+            while view(qol)["players"][NAME]["view"] != 3:
+                assert time.time() < deadline, view(qol)
+                time.sleep(0.5)
+            assert view(qol)["cap"] == 7
+            wait_label(g, lambda l: "(actual: 3)" in l.get("label", ""), "the flier's own slider")
+            qol.con.run("smppolish view", expect=rf"{NAME} 3/16 \(new terrain\)")
+            qol.con.test("state", "view-gen", f"{NAME} off")
+            wait_label(g, lambda l: "(actual: 7)" in l.get("label", ""), "back once it calms down")
 
             # terrain being generated fast: no more than normal
             qol.con.test("state", "view-feed", "5 500")

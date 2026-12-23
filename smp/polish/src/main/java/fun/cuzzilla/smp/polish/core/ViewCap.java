@@ -15,11 +15,13 @@ package fun.cuzzilla.smp.polish.core;
  *       new chunks generated per second. Otherwise the cap goes straight back to normal (more players or terrain
  *       being generated multiply what each extra ring costs).</li>
  * </ul>
- * Each player gets {@link #forPlayer}: never more than they asked for.
+ * Each player gets {@link #forPlayer}: never more than they asked for, and the floor while they themselves generate
+ * terrain fast.
  */
 public final class ViewCap {
     public record Limits(int floor, int normal, int ceiling, double downMs, int downSeconds, double hardMs,
-                         double upMs, double boostMs, int upSeconds, int holdSeconds, int crowd, double genPerSecond) {
+                         double upMs, double boostMs, int upSeconds, int holdSeconds, int crowd, double genPerSecond,
+                         double playerGenPerSecond) {
         public Limits {
             if (floor < 2 || normal < floor || ceiling < normal || ceiling > 32)
                 throw new IllegalArgumentException("need 2 <= floor <= normal <= ceiling <= 32");
@@ -109,5 +111,15 @@ public final class ViewCap {
     public static int forPlayer(int requested, int cap) {
         if (requested <= 0) return cap;
         return Math.max(2, Math.min(requested, cap));
+    }
+
+    /**
+     * The same, for a player who is generating terrain fast themselves (flying / driving into never-generated chunks:
+     * {@code playerGen} new chunks per second near them, at or over {@code playerGenPerSecond}): at most the floor.
+     * Measured: at speed a bigger radius spreads the generator over far chunks and the player sees LESS, not more.
+     */
+    public int forPlayer(int requested, double playerGen) {
+        int c = playerGen >= l.playerGenPerSecond() ? Math.min(cap, l.floor()) : cap;
+        return forPlayer(requested, c);
     }
 }

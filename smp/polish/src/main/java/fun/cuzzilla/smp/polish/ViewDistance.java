@@ -38,7 +38,10 @@ final class ViewDistance implements Listener {
     private int newChunks;
     private double genRate;    // new chunks per second, ~20 s average
     private double lastMspt;
-    private boolean wasOn;     // switched off by a reload: players go back to the server's view distance
+    private boolean wasOn;
+    private final Map<java.util.UUID, Integer> playerNew = new java.util.HashMap<>();   // new chunks near them since the last sample
+    private final Map<java.util.UUID, Double> playerGen = new java.util.HashMap<>();    // ~10 s average, per second
+    private final Map<String, Double> fakePlayerGen = new java.util.HashMap<>();        // test mode only     // switched off by a reload: players go back to the server's view distance
 
     ViewDistance(SmpPolish plugin) {
         this.plugin = plugin;
@@ -55,9 +58,19 @@ final class ViewDistance implements Listener {
             return Map.of("mspt", fakeMspt == null ? "off" : fakeMspt, "gen", fakeGen == null ? "off" : fakeGen);
         });
         plugin.testHooks().state("view", a -> state());
+        plugin.testHooks().state("view-gen", a -> {                   // "<player> <new chunks/s>" or "<player> off"
+            String[] p = a == null ? new String[0] : a.strip().split("\\s+");
+            if (p.length == 2) {
+                if (p[1].equals("off")) fakePlayerGen.remove(p[0]);
+                else fakePlayerGen.put(p[0], Double.valueOf(p[1]));
+            }
+            applyAll();
+            return Map.of("fake", fakePlayerGen);
+        });
         plugin.testHooks().reset("view", () -> {
             fakeMspt = null;
             fakeGen = null;
+            fakePlayerGen.clear();
             cap = new ViewCap(limits());
             lastSample = plugin.clock().millis();
             applyAll();
@@ -85,7 +98,8 @@ final class ViewDistance implements Listener {
         ConfigurationSection c = cfg();
         return new ViewCap.Limits(c.getInt("floor"), c.getInt("normal"), c.getInt("ceiling"), c.getDouble("down-ms"),
                 c.getInt("down-seconds"), c.getDouble("hard-ms"), c.getDouble("up-ms"), c.getDouble("boost-ms"),
-                c.getInt("up-seconds"), c.getInt("hold-seconds"), c.getInt("crowd"), c.getDouble("gen-per-second"));
+                c.getInt("up-seconds"), c.getInt("hold-seconds"), c.getInt("crowd"), c.getDouble("gen-per-second"),
+                c.getDouble("player-gen-per-second"));
     }
 
     int cap() {
@@ -101,6 +115,13 @@ final class ViewDistance implements Listener {
         double rate = newChunks / dt;
         newChunks = 0;
         genRate += (rate - genRate) * Math.min(1, dt / 20.0);
+        double k = Math.min(1, dt / 10.0);
+        playerGen.keySet().retainAll(Bukkit.getOnlinePlayers().stream().map(Player::getUniqueId).toList());
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            double r = playerNew.getOrDefault(p.getUniqueId(), 0) / dt;
+            playerGen.merge(p.getUniqueId(), r * k, (old, x) -> old + (r - old) * k);
+        }
+        playerNew.clear();
         boolean on = on();
         if (wasOn && !on) {
             for (Player p : Bukkit.getOnlinePlayers()) p.setViewDistance(-1);   // -1 = the world's (server.properties)
@@ -131,8 +152,13 @@ final class ViewDistance implements Listener {
         for (Player p : Bukkit.getOnlinePlayers()) apply(p, p.getClientViewDistance());
     }
 
+    private double gen(Player p) {
+        Double fake = fakePlayerGen.get(p.getName());
+        return fake != null ? fake : playerGen.getOrDefault(p.getUniqueId(), 0.0);
+    }
+
     private void apply(Player p, int requested) {
-        int want = ViewCap.forPlayer(requested, cap.cap());
+        int want = cap.forPlayer(requested, gen(p));
         try {
             if (p.getViewDistance() != want) p.setViewDistance(want);
         } catch (RuntimeException e) {
@@ -156,9 +182,22 @@ final class ViewDistance implements Listener {
         });
     }
 
+    /** New terrain: counted for the server and for the nearest player (the one whose flight made it). */
     @EventHandler
     void chunk(ChunkLoadEvent e) {
-        if (e.isNewChunk()) newChunks++;
+        if (!e.isNewChunk()) return;
+        newChunks++;
+        int cx = e.getChunk().getX(), cz = e.getChunk().getZ();
+        Player near = null;
+        int best = Integer.MAX_VALUE;
+        for (Player p : e.getWorld().getPlayers()) {
+            int d = Math.max(Math.abs((p.getLocation().getBlockX() >> 4) - cx), Math.abs((p.getLocation().getBlockZ() >> 4) - cz));
+            if (d < best && d <= p.getViewDistance() + 2) {
+                best = d;
+                near = p;
+            }
+        }
+        if (near != null) playerNew.merge(near.getUniqueId(), 1, Integer::sum);
     }
 
     private String describe() {
@@ -180,6 +219,7 @@ final class ViewDistance implements Listener {
         for (Player p : Bukkit.getOnlinePlayers()) {
             if (b.length() > 0) b.append(", ");
             b.append(p.getName()).append(' ').append(p.getViewDistance()).append('/').append(p.getClientViewDistance());
+            if (gen(p) >= cap.limits().playerGenPerSecond()) b.append(" (new terrain)");
         }
         if (b.length() > 0) out.add("given/asked: " + b);
         return out;
@@ -195,7 +235,7 @@ final class ViewDistance implements Listener {
         Map<String, Object> players = new TreeMap<>();
         for (Player p : Bukkit.getOnlinePlayers())
             players.put(p.getName(), Map.of("asked", p.getClientViewDistance(), "view", p.getViewDistance(),
-                    "send", p.getSendViewDistance(), "sim", p.getSimulationDistance()));
+                    "send", p.getSendViewDistance(), "sim", p.getSimulationDistance(), "gen", gen(p)));
         m.put("players", players);
         return m;
     }
