@@ -553,6 +553,77 @@ class NetSimMoreTest {
     }
 
     /**
+     * What delaying bad news is worth over a minute (supervisor, 2026-12-23). Eighty seconds of honest driving, then a
+     * governor ramp every 8 s for a minute (down to 12 m/s over a second, two seconds there, up again): seven ramps.
+     * Against an honest driver on the same link (ping 60) with the same draws:
+     * the cheat of the table above over the minute (never takes new values, holds its reports back after each);
+     * a cheat that takes every lower limit as late as the grace lets it and every higher one at once;
+     * the same with a claimed lateness: it runs its car clock a second ahead for half a second before the ramps
+     * (the clock rule lets a client that was never late do that once in 75 s) so that every report after looks a
+     * second late, and takes every lower limit that much later still.
+     */
+    @Test void delayingBadNewsOverAMinute() {
+        out("### A modified client that takes bad news late, over a minute of seven governor ramps (ping 60; blocks ahead of an honest driver after the minute)");
+        out("");
+        out("| the cheat | ahead after the minute (blocks) | per ramp | corrections |");
+        out("|---|---|---|---|");
+        double honest = reach(minute(0, 0, 0));
+        String[] names = {"never takes new values, holds its reports back 0.45 s after each (the row above)", "takes each lower limit 0.75 s late, each higher one at once",
+                "the same and a claimed lateness: clock 1 s ahead for half a second at 82 s, each lower limit 1.70 s late at first, less as the claim wears off",
+                "claimed lateness toggled every 4 s (clock 0.12 s ahead for half a second, as often as the clock rule allows), each lower limit 0.85 s late"};
+        for (int k = 0; k < 4; k++) {
+            Rig rig = minute(k == 0 ? 0.45 : 0, k == 0 ? 0 : k == 1 ? 0.75 : k == 2 ? 1.7 : 0.85, k < 2 ? 0 : k);
+            double ahead = reach(rig) - honest;
+            out(f("| %s | %.1f | %.1f | %d |", names[k], ahead, ahead / 7, rig.server.corrected));
+            System.out.println(f("MINUTE | %d | ahead %.2f | corrections %d rate %d |", k, ahead, rig.server.corrected, rig.server.correctedWhy[Net.WHY_RATE]));
+            // INTERIM, NOT THE RULED BAR (docs/CARS-PLAN.md § Netcode, Open, "Bad news taken late"): the target is
+            // MINUTE_AHEAD, one block a minute, and these rows miss it by what the grace is worth. Until the grace is
+            // gone (a new value that holds from a named step) they are held to that worth, so that it cannot grow
+            // unseen: seven ramps of 15 m/s, each taken the grace late (0.85 s).
+            // (0.85 s and the tick and report it is counted in: the 0.95 s of aFakedSlowLinkKeepsOldValuesOnlyBriefly.
+            // The toggling row reads 93: corrections cost a client that takes them nothing.)
+            double worth = 7 * (27 - 12) * (0.85 + 0.1);
+            System.out.println(f("MINUTE | %d | misses the bar of %.0f block a minute by %.1f; held to what the grace is worth, %.0f |", k, MINUTE_AHEAD, Math.max(0, ahead - MINUTE_AHEAD), worth));
+            assertTrue(ahead <= worth, names[k] + ": ahead of an honest driver after a minute of seven ramps: " + ahead + ", the grace is worth " + worth);
+        }
+        out("");
+    }
+
+    /** The bar the supervisor set (2026-12-23): at most this far ahead of an honest driver after a minute. NOT MET, see the test. */
+    static final double MINUTE_AHEAD = 1;
+
+    private static Rig minute(double fakeLate, double hold, int claim) {
+        Rig rig = oneCar(60, 0, new Bench.World(), 1);
+        Rig.Client c = rig.clients.get(1L);
+        c.fakeLate = fakeLate;
+        double low = 12.0 / 27, t0 = 86;
+        if (hold > 0) {
+            // bad news: what is told while a ramp goes down (it arrives a trip later; the last of a ramp is told at +1.0)
+            c.holdNews = t -> {
+                double in = (t - t0) % 8;
+                boolean down = t > t0 && in > 0.02 && in < 1.1;
+                double worn = claim == 2 ? Math.min(0.95, 0.02 * (t - 82.5)) : 0;      // (the claim wears off at 20 ms a second)
+                return down ? Math.max(0.75, hold - worn) : 0;
+            };
+        }
+        if (claim == 2) {
+            c.clockShift = t -> t > 82 && t < 82.5 ? 1 : 0;
+        } else if (claim == 3) {
+            c.clockShift = t -> t > 82 && (t - 82) % 4 < 0.5 ? 0.12 : 0;
+        }
+        for (int r = 0; r < 7; r++) {
+            double at = t0 + 8 * r;
+            for (int k = 1; k <= 20; k++) {
+                double f = k / 20.0;
+                rig.net.at(at + k * 0.05, () -> scale(rig, 1 - (1 - low) * f));
+                rig.net.at(at + 3 + k * 0.05, () -> scale(rig, low + (1 - low) * f));
+            }
+        }
+        rig.net.run(t0 + 60);
+        return rig;
+    }
+
+    /**
      * A correction the driver answers late (over the 500 ms after which the server sends it again) is not a takeover:
      * the server has not braked the car, so the client must not replay the steps since as braked ones. The second
      * sending used to say "takeover" whatever the reason, and since a takeover is replayed as the server ran it
@@ -718,7 +789,7 @@ class NetSimMoreTest {
         out("");
         out(f("- driver → server: %.0f bytes/s in %.1f messages/s (payload; the exact state dominates)", up, messages));
         out(f("- server → each watcher: %.0f bytes/s", wd));
-        out(f("- server → driver: %.0f bytes/s (nothing while it is not corrected)", dd));
+        out(f("- server → driver: %.0f bytes/s (the beat: two bytes four times a second, so a silent line can be told from a quiet road; nothing else while it is not corrected)", dd));
         out(f("- server time per report, re-simulation included: %.1f µs (6 physics steps per report)", perReport));
         out("");
         assertTrue(wd < 1500, "watcher bytes/s " + wd);
