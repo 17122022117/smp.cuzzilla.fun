@@ -1861,6 +1861,18 @@ before that (links not timed yet, the other driver idle or late).
   word. Both read 0.00 to 0.01 block now (`NetSimStallTest.aStallUnderTheTakeoverCostsAtMostOneCorrection`, the
   watcher's column). Tried first and taken back: blending once per frame instead of once per snapshot (it broke the
   hand-overs of a joint simulation: hundreds of m/s in a frame).
+- **Hand-over of netcode worker 3 (2026-12-23, protocol 6; the tables below "Honest drive" are NOT regenerated: they
+  are from before the beat, which moved every draw).** Sedan, 10 draws on e123b83, the six simulator classes: no
+  hard failure; soft misses per draw 1 0 1 1 1 2 3 2 0 0 (3 cells in 10 draws before the beat). None examined:
+  "3 blocks apart, ping 250 / 250, own car, second driver" 2.264 on draws 0 and 7 (a listed miss, re-derived by its
+  rule: held 2.25 → 2.75); "no visible kink" 1.97 / 2.63 / 2.55 against 1.5 on draws 2, 3, 5 (not a worst-of-10
+  bound: not moved; draw 2 is one `./gradlew check` runs, so `check` is red on it until it is looked at); ping 250
+  with 2 % loss, jerk ratio 42.2 and frame Δv excess 21.6 on draw 4 and 18.5 on draw 7 against the listed 10.5 and
+  6 (not moved; suspected and not verified: at ping 250 a lost message holds the line 375 ms, which with the beat's
+  250 ms is over the 0.6 s after which the client's mirror lets the pedal go, so the driver's own car hiccups);
+  "3 blocks apart, ping 120 / 120, the other car on the second driver's screen" 0.504 and 0.527 against 0.5 on
+  draws 5 and 7; the ping-250 stall rows "own car" 1.065 against 1.0 on draw 6. The pack cars' sweeps and the
+  real-server runs were still going at the hand-over.
 - **Not examined (handed on by netcode worker 3, 2026-12-23; nothing below was looked at frame by frame):** the
   thunderclap's cells (a clock × 1.5 cheat 0.10 into the other car on draws 1 and 3; the hang test 0.21 against the
   0.15 pin on draw 5; clean-link frame Δv 0.52 to 1.03 and jerk 1.3 to 2.1; floored at once, own car up to 4.03;
