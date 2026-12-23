@@ -366,6 +366,21 @@ final class CarNet implements Listener, PluginMessageListener {
         // "car-spawn <player>": the generic sedan 4 blocks in front of the player. "car-spawn <player> <model> [ahead]":
         // a launch car on its real pack geometry (SMP_CARS_GEOMETRY = the private cars-geometry.json), its seats the
         // pack's, [ahead] blocks in front (default 6); the driving client's tests drive these.
+        // "car-dialog <player>": a two-button server dialog (as the race server's and the mailbox's), to see that it
+        // shows at once wherever the player is, a car seat too
+        plugin.testHooks().state("car-dialog", a -> {
+            Player p = Bukkit.getPlayerExact(a.trim());
+            if (p == null) {
+                return Map.of("error", "no such player");
+            }
+            p.showDialog(io.papermc.paper.dialog.Dialog.create(f -> f.empty()
+                    .base(io.papermc.paper.registry.data.dialog.DialogBase.builder(net.kyori.adventure.text.Component.text("a test dialog"))
+                            .canCloseWithEscape(true).build())
+                    .type(io.papermc.paper.registry.data.dialog.type.DialogType.multiAction(List.of(
+                            io.papermc.paper.registry.data.dialog.ActionButton.builder(net.kyori.adventure.text.Component.text("one")).build(),
+                            io.papermc.paper.registry.data.dialog.ActionButton.builder(net.kyori.adventure.text.Component.text("two")).build())).build())));
+            return Map.of("shown", true, "vehicle", String.valueOf(p.getVehicle()));
+        });
         plugin.testHooks().state("car-spawn", a -> {
             String[] arg = a.trim().split(" +");
             Player p = Bukkit.getPlayerExact(arg[0]);
