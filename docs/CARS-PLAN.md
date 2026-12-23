@@ -2953,6 +2953,20 @@ opens from behind only on a car slower than 1.5 m/s (a moving car's tail takes t
 at its end from behind and beside the lane, the driver having got out at speed, since a click on the side near the
 tail is a side-door click by the seat rule), `qol/test_cars.py` (a held click on a car passing at 10 m/s seats).
 
+**Changes found by the click_moving runs (2026-12-23, D3).** (1) The speed in the reach is the fastest the car went in
+the last 10 ticks (0.5 s = the longest delay; `CarPicks.Recent`): a braking car was clicked on a picture 0.25 s+ old,
+and judged at its speed now, every ping-250 tail pick of a driverless car braking from 11 to 4 m/s was refused (5.3-5.7
+blocks against 4.7-5.6). Worst case: a car at the top tier's road speed (30 blocks/s; 34 at the very most) with a pick
+at ping 250 or worse: 3 + 30 × 0.5 = 18 blocks (20 at 34), and only for a point inside that car's box; the 12-block
+refusal (`CarPicksTest`, cars up to 15 m/s: at most 10.5) still holds. (2) A pick the server took seats from as far as
+it reaches: `enter()`'s 6 blocks to the car's centre become 6 + the same allowance (`CarPicks.seatRange`), or every
+ping-250 door pick was dropped after being judged OK. (3) **UNEXPLAINED, test-only:** with a second page-level
+requestAnimationFrame loop (the test's frame recorder) the watcher's game loop stopped after its first seat while rAF
+kept running (twice); without it, never. Mechanism not found; the test now takes its frame record from the game
+(`SmpCarDebug` pushes each frame's time to `window.__smpGf` on request). If a freeze ever shows without a page loop,
+it is a game defect. The runs count only when started at load < 20 with a median of 25 fps or more, each go with its
+press frames at most 50 ms apart (supervisor rule).
+
 ### Tests (client/test)
 `test_car_determinism.py` (the gate), `cars/test_world_parity.py`, `cars/test_first_drive.py` (two browsers: get in,
 drive, views, get out; 0 corrections), `cars/test_driving.py` (input latency, passenger and the wheel changing hands
