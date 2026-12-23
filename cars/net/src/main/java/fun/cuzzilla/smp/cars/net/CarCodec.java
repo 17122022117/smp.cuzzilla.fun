@@ -618,18 +618,20 @@ public final class CarCodec {
         return new Wire.Out().u8(Net.S_RELEASE).varint(car).bytes();
     }
 
-    public static byte[] mods(int car, int version, byte[] blob) {
-        return new Wire.Out().u8(Net.S_MODS).varint(car).u8(version).blob(blob).bytes();
+    /** Server-owned values that hold from car step {@code from} on (on both sides, in every replay; protocol 7). */
+    public static byte[] mods(int car, int version, int from, byte[] blob) {
+        return new Wire.Out().u8(Net.S_MODS).varint(car).u8(version).i32(from).blob(blob).bytes();
     }
 
     public static final class Mods {
-        public int car, version;
+        public int car, version, from;
         public byte[] blob;
     }
 
     public static void readMods(Wire.In in, Mods m) {
         m.car = in.varint();
         m.version = in.u8();
+        m.from = in.i32();
         m.blob = in.blob(Net.MAX_EXACT);
     }
 

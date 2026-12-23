@@ -1957,6 +1957,46 @@ before that (links not timed yet, the other driver idle or late).
   late is inside the agreement for a ramp step (0.75 m/s for 0.1 s: 0.004 block, 0.05 m/s) or gets one correction.
   Left to a cheat: the margin, about 0.15 s and half its claimed ping, about 2 blocks a ramp. Estimate: 150 to 200
   lines and every sweep again; the wire changes, so the protocol number moves.
+  **Built (netcode worker 6, 2026-12-23; protocol 7):** `S_MODS` carries `from`, the car step the record holds from;
+  the client takes it as it runs that step (in a replay too: `Predictor.modsStep`), the server's every run of the car
+  (report re-simulation, its own steps, a joint's steps) takes it at that step, records our base holds are dropped,
+  a correction keeps the later ones on both sides. `modsGraceMs`, `modsLateMs` and the naming rule are gone.
+  `setMods`: from = the driver's step when it hears it, by its clock's low edge (`lateBase`) and the measured round
+  trip, plus one lost segment sent again (TCP's least retransmission timeout, max(200 ms, 1.5 RTT): without it an
+  honest driver at ping 250 with 5 % loss was corrected 14 times in a governor ramp, at ping 120 twice) plus 0.15 s.
+  The margin is no window for a cheat: whoever hears a record sooner must still take it at its step, or is corrected.
+  `setModsAt(car, blob, serverMs)`: for racing, the step that instant is on the car's **race clock**
+  (`serverMs(car, seq)` = seq · step + the clock's low edge, and from a setModsAt on never below what it was then;
+  `CarNet.modsAt` / `CarNet.serverMs` / `CarNet.seq` in smp-polish). Measured (`NetSimRaceTest`, a grid held by
+  topSpeedScale 0 with the engines running, released 2 s after the announcement): pings 20/60/120 (2 %)/250 (5 %)
+  move first on the race clock at 8017-8022 ms for a release at 8000, the server sees each move at 8.029-8.062 s, the
+  60-block lap reads 3892-3897 ms on the race clock at every ping, no correction; a release announced 0.1 s ahead at
+  ping 250: one correction. Bad news: the cheat that takes each lower limit 0.75 s late is now 0.07 blocks behind
+  an honest driver after the minute (was 62.7 ahead), the old row's cheat 268 behind: both held to `MINUTE_AHEAD`.
+  The claimed-lateness rows read +24.8 and +44.7: what the clock rule lets a car clock run ahead, not the news,
+  which was +47 and +49 of their old +73 and +94. Ruled: held to that allowance by its formula + `MINUTE_AHEAD` (each
+  claim as far as the rule allows it at its instant, clockLead + (clockSlack − 1) × the seconds since the last, at the
+  honest car's speed then: sedan 26.7 and 46.8 blocks, thunderclap 29.8 and 53.0, whose top speed is its own), so the
+  news part is held at about nothing.
+  **Inherent: a true-time early start.** The server knows a client's step clock only by its reports' arrival. A client
+  that holds its reports back by d looks d later than it is, so on its own screen it starts up to d sooner (1.5 s at
+  most, the clock rule); one that lets its clock drift ahead within the rule (2 % a second) runs ahead of the race
+  clock by 2 % of the lead (40 ms of 2 s). What the server, the watchers and race timing see comes from its reports:
+  `NetSimRaceTest.aCheatIsNeverReleasedEarlierInServerView` holds the server's first sight of a held-back, a clock-ahead
+  and a drifting cheat to the release (less that drift) and its 60-block lap on the race clock to an honest car's or
+  longer (held back 1.5 s until the release: 4220 ms against 3894; held back 0.75 s: 4052).
+  **Racing's rule:** race timing (start, splits, finish) uses the car's step on the race clock (`serverMs`), or
+  arrival, never a time a client states.
+  **Racing's lead:** announce a release with the smallest lead that works, the round trip + one retransmission
+  (max(200 ms, 1.5 RTT)) + 0.15 s, capped at 2 s: a clock drifting ahead within the rule runs 2 % of the lead ahead
+  of the race clock (held to T − (clockSlack − 1) × lead in the test; ruled).
+- **The clock rule's allowance against racing with collisions (open, for a ruling with racing; 2026-12-23).** A car
+  whose clock runs ahead within the rule sits ahead in space in server view at the same instant. Lap times on the
+  race clock do not change (its steps are stamped that much later), but blocking and contacts do. By the rule
+  (clockLead 0.1 s, clockSlack 1.02, clockBehind 1.5 s): 0.1 s ahead at any time = 2.5 m at 25 m/s; the allowance grows
+  by 0.02 s for every second since the clock's reference, 0.5 m a second at 25 m/s (after a minute up to 1.3 s, 32.5
+  m, if the reference is never reset; the MINUTE rows' 1 s claim was worth 25 blocks); and a client 1.5 s behind may
+  catch up in a burst. clockSlack is not changed now.
 - **A clock that runs fast (2026-12-23).** A second `rate` correction within 5 s of the last holds the car on the
   server for 5 s whatever the client answers (`rateAgainMs`, `rateHoldMs`). With the client's clock put back by a
   rate correction (see "One stall, one correction" in the rules), a clock running × 1.5 was accepted again for a
@@ -2272,8 +2312,9 @@ before that (links not timed yet, the other driver idle or late).
     its "same push at every ping". Knife-edge rows (draws 4 and 8 checked, the range does not depend on the draw):
     thunderclap 60 % leaning (0.83-49.7), cagouille 60 % leaning (4.54-35.9); cause: the empty car's coast brake steps
     in at 0.5 m/s. Every other pack-car row is tight and passes (thunderclap 74.16 / 143.66 now inside 74.9-77.3 /
-    137.9-144.9). Still red, named: the quad's "same push at every ping" (11.05 to 14.1 at 60 % leaning; physics alone
-    10.71-13.84 is itself wider than that bar's 5 %). **Physics list:** the coast brake as a smooth fade instead of a
+    137.9-144.9). A pack car's tight row holds "the same push at every ping" to the same physics-alone range (+ 3 %
+    + 0.3; ruled): the quad's 11.05 to 14.1 at 60 % leaning against 10.71-13.84 passes (that spread is the physics'
+    own, wider than the sedan's 5 %). **Physics list:** the coast brake as a smooth fade instead of a
     step at 0.5 m/s (not now: physics goldens change only by the owner's decision). Also open, not netcode:
     NetSimStallTest's late-joint premise ("it begins just before the touch", bfaea38b) misses for the quad, cagouille
     and longhauler (touch 0.48-0.55 s after the start; the loop only moves the pedals later), the same at 3621d94b.

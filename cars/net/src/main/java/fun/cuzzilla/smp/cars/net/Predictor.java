@@ -42,8 +42,9 @@ public final class Predictor {
     private boolean forceSend;
     private int ack, contactCar, mods;
     /** Versions still to apply, in the order they came (one may leave out what an earlier one set). */
-    private final java.util.ArrayDeque<byte[]> modsNext = new java.util.ArrayDeque<>();
-    private int modsNewest;
+    /** The server-owned records and the car step each holds from, in step order: taken at that step, in replays too. */
+    private final java.util.ArrayList<int[]> modsAt = new java.util.ArrayList<>();
+    private final java.util.ArrayList<byte[]> modsBlob = new java.util.ArrayList<>();
     private double last = Double.NaN, acc;
     private List<RemoteCar> others;
 
@@ -266,31 +267,39 @@ public final class Predictor {
      * next report boundary ({@link #poll}, at most a frame away); the reports from then on carry the version, so the
      * server re-simulates every report with the numbers the client used and nothing has to be corrected.
      */
-    public void mods(int version, byte[] blob) {
-        modsNewest = version;
-        modsNext.add(blob);
-        forceSend = true;
-        if (joint) {
-            takeMods();                                  // (the server's simulation has them already; its states say so)
+    /**
+     * The server's new values, holding from car step {@code from} on. Already past it (heard late): taken now, and kept
+     * for any replay through that step; the server's run takes it at that very step, so we are corrected at most once.
+     */
+    public void mods(int version, int from, byte[] blob) {
+        int i = modsAt.size();
+        while (i > 0 && modsAt.get(i - 1)[0] > from) {
+            i--;
         }
+        modsAt.add(i, new int[] {from, version});
+        modsBlob.add(i, blob);
+        if (from <= cur.seq) {
+            sim.mods(blob);
+            mods = version;
+        }
+        forceSend = true;
     }
 
-    private void takeMods() {
-        for (byte[] b : modsNext) {
-            sim.mods(b);
+    /** Before step {@code seq} is run (the first time or in a replay): the records that hold from it. */
+    private void modsStep(int seq) {
+        for (int i = 0; i < modsAt.size(); i++) {
+            if (modsAt.get(i)[0] == seq) {
+                sim.mods(modsBlob.get(i));
+                mods = modsAt.get(i)[1];
+            }
         }
-        modsNext.clear();
-        mods = modsNewest;
+        while (!modsAt.isEmpty() && modsAt.get(0)[0] < oldest - 1) {   // (no replay reaches back that far)
+            modsAt.remove(0);
+            modsBlob.remove(0);
+        }
     }
 
     private void applyMods() {
-        if (!modsNext.isEmpty()) {
-            for (byte[] b : modsNext) {
-                sim.mods(b);
-            }
-            modsNext.clear();
-            mods = modsNewest;
-        }
         regroup();
     }
 
@@ -502,7 +511,6 @@ public final class Predictor {
             }
             sentSeq = Math.max(oldest, Math.min(cur.seq, m.seq));   // every input since the report it starts from
             forceSend = true;
-            takeMods();
             return;
         }
         if (!joint || m.epoch != epoch && (m.flags & Net.JOINT_END) == 0) {
@@ -757,6 +765,7 @@ public final class Predictor {
 
     /** One step of our car and the cars it pushes. */
     private void stepGroup(int input) {
+        modsStep(prev.seq + 1);
         if (joint && nBodies > 0) {                      // every member, the lower car id first (as on the server)
             int step = prev.seq + 1, k = 0;
             boolean placed = false;
@@ -1038,10 +1047,7 @@ public final class Predictor {
         yours = 0;
         ack = m.id;
         forceSend = true;
-        if (!modsNext.isEmpty()) {                           // the server put these into the state it just sent
-            modsNext.clear();
-            mods = modsNewest;
-        }
+        // (the server's state holds every record from its step or before; later ones are taken at their steps)
         // A takeover from before the step at which we already took one: the same braking, an earlier (or the same)
         // state of it, which we ran on to that step as the server did. It says nothing new; it is answered (ack) and
         // changes nothing. (A line that was dead gives back the takeover and every time it was sent again, one after
