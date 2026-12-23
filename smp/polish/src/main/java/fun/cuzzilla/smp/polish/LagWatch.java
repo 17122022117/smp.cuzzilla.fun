@@ -11,10 +11,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Lag watchdog + dynamic view distance (owner, batch 2). Every {@code sample-seconds} the average tick time feeds
- * {@link LagPolicy}: sustained lag → an owner note naming the busiest chunk (entities, block entities, redstone);
- * heavier sustained lag → the season worlds' view distance steps down (never below {@code min-view}), and back up
- * once the server has been quiet for a while. Test mode can feed fake tick times (state "lag-feed").
+ * Lag watchdog (owner, batch 2). Every {@code sample-seconds} the average tick time feeds {@link LagPolicy}: sustained
+ * lag → an owner note naming the busiest chunk (entities, block entities, redstone). The view distance is
+ * {@link ViewDistance}'s (per player, 12-23). Test mode can feed fake tick times (state "lag-feed").
  */
 final class LagWatch {
     private final SmpPolish plugin;
@@ -30,13 +29,11 @@ final class LagWatch {
         Bukkit.getScheduler().runTaskTimer(plugin, this::sample, every, every);
         plugin.testHooks().state("lag-feed", a -> {          // "<mspt>" or "off"
             fake = a == null || a.strip().equals("off") ? null : Double.parseDouble(a.strip());
-            return Map.of("fake", fake == null ? "off" : fake, "view", policy.view());
+            return Map.of("fake", fake == null ? "off" : fake);
         });
-        plugin.testHooks().state("lag", a -> Map.of("view", policy.view(), "worlds", views()));
         plugin.testHooks().reset("lag", () -> {
             fake = null;
             reload();
-            apply(policy.view());
         });
     }
 
@@ -47,8 +44,7 @@ final class LagWatch {
     void reload() {
         ConfigurationSection c = cfg();
         policy = new LagPolicy(new LagPolicy.Limits(c.getDouble("alert-ms"), c.getInt("alert-seconds"),
-                c.getInt("alert-cooldown-seconds"), c.getDouble("lower-ms"), c.getInt("lower-seconds"),
-                c.getDouble("raise-ms"), c.getInt("raise-seconds"), c.getInt("min-view"), Bukkit.getViewDistance()));
+                c.getInt("alert-cooldown-seconds")));
     }
 
     private List<World> worlds() {
@@ -57,33 +53,10 @@ final class LagWatch {
         return out;
     }
 
-    private Map<String, Integer> views() {
-        Map<String, Integer> m = new java.util.TreeMap<>();
-        for (World w : worlds()) m.put(w.getName(), w.getViewDistance());
-        return m;
-    }
-
     private void sample() {
         if (!plugin.settings().on("lag-watch.enabled")) return;
         double mspt = fake != null ? fake : Bukkit.getServer().getAverageTickTime();
-        int before = policy.view();
-        LagPolicy.Decision d = policy.sample(mspt, plugin.clock().millis());
-        if (d.view() != before) {
-            apply(d.view());
-            plugin.getLogger().info("lag watch: view distance " + before + " -> " + d.view() + " (" + Math.round(mspt) + " ms/tick)");
-            plugin.testHooks().log("SMPGUARD", Map.of("kind", "view", "from", before, "to", d.view()));
-        }
-        if (d.alert()) alert(mspt);
-    }
-
-    private void apply(int view) {
-        for (World w : worlds()) {
-            try {
-                if (w.getViewDistance() != view) w.setViewDistance(view);
-            } catch (RuntimeException e) {
-                plugin.getLogger().warning("lag watch: could not set view distance in " + w.getName() + ": " + e);
-            }
-        }
+        if (policy.sample(mspt, plugin.clock().millis())) alert(mspt);
     }
 
     /** The busiest loaded chunk in the season worlds: entities + block entities / 4 + last redstone score / 20. */

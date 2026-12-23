@@ -154,6 +154,7 @@ general-topics:
       the panel at the top left tells you what you're looking at
       the food bar shows your saturation (gold frames) and what the food in your hand would restore
       look at a horse, donkey or llama to see its speed, jump and health; hover a shulker box to see what's inside
+      render distance: 8-16 chunks by server load (Video Settings)
       more map + HUD settings: Options, SMP Settings, Map
   Social:
     shortText: sharing, trading, talking

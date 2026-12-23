@@ -112,7 +112,7 @@ services:
       GENERATE_STRUCTURES: ${SMP_GENERATE_STRUCTURES:-true}
       ALLOW_NETHER: ${SMP_ALLOW_NETHER:-true}
       MAX_PLAYERS: "20"
-      VIEW_DISTANCE: "10"
+      VIEW_DISTANCE: "12"               # = view-distance.normal: smp-polish sets each player (8-16, docs/VIEW-DISTANCE-PLAN.md)
       SIMULATION_DISTANCE: "6"
       SPAWN_PROTECTION: "0"
       ENABLE_WHITELIST: "FALSE"         # the Discord gateway is the whitelist

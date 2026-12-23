@@ -63,8 +63,12 @@ def clean(d: dict) -> dict | None:
     firsts = {str(k)[:32]: str(v)[:16] for k, v in (d.get("firsts") or {}).items()} if isinstance(d.get("firsts"), dict) else {}
     day = d.get("day") if isinstance(d.get("day"), int) else 0
     length = d.get("length") if isinstance(d.get("length"), int) else 0
-    return {"server": d["server"], "at": str(d.get("at", ""))[:40], "day": day, "length": length,
-            "firsts": dict(list(firsts.items())[:20]), "players": players}
+    out = {"server": d["server"], "at": str(d.get("at", ""))[:40], "day": day, "length": length,
+           "firsts": dict(list(firsts.items())[:20]), "players": players}
+    view = d.get("viewCap")                    # dynamic view distance (smp-polish ViewDistance, owner 12-23)
+    if isinstance(view, int) and not isinstance(view, bool) and 2 <= view <= 32:
+        out["viewCap"] = view
+    return out
 
 
 async def handle_post(request: web.Request) -> web.Response:
@@ -148,7 +152,9 @@ def render(app, me: str, which: str) -> str:
         if snap is None or snap["day"] <= 0:
             body = '<p class="lead">The season hasn\'t started yet. Last year\'s numbers are under <b>season 0</b>.</p>'
         else:
-            day = f'<p class="lead">Day <b>{snap["day"]}</b> of {snap["length"]}.</p>' if snap["day"] <= snap["length"] \
+            view = f' Render distance lately: <b>{snap["viewCap"]}</b> chunks (more when the server is quiet).' \
+                if snap.get("viewCap") else ""
+            day = f'<p class="lead">Day <b>{snap["day"]}</b> of {snap["length"]}.{view}</p>' if snap["day"] <= snap["length"] \
                 else '<p class="lead">The season is over. These are the final numbers.</p>'
             firsts = "".join(f'<li><span class="n">{html.escape(FIRSTS.get(k, k.replace("-", " ")))}</span>'
                              f'<span class="v">{html.escape(v)}</span></li>' for k, v in snap["firsts"].items())

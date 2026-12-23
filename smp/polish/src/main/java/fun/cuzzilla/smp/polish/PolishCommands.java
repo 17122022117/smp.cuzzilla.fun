@@ -14,6 +14,7 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -188,6 +189,12 @@ final class PolishCommands {
                     say(c.getSource().getSender(), plugin.mailboxes().remove(key) ? "forgot " + key + " (mail kept)." : "no mailbox at " + key + ".");
                     return SINGLE_SUCCESS;
                 }))))
+                // dynamic view distance: the cap, why, every player's given/asked
+                .then(Commands.literal("view").executes(c -> {
+                    ViewDistance v = ViewDistance.get();
+                    for (String line : v == null ? List.of("dynamic view distance: not started.") : v.report()) say(c.getSource().getSender(), line);
+                    return SINGLE_SUCCESS;
+                }))
                 .then(Commands.literal("reload").executes(c -> {
                     plugin.reload();
                     say(c.getSource().getSender(), "reloaded.");

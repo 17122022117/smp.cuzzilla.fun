@@ -319,3 +319,21 @@ def test_a_plugin_that_failed_to_load_is_reported(tmp_path):
     box.tick()
     assert box.load_reason("kitpvp:rcon") == "the kitpvp doesn't answer RCON"
 
+
+
+def test_show_prints_the_view_distance_cap_and_never_alerts_on_it(box):
+    """docs/VIEW-DISTANCE-PLAN.md: `show` adds the smp's dynamic view distance (an info line, not a check)."""
+    c = box.ctx()
+    run = c.run
+
+    def with_view(argv):
+        if argv[-1] == "smppolish view":
+            return 0, ("[SMP] view distance cap 12, floor 8 · normal 12 · ceiling 16 · last change: start\n"
+                       "[SMP] 18.5 ms/tick (50 = full speed) · 0.0 new chunks/s · 3 online\n[SMP] given/asked: a 12/32")
+        return run(argv)
+    c.run = with_view
+    assert watchdog.info(c) == ["smp view distance cap 12, floor 8 · normal 12 · ceiling 16 · last change: start",
+                                "smp 18.5 ms/tick (50 = full speed) · 0.0 new chunks/s · 3 online"]
+    assert not any(k.startswith("view") for k in watchdog.checks(c)), "info, not a check"
+    c.run = lambda argv: (1, "refused") if argv[-1] == "smppolish view" else run(argv)
+    assert watchdog.info(c) == []
