@@ -179,6 +179,13 @@ true = moving), `webFoodOverlay` (after extractFood) and `webHudAlwaysRebuild`; 
 KeyMappings in Controls); WebMain's boot calls SmpHud.bootOptions (keys + zoom on C). New overlay classes: SmpHud,
 SmpLookAt, SmpFood, SmpMinimap, SmpWaypoints, SmpHudScreen. Lang for the key names: client/icons/assets/smp/lang.
 
+## Voice HUD (2026-12-23)
+`Hud` also gets `webHudLate` (after `extractChat`, before the tab list; its elements are taken out of that block's
+dynamic-overlay count, and `SmpVoiceHud.hash()` joins `webHudFingerprintExtra` instead): your own voice badge (pixel-art
+mic / headset from grids in SmpVoiceHud), the hand radio's label and the voice hints, bottom left. smp-voice.js returns
+what to show from every frame's `pose()` call; phones get "" (talk button + top radio pill stay page elements).
+`VideoSettingsScreen` loses the "Exclusive Fullscreen Mode" slider (a browser can't pick the monitor's video mode).
+
 ## Shared waypoints (2026-12-14)
 No patch: SmpLock.frame sets upstream's `ClientPacketListener.webChatReceiveHook` (meant for mods, which we lock out) to
 a predicate that hands every chat line to SmpWaypoints.onChat and returns false (never swallows). It's re-set every

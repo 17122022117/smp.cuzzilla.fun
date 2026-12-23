@@ -11,7 +11,7 @@
 	// phones: no blend mode (an extra full-screen compositing pass every frame, review EVENTS-13); plain opacity instead
 	try { touch = matchMedia("(pointer: coarse)").matches; } catch (e) {}
 
-	function game() { return document.getElementById("game_frame") || document.querySelector("canvas:not(#smp-voice-icons):not(#smp-signal)"); }
+	function game() { return document.getElementById("game_frame") || document.querySelector("canvas:not(#smp-signal)"); }
 
 	function show() {
 		if (layer) { return; }

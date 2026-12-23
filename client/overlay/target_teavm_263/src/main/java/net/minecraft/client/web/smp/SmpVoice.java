@@ -42,6 +42,7 @@ public final class SmpVoice {
 			if (inWorld) {
 				pose(null);
 				inWorld = false;
+				SmpVoiceHud.update("");
 			}
 			return;
 		}
@@ -81,7 +82,8 @@ public final class SmpVoice {
 				.append(r(p.getY() + p.getBbHeight())).append(',').append(r(p.getZ())).append(',').append(f).append(']');
 		}
 		sb.append("]}");
-		pose(sb.toString());
+		SmpVoiceHud.update(pose(sb.toString()));
+		SmpVoiceHud.publish(mc);
 	}
 
 	/** Keys are text right now (chat, a sign, a book, an anvil or search box) or a key is being picked: no push-to-talk. */
@@ -122,8 +124,10 @@ public final class SmpVoice {
 		return Double.toString(Math.round(v * 100.0) / 100.0);
 	}
 
-	@JSBody(params = {"s"}, script = "if (window.__smpVoice) { window.__smpVoice.pose(s); }")
-	private static native void pose(String s);
+	/** Hands the pose over; returns what the HUD should show (SmpVoiceHud.update), "" on phones and outside a world. */
+	@JSBody(params = {"s"}, script = "if (!window.__smpVoice) { return ''; } var r = window.__smpVoice.pose(s);"
+		+ " return typeof r === 'string' ? r : '';")
+	private static native String pose(String s);
 
 	// ------------------------------------------------------------------ settings bridge (SmpVoiceScreen)
 

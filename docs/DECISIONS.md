@@ -999,3 +999,14 @@ time). Button menus cancel every click and hold no items. e2e: `test_menu_reopen
 - Supersedes the 12-09 "kitpvp + museum: vanilla tab list, VoiceTags teams / InputBadges list names" path: TAB owns the
   teams and list names everywhere now (the old code stays as the fallback for a server without TAB).
 - Racing (later): plugs in with `TabLines.source("racing", ...)` (best lap), see smp/plugins/README.md.
+
+## Voice badge in the HUD, hints as a toast (owner, 2026-12-23)
+- Your own voice badge and the radio label are drawn by the game's HUD (SmpVoiceHud via Hud.webHudLate), never as page
+  elements over the game on desktop: they scale with the GUI scale, hide with F1 and sit under screens like the hotbar.
+  While the chat is open they hide (the chat box owns that corner, and V is text then).
+- Icons are pixel art from grids in code, one icon pixel per GUI pixel, with a computed black outline (readable on snow
+  and in caves). Style inspired by a voice mod's mic; never its texture.
+- The one-time hint and the mic-blocked notice are a tutorial-style toast: the bottom-left strip is chat territory, and
+  a hint wrapped into it landed on the join messages (seen in the first screenshots).
+- Phones keep the page-element radio pill at the top and no badge (the talk button shows the state).
+- No "Exclusive Fullscreen Mode" slider in Video Settings: browsers can't change the monitor's video mode.

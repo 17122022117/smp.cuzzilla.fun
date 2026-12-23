@@ -62,7 +62,8 @@ public final class SmpHud {
 		Hud.webFoodOverlay = (g, p, y, x) -> food && SmpFood.draw(g, p, y, x);
 		// every frame only while waypoint markers are on screen (they follow the camera); the minimap is fine per tick
 		Hud.webHudAlwaysRebuild = () -> waypoints && SmpWaypoints.anyShown() || SmpSchematics.arrow(Minecraft.getInstance()) != null;
-		Hud.webHudFingerprintExtra = () -> (lookAt ? SmpLookAt.hash() : 0L) ^ SmpGunFx.hash();
+		Hud.webHudFingerprintExtra = () -> (lookAt ? SmpLookAt.hash() : 0L) ^ SmpGunFx.hash() ^ SmpVoiceHud.hash();
+		Hud.webHudLate = SmpVoiceHud::draw;   // own voice badge, radio label, voice hints (bottom left)
 	}
 
 	static boolean draw(final GuiGraphicsExtractor g) {
@@ -115,6 +116,7 @@ public final class SmpHud {
 			command(cmd);
 		}
 		Minecraft mc = Minecraft.getInstance();
+		SmpOptions.frame(mc);                 // Improved Transparency / secure chat: a key or a preset can flip them
 		SmpGallery.reportOrphan();
 		SmpGallery.checkRequest();
 		if (mc.level == null || mc.player == null) {
@@ -173,6 +175,26 @@ public final class SmpHud {
 			case "wp-add-shared" -> SmpWaypoints.addShared(SmpWaypoints.shared().get(Integer.parseInt(a[1].trim())));
 			case "map-forget" -> probe = SmpWorldMap.forget(Minecraft.getInstance(), a.length > 1 && a[1].trim().equals("all"));
 			case "map-size" -> SmpWorldMap.measure();
+			case "options" -> {                                          // tests + screenshots: one options screen
+				Minecraft mc = Minecraft.getInstance();
+				net.minecraft.client.Options o = mc.options;
+				String which = a.length > 1 ? a[1].trim() : "";
+				mc.gui.setScreen(switch (which) {
+					case "sound" -> new net.minecraft.client.gui.screens.options.SoundOptionsScreen(null, o);
+					case "chat" -> new net.minecraft.client.gui.screens.options.ChatOptionsScreen(null, o);
+					case "accessibility" -> new net.minecraft.client.gui.screens.options.AccessibilityOptionsScreen(null, o);
+					case "skin" -> new net.minecraft.client.gui.screens.options.SkinCustomizationScreen(null, o);
+					case "mouse" -> new net.minecraft.client.gui.screens.options.MouseSettingsScreen(null, o);
+					case "controls" -> new net.minecraft.client.gui.screens.options.controls.ControlsScreen(null, o);
+					case "video" -> new net.minecraft.client.gui.screens.options.VideoSettingsScreen(null, mc, o);
+					default -> null;
+				});
+			}
+			case "guiscale" -> {                                         // tests + screenshots: Options › Video › GUI Scale
+				Minecraft mc = Minecraft.getInstance();
+				mc.options.guiScale().set(Integer.parseInt(a[1].trim()));
+				mc.resizeGui();
+			}
 			case "video" -> Minecraft.getInstance().gui.setScreen(new net.minecraft.client.gui.screens.options.VideoSettingsScreen(
 				null, Minecraft.getInstance(), Minecraft.getInstance().options));   // tests: a long list to scroll
 			case "mapprobe" -> {                                         // tests: the world map's colour for that column (0: unseen)
@@ -222,6 +244,54 @@ public final class SmpHud {
 		return -1;
 	}
 
+	/** Tests: the open screen's widget captions, lists included (e.g. no exclusive-fullscreen slider in Video Settings). */
+	/** Tests: the open screen's widget captions, lists included (e.g. no exclusive-fullscreen slider in Video Settings). */
+	private static String labels(final Minecraft mc) {
+		if (mc.gui.screen() == null) {
+			return "[]";
+		}
+		StringBuilder b = new StringBuilder("[");
+		labels(mc.gui.screen().children(), b, 0);
+		return b.append(']').toString();
+	}
+
+	private static void labels(final java.util.List<? extends net.minecraft.client.gui.components.events.GuiEventListener> kids,
+			final StringBuilder b, final int depth) {
+		for (net.minecraft.client.gui.components.events.GuiEventListener c : kids) {
+			if (c instanceof net.minecraft.client.gui.components.AbstractWidget w) {
+				b.append(b.length() > 1 ? "," : "").append(json(w.getMessage().getString()));
+			}
+			if (depth < 4 && c instanceof net.minecraft.client.gui.components.events.ContainerEventHandler h) {
+				labels(h.children(), b, depth + 1);
+			}
+		}
+	}
+
+	/** Tests: an options list row by row, each row its widgets' widths (a lone half-width button = a gap). */
+	private static String rows(final Minecraft mc) {
+		StringBuilder b = new StringBuilder("[");
+		if (mc.gui.screen() != null) {
+			for (net.minecraft.client.gui.components.events.GuiEventListener c : mc.gui.screen().children()) {
+				if (c instanceof net.minecraft.client.gui.components.OptionsList list) {
+					for (net.minecraft.client.gui.components.events.GuiEventListener e : list.children()) {
+						if (!(e instanceof net.minecraft.client.gui.components.events.ContainerEventHandler row)) {
+							continue;
+						}
+						b.append(b.length() > 1 ? "," : "").append('[');
+						int n = 0;
+						for (net.minecraft.client.gui.components.events.GuiEventListener k : row.children()) {
+							if (k instanceof net.minecraft.client.gui.components.AbstractWidget w) {
+								b.append(n++ > 0 ? "," : "").append(w.getWidth());
+							}
+						}
+						b.append(']');
+					}
+				}
+			}
+		}
+		return b.append(']').toString();
+	}
+
 	private static boolean debugShown(final Minecraft mc) {
 		try {
 			return mc.getDebugOverlay().showDebugScreen();
@@ -237,7 +307,7 @@ public final class SmpHud {
 		publishState("{\"minimap\":" + SmpMinimap.state() + ",\"worldmap\":" + SmpWorldMap.state() + ",\"mapscreen\":" + map
 			+ ",\"waypoints\":" + SmpWaypoints.state() + ",\"shared\":" + SmpWaypoints.sharedState() + ",\"lookat\":" + SmpLookAt.state()
 			+ ",\"food\":" + SmpFood.state() + ",\"probe\":" + probe + ",\"zoomKey\":\"" + zoom + "\",\"settings\":{\"minimap\":" + minimap + ",\"waypoints\":" + waypoints
-			+ ",\"lookat\":" + lookAt + ",\"food\":" + food + "},\"debug\":" + debugShown(mc) + ",\"scroll\":" + listScroll(mc) + "}");
+			+ ",\"lookat\":" + lookAt + ",\"food\":" + food + "},\"debug\":" + debugShown(mc) + ",\"scroll\":" + listScroll(mc) + ",\"labels\":" + labels(mc) + ",\"rows\":" + rows(mc) + "}");
 	}
 
 	static String json(final String s) {
