@@ -2077,6 +2077,12 @@ before that (links not timed yet, the other driver idle or late).
     history, exactly), and the server brings no car forward. A wire change inside protocol 6 (`S_JOINT` with
     `JOINT_FIRST`: one i32 per other car) and a `Predictor.replayFrom` change (a body that joins at a step). Then all
     sweeps. **Asked.**
+  - *The 5 s dead line in a browser (the driving-client worker's protocol-6 build, site cars-p6, 16.5 m/s, W held)
+    against the simulator's row (5.0 s, 16.7 m/s, pedal held):* during the stall the picture at most 1.4 blocks from
+    the server's car (simulator 2.28 after the first second; bar 5); once back, furthest behind 1.3 (simulator 1.49 at
+    the server's step; bar 2.5); 6 corrections received, 1 that moved the picture (simulator: 1 and 5 that change
+    nothing); together again 0.3 block after 0.35 s, 0.0 after 0.7 s (simulator 0.000 a second on). The browser is
+    within the simulator's numbers everywhere: no gap to close.
 - **What the beat did to the draws, looked at frame by frame (netcode worker 4, 2026-12-23).** Every simulated
   network of a run draws from one random sequence, so four more messages a second to each driver moved every draw
   of every table: the 10 draws after protocol 6 are 10 other networks. Checked by sending the beat outside the drawn
