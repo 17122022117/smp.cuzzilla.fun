@@ -2051,6 +2051,17 @@ before that (links not timed yet, the other driver idle or late).
     lifted from 0.375 to 1.34 blocks and car 1 pressed down to 0.19 by 9 s. Through the exit the wedge settles by a
     few centimetres each way. A sedan has no nose lip and stays at 0.0023. Whether quads should wedge under each other
     at all is a physics question (the lip, `PhysCar.contactBoxes`): **asked**.
+  - *The thunderclap floored the moment the cars are placed, 16 blocks apart, ping 250/250: own car 2.1 to 4.0
+    against 1.25 (draws 0, 4, 6, 9; 20/250 on draws 3 and 6, 2.1 / 2.6):* **a real defect, cause not found yet.**
+    Frame by frame (draw 9, driver 1's own car): the drawn car runs on at 12 m/s 2.2 blocks past where its own
+    simulation met the other car at 1.88 s, and the replay that brings it back at 1.92 s is eased out along the cubic:
+    the car is drawn going BACKWARDS at up to 9.7 m/s for 0.2 s (1.6 blocks). A person sees a car bounce back off a
+    head-on that it never went through. Over the 10 draws the size follows when the joint simulation began on the
+    server: 1.25 s → own car 0.43 to 0.50; 1.30 s → 0.3 to 1.2; 1.35 to 1.40 s → 2.1 to 4.0 (contact at about 1.88 s:
+    the strongest car closes 16 blocks fastest). What gates the start that late (20 reports and 16 time echoes per
+    driver, both begun at hello / at the wheel) and why a start 0.5 s before contact at a 0.25 s round trip still
+    leaves the client's prediction without the hit: not yet traced (the client's joint start in `Predictor`). Open,
+    first in line.
 - **What the beat did to the draws, looked at frame by frame (netcode worker 4, 2026-12-23).** Every simulated
   network of a run draws from one random sequence, so four more messages a second to each driver moved every draw
   of every table: the 10 draws after protocol 6 are 10 other networks. Checked by sending the beat outside the drawn
