@@ -78,6 +78,14 @@ final class InvButtons implements Listener {
             return it == null ? Map.of("kept", false)
                     : Map.of("kept", true, "type", it.getType().getKey().getKey(), "amount", it.getAmount());
         });
+        th.state("grid", a -> {                                // the open crafting grid: [type:amount or null] + result
+            Player p = Bukkit.getPlayerExact(a.trim());
+            if (p == null || !(p.getOpenInventory().getTopInventory() instanceof CraftingInventory ci)) return Map.of("open", false);
+            List<Object> g = new ArrayList<>();
+            for (ItemStack it : ci.getMatrix()) g.add(it == null || it.isEmpty() ? null : it.getType().getKey().getKey() + ":" + it.getAmount());
+            ItemStack r = ci.getResult();
+            return Map.of("open", true, "grid", g, "result", r == null || r.isEmpty() ? "" : r.getType().getKey().getKey() + ":" + r.getAmount());
+        });
         th.state("menu-ids", a -> {
             Player p = Bukkit.getPlayerExact(a.trim());
             int[] ids = p == null ? null : MenuIds.of(p, plugin.getLogger());
