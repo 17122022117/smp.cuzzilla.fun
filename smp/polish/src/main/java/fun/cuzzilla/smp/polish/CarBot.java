@@ -121,7 +121,7 @@ final class CarBot {
                     CarCodec.Mods m = new CarCodec.Mods();
                     CarCodec.readMods(in, m);
                     mods++;
-                    if (pred != null && !cheat.equals("nomods")) pred.mods(m.version, m.blob);
+                    if (pred != null && !cheat.equals("nomods")) pred.mods(m.version, m.from, m.blob);
                 }
                 case Net.S_RELEASE -> {
                     pred = null;
