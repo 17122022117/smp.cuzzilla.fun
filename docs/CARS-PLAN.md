@@ -2141,6 +2141,14 @@ before that (links not timed yet, the other driver idle or late).
     draw 3; (5) "idle driver pushed, ping 250, touching": sedan draw 7 (1.52, traced above: the END hand-back frame),
     diplomat draw 4. (4) and (5) are the joint END's hand-back, which the start only perturbs (sub-centimetre
     differences in the picture at the hand-back frame); (2) and (3) are not traced.
+    **The END hand-back, fixed (first try, 2026-12-23):** `RemoteCar.handedOver` set the playback onto the drawn
+    picture but kept the playback RATE left from before the joint (the slew's 0.9 or so), so the first frame after a
+    hand-back moved a tenth short: 0.324 block instead of 0.35 at 21 m/s, 1.5 m/s lost in one frame (draw 7: rate
+    0.926; before the start fix 0.95, hence 0.98 then). The rate now starts at 1 at every hand-over (the slew then
+    falls back as before). Sedan draw 7 "idle driver pushed" 1.52 → 0.44 (draw 0: 0.28); thunderclap draw 7's side
+    touch hand-back at 250/250 and 20/250 and diplomat draws 3 and 4 (side touch, idle push) gone; the thunderclap's
+    60/60 side touch 0.519 against 0.5 stays (it was there before the start fix). 16 classes hard on draws 0 to 2:
+    101 passed each.
   - *The 5 s dead line in a browser (the driving-client worker's protocol-6 build, site cars-p6, 16.5 m/s, W held)
     against the simulator's row (5.0 s, 16.7 m/s, pedal held):* during the stall the picture at most 1.4 blocks from
     the server's car (simulator 2.28 after the first second; bar 5); once back, furthest behind 1.3 (simulator 1.49 at
