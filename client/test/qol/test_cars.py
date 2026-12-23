@@ -1034,6 +1034,52 @@ def test_a_gentle_push_hurts_nothing_burns_nothing_and_counts_the_miles_once(car
         assert st["tows"] + st["joints"] >= 1
 
 
+def test_a_driver_who_gets_out_of_a_group_of_three_leaves_the_car_in_it(cars):
+    """§ Netcode Open, "A driver gets out of a group of three or four": three driven cars pushed along nose to tail are
+    one simulation on the server; when the middle driver gets out, the emptied car stays a member (driver 0, mode
+    JOINT, CarServer.jointsStayed) while anyone in the group still drives, and every car is the server's once the last
+    driver is out. Nothing is handed a state its own simulation refuses."""
+    q = cars
+    JOINT = 6                                                 # CarServer.JOINT
+    first = build(q)                                          # the quad pushes
+    park(q, at=(X, Z))
+    mid = build(q, model="cagouille")
+    park(q, at=(X + 6, Z))                                    # nose to tail, a block and a half apart
+    last = build(q)
+    park(q, at=(X + 12, Z))
+    seat_in(q, C, last)
+    bot(q, C, "drive", 0, 0)                                  # their drivers sit there, no pedal
+    seat_in(q, B, mid)
+    bot(q, B, "drive", 0, 0)
+    seat_in(q, A, first)
+    net = {cid: car(q, cid)["net"] for cid in (first, mid, last)}
+
+    def state():
+        s = q.con.test("state", "cars")
+        return {c["car"]: c for c in s["cars"]}, s["net"]
+
+    stayed0 = state()[1]["jointsStayed"]
+    bot(q, A, "drive", 0.6, 0)
+    try:
+        wait(lambda: all(state()[0][net[c]]["mode"] == JOINT for c in (first, mid, last)), "the three cars are one simulation", timeout=20)
+        bot(q, B, "out")
+        wait(lambda: state()[0][net[mid]]["driver"] == 0, "the middle driver is out", timeout=5)
+        cs, n = state()
+        assert n["jointsStayed"] == stayed0 + 1, f"the emptied car stayed in the group: {n}"
+        assert cs[net[mid]]["mode"] == JOINT, f"driver 0 and still a member while the others drive: {cs[net[mid]]}"
+        assert cs[net[first]]["mode"] == JOINT and cs[net[last]]["mode"] == JOINT, cs
+    finally:
+        bot(q, A, "drive", 0, 0, 1)                           # the pusher brakes, then holds on the handbrake
+    wait(lambda: car(q, first)["speed"] < 0.5, "the pusher braked", timeout=10)
+    bot(q, A, "drive", 0, 0, 0, 1)
+    bot(q, C, "drive", 0, 0, 0, 1)
+    wait(lambda: all(car(q, c)["speed"] < 0.3 for c in (first, mid, last)), "all three stopped", timeout=20)
+    bot(q, A, "out")                                          # the last drivers get out: the group is over
+    bot(q, C, "out")
+    wait(lambda: all(state()[0][net[c]]["mode"] != JOINT for c in (first, mid, last)), "every car is the server's once the group is over", timeout=20)
+    assert q.con.test("state", "car-unsound")["unsound"] == 0
+
+
 @pytest.mark.parametrize("server", ["museum", "kitpvp"])
 def test_cars_are_off_on_the_side_servers(cars, server):
     """Owner: survival only. The side servers run the same plugin (with the geometry file next to their private config
