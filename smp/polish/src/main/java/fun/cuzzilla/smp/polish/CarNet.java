@@ -381,6 +381,15 @@ final class CarNet implements Listener, PluginMessageListener {
                             io.papermc.paper.registry.data.dialog.ActionButton.builder(net.kyori.adventure.text.Component.text("two")).build())).build())));
             return Map.of("shown", true, "vehicle", String.valueOf(p.getVehicle()));
         });
+        // "car-chest <player>": a plain chest screen from the server (as a chest block or a mailbox opens one)
+        plugin.testHooks().state("car-chest", a -> {
+            Player p = Bukkit.getPlayerExact(a.trim());
+            if (p == null) {
+                return Map.of("error", "no such player");
+            }
+            p.openInventory(Bukkit.createInventory(null, 27, net.kyori.adventure.text.Component.text("a test chest")));
+            return Map.of("open", String.valueOf(p.getOpenInventory().getType()), "vehicle", String.valueOf(p.getVehicle()));
+        });
         plugin.testHooks().state("car-spawn", a -> {
             String[] arg = a.trim().split(" +");
             Player p = Bukkit.getPlayerExact(arg[0]);

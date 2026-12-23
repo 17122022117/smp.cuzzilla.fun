@@ -462,6 +462,20 @@ PATCH_EDITS = [
         ("   protected void extractNameTags(final T entity, final S state, final float partialTicks) {\n",
          "   public static java.util.function.Predicate<Entity> webHeat; // SmpThermal: is this a heat source right now\n\n"
          "   protected void extractNameTags(final T entity, final S state, final float partialTicks) {\n"),
+        # a car's click boxes are Interaction entities named "smp-car <id>" for SmpCarPick (CarNet.BOX_NAME): never a
+        # floating name over one, other plugins' named Interactions keep theirs (vanilla shows a named entity's name under the crosshair; racing saw "smp-car 21", 2026-12-24)
+        ("      return entity.shouldShowName() || entity.hasCustomName() && entity == this.entityRenderDispatcher.crosshairPickEntity;\n",
+         "      if (entity instanceof net.minecraft.world.entity.Interaction && entity.getCustomName() != null\n"
+         "         && entity.getCustomName().getString().startsWith(\"smp-car \")) { // SmpCarPick: a car box's name is data\n"
+         "         return false;\n      }\n"
+         "      return entity.shouldShowName() || entity.hasCustomName() && entity == this.entityRenderDispatcher.crosshairPickEntity;\n"),
+        ("            state.nameTag = this.getNameTag(entity);\n",
+         "            state.nameTag = this.getNameTag(entity);\n"
+         "            if (webNameShown != null) { // SmpCarDebug: the tests' record of names drawn (null outside the car lab)\n"
+         "               webNameShown.accept(entity);\n            }\n"),
+        ("   public static java.util.function.Predicate<Entity> webHeat; // SmpThermal: is this a heat source right now\n",
+         "   public static java.util.function.Predicate<Entity> webHeat; // SmpThermal: is this a heat source right now\n"
+         "   public static java.util.function.Consumer<Entity> webNameShown; // SmpCarDebug\n"),
     ]),
     ("net/minecraft/client/renderer/SubmitNodeCollection", [
         ("   public final SimpleFeatureRenderPhase outline = new SimpleFeatureRenderPhase();\n",

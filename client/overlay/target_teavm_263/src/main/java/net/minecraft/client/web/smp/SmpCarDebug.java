@@ -27,6 +27,20 @@ final class SmpCarDebug {
 			return;
 		}
 		gameFrame(SmpCars.now());                      // (a test's frame record of the game's own frames: window.__smpGf)
+		if (!screenHooked) {                           // every screen change, same-frame ones too: window.__smpScreens
+			screenHooked = true;
+			net.minecraft.client.renderer.entity.EntityRenderer.webNameShown = e ->   // names drawn: window.__smpNames
+				nameRow(SmpCars.now(), e.getType().toShortString(), e.getCustomName() == null ? "" : e.getCustomName().getString());
+			java.util.function.Consumer<net.minecraft.client.gui.screens.Screen> before = net.minecraft.client.gui.Gui.webScreenChangeHook;
+			net.minecraft.client.gui.Gui.webScreenChangeHook = s -> {
+				Minecraft mc = Minecraft.getInstance();
+				screenRow(SmpCars.now(), s == null ? "-" : s.getClass().getSimpleName(),
+					mc.mouseHandler.isMouseGrabbed(), mc.player != null && mc.player.isPassenger());
+				if (before != null) {
+					before.accept(s);
+				}
+			};
+		}
 		String ask = asked();                          // a test's request: "enter <car> <seat>", "exit", "menu", "pitch <degrees>"
 		if (ask != null) {
 			String[] a = ask.trim().split(" ");
@@ -306,6 +320,20 @@ final class SmpCarDebug {
 	/** The game's frame times (performance.now) for a test that asked for them by setting window.__smpGf = []. */
 	@JSBody(params = "t", script = "var r = window.__smpGf; if (r) { r.push(t); if (r.length > 20000) r.splice(0, 10000); }")
 	private static native void gameFrame(double t);
+
+	private static boolean screenHooked;
+
+	/** A name tag drawn this frame [ms, entity type, custom name], at most one row per type and name each second. */
+	@JSBody(params = {"t", "type", "name"},
+		script = "var r = (window.__smpNames = window.__smpNames || []), k = type + '|' + name, l = (window.__smpNamesLast = window.__smpNamesLast || {});"
+			+ " if ((l[k] || -1e9) < t - 1000 && r.length < 2000) { l[k] = t; r.push([t, type, name]); }")
+	private static native void nameRow(double t, String type, String name);
+
+	/** One row per screen change [ms, screen (- none), mouse grabbed before, riding], with the JS stack (local pages only). */
+	@JSBody(params = {"t", "s", "grabbed", "riding"},
+		script = "var r = (window.__smpScreens = window.__smpScreens || []); if (r.length < 2000) "
+			+ "r.push([t, s, grabbed, riding, (new Error().stack || '').split('\\n').slice(2, 14).join(' | ')]);")
+	private static native void screenRow(double t, String s, boolean grabbed, boolean riding);
 
 	@JSBody(params = "s", script = "window.__smpCarUsed = s;")
 	private static native void used(String s);
