@@ -2,6 +2,18 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-24: next2 integration branch (qol4 + voice-hud + shader-switch-fix + view-distance + testguard-relog; not live)
+- Merged in order: qol4 stage 1 (8d27e2b7), voice-hud (ce61de7d), shader-switch-fix (13294f7f), view-distance (d2a91625),
+  qol4 stage 2 (qol4-b 410ea291, built on the HUD kit + name marks), testguard-relog (2433cb6c). Glue: SmpLock.forced runs
+  SmpOptions.video (framerate Unlimited, Improved Transparency off) instead of the framerate<60 rule, and SmpOptions'
+  pins run inside Options.webQuietly (a pin never turns the preset into Custom).
+- Tests adjusted at merge: the preset clicks find the Preset slider through __smpHud.widgets (the Video list is repacked);
+  the clouds test seeds a Custom-preset player (a named preset re-applies its values at boot); the safety-net tests skip
+  on the test pack when its own render guard catches the fault (no frame fails); the key test checks F3+X stays unbound.
+- Green: tools/test-all.sh (gateway 188, bot 55, tools 111, teaser 9 + 4 skipped, heartbeat 5, polish 321, return 19);
+  browser suites with a GPU on a test-packs build 290 passed / 6 skipped (26 files), and settings_safety + shader_glint
+  on a real-packs build 10 passed.
+
 ## 2026-12-23: voice badge drawn in the game's HUD, pixel-art icons; no exclusive-fullscreen slider (branch voice-hud, not live)
 - Owner: the bottom-left voice icon "doesn't draw in the in-game HUD, it's like an overlay on top of the game", and should
   look Minecraft-themed (a popular voice mod's pixel mic as the style reference; our own icons, drawn from grids).

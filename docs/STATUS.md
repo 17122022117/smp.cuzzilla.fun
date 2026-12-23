@@ -3,6 +3,9 @@ _Short current state, overwritten each session (not appended). The dated history
 why things are the way they are: docs/DECISIONS.md._
 
 ## NEXT SESSION
+- **Branch `next2` (12-24, NOT deployed, waits for the owner's yes):** qol4 (both stages) + voice-hud + shader-switch-fix +
+  view-distance + testguard-relog merged and green (HISTORY 12-24). Deploy = the union of the branch notes below plus qol4
+  (smp-polish, help.yml, push-client); live TAB copies: tagsuffix "" and drop the %smppolish_voice% refresh line.
 - **Branch `shader-switch-fix` (12-23, NOT deployed; merges via the integrator's next2):** no video setting can freeze
   the game any more. The Fabulous!/Improved Transparency freeze (also behind "switching shader packs freezes") fixed at
   its upstream cause, a safety net (SmpRecover: failing frames roll the change back, then pack off, then Low), browser
