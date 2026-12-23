@@ -961,12 +961,17 @@ def test_nothing_flickers(lab, geometry, car):
 
     van_thin = van_edges = 0
     van_views = []
+    ref_lo = (int(X) - 1, GROUND, int(Z))                    # end rods, iron bars and the armour stand (with its arms)
+    ref_hi = (int(X) + 2, GROUND + 2, int(Z) + 2)
     try:
         for dist in (5, 16, 40, 64):
             for yaw in (0, 35, 90, 180, 215):
                 clear()
                 lab.page.wait_for_timeout(400)
                 seen, mine = views(dist, yaw, place)
+                # the reference's own pixels: what changed, inside the blocks' and the stand's box on screen (the end rods'
+                # light reaching the ground, settled or not when the picture is taken, moved the count between runs)
+                mine &= _box_mask(ref_lo, ref_hi, orbit(c, dist + (0 if dist > 5 else size(g) * 0.4), yaw, 14), c)
                 _, thin, edges = _shimmer(seen, mine)
                 assert edges > 0, f"vanilla reference out of frame at {dist} blocks, yaw {yaw}: a test error, not a pass"
                 van_views.append((dist, yaw, thin, edges))
@@ -1047,7 +1052,9 @@ def test_lattices_against_vanilla(lab, geometry, car):
     """A car's cut-out lattice (the longhauler's grille) against vanilla's own lattices (supervisor ruling 2026-12-22):
     the same screen region, the same distances and eye motion as the flicker test, with an iron-bars wall where the
     lattice is (and an oak-leaves wall as a second reference). The lattice may shimmer up to 1.15 x the iron bars per
-    edge pixel."""
+    edge pixel. Ruling 2026-12-23, the contrast-matched reference: the grille is a light mesh over the dark fan and
+    body, the bare iron bars dark bars over the light ground, so the bar is measured against iron bars with a black
+    concrete wall one block behind them (light bars over a dark ground, the grille's own contrast, in the same light)."""
     if not _lattices(car):
         pytest.skip(f"{car} has no cut-out lattice")
     g = geometry[car]
@@ -1058,7 +1065,10 @@ def test_lattices_against_vanilla(lab, geometry, car):
     z = int(np.floor(W[:, 2].mean())) if hi[2] - lo[2] <= hi[0] - lo[0] else None
     x = None if z is not None else int(np.floor(W[:, 0].mean()))
     box = (f"{lo[0]} {lo[1]} {z} {hi[0]} {hi[1]} {z}" if z is not None else f"{x} {lo[1]} {lo[2]} {x} {hi[1]} {hi[2]}")
-    sums = {"car": [0, 0], "iron bars": [0, 0], "oak leaves": [0, 0]}
+    # (a lattice faces forwards, +z: the dark wall goes one block further back, the bars' own block in front of it)
+    back = (f"{lo[0] - 1} {lo[1] - 1} {z - 1} {hi[0] + 1} {hi[1] + 1} {z - 1}" if z is not None
+            else f"{x - 1} {lo[1] - 1} {lo[2] - 1} {x - 1} {hi[1] + 1} {hi[2] + 1}")
+    sums = {"car": [0, 0], "iron bars": [0, 0], "oak leaves": [0, 0], "iron bars on black": [0, 0]}
     rows, shots = [], []
 
     def shots5(eye, y0, p0, dist):
@@ -1085,9 +1095,12 @@ def test_lattices_against_vanilla(lab, geometry, car):
                 line = []
                 for name, setup in (("car", lambda: lab.show(stand(car, g), time=0)),
                                     ("iron bars", lambda: lab.qol.con.run(f"fill {box} minecraft:iron_bars")),
-                                    ("oak leaves", lambda: lab.qol.con.run(f"fill {box} minecraft:oak_leaves[persistent=true]"))):
+                                    ("oak leaves", lambda: lab.qol.con.run(f"fill {box} minecraft:oak_leaves[persistent=true]")),
+                                    ("iron bars on black", lambda: (lab.qol.con.run(f"fill {back} minecraft:black_concrete"),
+                                                                    lab.qol.con.run(f"fill {box} minecraft:iron_bars")))):
                     lab.show(time=0)
                     lab.qol.con.run(f"fill {box} minecraft:air")
+                    lab.qol.con.run(f"fill {back} minecraft:air")
                     setup()
                     lab.page.wait_for_timeout(800)
                     seen = shots5(eye, y0, p0, dist)
@@ -1103,25 +1116,30 @@ def test_lattices_against_vanilla(lab, geometry, car):
                 rows.append(f"{dist} blocks, yaw {yaw} ({int(region.sum())} px): " + ", ".join(line))
     finally:
         lab.qol.con.run(f"fill {box} minecraft:air")
+        lab.qol.con.run(f"fill {back} minecraft:air")
         lab.show(time=0)
     rate = {k: v[0] / max(1, v[1]) for k, v in sums.items()}
     rows.append("per edge pixel: " + ", ".join(f"{k} {v:.4f}" for k, v in rate.items())
-                + f"; lattice / iron bars {rate['car'] / max(rate['iron bars'], 1e-9):.2f} x, "
+                + f"; lattice / iron bars on black (the bar's reference) {rate['car'] / max(rate['iron bars on black'], 1e-9):.2f} x, "
+                  f"/ iron bars {rate['car'] / max(rate['iron bars'], 1e-9):.2f} x, "
                   f"/ oak leaves {rate['car'] / max(rate['oak leaves'], 1e-9):.2f} x")
     (OUT / f"{car}-lattice.txt").write_text("\n".join(rows) + "\n")
     if shots:
-        grid(shots, OUT / f"{car}-lattice.png", 3, SW, SH)
+        grid(shots, OUT / f"{car}-lattice.png", 4, SW, SH)
     print("\n" + "\n".join(rows))
     assert rows[:-1], f"{car}: its lattice is never in view (a test error)"
-    assert rate["car"] <= 1.15 * rate["iron bars"], f"{car}: the lattice shimmers {rows[-1]}"
+    assert rate["car"] <= 1.15 * rate["iron bars on black"], f"{car}: the lattice shimmers {rows[-1]}"
 
 
 @pytest.mark.parametrize("car", [c for c in ("diplomat",) if c in PICK] or PICK[:1])
 def test_a_planted_fight_is_caught(lab, geometry, car):
-    """The flicker test's controls (supervisor ruling 2026-12-22): a lab-only copy of the left door drawn over itself
-    (SmpCars twin: the same faces split along the other diagonal, tinted) is a true depth tie, and the detector must
-    fail it, naming the door and its copy, at 5, 16 and 40 blocks; the same copy one decal layer up is held apart by its
-    depth offset and must pass."""
+    """The flicker test's controls (supervisor rulings 2026-12-22/23): a lab-only copy of the left door drawn over itself
+    (SmpCars twin: the same faces split along the other diagonal, tinted) is a true depth tie, and the same copy one decal
+    layer up, held apart by its depth offset, the negative control. On this renderer an exact tie is mostly stable (the
+    later draw wins GREATER_EQUAL; CARS-PLAN § Client), so what the tie changes on screen is measured: the pixels that jump
+    across the five pictures with the tied copy and not with the layered one. Wherever that is any pixel the detector must
+    flag the tie and name the door and its copy; at 5 and 16 blocks it must be some pixels (the control can't go blind);
+    where it is none, nothing may be flagged. The layered copy is never flagged."""
     g = geometry[car]
     c = middle(g)
     obj = "door_l"
@@ -1135,11 +1153,13 @@ def test_a_planted_fight_is_caught(lab, geometry, car):
     yaw = max(range(0, 360, 15), key=lambda y: float((np.maximum(0, (nrm * (np.asarray(orbit(c, 10, y, 14)) - P[:, 0])).sum(1))
                                                     / np.maximum(area, 1e-12) / 10 * area).sum()))
     rows, bad, shots = [], [], []
+    from PIL import ImageFilter
     try:
         for dist in (5, 16, 40):
             eye = orbit(c, dist + (0 if dist > 5 else size(g) * 0.4), yaw, 14)
             f = [b - a for a, b in zip(eye, c)]
             y0, p0 = -math.degrees(math.atan2(f[0], f[2])), -math.degrees(math.atan2(f[1], math.hypot(f[0], f[2])))
+            got = {}
             for layer in (0, 1):
                 lab.show(time=0)
                 lab.turn(eye, y0, p0)
@@ -1151,18 +1171,36 @@ def test_a_planted_fight_is_caught(lab, geometry, car):
                     lab.turn(e, y0, p0)
                     seen.append(lab.shot())
                 mine = changed(seen[0], empty, 10)
+                st = np.stack([np.asarray(i, np.int16) for i in seen])
+                jump = (st.max(axis=0) - st.min(axis=0)).max(axis=2) > 36
                 fw, _ = _shimmer(seen, mine, where=True)
                 true, pairs = _true_fights(car, g, eye, c, fw, twin=(obj, layer))
+                got[layer] = (seen, mine, jump, fw, true, pairs)
+            inside = np.asarray(Image.fromarray((got[0][1] * 255).astype(np.uint8)).filter(ImageFilter.MinFilter(3))) > 0
+            tie = got[0][2] & ~got[1][2] & inside             # what the tie itself changes on screen
+            for layer in (0, 1):
+                seen, mine, jump, fw, true, pairs = got[layer]
                 n = int(true.sum())
-                rows.append(f"{car} {obj} copy {layer} layer(s) up, {dist} blocks, yaw {yaw}: {int(fw.sum())} px patch, "
-                            f"{n} a depth tie {dict(pairs)}")
+                rows.append(f"{car} {obj} copy {layer} layer(s) up, {dist} blocks, yaw {yaw}: "
+                            + (f"the tie changes {int(tie.sum())} px on screen; " if layer == 0 else "")
+                            + f"{int(fw.sum())} px patch, {n} flagged a depth tie {dict(pairs)}")
                 a = np.asarray(seen[0]).copy()
+                if layer == 0:
+                    a[tie] = (0, 255, 255)
                 a[fw & ~true] = (255, 200, 0)
                 a[true] = (255, 0, 255)
                 shots.append((rows[-1], Image.fromarray(a).resize((SW, SH))))
                 named = any(obj in p[0] and obj in p[1] for p in pairs)
-                if layer == 0 and not (n > 0 and named):
-                    bad.append(f"{dist} blocks: the planted fight was not caught ({n} px, pairs {dict(pairs)})")
+                if layer == 0:
+                    if tie.any() and not (n > 0 and named):
+                        bad.append(f"{dist} blocks: the tie changes {int(tie.sum())} px but wasn't caught ({n} px, pairs {dict(pairs)})")
+                    if not tie.any():
+                        if dist in (5, 16):
+                            bad.append(f"{dist} blocks: the planted tie changes nothing on screen: the control went blind")
+                        elif n:
+                            bad.append(f"{dist} blocks: nothing changes on screen, yet {n} px flagged")
+                        else:
+                            rows.append(f"  ({dist} blocks: the tie changes no pixel across the five pictures; 0 flagged)")
                 if layer == 1 and n > 0:
                     bad.append(f"{dist} blocks: the copy a layer up counted as a fight ({n} px, pairs {dict(pairs)})")
     finally:
@@ -1205,6 +1243,20 @@ def _lattices(car):
                     out.append((t["obj"], t["P"][i]))
         _LATTICES[car] = out
     return _LATTICES[car]
+
+
+def _box_mask(lo, hi, eye, at, grow=4):
+    """Where a world box is on screen (bool, VIEW): its six faces drawn, grown by `grow` px (an edge's own pixels)."""
+    from PIL import ImageDraw, ImageFilter
+    m = Image.new("L", VIEW, 0)
+    dr = ImageDraw.Draw(m)
+    C = np.array([[(hi if i & 1 else lo)[0], (hi if i & 2 else lo)[1], (hi if i & 4 else lo)[2]] for i in range(8)], float)
+    if ((C - np.asarray(eye, float)) @ (np.asarray(at, float) - np.asarray(eye, float)) <= 0).any():
+        raise AssertionError("a reference box reaches behind the eye (a test error)")
+    q = project(C, eye, at)
+    for face in ((0, 1, 3, 2), (4, 5, 7, 6), (0, 1, 5, 4), (2, 3, 7, 6), (0, 2, 6, 4), (1, 3, 7, 5)):
+        dr.polygon([tuple(q[k]) for k in face], fill=255)
+    return np.asarray(m.filter(ImageFilter.MaxFilter(2 * grow + 1))) > 0
 
 
 def _lattice_mask(car, g, eye, at):
@@ -1912,3 +1964,4 @@ def test_no_ghost_at_a_distance(lab, geometry, car):
     (OUT / f"{car}-ghost.txt").write_text("\n".join(rows) + "\n")
     grid(shots, OUT / f"{car}-ghost.png", 4, SW, SH)
     assert not bad, f"{car}: {bad}"
+

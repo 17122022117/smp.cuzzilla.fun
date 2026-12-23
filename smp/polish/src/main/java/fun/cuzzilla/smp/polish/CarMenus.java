@@ -236,6 +236,7 @@ final class CarMenus implements Listener {
             e.setCancelled(true);                       // (every trunk is in cars.yml, written whole: a shulker of full books
             if (e.getWhoClicked() instanceof Player p)  //  is megabytes, nine of them stalled every save)
                 plugin.messenger().send(p, "car-trunk-heavy", Messenger.Channel.ACTIONBAR);
+            cars.log("trunk-heavy", "how", e.getClick().name(), "player", e.getWhoClicked().getName());
         }
         if (e.getClick() == org.bukkit.event.inventory.ClickType.SWAP_OFFHAND && e.getClickedInventory() == e.getView().getTopInventory()
                 && cars.parts().carOf(e.getWhoClicked().getInventory().getItemInOffHand()) != null) e.setCancelled(true);
@@ -248,6 +249,7 @@ final class CarMenus implements Listener {
         else if (trunkBytes(t.l) + e.getOldCursor().serializeAsBytes().length > TRUNK_BYTES) {
             e.setCancelled(true);
             if (e.getWhoClicked() instanceof Player p) plugin.messenger().send(p, "car-trunk-heavy", Messenger.Channel.ACTIONBAR);
+            cars.log("trunk-heavy", "how", "DRAG", "player", e.getWhoClicked().getName());
         }
     }
 
