@@ -613,6 +613,11 @@ saving from the world, pasting). Config `mods:` (each has `enabled`). Season wor
   (Xaero's keys; first M/N, which clashed with voice mute/deafen: the slow suite caught N opening the screen mid-test) —
   Options.webExtraKeys (Options patch), registered at WebMain boot before Options is built. Key codes must be the port's
   InputConstants (webcraft's codes aren't GLFW's: 66 came out as F9).
+- **Vanilla keys that clash with ours are unbound once (owner, 2026-12-23):** 26.3 binds Friends to O (our ping) and
+  Quick Actions to G (gun fire mode). SmpLock.unbindVanilla clears both on the first boot with the rule (localStorage
+  `smp.vanilla-keys-unbound`), only while they're still on vanilla's default; a key the player sets later stays theirs.
+  `test_configs.py::test_no_two_default_keys_collide` checks that no default key of ours meets another of ours, a vanilla key
+  (outside F3 combos, pinned and checked against the port's Options) or a key another branch reserved (cars: H, K).
 - **Look-at panel** (SmpLookAt, Jade-like, top-left: boss bars from signal drops / the finale own the top centre): block
   or mob + icon + only what the client already knows (growth %, composter/honey/cake/anchor levels, redstone power, note,
   your tool gets the drop or not; mob health but not players' — no PvP edge; baby).

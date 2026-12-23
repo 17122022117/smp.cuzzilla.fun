@@ -302,10 +302,46 @@ public final class SmpLock {
 			dirty = true;
 		}
 		dirty |= sprintKey(mc);
+		dirty |= unbindVanilla(mc);
 		if (dirty) {
 			mc.options.save();
 		}
 	}
+
+	/**
+	 * Vanilla 26.3 keys that clash with ours, unbound once (owner 12-23, DECISIONS § Keys): Friends on O (our ping) and
+	 * Quick Actions on G (gun fire mode); both open screens nobody needs here. Only while the key is still on vanilla's
+	 * default, and only once (localStorage flag): a key the player sets later stays theirs.
+	 * client/test/test_configs.py reads this table (no default key collides).
+	 */
+	static final String[][] UNBIND_VANILLA = {{"key.friends", "key.keyboard.o"}, {"key.quickActions", "key.keyboard.g"}};
+
+	static boolean unbindVanilla(final Minecraft mc) {
+		if (vanillaUnbound()) {
+			return false;
+		}
+		boolean changed = false;
+		for (net.minecraft.client.KeyMapping k : new net.minecraft.client.KeyMapping[] {mc.options.keyFriends, mc.options.keyQuickActions}) {
+			for (String[] u : UNBIND_VANILLA) {
+				if (k.getName().equals(u[0]) && k.saveString().equals(u[1])) {
+					k.setDown(false);
+					k.setKey(com.mojang.blaze3d.platform.InputConstants.UNKNOWN);
+					changed = true;
+				}
+			}
+		}
+		if (changed) {
+			net.minecraft.client.KeyMapping.resetMapping();
+		}
+		setVanillaUnbound();
+		return changed;
+	}
+
+	@JSBody(script = "try { return window.localStorage.getItem('smp.vanilla-keys-unbound') === '1'; } catch (e) { return true; }")
+	private static native boolean vanillaUnbound();
+
+	@JSBody(script = "try { window.localStorage.setItem('smp.vanilla-keys-unbound', '1'); } catch (e) {}")
+	private static native void setVanillaUnbound();
 
 	/** Sprint: Ctrl, vanilla's own default, in and out of fullscreen (owner 12-22). */
 	static final String SPRINT_KEY = "key.keyboard.left.control";

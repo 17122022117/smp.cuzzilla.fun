@@ -1003,9 +1003,13 @@ VANILLA_KEYS = {
 }
 # keys other branches take that aren't merged here yet (cars: H, K)
 RESERVED_KEYS = {"cars.H": "H", "cars.K": "K"}
-# known collisions waiting for the owner (QoL4, 12-23): (ours, theirs). Keep this empty; an entry is an open issue,
-# not a fix. firemode G vs vanilla's quick-actions dialog (26.3): escalated, proposal = unbind key.quickActions.
-KNOWN_KEY_COLLISIONS = {("key.smp.firemode", "key.quickActions")}
+# vanilla keys our client unbinds once on boot (SmpLock.UNBIND_VANILLA, owner 12-23): they are free for ours
+def _unbound_vanilla() -> dict[str, str]:
+    import re
+    src = (SMP / "client" / "overlay" / "target_teavm_263" / "src" / "main" / "java" / "net" / "minecraft" / "client" / "web"
+           / "smp" / "SmpLock.java").read_text()
+    table = re.search(r"UNBIND_VANILLA = \{(.*?)\};", src, re.S).group(1)
+    return {name: key.removeprefix("key.keyboard.").upper() for name, key in re.findall(r'\{"([^"]+)", "([^"]+)"\}', table)}
 
 
 def _our_default_keys() -> dict[str, str]:
@@ -1028,7 +1032,8 @@ def _key_collisions(ours: dict[str, str]) -> list[tuple[str, str, str]]:
         for b in names[i + 1:]:
             if ours[a] == ours[b]:
                 out.append((a, b, ours[a]))
-        for other in (VANILLA_KEYS, RESERVED_KEYS):
+        vanilla = {k: v for k, v in VANILLA_KEYS.items() if k not in _unbound_vanilla()}
+        for other in (vanilla, RESERVED_KEYS):
             for b, k in other.items():
                 if ours[a] == k:
                     out.append((a, b, k))
@@ -1040,10 +1045,14 @@ def test_no_two_default_keys_collide():
     key (outside F3 combos), not a key another branch has taken. A clash means one press does two things."""
     ours = _our_default_keys()
     assert {"key.smp.waypoint", "key.smp.reload", "voice.pttKey", "voice.muteKey", "voice.deafenKey"} <= set(ours), ours
-    found = [c for c in _key_collisions(ours) if (c[0], c[1]) not in KNOWN_KEY_COLLISIONS]
+    found = _key_collisions(ours)
     assert not found, f"default keys collide: {found}"
-    stale = {k for k in KNOWN_KEY_COLLISIONS if k not in {(c[0], c[1]) for c in _key_collisions(ours)}}
-    assert not stale, f"no longer collide, take them off KNOWN_KEY_COLLISIONS: {stale}"
+    unbound = _unbound_vanilla()
+    assert unbound == {"key.friends": "O", "key.quickActions": "G"}, unbound
+    for name, key in unbound.items():
+        assert VANILLA_KEYS[name] == key, f"the boot unbinding of {name} expects {key}, vanilla has {VANILLA_KEYS[name]}"
+    # what the unbinding frees is used (otherwise it shouldn't unbind anything): G = fire mode (O = ping, later)
+    assert any(v == "G" for v in ours.values())
 
 
 def test_the_collision_check_catches_a_clash():
@@ -1053,6 +1062,7 @@ def test_the_collision_check_catches_a_clash():
     assert ("key.smp.ping", "key.loadToolbarActivator", "X") in _key_collisions({**ours, "key.smp.ping": "X"})
     assert any(c[2] == "B" and "key.smp.ping" in c for c in _key_collisions({**ours, "key.smp.ping": "B"}))
     assert ("key.smp.ping", "cars.H", "H") in _key_collisions({**ours, "key.smp.ping": "H"})
+    assert not any(c[1] == "key.friends" for c in _key_collisions({**ours, "key.smp.ping": "O"})), "O is unbound on boot"
 
 
 def test_pinned_vanilla_keys_match_the_port():

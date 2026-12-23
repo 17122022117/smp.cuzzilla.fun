@@ -316,6 +316,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         settings = Settings.load(publicConfig(), getLogger());
         if (seasonGuard != null) seasonGuard.reload();
         if (lagWatch != null) lagWatch.reload();
+        if (qolNet != null) qolNet.resendAll();             // QoL batch 4: switches changed, the buttons follow
     }
 
     Settings settings() { return settings; }
