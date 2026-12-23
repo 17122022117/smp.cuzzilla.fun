@@ -71,12 +71,17 @@ class CarConfigTest {
         assertTrue(key.matches("[a-z_]+"), where + ": " + key);
     }
 
-    @Test void helpHasACarsPageThatFitsClosedChat() throws Exception {
+    @Test void helpHasACarsPageFoundFromFeatures() throws Exception {
         var help = org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(Path.of("../config/help.yml").toFile());
         String page = help.getString("general-topics.Cars.fullText");
         assertNotNull(page);
-        assertTrue(page.strip().split("\n").length <= 9);
+        // how many lines it is on screen (closed chat, as drawn): client/test/test_configs.py, for every page
         assertTrue(page.contains("Immersive Vehicles"), "the pack's credit");
-        assertTrue(help.getString("general-topics.Features.fullText").contains("/help cars"));
+        assertTrue(page.contains("/help driving") && page.contains("/help upkeep"));
+        assertNotNull(help.getString("general-topics.Driving.fullText"));
+        assertNotNull(help.getString("general-topics.Upkeep.fullText"));
+        // features is full (10 lines): cars are found under "getting around" (/help flying)
+        assertTrue(help.getString("general-topics.Features.fullText").contains("/help flying: getting around"));
+        assertTrue(help.getString("general-topics.Flying.fullText").contains("/help cars"));
     }
 }

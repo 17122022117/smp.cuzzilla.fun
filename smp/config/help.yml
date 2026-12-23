@@ -155,7 +155,7 @@ general-topics:
       sit: right-click a stair or slab with an empty hand (sneak to get up)
       elevators: craft them (recipe book), place one straight above another; jump to go up, sneak to go down
       lights: a held or dropped torch, lantern or glowstone glows; held, red marks show where monsters spawn (yellow: at night)
-      /help flying: hang glider, armored elytra, cars
+      /help flying: getting around (glider, armored elytra, cars)
       /help machines: chunk loader, schematics
   Flying:
     shortText: hang glider, armored elytra, cars

@@ -254,7 +254,8 @@ class ConfigTest {
     }
 
     private static final java.util.Set<String> WIDE_HINTS = java.util.Set.of(
-            "hint-armored-elytra", "hint-armored-elytra-how", "hint-chunk-loader", "hint-combat", "hint-crops", "hint-elevator",
+            "hint-armored-elytra", "hint-armored-elytra-how", "hint-car-built", "hint-car-keys", "hint-car-tyres",
+            "hint-car-workshop", "hint-chunk-loader", "hint-combat", "hint-crops", "hint-elevator",
             "hint-fps-deploy", "hint-gallery", "hint-glider", "hint-graves", "hint-gun-bench",
             "hint-gun-bench-moved", "hint-gunsmith", "hint-kitpvp-streaks", "hint-lucky-recipe",
             "hint-mailbox-crafted", "hint-mailbox-placed", "hint-radio", "hint-schematics", "hint-signal-drop",
