@@ -111,6 +111,8 @@ final class SmpCarLabHook {
 		c.noWheel = j.has("noWheel") && j.get("noWheel").getAsBoolean();
 		c.noShadow = j.has("noShadow") && j.get("noShadow").getAsBoolean();
 		c.noMasks = j.has("noMasks") && j.get("noMasks").getAsBoolean();
+		c.twin = j.has("twin") ? j.getAsJsonObject("twin").get("obj").getAsString() : null;
+		c.twinLayer = j.has("twin") && j.getAsJsonObject("twin").has("layer") ? j.getAsJsonObject("twin").get("layer").getAsInt() : 0;
 		c.hide = null;
 		if (j.has("hide")) {
 			c.hide = new java.util.HashSet<>();

@@ -491,7 +491,20 @@ public final class CarLab {
 		SmpCarScene.Wheel w = s.wheel();
 		is(id + " has something to steer with", w != null);
 		if (w != null) {
-			System.out.println("  steering: " + (w.bars() ? "handlebars" : "wheel"));
+			System.out.printf("  steering: %s, radius %.3f, the hands %.3f from the turning centre towards the driver%n", w.bars() ? "handlebars" : "wheel", w.radius(), w.front());
+			// the hands hold the wheel itself: each hold point within 0.15 of one of the wheel's own vertices (the packs'
+			// rims are boxes; the thunderclap's turning centre is 0.53 from its rim, at the column's foot)
+			for (int side = 0; side < 2; side++) {
+				Vector3f h = new Vector3f();
+				w.hold(side == 0, h);
+				float[] q = w.item().obj.mesh.pos;
+				double best = 1e9;
+				for (int k = 0; k < q.length; k += 3) {
+					best = Math.min(best, Math.sqrt((q[k] - h.x) * (q[k] - h.x) + (q[k + 1] - h.y) * (q[k + 1] - h.y) + (q[k + 2] - h.z) * (q[k + 2] - h.z)));
+				}
+				System.out.printf("    %s hand %.3f from the wheel's nearest vertex%n", side == 0 ? "left" : "right", best);
+				is(id + (side == 0 ? " left" : " right") + " hand on the wheel (" + best + ")", best < 0.15);
+			}
 			is(id + (w.bars() ? " has handlebars" : " has a steering wheel") + ", as pinned", w.bars() == "quad".equals(id));
 		}
 	}

@@ -248,15 +248,25 @@ final class SmpCarScene {
 	}
 
 	/** What the driver holds: the steering wheel or handlebar. */
-	record Wheel(Item item, float[] centre, float[] axis, float radius, float degrees, boolean bars) {
+	record Wheel(Item item, float[] centre, float[] axis, float radius, float degrees, boolean bars, float front) {
 		/**
 		 * Where a driver's hand holds, in the wheel item's frame: a quarter to three, going with the rim up to where the
-		 * arms would cross; on handlebars on the grips through the whole steering range.
+		 * arms would cross; on handlebars on the grips through the whole steering range. {@code front} out along the axis
+		 * from the turning centre (which can sit at the column's foot, 0.53 behind the sports wheel's rim): on a wheel the
+		 * rim's face towards the driver, so half the hand wraps the rim and half shows in front; on handlebars the grips'
+		 * middle.
 		 */
 		void hold(final boolean left, final org.joml.Vector3f out) {
 			float turn = bars ? (float) Math.toRadians(degrees)
 				: (float) Math.toRadians(70 * Math.tanh(degrees / 70));
 			grip(left, (float) (turn - Math.toRadians(degrees)), out);
+			float s = towardsDriver(axis) * front;
+			out.add(axis[0] * s, axis[1] * s, axis[2] * s);
+		}
+
+		/** +1 or -1: which way along the axis the driver sits (behind the wheel: towards the car's back, -z). */
+		static float towardsDriver(final float[] axis) {
+			return axis[2] > 0 ? -1 : 1;
 		}
 
 		/** Where a hand is on the rim: at a quarter to (left) or a quarter past, turned on by {@code turn} radians. */
@@ -279,6 +289,7 @@ final class SmpCarScene {
 	private Item wheelItem;
 	private SmpCarAnim.Op wheelOp;
 	private float wheelRadius;
+	private float wheelFront;
 	private SmpCarVars last;
 
 	/** The lab: whether this item turns with the steering (wheel, hub, column, handlebar). */
@@ -317,6 +328,22 @@ final class SmpCarScene {
 							wheelRadius = r;
 							wheelItem = it;
 							wheelOp = o;
+							// the rim's depth towards the driver: its outer vertices' furthest reach along the axis
+							float[] ax = {(float) (o.ax / o.len), (float) (o.ay / o.len), (float) (o.az / o.len)};
+							// (handlebars: the grips' middle, their mean depth; a wheel: the rim's face)
+							float sgn = Wheel.towardsDriver(ax), f = -1e9f, sum = 0;
+							int n = 0;
+							for (int i = 0; i < q.length; i += 3) {
+								float x = q[i] - (float) o.cx, y = q[i + 1] - (float) o.cy, z = q[i + 2] - (float) o.cz;
+								float d = x * ax[0] + y * ax[1] + z * ax[2];
+								float rx = x - ax[0] * d, ry = y - ax[1] * d, rz = z - ax[2] * d;
+								if (Math.sqrt(rx * rx + ry * ry + rz * rz) > 0.7f * r) {
+									f = Math.max(f, d * sgn);
+									sum += d * sgn;
+									n++;
+								}
+							}
+							wheelFront = o.len < BARS ? sum / Math.max(1, n) : f;
 						}
 					}
 				}
@@ -329,7 +356,7 @@ final class SmpCarScene {
 		double deg = SmpCarAnim.amount(o, SmpCarAnim.value(o, last, 0), o.len);
 		return new Wheel(wheelItem, new float[] {(float) o.cx, (float) o.cy, (float) o.cz},
 			new float[] {(float) (o.ax / o.len), (float) (o.ay / o.len), (float) (o.az / o.len)}, wheelRadius * 0.95f,
-			(float) deg, o.len < BARS);
+			(float) deg, o.len < BARS, wheelFront);
 	}
 
 	/** The rest pose's box in model space, into the definition. */
