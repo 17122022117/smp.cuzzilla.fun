@@ -2080,13 +2080,18 @@ final class SurvivalCars implements Listener, CarNet.Rules {
             Bukkit.getPluginManager().callEvent(ev);
             return Map.of("cancelled", ev.isCancelled());
         });
-        t.state("garage-heavy", a -> {                             // `state garage-heavy <player> <books>`: a shulker of full written books
+        t.state("garage-heavy", a -> {                             // `state garage-heavy <player> <books> [n]`: a shulker of full written books
             String[] hv = a.trim().split("\\s+");                 // (100 pages of 1024 random characters each; 27 of them made a
             Player p = Bukkit.getPlayerExact(hv[0]);               //  6 MB item: the player holding it was kicked, packet too large)
             if (p == null) return Map.of("error", "no");
             ItemStack[] bb = heavyBox(Integer.parseInt(hv[1]));
             ItemStack book = bb[0], box = bb[1];
             p.getInventory().addItem(box);
+            if (hv.length > 2) {                                // `... <n>`: and a stack of n of the books (they stack: one
+                ItemStack stack = book.clone();                 //  book's bytes, whatever the count)
+                stack.setAmount(Integer.parseInt(hv[2]));
+                p.getInventory().addItem(stack);
+            }
             return Map.of("book", book.serializeAsBytes().length, "box", box.serializeAsBytes().length);
         });
         t.state("garage-overfull", a -> {                          // `state garage-overfull <id> <books>`: a trunk over the cap, as
