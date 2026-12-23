@@ -264,7 +264,7 @@ public final class CarCheck {
     /**
      * The script: an integer generator (the same 64-bit arithmetic everywhere) picks new controls every 0.2 to 1.5 s,
      * mostly on the pedal. It looks at the car (comparisons only): stuck for 3 s, it backs out for 2 s on full lock;
-     * every 30 s a car that lies on its roof, sits in a pit or stands still is put back on a lane somewhere else.
+     * every 30 s a car that lies on its roof or its side, sits in a pit or stands still is put back on a lane somewhere else.
      */
     private static final class Script {
         private long seed;
@@ -319,7 +319,10 @@ public final class CarCheck {
 
         /** Every 30 s: a car that got nowhere starts again on a lane of another tile (plain assignments: exact). */
         void rescue(CarState s, int t, double restY) {
-            if (t % 3600 != 0 || !(s.overturned() || s.py < restY - 0.75 || s.speed() < 0.5)) {
+            // (on its side counts as on its roof: a car that rode one side up a block lies against it at 60 degrees,
+            // short of overturned(), and drives nowhere; the core's own word for both is offItsWheels())
+            boolean down = s.overturned() || s.offItsWheels();
+            if (t % 3600 != 0 || !(down || s.py < restY - 0.75 || s.speed() < 0.5)) {
                 return;
             }
             int tiles = 2 * EDGE / 32;
@@ -327,9 +330,10 @@ public final class CarCheck {
             s.pz = -EDGE + 32 * next(tiles) + 2.5 + next(10);
             s.py = restY + 0.25;
             s.vx = s.vy = s.vz = s.wx = s.wy = s.wz = 0;
-            if (s.overturned()) {
+            if (down) {
                 s.qw = 1;
                 s.qx = s.qy = s.qz = 0;
+                s.offWheels = 0;
             }
             s.asleep = false;
         }
