@@ -36,6 +36,9 @@ final class RaceRun {
     Proving proving;                  // PROVING
     final PoseTrace.Recorder trace = new PoseTrace.Recorder();
     final ResetRules.Watch watch = new ResetRules.Watch();
+    /** Endless stuck resets onto one pose: step farther back (core.race.ResetLoop); resetBack = steps for this reset. */
+    final fun.cuzzilla.smp.polish.core.race.ResetLoop resetLoop = new fun.cuzzilla.smp.polish.core.race.ResetLoop();
+    int resetBack;
 
     /** A standing start: the clock starts when the car first moves (TRIAL). */
     boolean standing;

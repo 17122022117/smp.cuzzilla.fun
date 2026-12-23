@@ -61,6 +61,17 @@ public final class ResetPoses {
     }
 
     /**
+     * The reset pose {@code k} steps farther back than {@link #after} (ResetLoop): k = 0 is after's. Never back over
+     * the line (a circuit's previous lap would confuse the lap's gates): none before the first reset pose (null).
+     */
+    public static BuiltTrack.Pose back(BuiltTrack t, int gateOrder, int k) {
+        BuiltTrack.Pose usual = after(t, gateOrder);
+        if (k <= 0 || usual == null) return usual;
+        int i = t.resets.indexOf(usual) - k;
+        return i >= 0 ? t.resets.get(i) : null;
+    }
+
+    /**
      * Where a flying lap starts on a circuit (the time trial's "restart lap · flying"): the reset pose nearest before the
      * line that is at least {@code minBack} blocks from it, so the car is up to speed when it crosses; the farthest one
      * when none is that far. Null on a track without resets.

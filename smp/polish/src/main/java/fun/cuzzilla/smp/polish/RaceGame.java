@@ -718,6 +718,14 @@ final class RaceGame {
         r.resetAsked = now();
         r.resetWhy = why;
         r.gapShown = false;
+        r.resetBack = 0;
+        if ("stuck".equals(why)) {
+            r.resetBack = r.resetLoop.stuck(r.resetAsked, k -> {
+                BuiltTrack.Pose p = resetPose(r, k);
+                return p == null ? null : new double[] {p.x(), p.z()};
+            });
+            if (r.resetBack > 0) log("reset-loop", r.player, Map.of("back", r.resetBack));
+        }
         log("reset-asked", r.player, Map.of("why", why));
         tryPlace(r);
     }
@@ -747,18 +755,31 @@ final class RaceGame {
         r.resetAsked = Double.NaN;
         r.resetWhy = null;
         place(r, pose, true);
+        r.resetLoop.placed(pose.x(), pose.z(), now(), "stuck".equals(why));
         plugin.hints().offer(r.player, "race-reset");
         log("reset", r.player, Map.of("why", String.valueOf(why), "x", pose.x(), "z", pose.z(), "at", now()));
     }
 
     /** Where this run's reset goes (world coordinates): after the last gate passed; races: at the edge off the line. */
     BuiltTrack.Pose resetPose(RaceRun r) {
+        return resetPose(r, r.resetBack);
+    }
+
+    /** {@code back}: that many reset poses farther back (ResetLoop); null when there is none that far back. */
+    BuiltTrack.Pose resetPose(RaceRun r, int back) {
         BuiltTrack t = r.track.built;
         BuiltTrack.Pose local = null;
         if (r.mode != RaceRun.Mode.PROVING) {
             Timing tm = r.timing();
             int n = r.track.courses.get(r.copy).gates().size();
-            if (tm.passed() > 0) local = ResetPoses.after(t, (tm.passed() - 1) % n);
+            if (tm.passed() > 0) {
+                local = ResetPoses.back(t, (tm.passed() - 1) % n, back);
+                if (local == null && back > 0) return null;
+            } else if (back > 0) {
+                return null;                                     // before the first gate: the start is already back
+            }
+        } else if (back > 0) {
+            return null;
         }
         if (local == null) {
             if (r.mode == RaceRun.Mode.RACE) {
@@ -1451,6 +1472,17 @@ final class RaceGame {
             rs.put(r.name, m);
         }
         out.put("runs", rs);
+        Map<String, Object> ps = new LinkedHashMap<>();          // every online player: what our HUD still shows them
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            int bars = 0;
+            for (Object ignored : p.activeBossBars()) bars++;
+            m.put("bossbars", bars);
+            m.put("seated", p.getVehicle() != null);
+            m.put("sidebar", RaceHud.rows(p).size());
+            ps.put(p.getName(), m);
+        }
+        out.put("players", ps);
         List<Object> rc = new ArrayList<>();
         for (Race race : races) {
             Map<String, Object> m = new LinkedHashMap<>();

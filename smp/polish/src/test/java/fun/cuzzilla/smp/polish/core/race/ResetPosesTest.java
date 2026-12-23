@@ -69,7 +69,18 @@ class ResetPosesTest {
         assertNull(ResetPoses.after(t, -1));
     }
 
-    @Test void aFlyingLapStartsFarEnoughBeforeTheLine() {
+    @Test void backStepsAlongTheResetPosesNeverOverTheLine() {
+        BuiltTrack t = TrackBuildTest.loop;
+        int n = t.resets.size(), last = t.gates.stream().mapToInt(BuiltTrack.Gate::order).max().getAsInt();
+        assertTrue(n >= 3, "the loop has resets to step back over");
+        assertEquals(ResetPoses.after(t, last), ResetPoses.back(t, last, 0));
+        assertEquals(t.resets.get(n - 2), ResetPoses.back(t, last, 1));
+        assertEquals(t.resets.get(0), ResetPoses.back(t, last, n - 1));
+        assertNull(ResetPoses.back(t, last, n), "none before the first reset pose");
+        assertNull(ResetPoses.back(t, 0, 1), "never back over the line into the previous lap");
+    }
+
+        @Test void aFlyingLapStartsFarEnoughBeforeTheLine() {
         BuiltTrack t = TrackBuildTest.loop;
         BuiltTrack.Pose p = ResetPoses.flying(t, 40);
         double back = t.length - t.distanceAlong(p.x(), p.z());
