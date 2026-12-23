@@ -482,7 +482,9 @@ def test_shears_hide_a_whole_picture_and_it_keeps_rendering_and_animating(qol, m
     # the moving picture, hidden, still gets its frame changes pushed
     af = {f["map"]: f for f in frames(qol)}[anim["maps"][0]]
     mark = qol.con.mark
-    shear_tile(qol, me, af["x"], af["y"], stand_x=af["x"])  # straight in front of where /image really put it
+    # straight in front of where /image really put it, a step closer: a top tile from back there is 3.3 blocks from
+    # the eyes, past a survival hand's 3-block reach
+    shear_tile(qol, me, af["x"], af["y"], stand_x=af["x"], stand_z=Z + 1)
     time.sleep(0.3)
     af = {f["map"]: f for f in frames(qol)}[anim["maps"][0]]
     assert af["visible"] is False, (af, qol.con.logs("SMPFRAME", mark))

@@ -20,7 +20,7 @@ NETHER = "testnether"
 
 
 def count(qol, selector):
-    m = qol.con.run(f"execute if entity {selector}", expect=r"Test (?:passed, count: (\d+)|failed)")
+    m = qol.con.run(f"execute if entity {selector}", expect=r"Test (?:passed\. Count: (\d+)|failed)")
     return int(m.group(1)) if m.group(1) else 0
 
 

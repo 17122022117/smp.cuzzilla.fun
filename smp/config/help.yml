@@ -139,9 +139,9 @@ general-topics:
     shortText: slabs, doors, ladders, frames, poses
     permission: bukkit.command.help
     fullText: |
-      a double slab breaks half by half, the one you aim at (sneak: both)
-      double doors open together; left-click one empty-handed to knock
-      ladder on a ladder: it goes to the bottom of the column
+      double slabs break half by half, the half you aim at (sneak: both)
+      double doors open together; empty hand + left-click knocks
+      ladder on a ladder goes to the bottom; climbing is faster
       sneak + shears on a framed item hides the frame (a whole picture too)
       sneak + right-click an armor stand, empty-handed: pose it
   Flying:

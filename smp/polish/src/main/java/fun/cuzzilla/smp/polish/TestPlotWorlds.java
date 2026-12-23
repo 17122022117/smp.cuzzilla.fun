@@ -120,14 +120,23 @@ final class TestPlotWorlds implements Listener {
     void onPortalReady(EntityPortalReadyEvent e) {
         if (e.getPortalType() != PortalType.NETHER) return;
         World from = e.getEntity().getWorld();
-        if (!plot(from) || !plugin.settings().on("test-guard.test-nether")) return;
+        if (!plot(from) || !plugin.settings().on("test-guard.test-nether")) {
+            if (e.getEntity() instanceof org.bukkit.entity.Player)
+                plugin.testHooks().log("SMPTESTNETHER", Map.of("event", "not-plot", "from", from.getName(),
+                        "plot", plot(from), "plots", String.valueOf(plugin.settings().testPlotWorlds())));
+            return;
+        }
         if (from.getName().equals(TestPlotRules.NETHER)) {
             World back = plotOverworld();
             if (back != null) e.setTargetWorld(back);
+            if (e.getEntity() instanceof org.bukkit.entity.Player p)
+                plugin.testHooks().log("SMPTESTNETHER", Map.of("event", "back", "player", p.getName(), "to", back == null ? "" : back.getName()));
             return;
         }
         if (from.getEnvironment() != World.Environment.NORMAL) return;
         World n = nether();
         if (n != null) e.setTargetWorld(n);
+        if (e.getEntity() instanceof org.bukkit.entity.Player p)
+            plugin.testHooks().log("SMPTESTNETHER", Map.of("event", n != null ? "routed" : "inactive", "player", p.getName()));
     }
 }

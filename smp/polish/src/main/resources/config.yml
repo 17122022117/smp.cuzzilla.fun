@@ -945,7 +945,7 @@ messages:
   hint-slabs: "<glow>▚</glow> <text>double slabs break one half at a time</text> <iron>· sneak to break both</iron>"
   hint-pets: "<glow>▚</glow> <text>your own hits don't hurt your pets</text> <iron>· sneak to hit anyway</iron>"
   hint-doors: "<glow>▚</glow> <text>double doors open together</text> <iron>· left-click with an empty hand to knock</iron>"
-  hint-ladders: "<glow>▚</glow> <text>right-click a ladder with a ladder to extend it downward</text>"
+  hint-ladders: "<glow>▚</glow> <text>a ladder on a ladder goes down to the bottom · climbing is quicker too</text>"
   hint-frames: "<glow>▚</glow> <text>sneak + right-click a framed item with shears hides the frame</text>"
   frames-empty: "<iron>put something in the frame first: an empty frame can't be hidden</iron>"
   hint-death-recap: "<glow>▚</glow> <text>hover the recap line to see every hit</text>"
