@@ -799,8 +799,8 @@ class NetSimMoreTest {
         // physics too. So each pass also times a yardstick right after itself, on the same thread: the same car
         // alone on the same road for 100 s of the same drive (REF_STEPS physics steps; 9.1 to 9.7 µs each in a plain
         // JVM on a quiet machine, REF_STEP), and the figure is the best pass's reading × REF_STEP ÷ the yardstick's
-        // best, never more than the reading. The bar, 200 µs, is then in a quiet machine's microseconds: a report may cost 21
-        // physics steps (it costs 5.5 to 6). What this cannot see: the physics itself getting slower (the physics
+        // best, never more than the reading. The bar that bites is the ratio: a report may cost 10 physics steps (it costs 5.5
+        // to 6.7: six steps of re-simulation); the 200 µs, a quiet machine's microseconds, stays above it. What this cannot see: the physics itself getting slower (the physics
         // module times its own steps).
         double up = 0, wd = 0, dd = 0, perReport, messages = 0, rawBest = Double.MAX_VALUE, stepBest = Double.MAX_VALUE;
         StringBuilder passes = new StringBuilder();
@@ -851,6 +851,7 @@ class NetSimMoreTest {
         assertTrue(wd < 1500, "watcher bytes/s " + wd);
         assertTrue(dd < 50, "driver down bytes/s " + dd);
         assertTrue(perReport < 200, "µs per report " + perReport);
+        assertTrue(rawBest / stepBest < 10, "a report costs under 10 physics steps: " + rawBest / stepBest);
     }
 
     // ------------------------------------------------------------------ riders

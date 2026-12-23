@@ -36,8 +36,8 @@ class NetSimLeanTest {
 
     /** Cells that miss their bar: {what, bound it is held to, why}. Listed in the report, not waved through. */
     private static final String[][] MISSES = {
-            {"nose to nose, 3 blocks apart 1.0/0.6 ping 250.0/250.0: own car", "2.75",
-                    "they meet 0.4 s after the pedals at about 3 m/s each, while each client still has the other's pedal a ping old: one frame of 1.0 to 2.3 m/s on a driver's own car (bar 1.0; held to the worst of 10 draws and a fifth: 1.87 and 2.25 before the beat moved every draw, 2.264 and 2.75 since, draws 0 and 7)"},
+            {"nose to nose, 3 blocks apart 1.0/0.6 ping 250.0/250.0: own car", "2.25",
+                    "they meet 0.4 s after the pedals at about 3 m/s each, while each client still has the other's pedal a ping old: one frame of 1.0 to 1.7 m/s on a driver's own car (bar 1.0; held to the worst of 10 draws and a fifth: 1.87 and 2.25. With the beat drawn from the links' one stream it read 2.264 on draws 0 and 7; the beat has its own stream since, NetSim.OWN_STREAM_FROM, and the worst is 1.71, draw 5)"},
             {"backing away ping 250.0/250.0: own car", "1.25",
                     "the other driver's brake and reverse are a ping old when they are folded in: 1.02 m/s in one frame on one draw of 10 (bar 1.0)"},
             {"nose to nose, 16 blocks apart (they meet at ~18 m/s each) 1.0/0.6 ping 120.0/120.0: the other car", "0.75",

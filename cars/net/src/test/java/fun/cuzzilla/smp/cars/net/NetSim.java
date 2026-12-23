@@ -32,10 +32,25 @@ final class NetSim {
     private final PriorityQueue<Ev> queue = new PriorityQueue<>((a, b) -> a.t != b.t ? Double.compare(a.t, b.t) : Long.compare(a.order, b.order));
     private long order;
     final Random rng;
+    /**
+     * A message type that came after protocol 5 (the beat, 18, and whatever is added later) draws its delay and its
+     * loss from a stream of its own, per type: it is delayed, lost and held in order like any message of its link, but
+     * the draws of everything else stay the ones they were, so a new message type does not turn every draw of every
+     * table into another network (the beat did, drawn from the one stream: docs/CARS-PLAN.md § Netcode, "Seeds").
+     */
+    static final int OWN_STREAM_FROM = Net.S_BEAT;
+    private final java.util.Map<Integer, Random> own = new java.util.HashMap<>();
+    private final long seed;
     double now;
 
     NetSim(long seed) {
+        this.seed = seed;
         rng = new Random(seed);
+    }
+
+    private Random draws(byte[] data) {
+        int type = data.length == 0 ? 0 : data[0] & 255;
+        return type < OWN_STREAM_FROM ? rng : own.computeIfAbsent(type, k -> new Random(seed * 1000003L + k));
     }
 
     void at(double t, Runnable r) {
@@ -45,6 +60,7 @@ final class NetSim {
     void send(Link l, byte[] data, Consumer<byte[]> rx) {
         l.bytes += data.length;
         l.packets++;
+        Random rng = draws(data);
         double t = now + l.oneWay * (1 + l.jitter * (rng.nextDouble() * 2 - 1));
         // a datagram link (a comparison row: our transport is a WebSocket) carries only the two streams where the
         // newest message replaces the last, snapshots and reports (type 1 both ways); everything else, which must

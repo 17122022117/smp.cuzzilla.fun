@@ -743,7 +743,7 @@ suspension and spin, rpm, gear, flags).
 | 13 | `S_UNTOW` | server → driver | car | the pushed car is left behind, or its own driver took it back |
 | 16 | `S_JOINT` | server → each driver in it | car, epoch, flags, seq; start: the other cars' ids (from your report `seq` on you are in a joint simulation with these); state: your car's exact state at `seq`, the number of other cars (1 to 3) and for each its id, step, input and exact state at the same instant and its driver's inputs known beyond it; end: your car's exact state, it is yours again, then the number of cars (0 to 3) that stay with you as pushed cars from that step (a driver got out of a car the joint held against yours) and for each its id, step, held input and exact state: `S_TOW` in the same message, at the joint's last step | driven cars meet (see "Two driven cars meeting", up to `JOINT_MAX` 4 in one): start once per car, then every tick while they move, end once per car. A state that names one car more or fewer than the last is how the others learn that a car came in or left |
 | 17 | `S_TIME` | server → driver | the server's clock (ms, 32 bits) | while another driven car is within 128 blocks: every tick until 32 answers, then once a second |
-| 18 | `S_BEAT` | server → driver | whose the car is (u8): 0 the driver's (its reports decide), 1 the server stands in for a silent driver or waits for the answer to a correction, 2 the server is stopping the car (a takeover, until it is answered); then the round trip the server measured for this driver (u8, steps of 4 ms, the fastest of its samples): the client takes a silence for a dead line after a beat + 2.5 of it + 0.1 s (`Predictor.link`: 0.6 s up to ping 140, 0.8 at 250, at most 1.2) | every 250 ms, and at once (the same tick) when what it says changes. It asks for no answer. A lone driver hears nothing else from the server, so without it silence means nothing (see "A driver's line silent for seconds") |
+| 18 | `S_BEAT` | server → driver | whose the car is (u8): 0 the driver's (its reports decide), 1 the server stands in for a silent driver or waits for the answer to a correction, 2 the server is stopping the car (a takeover, until it is answered); then the round trip the server measured for this driver (u8, steps of 4 ms, the fastest of its samples): the client takes a silence for a dead line after a beat + 2.5 of it + 0.1 s (`Predictor.link`: 0.6 s up to ping 140, 0.8 at 250, at most 1.2) | every 250 ms, and at once (the same tick) when what it says changes. It asks for no answer. A lone driver hears nothing else from the server, so without it silence means nothing (see "A driver's line silent for seconds"); three bytes within protocol 6: no protocol-6 client was built or shipped with the two-byte beat. **A client needs nothing of its own for any of this:** every car message goes to `CarClient.receive(data, now)` with `now` the same clock in seconds that `CarClient.frame` gets; `receive` calls `Predictor.heard(now)` for every message, and `beat` and `link` for this one |
 
 The horn: the server sends `S_FX` horn on the rising edge of the driver's horn bit in accepted input, at most once a
 second, to everyone but the driver, whose client plays its own at the key press and keeps the same second.
@@ -872,6 +872,12 @@ that this hid two netcode defects and made several bars luck. Now:
   late and everything behind it waits in order. On the datagram row only snapshots and state reports are dropped or
   reordered (control messages are reliable there, as a real datagram design would have them). There is no burst
   model in the draws; bursts, hitches, stalls and outages are fixed rows.
+- **A new message type draws from its own stream** (`NetSim.OWN_STREAM_FROM`: every type from the beat, 18, on; one
+  seeded stream per type). It is delayed, lost and held in order like any message of its link, at the link's rates,
+  but the draws of everything else stay what they were. The beat was first drawn from the one stream all links
+  share, and every draw of every table became another network (cells moved by up to 0.6 with nothing changed in the
+  netcode, one bound was moved for it and is back). Whoever adds a message type gives it a number above the last
+  and changes nothing here; a type that reuses an old number must not.
 - **The seed is a parameter:** `-Dcars.seed=N` shifts every test's seed (0 = the tables printed here). `./gradlew
   check` runs draws 0, 1 and 2 (`carsNetSeed1`, `carsNetSeed2`); `./gradlew carsNetSweep` runs 1 to 9. With
   `-Dcars.soft=1` a missed bar is listed (`SOFTFAIL`) and the run goes on, to see all of them at once.
@@ -1923,35 +1929,28 @@ before that (links not timed yet, the other driver idle or late).
     25 s drive at 2 and 5 % loss, each a tenth of a second of coasting nobody asked for. Not what moved the cells
     (draw 4 has 0 such steps). Fixed with the round trip in the beat
     (`NetSimStallTest.oneLostPacketNeverLiftsAnHonestDriversPedal`, 26 phases of a held word at five pings).
-  - *The ping-250 rows with loss after the three fixes, 10 draws:* 2 %: jerk ratio at most 8.11, frame Δv excess
-    5.49, off the true line 1.45 (listed bounds 10.5 / 6 / 1.75: all held again); 5 %: jerk 24.7, Δv excess 13.4
-    (bounds 46 / 26: held). What a Δv of 5 to 13 there is (draw 7 at 2 %, 22.97 s): on the straight at 26.7 m/s the
-    stream stalls for longer than the guess runs on; the picture eases down to 10.7 m/s over 6 frames, the news
-    comes, and a blend takes at most 12 m/s of speed difference (`Blend.maxVel`), so the drawn speed rises 5.5 m/s
-    in one frame and 2 to 4 in the five after. *One cell is over its listed bound and NOT moved, red in the sweep,
-    for the supervisor:* loss 5 %, off the true line p95 0.350 on draw 3 against 0.3: 28 % of that run's frames are
-    guesses (32 of the watcher's snapshots lost in 25 s; the draws have 17.8 to 28.0 %). By the cell's written rule
-    (worst of 10 plus a quarter) the bound would read 0.44.
-  - *The ping-250 stall table's clean row, own car 1.065 against 1.0 (draw 6): NOT moved, red in the sweep.* The
-    second driver's own car at 6.37 s: the first driver's full brake from full throttle (6.0 s) reaches it a ping
-    late and is folded in by a replay of 0.52 block; the blend carries it over 7 frames, 1.07 m/s in the worst
-    (3.31 → 2.73 → 1.63 → 0.65 → −0.20 m/s). On that draw's network from before the beat the same frame reads 0.93.
-    The same event as the listed "backing away, pings 250: own car" (1.02, held to 1.25).
-  - *"3 blocks apart, ping 120 / 120, the other car on the second driver's screen" 0.504 / 0.527 against 0.5 (draws
-    5, 7): NOT moved, red in the sweep.* The cars meet 0.9 s after the pedals; on the second screen the first car's
-    picture is still being eased from its late line onto the joint simulation's and ends that ease as it arrives:
-    3.64 → 0.75 m/s over 8 frames, 0.3 to 0.55 a frame, where the true car lost that speed in the hit. 0.461 / 0.406
-    on the same draws' networks from before the beat. The class of "A car coming into a joint simulation is eased
-    from its late picture".
-  - *"3 blocks apart, ping 250 / 250, own car, second driver" 2.264 (draw 0): the bound stays at 2.75 for now, NOT
-    back at 2.25; for the supervisor.* The joint simulation begins at the server's tick after the first report that
-    shows the cars moving: 2.25 s on 7 draws of 10, 2.30 s on draws 0, 3 and 6 (2.25 on 9 of 10 before the beat),
-    by the jitter of that one report. Begun at 2.30, its first state reaches the second client after the cars have
-    met: its own car, predicted alone at −5.1 m/s, is moved 1.02 blocks by the replay and the drawn speed turns to
-    +7 m/s over 9 frames, 2.3 in the worst. Own car, both drivers, by draw: 1.64 2.26 / 1.40 0.95 / 0.81 0.97 /
-    1.17 1.24 / 0.96 0.95 / 0.50 0.62 / 1.26 1.40 / 0.66 0.73 / 0.59 0.79 / 0.81 0.76; on the networks from before
-    the beat the worst is 1.71 (draw 5). Nothing in the netcode changed for this cell; 2.25 would be red on draw 0,
-    which `check` runs.
+  - *The cells that were draw shifts and nothing else* (the stall table's clean row at ping 250, own car 1.065; "3
+    blocks apart, ping 120 / 120, the other car on the second driver's screen" 0.504 / 0.527; "3 blocks apart, ping
+    250 / 250, own car, second driver" 2.264, for which the bound was moved to 2.75; after the fixes also ping 250
+    with 5 % loss, off the true line p95 0.350 against 0.3): each looked at frame by frame and found to be a known
+    event of its table on another network (a replay of 0.5 to 1 block when the other driver's pedal arrives a ping
+    late, a car eased from its late line onto the joint simulation's as it arrives; the joint simulation beginning
+    one server tick later by the jitter of one report). **The beat now draws from its own stream ("Seeds"), the
+    networks are the ones from before protocol 6, and on the 10 draws:** the stall table has no miss; 3 blocks apart
+    at 120 / 120, the other car at most 0.46; at 250 / 250, own car at most 1.71 (draw 5): **the bound is 2.25
+    again**; ping 250 with 2 % loss: jerk ratio at most 2.85, frame Δv excess 5.75 (listed 10.5 / 6); with 5 %:
+    14.6, 22.8, off the true line p95 0.185 (listed 46 / 26 / 0.3). What a Δv of 5 to 23 there is: on the straight
+    at 26.7 m/s the stream stalls for longer than the guess runs on; the picture eases down, the news comes, and a
+    blend takes at most 12 m/s of speed difference (`Blend.maxVel`), so the drawn speed rises 5.5 m/s and more in
+    one frame.
+  - *Over on the old networks, NOT examined frame by frame, for the supervisor:* the modified client that fakes a
+    slow link (`aFakedSlowLinkKeepsOldValuesOnlyBriefly`, 0.45 s): further than an honest driver per governor ramp
+    6.97 blocks on draw 3 and 1.79 on draw 7 against 1 (−46 to −2 on the other eight draws; −6.6 and −11.6 on
+    draws 3 and 7 while the beat shared the links' stream). Not the client's mirror and not the round trip in the
+    beat: the same 6.97 and 1.79 with the client ignoring the beat altogether (tried). So the server's side of
+    protocol 6, or the beat holding the stream's order on those draws; which, is not known. And "3 cars, ping 120,
+    car 3 on driver 2's screen" 1.267 against the 1.25 it is held to (draw 4): the listed miss from before the
+    beat, back with its network.
 - **Not examined (handed on by netcode worker 3, 2026-12-23; nothing below was looked at frame by frame):** the
   thunderclap's cells (a clock × 1.5 cheat 0.10 into the other car on draws 1 and 3; the hang test 0.21 against the
   0.15 pin on draw 5; clean-link frame Δv 0.52 to 1.03 and jerk 1.3 to 2.1; floored at once, own car up to 4.03;

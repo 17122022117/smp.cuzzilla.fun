@@ -543,6 +543,17 @@ class NetSimStallTest {
         assertEquals(1, before, "the first stall: one correction");
         assertEquals(CarServer.DRIVEN, rig.server.car(1).mode, "the car is its driver's again");
         assertTrue(!Double.isNaN(backAt[0]), "and drives at speed again");
+        // The sequence as measured, pinned (10 draws: 5 or 6 corrections, the biggest 11.1 to 12.0 blocks, the rest
+        // together under 1.5, the last 2.53 to 2.55 s in, at speed again 8.2 to 8.4 s in): a hold that costs its driver
+        // more than this, or goes on correcting after its 5 s, is a change to look at.
+        assertEquals(0, after, "nothing is corrected once the hold is over");
+        assertTrue(during >= 5 && during <= 6, "corrections during the hold: " + during);
+        assertTrue(lastAt - holdAt[0] < 2.75, "the last of them: " + (lastAt - holdAt[0]) + " s in");
+        if (RealPack.MODEL == null) {
+            assertTrue(biggest < 13, "the jump as the hold begins: " + biggest);
+            assertTrue(sum - biggest < 2, "the corrections after it, together: " + (sum - biggest));
+            assertTrue(backAt[0] - holdAt[0] < 9, "at speed again: " + (backAt[0] - holdAt[0]) + " s in");
+        }
     }
 
     /**
