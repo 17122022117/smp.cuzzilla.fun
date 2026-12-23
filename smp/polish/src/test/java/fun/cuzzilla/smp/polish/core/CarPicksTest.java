@@ -103,4 +103,24 @@ class CarPicksTest {
         assertEquals(6 + 15 * 0.5, CarPicks.seatRange(15, 250), 1e-12);
         assertEquals(6 + 10 * 0.30, CarPicks.seatRange(10, 0), 1e-12);
     }
+
+    @Test
+    void theReachUsesTheFastestTheCarWentInTheLastHalfSecond() {
+        // click_moving run 8: a driverless car braking from 11 to 4 m/s was drawn 0.25 s+ in the past at the faster
+        // speed; judged at its speed now, the ping-250 tail picks were refused FAR (5.3-5.7 blocks against 4.7-5.6)
+        CarPicks.Recent r = new CarPicks.Recent();
+        assertEquals(0, r.max(), 1e-12, "nothing yet");
+        for (double s : new double[] {11, 10, 9, 8, 7, 6, 5, 4}) {
+            r.add(s);
+        }
+        assertEquals(11, r.max(), 1e-12, "8 ticks: the 11 m/s of 0.4 s ago still counts");
+        r.add(3);
+        r.add(3);
+        assertEquals(10, r.max(), 1e-12, "10 ticks (0.5 s, DELAY_MAX) kept: the oldest is gone");
+        for (int i = 0; i < 10; i++) {
+            r.add(2);
+        }
+        assertEquals(2, r.max(), 1e-12);
+        assertEquals(CarPicks.TICKS_KEPT * CarPicks.TICK, CarPicks.DELAY_MAX, 1e-12, "as long as the longest delay");
+    }
 }

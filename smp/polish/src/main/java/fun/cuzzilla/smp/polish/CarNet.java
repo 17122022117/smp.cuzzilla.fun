@@ -88,6 +88,8 @@ final class CarNet implements Listener, PluginMessageListener {
         final fun.cuzzilla.smp.polish.core.CarClickBoxes.Placed boxesAt;
         /** The click boxes' size as last sent (see place). */
         double boxWide, boxTall;
+        /** Its speed over the last half second (a pick's reach: core/CarPicks.Recent). */
+        final fun.cuzzilla.smp.polish.core.CarPicks.Recent recent = new fun.cuzzilla.smp.polish.core.CarPicks.Recent();
         /** Tests only (see boxLag): before and after the last placing, and the speed then. */
         double boxLagBefore, boxLagAfter, boxLagSpeed;
         final Set<Long> watchers = new HashSet<>();
@@ -928,6 +930,7 @@ final class CarNet implements Listener, PluginMessageListener {
                 }
                 ram(b, now);
             }
+            b.recent.add(b.at.speed());
             if (cars.containsKey(b.id)) {
                 events(b, now);
             }
@@ -1342,7 +1345,7 @@ final class CarNet implements Listener, PluginMessageListener {
         Location eye = p.getEyeLocation();
         var range = p.getAttribute(org.bukkit.attribute.Attribute.ENTITY_INTERACTION_RANGE);
         double reach = range == null ? 3 : range.getValue();
-        double speed = v.speed();
+        double speed = Math.max(v.speed(), b.recent.max());     // (the picture may be half a second old: run 8's braking car)
         var verdict = (button & Net.PICK_OFF_HAND) != 0 ? null      // (vanilla's click on a car is the main hand's: the boxes ignore the off hand too)
                 : fun.cuzzilla.smp.polish.core.CarPicks.judge(lo, hi, pt, w, new double[] {eye.getX(), eye.getY(), eye.getZ()}, reach, speed, p.getPing());
         boolean own = ridden(p) == b;

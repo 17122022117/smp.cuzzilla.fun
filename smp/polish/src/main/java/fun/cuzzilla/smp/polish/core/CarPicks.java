@@ -54,6 +54,31 @@ public final class CarPicks {
         return reach(SEAT_RANGE, speed, pingMs);
     }
 
+    /** Ticks of speed kept (DELAY_MAX of them): a picture is at most that old. */
+    public static final int TICKS_KEPT = 10;
+
+    /**
+     * The car's speed over the last TICKS_KEPT ticks: the reach is judged with the fastest of them, because the picture
+     * the click was made on is up to DELAY_MAX old and a braking car covered that ground at its speed then.
+     */
+    public static final class Recent {
+        private final double[] ring = new double[TICKS_KEPT];
+        private int next;
+
+        public void add(double speed) {
+            ring[next] = speed;
+            next = (next + 1) % ring.length;
+        }
+
+        public double max() {
+            double m = 0;
+            for (double s : ring) {
+                m = Math.max(m, s);
+            }
+            return m;
+        }
+    }
+
     public enum Verdict { OK, OUTSIDE, FAR }
 
     /**
