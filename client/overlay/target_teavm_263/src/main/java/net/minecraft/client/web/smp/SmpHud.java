@@ -62,8 +62,9 @@ public final class SmpHud {
 		Hud.webFoodOverlay = (g, p, y, x) -> food && SmpFood.draw(g, p, y, x);
 		// every frame only while waypoint markers are on screen (they follow the camera); the minimap is fine per tick
 		Hud.webHudAlwaysRebuild = () -> waypoints && SmpWaypoints.anyShown() || SmpSchematics.arrow(Minecraft.getInstance()) != null;
-		Hud.webHudFingerprintExtra = () -> (lookAt ? SmpLookAt.hash() : 0L) ^ SmpGunFx.hash() ^ SmpVoiceHud.hash();
-		Hud.webHudLate = SmpVoiceHud::draw;   // own voice badge, radio label, voice hints (bottom left)
+		Hud.webHudFingerprintExtra = () -> (lookAt ? SmpLookAt.hash() : 0L) ^ SmpGunFx.hash() ^ SmpVoiceHud.hash() ^ SmpSignal.hash();
+		// after the chat: the finale's static over the whole picture, then your own voice badge + radio label (bottom left)
+		Hud.webHudLate = g -> SmpSignal.draw(g) | SmpVoiceHud.draw(g);
 	}
 
 	static boolean draw(final GuiGraphicsExtractor g) {
@@ -127,6 +128,7 @@ public final class SmpHud {
 			return;
 		}
 		hadLevel = true;
+		SmpSignal.frame(mc);
 		if (mc.gui.screen() == null && keyWaypoint != null) {
 			while (keyWaypoint.consumeClick()) {
 				SmpWaypoints.addHere(null);

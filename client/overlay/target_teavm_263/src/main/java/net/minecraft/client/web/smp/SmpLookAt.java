@@ -224,7 +224,7 @@ public final class SmpLookAt {
 		}
 		int x = 4, y = 4, iconW = icon.isEmpty() ? 0 : 20;
 		int h = 6 + 10 + lines.size() * 10;
-		g.fill(x, y, x + iconW + w + 8, y + Math.max(h, iconW > 0 ? 24 : 0), 0xB0050607);
+		SmpHudKit.panel(g, x, y, x + iconW + w + 8, y + Math.max(h, iconW > 0 ? 24 : 0));   // the HUD kit's frame
 		if (!icon.isEmpty()) {
 			g.item(icon, x + 3, y + 3);
 		}

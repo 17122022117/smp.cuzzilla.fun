@@ -262,6 +262,7 @@
 	function noOpus() {
 		if (toldNoOpus) { return; }
 		toldNoOpus = true;
+		if (!phoneNow()) { noteUntil = performance.now() + 10000; return; }   // desktop: the game says it (a toast, SmpVoiceHud)
 		var t = document.createElement("div");
 		t.id = "smp-voice-note";
 		t.textContent = "voice: this browser can't play some players' voices. updating iOS / Safari fixes it.";
@@ -566,7 +567,7 @@
 	// Desktop: SmpVoiceHud.java draws your badge, the radio label and these hints in the HUD (bottom left; owner
 	// 2026-12-23: the old canvas floated over the game). It gets them back from every frame's pose() call as one string.
 	// Phones: nothing (no badge under the thumb; the talk button shows the state, the radio pill stays at the top).
-	var hintUntil = 0, hudSeen = "{}", phone = false, phoneAt = -1e9;
+	var hintUntil = 0, noteUntil = 0, hudSeen = "{}", phone = false, phoneAt = -1e9;
 	/** touchOnly(), looked up at most once a second (it runs every frame here) */
 	function phoneNow() {
 		var now = performance.now();
@@ -579,7 +580,8 @@
 		var kind = mine !== "idle" && mine !== "off" ? mine : "";
 		var lvl = mine === "talking" ? Math.min(6, Math.floor(level * 60)) : 0;
 		var hint = "";
-		if (now < deniedUntil) { hint = "your browser blocked the microphone\u0001allow it for this site (the icon in the address bar)"; }
+		if (now < noteUntil) { hint = "voice: this browser can't play some players' voices\u0001updating the browser fixes it"; }
+		else if (now < deniedUntil) { hint = "your browser blocked the microphone\u0001allow it for this site (the icon in the address bar)"; }
 		else if (now < hintUntil) {
 			hint = (S.mode === "ptt" ? "hold " + (S.pttKey || "KeyV").replace(/^Key/, "") + " to talk" : "voice chat on")
 				+ "\u0001Options \u2192 SMP Settings to change";

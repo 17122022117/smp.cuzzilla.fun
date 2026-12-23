@@ -44,6 +44,11 @@ def test_the_signal_fades_then_everyone_is_pulled_to_spawn_and_it_comes_back(qol
     p0 = finale[0]
     wait(lambda: json.loads(p0.g.js("() => window.__smpVoice.debug()"))["signal"] < 0.3, "signal in the voice client", 20)
     wait(lambda: json.loads(p0.g.js("() => window.__smpSignal.state()"))["shown"], "the static layer on screen")
+    # drawn by the game's HUD (overlay SmpSignal, owner 2026-12-23), not page elements over it
+    sig = json.loads(p0.g.js("() => window.__smpSignal.state()"))
+    assert sig["drawnBy"] == "game", sig
+    wait(lambda: json.loads(p0.g.js("() => window.__smpSignal.state()"))["frames"] > 2, "the static moves")
+    assert p0.g.js("() => !document.querySelector('#smp-signal-layer, #smp-signal, #smp-signal-shade')"), "a static layer over the game"
 
     qol.con.clock(120)                                              # 9.7 min left: gather
     wait(lambda: "gather" in st(qol)["done"], "the call to spawn")

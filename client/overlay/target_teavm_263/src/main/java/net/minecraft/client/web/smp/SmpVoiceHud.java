@@ -81,8 +81,7 @@ public final class SmpVoiceHud {
 		"................",
 	};
 	static final int ICON = 16, MARGIN = 2, LABEL_X = MARGIN + ICON + 3;
-	static final int GLOW = 0xFF8FD19E, GLOW_DARK = 0xFF5FA46F, BLOOD = 0xFFC0504D, IRON = 0xFF9AA3A8, TEXT = 0xFFE9ECEF;
-	static final int BACKDROP = 0xA0050607;
+	static final int GLOW = SmpHudKit.GLOW, GLOW_DARK = 0xFF5FA46F, BLOOD = SmpHudKit.BLOOD, IRON = SmpHudKit.IRON, TEXT = SmpHudKit.TEXT;
 
 	private static String last = "";
 	private static String kind = "", radioKind = "", radioText = "";
@@ -96,13 +95,9 @@ public final class SmpVoiceHud {
 	private SmpVoiceHud() {
 	}
 
-	/** A pixel grid from rows of characters (palette: {@link #pal}; '.' = empty). Other HUD pieces may draw with it. */
+	/** Kept for callers of the first version: same as {@link SmpHudKit#grid}. */
 	public static char[][] grid(final String[] rows) {
-		char[][] g = new char[rows.length][];
-		for (int i = 0; i < rows.length; i++) {
-			g[i] = rows[i].toCharArray();
-		}
-		return g;
+		return SmpHudKit.grid(rows);
 	}
 
 	private static final char[][] G_MIC = grid(MIC), G_HEADSET = grid(HEADSET), G_STRIKE = grid(STRIKE);
@@ -156,7 +151,7 @@ public final class SmpVoiceHud {
 			return false;
 		}
 		int w = g.guiWidth(), h = g.guiHeight();
-		int right = w / 2 - 91 - leftOfHotbar(mc) - 3;              // the free strip left of the hotbar
+		int right = SmpHudKit.slot(SmpHudKit.Slot.VOICE, w, h).x1();   // the free strip left of the hotbar
 		int iy = h - MARGIN - ICON;
 		StringBuilder d = new StringBuilder(160).append("{\"kind\":\"").append(kind).append("\",\"level\":").append(level);
 		if (!kind.isEmpty()) {
@@ -167,33 +162,24 @@ public final class SmpVoiceHud {
 		if (!radioText.isEmpty() && right - LABEL_X > 24) {
 			int bar = "tx".equals(radioKind) ? BLOOD : "carried".equals(radioKind) ? IRON : GLOW;
 			int color = "carried".equals(radioKind) ? 0xFFB4BABE : TEXT;
-			List<String> lines = labelLines(font, radioText, right - LABEL_X - 6);
+			List<String> lines = labelLines(font, radioText, right - LABEL_X - 8);
 			int tw = 0;
 			for (String l : lines) {
 				tw = Math.max(tw, font.width(l));
 			}
 			// one line: centred on the badge; two: the box grows up from the badge's bottom (under the chat's lowest line)
 			int top = lines.size() == 1 ? iy + (ICON - 8) / 2 - 2 : iy + ICON - lines.size() * 10 - 2, bottom = top + lines.size() * 10 + 2;
-			g.fill(LABEL_X, top, LABEL_X + tw + 6, bottom, BACKDROP);
-			g.fill(LABEL_X, top, LABEL_X + 1, bottom, bar);
+			SmpHudKit.panel(g, LABEL_X, top, LABEL_X + tw + 8, bottom, bar);
 			for (int i = 0; i < lines.size(); i++) {
-				g.text(font, lines.get(i), LABEL_X + 4, top + 2 + i * 10, color, false);
+				SmpHudKit.text(g, lines.get(i), LABEL_X + 4, top + 2 + i * 10, color);
 			}
 			d.append(",\"label\":").append(SmpHud.json(String.join(" | ", lines))).append(",\"labelLines\":").append(lines.size())
-				.append(",\"labelBox\":[").append(LABEL_X).append(',').append(top).append(',').append(LABEL_X + tw + 6).append(',')
+				.append(",\"labelBox\":[").append(LABEL_X).append(',').append(top).append(',').append(LABEL_X + tw + 8).append(',')
 				.append(bottom).append(']');
 		}
 		drawn = d.append(",\"hint\":").append(SmpHud.json(toastText)).append(",\"gui\":[").append(w).append(',').append(h)
 			.append("]}").toString();
 		return false;
-	}
-
-	/** What vanilla may draw just left of the hotbar: the offhand slot (main hand right) or the attack indicator. */
-	private static int leftOfHotbar(final Minecraft mc) {
-		boolean offLeft = mc.player.getMainArm() == net.minecraft.world.entity.HumanoidArm.RIGHT;
-		boolean offhand = offLeft && !mc.player.getOffhandItem().isEmpty();
-		boolean indicator = !offLeft && mc.options.attackIndicator().get() == net.minecraft.client.AttackIndicatorStatus.HOTBAR;
-		return offhand || indicator ? 29 : 0;
 	}
 
 	/** The radio label on one line, or on two split at a " | " (the strip beside the badge is narrow at big GUI scales),
@@ -209,9 +195,9 @@ public final class SmpVoiceHud {
 			first.append(" | ").append(parts[i++]);
 		}
 		if (i >= parts.length) {
-			return List.of(fit(font, first.toString(), width));
+			return List.of(SmpHudKit.fit(font, first.toString(), width));
 		}
-		return List.of(fit(font, first.toString(), width), fit(font, String.join(" | ", java.util.Arrays.copyOfRange(parts, i, parts.length)), width));
+		return List.of(SmpHudKit.fit(font, first.toString(), width), SmpHudKit.fit(font, String.join(" | ", java.util.Arrays.copyOfRange(parts, i, parts.length)), width));
 	}
 
 	/** The one-time voice hint and the "browser blocked the microphone" notice: a vanilla tutorial-style toast with our
@@ -227,7 +213,7 @@ public final class SmpVoiceHud {
 
 		HintToast(final Font font, final String[] parts, final String text) {
 			this.text = text;
-			this.blocked = text.contains("blocked");
+			this.blocked = text.contains("blocked") || text.contains("can't play");
 			this.lines.addAll(font.split(Component.literal(parts[0]), width() - 36));
 			this.titleLines = this.lines.size();
 			for (int i = 1; i < parts.length; i++) {
@@ -264,14 +250,6 @@ public final class SmpVoiceHud {
 		}
 	}
 
-	/** Text cut to fit, with an ellipsis. */
-	private static String fit(final Font font, final String s, final int width) {
-		if (font.width(s) <= width) {
-			return s;
-		}
-		return font.plainSubstrByWidth(s, Math.max(0, width - font.width("…"))) + "…";
-	}
-
 	/** One badge: the shape, then (not talking) the strike across it, each with its own black outline. */
 	static void icon(final GuiGraphicsExtractor g, final int x, final int y, final String kind, final int level) {
 		boolean deaf = "deafened".equals(kind);
@@ -281,60 +259,22 @@ public final class SmpVoiceHud {
 		}
 	}
 
-	/** Draws a grid at GUI (x, y), one character per GUI pixel, with the computed 1-px black outline (for other HUD
-	 *  pieces in the same style, e.g. marks over heads). Grids up to 16x16 (the outline needs a free border pixel). */
+	/** Kept for callers of the first version: same as {@link SmpHudKit#drawGrid}. */
 	public static void drawGrid(final GuiGraphicsExtractor g, final int x, final int y, final char[][] px) {
-		layer(g, x, y, px, 0, false);
+		SmpHudKit.drawGrid(g, x, y, px);
 	}
 
 	/** lit = capsule rows lit from the bottom (the voice level, 1..6); grey = a grey strike instead of red. */
 	private static void layer(final GuiGraphicsExtractor g, final int x, final int y, final char[][] px, final int lit, final boolean grey) {
-		for (int r = 0; r < ICON; r++) {                       // shape + outline, in runs of one colour
-			int c = 0;
-			while (c < ICON) {
-				int col = color(px, r, c, lit, grey);
-				if (col == 0) {
-					c++;
-					continue;
-				}
-				int c0 = c;
-				while (c + 1 < ICON && color(px, r, c + 1, lit, grey) == col) {
-					c++;
-				}
-				g.fill(x + c0, y + r, x + c + 1, y + r + 1, col);
-				c++;
+		SmpHudKit.drawGrid(g, x, y, px, (k, r, c) -> {
+			if ((k == 'D' || k == 'H') && lit > 0 && r >= 9 - lit) {   // capsule rows 3..8 light up from the bottom
+				return k == 'H' ? GLOW : (c == 9 ? GLOW_DARK : GLOW);
 			}
-		}
-	}
-
-	private static boolean on(final char[][] px, final int r, final int c) {
-		return r >= 0 && r < px.length && c >= 0 && c < px[r].length && px[r][c] != '.';
-	}
-
-	private static int color(final char[][] px, final int r, final int c, final int lit, final boolean grey) {
-		if (!on(px, r, c)) {                                     // the outline: empty, next to a shape pixel
-			return on(px, r - 1, c) || on(px, r + 1, c) || on(px, r, c - 1) || on(px, r, c + 1) ? 0xFF000000 : 0;
-		}
-		char k = px[r][c];
-		if ((k == 'D' || k == 'H') && lit > 0 && r >= 9 - lit) {   // capsule rows 3..8 light up from the bottom
-			return k == 'H' ? GLOW : (c == 9 ? GLOW_DARK : GLOW);
-		}
-		if (grey && (k == 'R' || k == 'S')) {
-			return k == 'R' ? 0xFFB4BABE : 0xFF7E868B;
-		}
-		return pal(k);
-	}
-
-	static int pal(final char k) {
-		return switch (k) {
-			case 'W' -> 0xFFF2F2F2;
-			case 'L' -> 0xFFB9BDC2;
-			case 'D' -> 0xFF474B51;
-			case 'H' -> 0xFF676D75;
-			case 'R' -> 0xFFE0463F;
-			case 'S' -> 0xFFA8302B;
-			default -> 0;
-		};
+			if (grey && (k == 'R' || k == 'S')) {
+				return k == 'R' ? 0xFFB4BABE : 0xFF7E868B;
+			}
+			return 0;
+		});
 	}
 
 	/** Tests: what's on the HUD now (window.__smpVoice.debug().hud), sent when it changes. */
