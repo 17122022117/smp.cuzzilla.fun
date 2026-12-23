@@ -2169,6 +2169,14 @@ before that (links not timed yet, the other driver idle or late).
     each car was published at: it catches a transient touch of the group's first steps (−0.164 at 2.70, −0.017 by
     2.75) in one timing and misses it in the other. So the pin 0.15 holds the sampling, not the physics; the deepest
     overlap step by step is what it should hold (the lean test's `deepest`). Not changed; **asked**.
+  - *The cagouille's 2 to 3 soft misses on every draw (netcode worker 5, first look):* two rows, every draw: (a) the
+    honest drive's jerk ratio at every clean ping (1.6 to 1.9 against 1.25) and (b) "the driver's sendings held for
+    2 s: a watcher never sees the car jump" (1.7). (a) The drawn path's RMS jerk is about 210 at every ping (sedan 64
+    to 129, diplomat 52) against a true 116 to 131: the picture is rougher, not the car smoother. By second of the run
+    (ping 20, draw 0) the excess is almost all in 19 to 24 s, after the cagouille's wall hit at 18.08 s (the sedan's
+    wall comes at 23.39 s, near the end of the run): what the watcher draws while the small car is against or coming
+    off the wall, outside the 0.12 s the hit itself is left out for. Not traced further; (b) not looked at. Next: the
+    frames 18.2 to 21 s, drawn against true.
   - *The 5 s dead line in a browser (the driving-client worker's protocol-6 build, site cars-p6, 16.5 m/s, W held)
     against the simulator's row (5.0 s, 16.7 m/s, pedal held):* during the stall the picture at most 1.4 blocks from
     the server's car (simulator 2.28 after the first second; bar 5); once back, furthest behind 1.3 (simulator 1.49 at
