@@ -68,7 +68,9 @@ class DeterminismTest {
         GOLDEN.put("drift", 0x0fea6335fb7748e3L);
         GOLDEN.put("jump", 0x38d50eedcdc3cf87L);
         GOLDEN.put("crash", 0xa465ddb2b2fa6d98L);
-        GOLDEN.put("stairs", 0xe348d5dd1ef7dd05L);
+        // stairs re-recorded 2026-12-23 (cars physics P1+P2): the empty crocodile pauses between pulses, and an empty car
+        // below 1 m/s is on its parking brake: its locked tyres now give one constant grip (parkGrip) plus the slope hold
+        GOLDEN.put("stairs", 0xa9e3d0cde159b660L);
         GOLDEN.put("truck", 0x16385f0127090a82L);
     }
 
