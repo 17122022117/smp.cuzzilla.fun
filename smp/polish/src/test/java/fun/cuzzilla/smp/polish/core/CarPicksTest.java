@@ -116,7 +116,9 @@ class CarPicksTest {
         assertEquals(11, r.max(), 1e-12, "8 ticks: the 11 m/s of 0.4 s ago still counts");
         r.add(3);
         r.add(3);
-        assertEquals(10, r.max(), 1e-12, "10 ticks (0.5 s, DELAY_MAX) kept: the oldest is gone");
+        assertEquals(11, r.max(), 1e-12, "10 ticks: the 11 m/s of 0.45 s ago is the oldest kept");
+        r.add(3);
+        assertEquals(10, r.max(), 1e-12, "the 11th tick: only 10 ticks (0.5 s, DELAY_MAX) are kept, the oldest is gone");
         for (int i = 0; i < 10; i++) {
             r.add(2);
         }
