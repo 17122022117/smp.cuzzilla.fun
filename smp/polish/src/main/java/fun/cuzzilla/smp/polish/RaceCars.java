@@ -32,6 +32,10 @@ final class RaceCars implements CarNet.Rules {
     BiConsumer<CarNet.Body, Reset> onReset = (b, r) -> { };
     BiConsumer<CarNet.Body, Player> onMenu = (b, p) -> { };
     BiConsumer<CarNet.Body, Player> onLeft = (b, p) -> { };
+    /** Racing: the server's pose of a race car (CarNet's read-only feed; never keep {@code at}, it is reused). */
+    BiConsumer<CarNet.Body, fun.cuzzilla.smp.cars.net.CarView> onMoved = (b, at) -> { };
+    /** Racing: two race cars touched (the stuck rule waits 1 s after any contact). */
+    BiConsumer<CarNet.Body, CarNet.Body> onContact = (a, b) -> { };
     /** Racing: is this driver in a race that is still running (leaving now = retiring, so it asks first)? */
     java.util.function.Predicate<Player> racing = p -> false;
     /** When each driver last asked to get out (sneak twice within {@link #AGAIN_MS} to leave a running race). */
@@ -116,6 +120,12 @@ final class RaceCars implements CarNet.Rules {
     /** The car models (the geometry file), loaded on the first race car. */
     private CarModels models;
 
+    /** A model by id (null: not on this server). */
+    CarModels.Model model(String id) {
+        if (models == null) models = CarModels.load(CarModels.file(), new CarParts(plugin).section("cars.models"), plugin.getLogger());
+        return id == null ? null : models.all.get(id);
+    }
+
     /** A race car the plugin spawned for this driver. */
     void claim(CarNet.Body car, Player driver) {
         driverOf.put(car, driver.getUniqueId());
@@ -174,6 +184,12 @@ final class RaceCars implements CarNet.Rules {
     @Override
     public void crash(CarNet.Body a, CarNet.Body b, double impulse, double closing) {
         // contact is on (owner 12-23): the physics did it all; nothing breaks, nobody is hurt
+        if (isRaceCar(a) || isRaceCar(b)) onContact.accept(a, b);
+    }
+
+    @Override
+    public void moved(CarNet.Body car, fun.cuzzilla.smp.cars.net.CarView at) {
+        if (isRaceCar(car)) onMoved.accept(car, at);
     }
 
     @Override

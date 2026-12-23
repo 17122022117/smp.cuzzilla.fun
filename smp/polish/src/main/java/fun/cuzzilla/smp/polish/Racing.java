@@ -84,6 +84,18 @@ final class Racing implements Listener {
     private RaceCars cars;
     /** The one place race cars' server-owned values change (the grid hold; null with the cars off). */
     private RaceMods mods;
+    /** The tracks in the world, the racing and its screens (null with the cars off). */
+    private RaceWorld world;
+    private RaceGame game;
+    private RaceMenus menus;
+
+    RaceGame game() {
+        return game;
+    }
+
+    RaceMenus menus() {
+        return menus;
+    }
 
     RaceCars cars() {
         return cars;
@@ -97,12 +109,24 @@ final class Racing implements Listener {
         if (plugin.carNet().on()) {
             cars = new RaceCars(plugin, plugin.carNet());
             mods = new RaceMods(plugin.carNet());
+            world = new RaceWorld(plugin);
+            game = new RaceGame(plugin, this, world, cars, mods);
+            menus = new RaceMenus(plugin, this, game);
+            cars.onMenu = (b, p) -> {
+                RaceRun r = game.run(p);
+                if (r != null && r.body == b) menus.carMenu(p, r);
+            };
         }
         records = Records.load(new File(plugin.getDataFolder(), RECORDS_FILE).toPath(), plugin.clock().millis());
         if (records.broken() != null)
             plugin.getLogger().warning("race: the records file was unreadable, set aside as " + records.broken() + "; starting empty");
         Bukkit.getScheduler().runTask(plugin, () -> {
             setUp(Bukkit.getWorlds().get(0));
+            if (world != null) {
+                world.load(Bukkit.getWorlds().get(0), Math.max(1, cfg().getInt("instances", 4)));
+                for (RaceWorld.Track t : world.tracks().values()) trackName(t.id, t.name);
+                game.layouts();
+            }
             for (Player p : Bukkit.getOnlinePlayers()) toLobby(p);
             plugin.getLogger().info("race: lobby at " + LOBBY_Y + ", menu item " + menuMaterial().getKey().getKey());
         });
@@ -114,7 +138,9 @@ final class Racing implements Listener {
                 m.put("y", p.getY());
                 m.put("z", p.getZ());
                 m.put("menuItem", slotOfMenuItem(p));
-                m.put("menuOpen", p.getOpenInventory().getTopInventory().getHolder() instanceof Menu);
+                var holder = p.getOpenInventory().getTopInventory().getHolder();
+                m.put("menuOpen", holder instanceof Menu || holder instanceof RaceMenus.Screen);
+                m.put("screen", holder instanceof RaceMenus.Screen sc ? sc.kind : "");
                 m.put("mode", p.getGameMode().name());
                 players.put(p.getName(), m);
             }
@@ -166,6 +192,35 @@ final class Racing implements Listener {
      */
     private final Map<UUID, String> bestLabel = new java.util.concurrent.ConcurrentHashMap<>();
 
+    String pickedTrack(Player p) {
+        return pickedTrack.get(p.getUniqueId());
+    }
+
+    /** The track and car each player last drove a time trial in (the menu's "time trial (last track)"). */
+    private final Map<UUID, String[]> lastTrial = new HashMap<>();
+
+    void lastTrial(Player p, String track, String car) {
+        lastTrial.put(p.getUniqueId(), new String[] {track, car});
+    }
+
+    /** Their last time trial this session, else the track and car of their most recent best lap; null: none. */
+    String[] lastTrial(Player p) {
+        String[] t = lastTrial.get(p.getUniqueId());
+        if (t != null) return t;
+        String uuid = p.getUniqueId().toString();
+        Records.Best newest = null;
+        String[] at = null;
+        for (var e : records.tracks().entrySet())
+            for (String car : e.getValue()) {
+                Records.Best b = records.personal(e.getKey(), car, uuid);
+                if (b != null && (newest == null || b.at() > newest.at())) {
+                    newest = b;
+                    at = new String[] {e.getKey(), car};
+                }
+            }
+        return at;
+    }
+
     void picked(Player p, String track) {
         pickedTrack.put(p.getUniqueId(), track);
         refreshBest(p.getUniqueId());
@@ -192,8 +247,20 @@ final class Racing implements Listener {
      * the car's class when it is one, else for the car) posts one line to Discord when race.record-posts is on.
      */
     Records.Result lap(Player p, String track, String car, double lap, double[] splits) {
+        return lap(p, track, car, lap, splits, null, Double.NaN);
+    }
+
+    /**
+     * {@link #lap(Player, String, String, double, double[])} with the lap's path (PoseTrace) and its ratio to the car's
+     * reference lap: logged for ops on every best and record (anti-cheat is a hint for a human, never an automatic flag).
+     */
+    Records.Result lap(Player p, String track, String car, double lap, double[] splits, String trace, double refRatio) {
         Records.Result r = records.submit(track, car, classOf(), p.getUniqueId().toString(), p.getName(), lap, splits,
-                plugin.clock().millis());
+                plugin.clock().millis(), trace);
+        if (r.any())
+            plugin.getLogger().info(String.format(java.util.Locale.ROOT, "race: %s %s %s %s %.3f (%s reference)",
+                    r.carRecord() ? "record" : "best", track, car, p.getName(), lap,
+                    Double.isNaN(refRatio) ? "no" : String.format(java.util.Locale.ROOT, "%.3f ×", refRatio)));
         if (r.any()) {
             save();
             refreshBest(p.getUniqueId());
@@ -251,6 +318,10 @@ final class Racing implements Listener {
 
     /** On foot in the lobby: healed, fed, the race menu in the middle of the hotbar, nothing else. */
     void toLobby(Player p) {
+        if (game != null) {
+            RaceRun run = game.run(p);
+            if (run != null && !run.ending) game.end(run, false);
+        }
         if (cars != null) {
             if (p.isInsideVehicle()) plugin.carNet().eject(p);   // never refused (a running race asks first)
             CarNet.Body car = cars.carOf(p);
@@ -281,7 +352,7 @@ final class Racing implements Listener {
         return m == null || !m.isItem() ? Material.CLOCK : m;
     }
 
-    private void giveMenuItem(Player p) {
+    void giveMenuItem(Player p) {
         ItemStack it = new ItemStack(menuMaterial());
         ItemMeta meta = it.getItemMeta();
         Component name = plugin.messenger().render("race-menu-item", Messenger.Channel.ACTIONBAR);
@@ -313,6 +384,11 @@ final class Racing implements Listener {
 
     /** Opens the race menu (the track list; modes and cars follow in later milestones). */
     void openMenu(Player p) {
+        if (menus != null) {
+            menus.lobby(p);
+            plugin.testHooks().log("SMPRACE", Map.of("event", "menu", "player", p.getName()));
+            return;
+        }
         Menu m = new Menu();
         Component title = plugin.messenger().render("race-menu-title", Messenger.Channel.ACTIONBAR);
         m.inv = Bukkit.createInventory(m, 27, title == null ? Component.text("race menu") : title);
@@ -345,6 +421,14 @@ final class Racing implements Listener {
             e.setCancelled(true);
             return;
         }
+        if (e.getInventory().getHolder() instanceof RaceMenus.Screen s) {
+            e.setCancelled(true);
+            if (e.getWhoClicked() instanceof Player p && e.getClickedInventory() == e.getInventory() && menus != null) {
+                int slot = e.getSlot();
+                Bukkit.getScheduler().runTask(plugin, () -> menus.click(p, s, slot));
+            }
+            return;
+        }
         if (isMenuItem(e.getCurrentItem()) || isMenuItem(e.getCursor())) e.setCancelled(true);   // the menu item stays put
         if (e.getClick() == org.bukkit.event.inventory.ClickType.NUMBER_KEY && e.getWhoClicked() instanceof Player p
                 && isMenuItem(p.getInventory().getItem(e.getHotbarButton()))) e.setCancelled(true);
@@ -352,12 +436,12 @@ final class Racing implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST)
     void onDrag(InventoryDragEvent e) {
-        if (active() && e.getInventory().getHolder() instanceof Menu) e.setCancelled(true);
+        if (active() && (e.getInventory().getHolder() instanceof Menu || e.getInventory().getHolder() instanceof RaceMenus.Screen)) e.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     void onOpen(InventoryOpenEvent e) {
-        if (!active() || e.getInventory().getHolder() instanceof Menu) return;
+        if (!active() || e.getInventory().getHolder() instanceof Menu || e.getInventory().getHolder() instanceof RaceMenus.Screen) return;
         InventoryType t = e.getInventory().getType();
         if (t != InventoryType.PLAYER && t != InventoryType.CRAFTING && e.getPlayer() instanceof Player p && !exempt(p))
             e.setCancelled(true);
@@ -382,6 +466,7 @@ final class Racing implements Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     void onQuit(PlayerQuitEvent e) {
         if (!active()) return;
+        if (game != null) game.quit(e.getPlayer());
         lastNag.remove(e.getPlayer().getUniqueId());
         pickedTrack.remove(e.getPlayer().getUniqueId());
         bestLabel.remove(e.getPlayer().getUniqueId());

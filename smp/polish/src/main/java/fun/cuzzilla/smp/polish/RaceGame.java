@@ -1,0 +1,1372 @@
+package fun.cuzzilla.smp.polish;
+
+import fun.cuzzilla.smp.cars.net.CarView;
+import fun.cuzzilla.smp.cars.physics.CarInput;
+import fun.cuzzilla.smp.cars.physics.CarSpec;
+import fun.cuzzilla.smp.cars.physics.CarState;
+import fun.cuzzilla.smp.cars.physics.Quat;
+import fun.cuzzilla.smp.cars.physics.Vec3;
+import fun.cuzzilla.smp.polish.core.race.BuiltTrack;
+import fun.cuzzilla.smp.polish.core.race.Gaps;
+import fun.cuzzilla.smp.polish.core.race.Instances;
+import fun.cuzzilla.smp.polish.core.race.LapTime;
+import fun.cuzzilla.smp.polish.core.race.Limits;
+import fun.cuzzilla.smp.polish.core.race.Medals;
+import fun.cuzzilla.smp.polish.core.race.Proving;
+import fun.cuzzilla.smp.polish.core.race.RaceSession;
+import fun.cuzzilla.smp.polish.core.race.RaceText;
+import fun.cuzzilla.smp.polish.core.race.RaceVote;
+import fun.cuzzilla.smp.polish.core.race.Records;
+import fun.cuzzilla.smp.polish.core.race.ResetPoses;
+import fun.cuzzilla.smp.polish.core.race.ResetRules;
+import fun.cuzzilla.smp.polish.core.race.TimeTrial;
+import fun.cuzzilla.smp.polish.core.race.Timing;
+import fun.cuzzilla.smp.polish.core.race.TrackCourse;
+import fun.cuzzilla.smp.polish.core.race.TrackSpec;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Random;
+import java.util.UUID;
+import net.kyori.adventure.bossbar.BossBar;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
+import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
+import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.Sound;
+import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.entity.Player;
+
+/**
+ * The racing itself (docs/RACING-PLAN.md § Modes, § Timing and penalties, § HUD, § Car-game review): time trials on a
+ * private copy of a track, races on copy 0, the proving ground; the server's pose of every race car (CarNet's feed)
+ * drives the timing, the track limits, the lap traces, the resets and the HUD. Players only ever click: the race menu,
+ * the car menu (R / the touch or pad car button) and sneak twice to retire (RaceMenus).
+ */
+final class RaceGame {
+    final SmpPolish plugin;
+    final Racing racing;
+    final RaceWorld world;
+    final RaceCars cars;
+    final RaceMods mods;
+    final CarNet net;
+    final Instances instances;
+    final Map<UUID, RaceRun> runs = new HashMap<>();
+    private final Map<CarNet.Body, RaceRun> byCar = new HashMap<>();
+    final List<Race> races = new ArrayList<>();
+    final Map<UUID, List<Component>> provingLog = new HashMap<>();
+    private final Random random = new Random();
+    private int ticks;
+
+    /** A race on copy 0 of a track: one-make ({@code car} set) or a class race ({@code cls} set). */
+    final class Race {
+        final RaceWorld.Track track;
+        final String car, cls;
+        final RaceSession s;
+        final Gaps gaps = new Gaps();
+        final Map<String, RaceRun> runs = new LinkedHashMap<>();
+        RaceVote vote;
+        String fastestId;
+        double fastest = Double.NaN;
+        final List<String> group = new ArrayList<>();
+
+        Race(RaceWorld.Track track, String car, String cls, RaceSession s) {
+            this.track = track;
+            this.car = car;
+            this.cls = cls;
+            this.s = s;
+        }
+
+        boolean running() {
+            return s.phase() == RaceSession.Phase.GRID || s.phase() == RaceSession.Phase.LIGHTS || s.phase() == RaceSession.Phase.RACING;
+        }
+    }
+
+    RaceGame(SmpPolish plugin, Racing racing, RaceWorld world, RaceCars cars, RaceMods mods) {
+        this.plugin = plugin;
+        this.racing = racing;
+        this.world = world;
+        this.cars = cars;
+        this.mods = mods;
+        this.net = plugin.carNet();
+        this.instances = new Instances(Math.max(1, cfg().getInt("instances", 4)));
+        cars.onMoved = this::moved;
+        cars.onContact = (a, b) -> {
+            double now = now();
+            RaceRun x = byCar.get(a), y = byCar.get(b);
+            if (x != null) x.watch.contact(now);
+            if (y != null) y.watch.contact(now);
+        };
+        cars.onReset = (b, why) -> {
+            RaceRun r = byCar.get(b);
+            // CarNet's own "stuck" (pedal down 1.5 s) is too eager for racing: the review's stuck rule (Watch) decides;
+            // below the world is always a reset
+            if (r != null && why == RaceCars.Reset.VOID) requestReset(r, "void");
+        };
+        cars.onLeft = (b, p) -> {
+            RaceRun r = byCar.get(b);
+            if (r == null || r.ending) return;
+            Bukkit.getScheduler().runTask(plugin, () -> {
+                if (runs.get(r.id) != r || r.ending) return;
+                if (r.mode == RaceRun.Mode.RACE && race(r) != null && race(r).running())
+                    plugin.messenger().send(r.player, "race-retired", Messenger.Channel.CHAT);
+                end(r, true);
+            });
+        };
+        cars.racing = p -> {
+            RaceRun r = runs.get(p.getUniqueId());
+            Race race = r == null ? null : race(r);
+            if (race == null || !race.running()) return false;
+            RaceSession.Driver d = race.s.driver(r.id.toString());
+            return d != null && !d.finished && !d.dnf;
+        };
+        Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 1, 1);
+        plugin.testHooks().state("race-game", this::testState);
+        plugin.testHooks().state("race-do", this::testDo);
+        // "race-path <track> <copy> [every]": the centreline in world coordinates (x, y, z, s) for the e2e driver
+        plugin.testHooks().state("race-path", a -> {
+            String[] v = (a == null ? "" : a).trim().split("\\s+");
+            RaceWorld.Track t = v.length >= 2 ? world.track(v[0]) : null;
+            if (t == null) return Map.of("error", "race-path <track> <copy> [every]");
+            int copy = Integer.parseInt(v[1]);
+            double every = v.length >= 3 ? Double.parseDouble(v[2]) : 4;
+            int[] o = t.offsets.get(copy);
+            List<Object> pts = new ArrayList<>();
+            double next = -1e9;
+            for (BuiltTrack.Sample smp : t.built.samples) {
+                if (smp.s() < next) continue;
+                next = smp.s() + every;
+                // the run-off on the corner's inside: from where the road ends (all four off) to the barrier, along the
+                // normal toward the curvature's centre (left + when curvature > 0); 0, 0 where there's none
+                double nx = smp.curvature() >= 0 ? smp.hz() : -smp.hz(), nz = smp.curvature() >= 0 ? -smp.hx() : smp.hx();
+                double from = 0, to = 0;
+                for (double d = 0.5; d < 40; d += 0.5) {
+                    double cx = smp.x() + nx * d, cz = smp.z() + nz * d;
+                    if (!t.built.allowed(cx, cz)) break;
+                    if (!t.built.onTrack(cx, cz)) {
+                        if (from == 0) from = d;
+                        to = d;
+                    }
+                }
+                pts.add(List.of(smp.x() + o[0], smp.y() + o[1], smp.z() + o[2], smp.s(), smp.curvature(), from, to));
+            }
+            return Map.of("points", pts, "length", t.built.length, "circuit", t.circuit());
+        });
+    }
+
+    /** Test hook "race-do <player> <action> [args]": every menu action without clicking (the e2e drives the flow). */
+    private Object testDo(String a) {
+        String[] v = (a == null ? "" : a).trim().split("\\s+");
+        Player p = v.length >= 2 ? Bukkit.getPlayerExact(v[0]) : null;
+        if (p == null) return Map.of("error", "race-do <player> <action> [args]");
+        RaceRun r = run(p);
+        switch (v[1]) {
+            case "trial" -> trial(p, world.track(v[2]), v.length > 3 ? v[3] : oneMake(world.track(v[2])));
+            case "quick" -> racing.menus().quickRace(p);
+            case "open" -> {
+                RaceWorld.Track t = world.track(v[2]);
+                String car = v.length > 3 ? v[3] : oneMake(t);
+                Race race = open(p, t, car, null, v.length > 4 ? Integer.parseInt(v[4]) : 0);
+                if (race != null) join(p, race, car);
+            }
+            case "ready" -> ready(p);
+            case "reset" -> { if (r != null) requestReset(r, "menu"); }
+            case "restart" -> { if (r != null) restart(r, v.length > 2 && v[2].equals("standing")); }
+            case "menu" -> racing.menus().lobby(p);
+            case "carmenu" -> { if (r != null) racing.menus().carMenu(p, r); }
+            case "lobby" -> { if (r != null) end(r, true); }
+            case "vote" -> vote(p, RaceVote.Choice.valueOf(v[2].toUpperCase(Locale.ROOT)));
+            default -> {
+                return Map.of("error", "unknown action " + v[1]);
+            }
+        }
+        return Map.of("ok", true);
+    }
+
+    ConfigurationSection cfg() {
+        return plugin.settings().merged().getConfigurationSection("race");
+    }
+
+    double now() {
+        return plugin.clock().millis() / 1000.0;
+    }
+
+    Component msg(String key, TagResolver... v) {
+        Component c = plugin.messenger().render(key, Messenger.Channel.ACTIONBAR, v);
+        return c == null ? Component.text(key) : c;
+    }
+
+    static TagResolver ph(String k, String v) {
+        return Placeholder.unparsed(k, v);
+    }
+
+    static TagResolver pc(String k, Component v) {
+        return Placeholder.component(k, v);
+    }
+
+    RaceRun run(Player p) {
+        return runs.get(p.getUniqueId());
+    }
+
+    Race race(RaceRun r) {
+        for (Race x : races) if (x.runs.get(r.id.toString()) == r) return x;
+        return null;
+    }
+
+    Race raceOf(Player p) {
+        for (Race x : races) if (x.s.driver(p.getUniqueId().toString()) != null && x.s.phase() != RaceSession.Phase.CLOSED) return x;
+        return null;
+    }
+
+    // ------------------------------------------------------------------ cars and tracks
+
+    /** The cars a track allows, in the classes' order (config race.classes); the proving ground takes every car. */
+    List<String> carsFor(RaceWorld.Track t) {
+        List<String> out = new ArrayList<>();
+        racing.classes().forEach((cls, list) -> {
+            for (String c : t.built.spec.classes) if (norm(c).equals(norm(cls))) for (String car : list) if (!out.contains(car)) out.add(car);
+        });
+        ConfigurationSection only = cfg().getConfigurationSection("one-make-only");   // in by class, never in a class race
+        if (only != null)
+            for (String car : only.getKeys(false))
+                for (String c : t.built.spec.classes) if (norm(c).equals(norm(String.valueOf(only.getString(car)))) && !out.contains(car)) out.add(car);
+        out.removeIf(c -> cars.model(c) == null);
+        return out;
+    }
+
+    /** Class races a track offers (its classes without one-make and without race.class-races-off), in config order. */
+    List<String> classesFor(RaceWorld.Track t) {
+        List<String> out = new ArrayList<>();
+        List<String> off = cfg().getStringList("class-races-off." + t.id).stream().map(RaceGame::norm).toList();
+        for (String cls : racing.classes().keySet())
+            for (String c : t.built.spec.classes)
+                if (norm(c).equals(norm(cls)) && !out.contains(cls) && !off.contains(norm(cls)) && classCars(cls).size() >= 2) out.add(cls);
+        return out;
+    }
+
+    static String norm(String c) {
+        return c.replace("-", "").toLowerCase(Locale.ROOT);
+    }
+
+    /** The track's one-make car (config race.one-make.<track>, else its first car). */
+    String oneMake(RaceWorld.Track t) {
+        List<String> all = carsFor(t);
+        String c = cfg().getString("one-make." + t.id);
+        if (c != null && all.contains(c)) return c;
+        return all.isEmpty() ? null : all.get(0);
+    }
+
+    String carName(String car) {
+        var m = cars.model(car);
+        return m == null ? car : m.name();
+    }
+
+    /** The layout key records are kept under (docs/RACING-PLAN.md § Car-game review, Records). */
+    String layoutKey(RaceWorld.Track t, String car) {
+        var m = cars.model(car);
+        String spec = m == null ? "?" : Integer.toHexString(java.util.Arrays.hashCode(fun.cuzzilla.smp.polish.core.race.RaceSpec.of(m.spec()).encode()));
+        return t.built.hash().substring(0, 16) + ":" + spec + ":b" + cfg().getInt("balance-version", 1);
+    }
+
+    /** Sets the layout of every track × car (archives boards whose layout changed). Once the tracks are known. */
+    void layouts() {
+        Records rec = racing.records();
+        long now = plugin.clock().millis();
+        boolean any = false;
+        for (RaceWorld.Track t : world.tracks().values()) {
+            if (t.proving()) continue;
+            for (String car : carsFor(t)) {
+                if (rec.layout(t.id, car, layoutKey(t, car), now)) {
+                    plugin.getLogger().info("race: " + t.id + " × " + car + ": new layout, the old board is archived");
+                    any = true;
+                }
+            }
+        }
+        racing.save();
+        if (any) plugin.getLogger().info("race: archived boards are kept in " + Racing.RECORDS_FILE);
+    }
+
+    Medals medals() {
+        return new Medals(cfg().getDoubleList("medal-ratios"));
+    }
+
+    boolean medalsOn() {
+        return cfg().getBoolean("medals", true);
+    }
+
+    /** The medal this player holds on this track in this car (their PB against the car's reference lap). */
+    Medals.Medal medal(RaceWorld.Track t, String car, UUID id) {
+        if (!medalsOn()) return Medals.Medal.NONE;
+        var ref = t.ref.car(t.built, car);
+        Records.Best pb = racing.records().personal(t.id, car, id.toString());
+        return ref == null || pb == null ? Medals.Medal.NONE : medals().of(pb.lap(), ref.lap());
+    }
+
+    // ------------------------------------------------------------------ starting a run
+
+    private boolean raceCopyFree(RaceWorld.Track t) {
+        for (Race r : races) if (r.track == t && r.s.phase() != RaceSession.Phase.CLOSED) return false;
+        return true;
+    }
+
+    /** Time trial (or the proving ground) on a free copy of the track, standing at the start, in the car. */
+    void trial(Player p, RaceWorld.Track t, String car) {
+        if (!t.ready || car == null || cars.model(car) == null) return;
+        Race in = raceOf(p);
+        if (in != null) leaveRace(p, in);
+        RaceRun old = run(p);
+        if (old != null) end(old, false);
+        var copy = instances.claim(t.id, p.getUniqueId().toString(), raceCopyFree(t));
+        if (copy.isEmpty()) {
+            plugin.messenger().send(p, "race-copies-full", Messenger.Channel.CHAT, ph("track", t.name));
+            racing.toLobby(p);
+            return;
+        }
+        RaceRun.Mode mode = t.proving() ? RaceRun.Mode.PROVING : RaceRun.Mode.TRIAL;
+        RaceRun r = spawn(p, t, copy.get(), car, mode, t.world(copy.get(), startPose(t)));
+        if (r == null) {
+            instances.release(p.getUniqueId().toString());
+            racing.toLobby(p);
+            return;
+        }
+        if (mode == RaceRun.Mode.PROVING) {
+            r.proving = new Proving(t.built);
+            plugin.hints().offer(p, "race-proving");
+        } else {
+            freshTrial(r, null);
+            r.standing = true;
+            plugin.hints().offer(p, "race-trial");
+        }
+        racing.picked(p, t.id);
+        racing.lastTrial(p, t.id, car);
+        log("trial", p, Map.of("track", t.id, "car", car, "copy", copy.get(), "mode", mode.name()));
+    }
+
+    /** A new TimeTrial for the run, seeded with the best it knows (this session's, else the saved PB). */
+    private void freshTrial(RaceRun r, Timing before) {
+        double best = Double.NaN;
+        double[] splits = null;
+        if (before != null && before.bestSplits() != null) {
+            best = before.bestLap();
+            splits = before.bestSplits();
+        } else {
+            Records.Best pb = racing.records().personal(r.track.id, r.car, r.id.toString());
+            if (pb != null) {
+                best = pb.lap();
+                splits = pb.splits();
+            }
+        }
+        TrackCourse course = r.track.courses.get(r.copy);
+        r.trial = new TimeTrial(course, r.track.ref.reference(r.track.built, r.car), cfg().getDouble("trial.cut-seconds", 0.2), splits, best);
+    }
+
+    static BuiltTrack.Pose startPose(RaceWorld.Track t) {
+        return t.built.grid.isEmpty() ? t.built.resets.get(0) : t.built.grid.get(0);
+    }
+
+    /** Puts the player in a new race car at a world pose. Null when the car can't be made. */
+    private RaceRun spawn(Player p, RaceWorld.Track t, int copy, String car, RaceRun.Mode mode, BuiltTrack.Pose at) {
+        if (p.isInsideVehicle()) net.eject(p);
+        p.getInventory().clear();
+        racing.giveMenuItem(p);
+        Location loc = new Location(world.world(), at.x(), at.y() + 0.1, at.z(), (float) at.yaw(), 0);
+        p.teleport(loc);
+        CarNet.Body b = cars.spawn(p, car, world.world(), at.x(), at.y(), at.z(), (float) at.yaw());
+        if (b == null) return null;
+        RaceRun r = new RaceRun(p, t, copy, car, mode);
+        r.body = b;
+        runs.put(p.getUniqueId(), r);
+        byCar.put(b, r);
+        return r;
+    }
+
+    /** Takes the run down: the car goes, the copy is free, the HUD is cleared; {@code lobby}: the player goes back there. */
+    void end(RaceRun r, boolean lobby) {
+        if (r.ending) return;
+        r.ending = true;
+        runs.remove(r.id, r);
+        if (r.body != null) byCar.remove(r.body);
+        instances.release(r.id.toString());
+        Race race = race(r);
+        if (race != null) {
+            race.runs.remove(r.id.toString());
+            handle(race, race.s.leave(r.id.toString(), now()));
+        }
+        Player p = r.player;
+        if (p != null) {
+            RaceHud.hideBar(r);
+            RaceHud.clearSidebar(p);
+            if (p.isOnline() && p.isInsideVehicle()) net.eject(p);
+        }
+        if (r.body != null) {
+            mods.forget(r.body);
+            cars.remove(r.body);
+        }
+        if (lobby && p != null && p.isOnline()) racing.toLobby(p);
+        log("end", p, Map.of("mode", r.mode.name(), "lobby", lobby));
+    }
+
+    /** The player left the server: their run ends where it is (a race: DNF). */
+    void quit(Player p) {
+        RaceRun r = run(p);
+        if (r != null) end(r, false);
+        Race race = raceOf(p);
+        if (race != null) leaveRace(p, race);
+    }
+
+    // ------------------------------------------------------------------ the pose feed
+
+    private void moved(CarNet.Body body, CarView at) {
+        RaceRun r = byCar.get(body);
+        if (r == null || r.ending) return;
+        double now = now();
+        if (!r.clock.anchored()) r.clock.anchor(at.seq, now);
+        if (at.seq <= r.lastSeq) return;
+        r.lastSeq = at.seq;
+        double t = r.time(at.seq);
+        TrackCourse course = r.track.courses.get(r.copy);
+        double along = course.distanceAlong(at.px, at.pz);
+        if (r.havePose && t > r.t) {
+            double d = along - r.along;
+            if (course.circuit()) {
+                double len = course.length();
+                d = ((d % len) + len * 1.5) % len - len / 2;
+            }
+            r.alongSpeed = d / (t - r.t);
+        } else {
+            r.alongSpeed = 0;
+        }
+        double prevT = r.t;
+        boolean had = r.havePose;
+        r.havePose = true;
+        r.t = t;
+        r.x = at.px;
+        r.y = at.py;
+        r.z = at.pz;
+        r.yaw = fun.cuzzilla.smp.cars.net.Seat.yawDegrees(at);
+        r.speed = at.speed();
+        r.along = along;
+        r.input = at.input;
+        double lx = r.track.localX(r.copy, r.x), ly = r.track.localY(r.copy, r.y), lz = r.track.localZ(r.copy, r.z);
+        r.trace.pose(t, lx, ly, lz, r.yaw);
+        stepHints(r, lx, lz);
+        switch (r.mode) {
+            case TRIAL -> trialPose(r, t, had ? prevT : t, at);
+            case RACE -> racePose(r, t, at);
+            case PROVING -> {
+                for (Proving.Result res : r.proving.pose(t, lx, ly, lz, r.speed)) proving(r, res);
+            }
+        }
+    }
+
+    /** The four wheels' ground points (x, z), world coordinates. */
+    private static double[][] wheels(CarNet.Body b, CarView at) {
+        CarSpec spec = b.spec;
+        Quat q = new Quat(at.qw, at.qx, at.qy, at.qz);
+        Vec3 com = spec.comOffset();
+        double[][] out = new double[spec.wheels.length][];
+        for (int i = 0; i < spec.wheels.length; i++) {
+            Vec3 m = q.rotate(spec.wheels[i].mount().sub(com));
+            out[i] = new double[] {at.px + m.x, at.pz + m.z};
+        }
+        return out;
+    }
+
+    private void trialPose(RaceRun r, double t, double prevT, CarView at) {
+        Timing tm = r.timing();
+        if (r.standing && Double.isNaN(tm.lapStart())) {
+            if (r.speed < 0.05 || r.holdUntil > 0) return;         // still waiting at the start
+            tm.startClock(prevT);                                  // a standing start: from the last pose it stood at
+            r.trace.start(prevT);
+            r.standing = false;
+        }
+        TimeTrial.Step step = r.trial.pose(t, r.x, r.y, r.z, wheels(r.body, at));
+        for (Timing.Event e : step.events()) trialEvent(r, e);
+        if (step.cut() != null) {
+            flash(r, msg("race-cut-trial", ph("s", String.format(Locale.ROOT, "%.1f", step.cut().saved()))), 3);
+            RaceHud.sound(r.player, Sound.BLOCK_NOTE_BLOCK_BASS, 0.6f);
+            plugin.hints().offer(r.player, "race-limits");
+            log("cut", r.player, Map.of("saved", step.cut().saved()));
+        }
+    }
+
+    private void trialEvent(RaceRun r, Timing.Event e) {
+        Player p = r.player;
+        switch (e.kind()) {
+            case LAP_START -> r.trace.start(e.time());
+            case CHECKPOINT -> {
+                if (!Double.isNaN(e.delta())) RaceHud.sound(p, Sound.BLOCK_NOTE_BLOCK_HAT, e.delta() < 0 ? 1.6f : 1.0f);
+            }
+            case SECTOR -> { }
+            case LAP -> trialLap(r, e);
+            case MISSED -> flash(r, msg("race-missed"), 3);
+            case WRONG_WAY -> RaceHud.title(p, msg("race-wrong-way"), Component.empty(), 30);
+        }
+    }
+
+    private void trialLap(RaceRun r, Timing.Event e) {
+        Player p = r.player;
+        String t = LapTime.format(e.value());
+        if (!e.valid()) {
+            flash(r, msg("race-lap-invalid", ph("t", t), ph("why", e.invalid() == null ? "" : e.invalid())), 4);
+            log("lap", p, Map.of("time", e.value(), "valid", false, "why", String.valueOf(e.invalid())));
+            if (!r.track.circuit()) sprintAgain(r);
+            return;
+        }
+        Medals.Medal before = medal(r.track, r.car, r.id);
+        String trace = r.trace.lap(e.value());
+        double[] splits = r.timing().lastLapSplits();
+        Records.Result res = racing.lap(p, r.track.id, r.car, e.value(), splits, trace, refRatio(r, e.value()));
+        Component delta = delta(e.delta());
+        if (res.carRecord()) {
+            flash(r, msg("race-lap-record", ph("t", t), pc("delta", delta)), 5);
+            RaceHud.sound(p, Sound.UI_TOAST_CHALLENGE_COMPLETE, 1f);
+        } else if (res.personal()) {
+            flash(r, msg("race-lap-pb", ph("t", t), pc("delta", delta)), 5);
+            RaceHud.sound(p, Sound.ENTITY_PLAYER_LEVELUP, 1.2f);
+        } else {
+            flash(r, msg("race-lap", ph("t", t), pc("delta", delta)), 4);
+            RaceHud.sound(p, Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 1f);
+        }
+        Medals.Medal after = medal(r.track, r.car, r.id);
+        if (after.ordinal() > before.ordinal()) {
+            plugin.messenger().send(p, "race-medal", Messenger.Channel.CHAT, ph("medal", medalWord(after)), ph("track", r.track.name),
+                    ph("car", carName(r.car)), ph("t", t));
+            plugin.hints().offer(p, "race-medal");
+        }
+        log("lap", p, Map.of("time", e.value(), "valid", true, "pb", res.personal(), "record", res.carRecord()));
+        if (!r.track.circuit()) sprintAgain(r);
+    }
+
+    private double refRatio(RaceRun r, double lap) {
+        var ref = r.track.ref.car(r.track.built, r.car);
+        return ref == null ? Double.NaN : lap / ref.lap();
+    }
+
+    /** A sprint's time trial ends at the finish: after a breath, back to the start for the next run. */
+    private void sprintAgain(RaceRun r) {
+        flashLater(r, "race-sprint-again", 60);
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (runs.get(r.id) == r && !r.ending) restart(r, true);
+        }, 80);
+    }
+
+    private void flashLater(RaceRun r, String key, int ticks) {
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (runs.get(r.id) == r && !r.ending) flash(r, msg(key), 3);
+        }, ticks);
+    }
+
+    static String medalWord(Medals.Medal m) {
+        return m.name().toLowerCase(Locale.ROOT);
+    }
+
+    Component delta(double d) {
+        if (Double.isNaN(d)) return Component.empty();
+        return msg("race-delta-" + RaceText.tag(RaceText.tone(d)), ph("d", RaceText.delta(d)));
+    }
+
+    // ------------------------------------------------------------------ the proving ground
+
+    private void proving(RaceRun r, Proving.Result res) {
+        double[] v = res.values();
+        Component line = switch (res.kind()) {
+            case DRAG -> msg("race-proving-drag", ph("a", f2(v[0])), ph("b", f2(v[1])), ph("q", f2(v[2])), ph("v", f1(v[3])));
+            case BRAKING -> msg("race-proving-brake", ph("v", f1(v[0])), ph("d", f1(v[1])));
+            case SLALOM -> msg("race-proving-slalom", ph("t", f2(v[0])));
+        };
+        r.player.sendMessage(Brand.tag().append(Component.space()).append(line));
+        List<Component> logLines = provingLog.computeIfAbsent(r.id, k -> new ArrayList<>());
+        logLines.add(0, line);
+        while (logLines.size() > 6) logLines.remove(logLines.size() - 1);
+        RaceHud.sound(r.player, Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 1f);
+        log("proving", r.player, Map.of("kind", res.kind().name(), "values", java.util.Arrays.stream(v).boxed().toList()));
+    }
+
+    static String f1(double v) {
+        return Double.isNaN(v) ? "-" : String.format(Locale.ROOT, "%.1f", v);
+    }
+
+    static String f2(double v) {
+        return Double.isNaN(v) ? "-" : String.format(Locale.ROOT, "%.2f", v);
+    }
+
+    /** The proving ground's own places: the drag strip's start, or the run-up to the braking box. */
+    void provingPlace(RaceRun r, boolean braking) {
+        BuiltTrack.Pose p = startPose(r.track);
+        if (braking) {
+            for (TrackSpec.Pad pad : r.track.built.spec.pads)
+                if ("braking line".equals(pad.name())) {
+                    double z = (Math.min(pad.z0(), pad.z1()) + Math.max(pad.z0(), pad.z1()) + 1) / 2.0;
+                    double x = Math.min(pad.x0(), pad.x1()) - 150 + 0.5;
+                    p = new BuiltTrack.Pose(x, r.track.built.surfaceY(x, z), z, -90);
+                }
+        }
+        if (Double.isNaN(p.y())) p = startPose(r.track);
+        place(r, r.track.world(r.copy, p), false);
+    }
+
+    // ------------------------------------------------------------------ hints on the road
+
+    /** Off-road tracks with whole-block steps: the one-time "steps ahead" / "going down" hints (plan § Car selection). */
+    private void stepHints(RaceRun r, double lx, double lz) {
+        if (r.track.built.spec.elevation != TrackSpec.Elevation.BLOCKS || r.speed < 1 || r.stepHint == 3) return;
+        double rad = Math.toRadians(r.yaw), fx = -Math.sin(rad), fz = Math.cos(rad);
+        double here = r.track.built.surfaceY(lx, lz), ahead = r.track.built.surfaceY(lx + fx * 6, lz + fz * 6);
+        if (Double.isNaN(here) || Double.isNaN(ahead)) return;
+        if (ahead - here >= 0.9 && (r.stepHint & 1) == 0) {
+            r.stepHint |= 1;
+            plugin.hints().offer(r.player, "race-step-up");
+        } else if (here - ahead >= 0.9 && (r.stepHint & 2) == 0) {
+            r.stepHint |= 2;
+            plugin.hints().offer(r.player, "race-step-down");
+        }
+    }
+
+    // ------------------------------------------------------------------ resets
+
+    /** Reset to the last checkpoint (the car menu, a stuck or wrong-way car, below the world). */
+    void requestReset(RaceRun r, String why) {
+        if (r.ending || !Double.isNaN(r.resetAsked)) return;
+        Race race = race(r);
+        if (r.mode == RaceRun.Mode.RACE) {
+            if (race == null || race.s.phase() != RaceSession.Phase.RACING) return;   // held on the grid: nothing to reset
+            RaceSession.Driver d = race.s.driver(r.id.toString());
+            if (d == null || d.finished || d.dnf) return;
+        }
+        r.resetAsked = now();
+        r.resetWhy = why;
+        r.gapShown = false;
+        log("reset-asked", r.player, Map.of("why", why));
+        tryPlace(r);
+    }
+
+    /** Places a waiting reset once nobody arrives at its pose within 2 s (or after the 5 s cap). */
+    private void tryPlace(RaceRun r) {
+        double now = now();
+        BuiltTrack.Pose pose = resetPose(r);
+        if (r.mode == RaceRun.Mode.RACE) {
+            Race race = race(r);
+            List<ResetRules.Other> others = new ArrayList<>();
+            if (race != null)
+                for (RaceRun o : race.runs.values())
+                    if (o != r && o.havePose && !o.ending) others.add(new ResetRules.Other(o.along, o.alongSpeed));
+            TrackCourse course = r.track.courses.get(r.copy);
+            double at = course.distanceAlong(pose.x(), pose.z());
+            double arrival = ResetRules.arrival(at, course.circuit() ? course.length() : 0, others);
+            if (!ResetRules.mayPlace(arrival, now - r.resetAsked)) {
+                if (!r.gapShown) {
+                    r.gapShown = true;
+                    log("reset-wait", r.player, Map.of("arrival", arrival));
+                }
+                return;
+            }
+        }
+        String why = r.resetWhy;
+        r.resetAsked = Double.NaN;
+        r.resetWhy = null;
+        place(r, pose, true);
+        plugin.hints().offer(r.player, "race-reset");
+        log("reset", r.player, Map.of("why", String.valueOf(why), "x", pose.x(), "z", pose.z()));
+    }
+
+    /** Where this run's reset goes (world coordinates): after the last gate passed; races: at the edge off the line. */
+    BuiltTrack.Pose resetPose(RaceRun r) {
+        BuiltTrack t = r.track.built;
+        BuiltTrack.Pose local = null;
+        if (r.mode != RaceRun.Mode.PROVING) {
+            Timing tm = r.timing();
+            int n = r.track.courses.get(r.copy).gates().size();
+            if (tm.passed() > 0) local = ResetPoses.after(t, (tm.passed() - 1) % n);
+        }
+        if (local == null) {
+            if (r.mode == RaceRun.Mode.RACE) {
+                Race race = race(r);
+                RaceSession.Driver d = race == null ? null : race.s.driver(r.id.toString());
+                int slot = d == null || d.slot < 0 ? 0 : Math.min(d.slot, t.grid.size() - 1);
+                local = t.grid.isEmpty() ? startPose(r.track) : t.grid.get(slot);
+            } else {
+                local = startPose(r.track);
+            }
+        } else if (r.mode == RaceRun.Mode.RACE) {
+            double half = fun.cuzzilla.smp.cars.net.PhysCar.bodySpec(r.body.spec).hx;
+            local = ResetPoses.edge(t, local, half, r.track.ref.line(t));
+        }
+        return r.track.world(r.copy, local);
+    }
+
+    /**
+     * The car on a pose, stopped dead (CarNet.place, the existing correction). {@code hold}: held 1 s, then let go
+     * (a reset); else held until the race lets every car go together (the grid) or not at all (a restart).
+     */
+    void place(RaceRun r, BuiltTrack.Pose pose, boolean hold) {
+        CarState st = CarState.spawn(r.body.spec, new Vec3(pose.x(), pose.y(), pose.z()), pose.yaw(), r.body.spec.fuelCapacity);
+        net.place(r.body, st);
+        if (hold) {
+            mods.hold(r.body);
+            r.holdUntil = now() + ResetRules.HOLD;
+        }
+        switch (r.mode) {
+            case TRIAL -> r.trial.reset();
+            case RACE -> {
+                r.timing.teleported();
+                r.limits.teleported();
+                r.dirtyLap = true;
+            }
+            case PROVING -> r.proving.teleported();
+        }
+        r.trace.teleported();
+        r.watch.clear();
+        r.havePose = false;
+    }
+
+    /** Time trial: a fresh lap, flying (from before the line, circuits) or standing (at the start). */
+    void restart(RaceRun r, boolean standing) {
+        if (r.mode != RaceRun.Mode.TRIAL) return;
+        BuiltTrack.Pose p = standing || !r.track.circuit() ? startPose(r.track)
+                : ResetPoses.flying(r.track.built, cfg().getDouble("trial.flying-back", 40));
+        if (p == null) p = startPose(r.track);
+        r.resetAsked = Double.NaN;
+        place(r, r.track.world(r.copy, p), false);
+        mods.release(r.body);
+        r.holdUntil = Double.NaN;
+        freshTrial(r, r.timing());
+        r.standing = standing || !r.track.circuit();
+        r.flashUntil = Double.NaN;
+        log("restart", r.player, Map.of("standing", r.standing));
+    }
+
+    // ------------------------------------------------------------------ the clock
+
+    private void tick() {
+        ticks++;
+        double now = now();
+        for (RaceRun r : List.copyOf(runs.values())) {
+            if (r.ending) continue;
+            if (r.player == null || !r.player.isOnline()) {
+                end(r, false);
+                continue;
+            }
+            if (!Double.isNaN(r.resetAsked)) tryPlace(r);
+            if (!Double.isNaN(r.holdUntil) && now >= r.holdUntil) {
+                r.holdUntil = Double.NaN;
+                Race race = race(r);
+                if (race == null || !race.s.held()) mods.release(r.body);
+            }
+            watch(r, now);
+        }
+        for (Race race : List.copyOf(races)) {
+            handle(race, race.s.tick(now));
+            if (race.vote != null && race.vote.closed(now) && race.s.phase() == RaceSession.Phase.RESULTS) again(race);
+        }
+        races.removeIf(x -> x.s.phase() == RaceSession.Phase.CLOSED && x.runs.isEmpty());
+        if (ticks % 2 == 0) for (RaceRun r : List.copyOf(runs.values())) if (!r.ending) hud(r, now);
+    }
+
+    /** Stuck (trying to move, < 1 b/s for 3 s, no contact for 1 s) and, in a race, wrong way for 3 s: a reset. */
+    private void watch(RaceRun r, double now) {
+        if (!r.havePose || !Double.isNaN(r.resetAsked) || !Double.isNaN(r.holdUntil) || r.mode == RaceRun.Mode.PROVING) return;
+        if (r.mode == RaceRun.Mode.TRIAL && (r.standing || Double.isNaN(r.timing().lapStart()))) return;
+        Race race = null;
+        if (r.mode == RaceRun.Mode.RACE) {
+            race = race(r);
+            if (race == null || race.s.phase() != RaceSession.Phase.RACING) return;
+            RaceSession.Driver d = race.s.driver(r.id.toString());
+            if (d == null || d.finished || d.dnf) return;
+        }
+        CarInput in = CarInput.unpack(r.input);
+        boolean trying = in.throttle > 0 || in.brake > 0;
+        if (r.watch.stuck(trying ? r.speed : Double.MAX_VALUE, now)) {
+            requestReset(r, "stuck");
+            return;
+        }
+        if (race != null && r.watch.wrongWay(r.alongSpeed < -1 && r.speed > 1, now)) {
+            RaceHud.title(r.player, msg("race-wrong-way"), Component.empty(), 30);
+            requestReset(r, "wrong way");
+        }
+    }
+
+    // ------------------------------------------------------------------ the HUD
+
+    void flash(RaceRun r, Component c, double seconds) {
+        r.flash = c;
+        r.flashUntil = now() + seconds;
+        if (!plugin.hints().holdsActionBar(r.player)) r.player.sendActionBar(c);
+    }
+
+    private void hud(RaceRun r, double now) {
+        Player p = r.player;
+        Race race = race(r);
+        // action bar
+        Component bar;
+        if (!Double.isNaN(r.resetAsked) && r.gapShown) bar = msg("race-gap-wait");
+        else if (!Double.isNaN(r.flashUntil) && now < r.flashUntil && r.flash != null) bar = r.flash;
+        else bar = switch (r.mode) {
+            case TRIAL -> trialBar(r, now);
+            case RACE -> race == null ? null : raceBar(r, race, now);
+            case PROVING -> null;
+        };
+        if (bar != null && !plugin.hints().holdsActionBar(p)) p.sendActionBar(bar);
+        if (ticks % 10 != 0) return;
+        // boss bar + sidebar, twice a second
+        switch (r.mode) {
+            case TRIAL -> {
+                Timing tm = r.timing();
+                double best = tm.bestLap();
+                RaceHud.bar(r, msg("race-bar-trial", ph("track", r.track.name), ph("n", Integer.toString(tm.laps() + 1)),
+                        ph("best", LapTime.format(best))), (float) frac(r), BossBar.Color.WHITE);
+                trialSidebar(r);
+            }
+            case RACE -> {
+                if (race != null) {
+                    raceHudBars(r, race, now);
+                    raceSidebar(r, race);
+                }
+            }
+            case PROVING -> {
+                RaceHud.bar(r, msg("race-bar-proving", ph("car", carName(r.car))), 1f, BossBar.Color.WHITE);
+                List<Component> lines = new ArrayList<>(provingLog.getOrDefault(r.id, List.of()));
+                if (lines.isEmpty()) lines.add(msg("race-side-proving-empty"));
+                RaceHud.sidebar(p, msg("race-side-title", ph("track", r.track.name)), lines);
+            }
+        }
+    }
+
+    /** How far round the lap the car is (0..1), for the boss bar. */
+    private static double frac(RaceRun r) {
+        if (!r.havePose || Double.isNaN(r.along)) return 0;
+        double len = r.track.built.length;
+        return len <= 0 ? 0 : Math.max(0, Math.min(1, (r.along < 0 ? 0 : r.along) / len));
+    }
+
+    private Component trialBar(RaceRun r, double now) {
+        Timing tm = r.timing();
+        if (r.standing && Double.isNaN(tm.lapStart())) return msg("race-hud-ready");
+        double lt = Double.isNaN(tm.lapStart()) ? Double.NaN : r.t - tm.lapStart();
+        if (Double.isNaN(lt)) return msg("race-hud-flying");
+        Component clock = msg(tm.invalid() == null ? "race-hud-clock" : "race-hud-clock-invalid", ph("t", RaceText.clock(lt)));
+        return msg("race-hud", pc("clock", clock), pc("delta", tm.passed() > 1 ? delta(tm.lastDelta()) : Component.empty()));
+    }
+
+    private Component raceBar(RaceRun r, Race race, double now) {
+        RaceSession.Driver d = race.s.driver(r.id.toString());
+        if (d == null) return null;
+        switch (race.s.phase()) {
+            case FORMING -> {
+                return msg(d.ready ? "race-hud-forming-ready" : "race-hud-forming", ph("s", Long.toString((long) Math.ceil(race.s.formingLeft(now)))));
+            }
+            case GRID, LIGHTS -> {
+                return msg("race-hud-held");
+            }
+            case RACING -> { }
+            default -> {
+                return null;
+            }
+        }
+        if (d.finished) return msg("race-hud-finished", ph("place", RaceText.place(race.s.finalPlace(d.id))));
+        if (d.dnf) return null;
+        double lt = r.t - r.timing.lapStart();
+        Component clock = msg("race-hud-clock", ph("t", RaceText.clock(lt)));
+        List<String> pos = race.s.positions();
+        int i = pos.indexOf(d.id);
+        String ahead = i > 0 ? RaceText.gap(race.gaps.gap(pos.get(i - 1), d.id)) : "";
+        String behind = i >= 0 && i + 1 < pos.size() ? RaceText.gap(race.gaps.gap(d.id, pos.get(i + 1))) : "";
+        Component gaps = Component.empty();
+        if (!ahead.isEmpty()) gaps = gaps.append(msg("race-hud-ahead", ph("g", ahead)));
+        if (!behind.isEmpty()) gaps = gaps.append(msg("race-hud-behind", ph("g", behind)));
+        return msg("race-hud-race", ph("place", RaceText.place(i + 1)), pc("clock", clock), pc("gaps", gaps));
+    }
+
+    private void raceHudBars(RaceRun r, Race race, double now) {
+        RaceSession.Driver d = race.s.driver(r.id.toString());
+        if (d == null) return;
+        int laps = race.s.rules().laps();
+        switch (race.s.phase()) {
+            case FORMING -> {
+                long ready = race.s.drivers().stream().filter(x -> x.ready).count();
+                RaceHud.bar(r, msg("race-bar-forming", ph("track", race.track.name), ph("n", Integer.toString(race.s.drivers().size())),
+                                ph("max", Integer.toString(race.s.rules().maxPlayers())), ph("ready", Long.toString(ready)),
+                                ph("s", Long.toString((long) Math.ceil(race.s.formingLeft(now))))),
+                        (float) (race.s.formingLeft(now) / race.s.rules().forming()), BossBar.Color.WHITE);
+            }
+            case GRID, LIGHTS -> RaceHud.bar(r, msg("race-bar-grid", ph("track", race.track.name),
+                    ph("place", RaceText.place(d.slot + 1))), 1f, BossBar.Color.WHITE);
+            case RACING -> {
+                int place = race.s.positions().indexOf(d.id) + 1;
+                if (d.finished) {
+                    RaceHud.bar(r, msg("race-bar-finished", ph("place", RaceText.place(race.s.finalPlace(d.id)))), 1f, BossBar.Color.GREEN);
+                    return;
+                }
+                int lap = Math.min(laps, r.timing.laps() + 1);
+                boolean last = lap == laps && race.track.circuit();
+                Component t = last ? msg("race-bar-final", ph("place", RaceText.place(place)))
+                        : msg("race-bar-race", ph("n", Integer.toString(lap)), ph("laps", Integer.toString(laps)), ph("place", RaceText.place(place)));
+                RaceHud.bar(r, t, (float) ((lap - 1 + frac(r)) / laps), last ? BossBar.Color.RED : BossBar.Color.WHITE);
+            }
+            case RESULTS, CLOSED -> RaceHud.bar(r, msg("race-bar-results", ph("track", race.track.name)), 1f, BossBar.Color.WHITE);
+        }
+    }
+
+    private void raceSidebar(RaceRun r, Race race) {
+        List<Component> lines = new ArrayList<>();
+        List<String> pos = race.s.phase() == RaceSession.Phase.FORMING ? race.s.drivers().stream().map(d -> d.id).toList() : race.s.positions();
+        String lead = pos.isEmpty() ? null : pos.get(0);
+        for (int i = 0; i < pos.size() && lines.size() < 15; i++) {
+            RaceSession.Driver d = race.s.driver(pos.get(i));
+            String gap;
+            if (race.s.phase() == RaceSession.Phase.FORMING) gap = d.ready ? "ready" : "";
+            else if (d.dnf) gap = "out";
+            else if (i == 0) gap = "";
+            else {
+                int down = race.gaps.lapsDown(lead, d.id);
+                gap = down > 0 ? "+" + down + " lap" + (down > 1 ? "s" : "") : RaceText.gap(race.gaps.gap(lead, d.id));
+            }
+            Component pen = d.penalty > 0 ? msg("race-side-pen", ph("p", Integer.toString((int) Math.round(d.penalty))))
+                    : d.warnings > 0 ? msg("race-side-warn", ph("n", Integer.toString(d.warnings))) : Component.empty();
+            lines.add(msg(d.id.equals(r.id.toString()) ? "race-side-row-you" : "race-side-row", ph("p", Integer.toString(i + 1)),
+                    ph("name", d.name), ph("gap", gap), pc("pen", pen)));
+        }
+        RaceHud.sidebar(r.player, msg("race-side-title", ph("track", race.track.name)), lines);
+    }
+
+    private void trialSidebar(RaceRun r) {
+        List<Component> lines = new ArrayList<>();
+        Records.Best pb = racing.records().personal(r.track.id, r.car, r.id.toString());
+        Records.Best rec = racing.records().carRecord(r.track.id, r.car);
+        lines.add(msg("race-side-car", ph("car", carName(r.car))));
+        lines.add(msg("race-side-pb", ph("t", pb == null ? "-" : LapTime.format(pb.lap()))));
+        lines.add(msg("race-side-record", ph("t", rec == null ? "-" : LapTime.format(rec.lap())), ph("who", rec == null ? "" : rec.name())));
+        var ref = r.track.ref.car(r.track.built, r.car);
+        if (medalsOn() && ref != null) {
+            Medals m = medals();
+            double mine = pb == null ? Double.NaN : pb.lap();
+            for (Medals.Medal md : new Medals.Medal[] {Medals.Medal.GOLD, Medals.Medal.SILVER, Medals.Medal.BRONZE}) {
+                double target = m.target(md, ref.lap());
+                boolean got = mine > 0 && mine <= target;
+                lines.add(msg("race-side-" + medalWord(md), ph("t", LapTime.format(target)), ph("got", got ? " ✔" : "")));
+            }
+        }
+        Timing tm = r.timing();
+        if (tm.laps() > 0) lines.add(msg("race-side-session", ph("n", Integer.toString(tm.laps())), ph("t", LapTime.format(tm.bestLap()))));
+        RaceHud.sidebar(r.player, msg("race-side-title", ph("track", r.track.name)), lines);
+    }
+
+    // ------------------------------------------------------------------ races
+
+    RaceSession.Rules rules(RaceWorld.Track t) {
+        ConfigurationSection c = cfg().getConfigurationSection("races");
+        RaceSession.Rules d = RaceSession.Rules.defaults(Math.max(1, t.circuit() ? t.built.spec.laps : 1));
+        if (c == null) return d;
+        RaceSession.Grid grid;
+        try {
+            grid = RaceSession.Grid.valueOf(c.getString("grid", "reverse").toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            grid = RaceSession.Grid.REVERSE;
+        }
+        int max = Math.min(c.getInt("max-players", d.maxPlayers()), Math.max(1, t.built.grid.size()));
+        int min = Math.min(max, c.getInt("min-players", d.minPlayers()));
+        return new RaceSession.Rules(d.laps(), min, max, c.getDouble("forming-seconds", d.forming()), d.gridSeconds(),
+                d.lightInterval(), d.holdMin(), d.holdMax(), c.getInt("warnings", d.warnings()), c.getDouble("penalty-seconds", d.cutPenalty()),
+                c.getDouble("finish-timeout", d.finishTimeout()), c.getDouble("results-seconds", d.resultsSeconds()), grid);
+    }
+
+    /** A forming race anyone can still join (the quick race joins it). */
+    Race forming() {
+        for (Race r : races) if (r.s.phase() == RaceSession.Phase.FORMING && r.s.drivers().size() < r.s.rules().maxPlayers()) return r;
+        return null;
+    }
+
+    /** Opens a race on copy 0 of a track (one-make with {@code car}, or a class race) and puts the opener on the grid. */
+    Race open(Player p, RaceWorld.Track t, String car, String cls) {
+        return open(p, t, car, cls, 0);
+    }
+
+    /** {@code laps} > 0: that many laps instead of the track's (the e2e's short race; players never choose it). */
+    Race open(Player p, RaceWorld.Track t, String car, String cls, int laps) {
+        if (!t.ready || t.proving()) return null;
+        for (Race r : races) if (r.track == t && r.s.phase() != RaceSession.Phase.CLOSED) return r;
+        RaceSession.Rules rules = rules(t);
+        if (laps > 0) rules = new RaceSession.Rules(laps, rules.minPlayers(), rules.maxPlayers(), rules.forming(), rules.gridSeconds(),
+                rules.lightInterval(), rules.holdMin(), rules.holdMax(), rules.warnings(), rules.cutPenalty(), rules.finishTimeout(),
+                rules.resultsSeconds(), rules.grid());
+        Race race = new Race(t, car, cls, new RaceSession(rules, now(), random::nextDouble));
+        races.add(race);
+        instances.raceCopyHolder(t.id).ifPresent(holder -> {           // a trialist on copy 0 moves to another copy
+            Player h = Bukkit.getPlayer(UUID.fromString(holder));
+            RaceRun hr = h == null ? null : run(h);
+            if (hr != null) {
+                end(hr, false);
+                plugin.messenger().send(h, "race-copy-moved", Messenger.Channel.CHAT, ph("track", t.name));
+                trial(h, t, hr.car);
+            } else {
+                instances.release(holder);
+            }
+        });
+        for (Player o : Bukkit.getOnlinePlayers())
+            if (o != p) plugin.messenger().send(o, "race-opened", Messenger.Channel.CHAT, ph("who", p.getName()), ph("track", t.name));
+        log("open", p, Map.of("track", t.id, "car", String.valueOf(car), "class", String.valueOf(cls)));
+        return race;
+    }
+
+    /** Joins a forming race in {@code car} (a one-make race: its car, whatever was asked). */
+    void join(Player p, Race race, String car) {
+        if (race.car != null) car = race.car;
+        if (car == null || !race.s.canJoin(p.getUniqueId().toString())) {
+            plugin.messenger().send(p, "race-full", Messenger.Channel.CHAT);
+            return;
+        }
+        RaceRun old = run(p);
+        if (old != null) end(old, false);
+        Race in = raceOf(p);
+        if (in != null && in != race) leaveRace(p, in);
+        String id = p.getUniqueId().toString();
+        Records.Best pb = racing.records().personal(race.track.id, car, id);
+        handle(race, race.s.join(id, p.getName(), pb == null ? Double.NaN : pb.lap()));
+        int slot = race.s.drivers().size() - 1;
+        BuiltTrack.Pose pose = race.track.world(0, race.track.built.grid.get(Math.min(slot, race.track.built.grid.size() - 1)));
+        RaceRun r = spawn(p, race.track, 0, car, RaceRun.Mode.RACE, pose);
+        if (r == null) {
+            handle(race, race.s.leave(id, now()));
+            racing.toLobby(p);
+            return;
+        }
+        r.timing = new Timing(race.track.courses.get(0), false);
+        r.limits = new Limits(race.track.courses.get(0), race.track.ref.reference(race.track.built, car), cfg().getDouble("races.cut-seconds", 0.5));
+        race.runs.put(id, r);
+        if (!race.group.contains(id)) race.group.add(id);
+        mods.hold(r.body);
+        racing.picked(p, race.track.id);
+        for (RaceRun o : race.runs.values())
+            plugin.messenger().send(o.player, "race-joined", Messenger.Channel.CHAT, ph("who", p.getName()),
+                    ph("n", Integer.toString(race.s.drivers().size())), ph("max", Integer.toString(race.s.rules().maxPlayers())));
+        plugin.hints().offer(p, "race-forming");
+        log("join", p, Map.of("track", race.track.id, "car", car, "slot", slot));
+    }
+
+    void ready(Player p) {
+        Race race = raceOf(p);
+        if (race == null) return;
+        RaceSession.Driver d = race.s.driver(p.getUniqueId().toString());
+        if (d == null) return;
+        handle(race, race.s.ready(d.id, !d.ready, now()));
+    }
+
+    /** Out of a race (the menu): forming = gone from it; running = DNF. */
+    void leaveRace(Player p, Race race) {
+        RaceRun r = run(p);
+        if (r != null && race.runs.get(p.getUniqueId().toString()) == r) end(r, true);
+        else handle(race, race.s.leave(p.getUniqueId().toString(), now()));
+        race.group.remove(p.getUniqueId().toString());
+    }
+
+    private void all(Race race, java.util.function.Consumer<RaceRun> f) {
+        for (RaceRun r : List.copyOf(race.runs.values())) if (!r.ending && r.player != null && r.player.isOnline()) f.accept(r);
+    }
+
+    private RaceRun runOf(Race race, String id) {
+        return id == null ? null : race.runs.get(id);
+    }
+
+    /** What the session said, on screen and in the world. */
+    void handle(Race race, List<RaceSession.Out> outs) {
+        double now = now();
+        for (RaceSession.Out o : outs) {
+            RaceRun who = runOf(race, o.who());
+            switch (o.kind()) {
+                case JOINED, LEFT, FORMING_LEFT, POSITIONS -> { }
+                case READY -> {
+                    if (who != null && o.value() > 0)
+                        all(race, r -> plugin.messenger().send(r.player, "race-ready", Messenger.Channel.CHAT, ph("who", who.name)));
+                }
+                case CANCELLED -> all(race, r -> {
+                    plugin.messenger().send(r.player, "race-cancelled", Messenger.Channel.CHAT);
+                    end(r, true);
+                });
+                case GRID -> {
+                    for (int i = 0; i < o.order().size(); i++) {
+                        RaceRun r = runOf(race, o.order().get(i));
+                        if (r == null) continue;
+                        BuiltTrack.Pose pose = race.track.world(0, race.track.built.grid.get(Math.min(i, race.track.built.grid.size() - 1)));
+                        place(r, pose, false);
+                        mods.hold(r.body);
+                        r.holdUntil = Double.NaN;
+                        plugin.messenger().send(r.player, "race-grid-slot", Messenger.Channel.CHAT, ph("place", RaceText.place(i + 1)));
+                        plugin.hints().offer(r.player, "race-grid");
+                    }
+                    log("grid", null, Map.of("order", o.order()));
+                }
+                case GET_READY -> all(race, r -> {
+                    RaceHud.title(r.player, msg("race-count", ph("n", Integer.toString((int) o.value()))), msg("race-get-ready"), 22);
+                    RaceHud.sound(r.player, Sound.BLOCK_NOTE_BLOCK_HAT, 1.0f);
+                });
+                case LIGHT -> {
+                    int on = (int) o.value();
+                    world.lights(race.track, on);
+                    Component lights = msg("race-lights", ph("on", "● ".repeat(on).trim()), ph("off", on < 5 ? " " + "● ".repeat(5 - on).trim() : ""));
+                    all(race, r -> {
+                        RaceHud.title(r.player, lights, Component.empty(), 60);
+                        RaceHud.sound(r.player, Sound.BLOCK_NOTE_BLOCK_PLING, 0.7f);
+                    });
+                    log("light", null, Map.of("on", on));
+                }
+                case GO -> {
+                    mods.releaseAll();
+                    world.lights(race.track, 0);
+                    double go = o.value();
+                    all(race, r -> {
+                        if (r.lastSeq >= 0) r.clock.anchor(r.lastSeq, now);  // the server's current step of the car, at GO
+                        r.timing.startClock(go);
+                        r.trace.start(go);
+                        r.dirtyLap = true;                         // lap 1 is a standing start: never a record
+                        RaceHud.title(r.player, msg("race-go"), Component.empty(), 20);
+                        RaceHud.sound(r.player, Sound.BLOCK_NOTE_BLOCK_PLING, 1.4f);
+                    });
+                    log("go", null, Map.of("at", go));
+                }
+                case WARNING -> {
+                    if (who != null) {
+                        flash(who, msg("race-warning", ph("n", Integer.toString((int) o.value())), ph("max", Integer.toString(race.s.rules().warnings())),
+                                ph("p", Integer.toString((int) race.s.rules().cutPenalty()))), 3);
+                        RaceHud.sound(who.player, Sound.BLOCK_NOTE_BLOCK_BASS, 0.8f);
+                        plugin.hints().offer(who.player, "race-limits");
+                    }
+                }
+                case PENALTY -> {
+                    if (who != null) {
+                        flash(who, msg("race-penalty", ph("p", Integer.toString((int) o.value()))), 3);
+                        RaceHud.sound(who.player, Sound.BLOCK_NOTE_BLOCK_BASS, 0.5f);
+                    }
+                }
+                case LAP -> {
+                    if (who != null) RaceHud.sound(who.player, Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 1f);
+                }
+                case FINISHED -> {
+                    if (who != null) {
+                        int place = (int) o.value();
+                        RaceSession.Driver d = race.s.driver(who.id.toString());
+                        RaceHud.title(who.player, msg("race-finished-title", ph("place", RaceText.place(place))),
+                                msg("race-finished-sub", ph("t", LapTime.format(d.total(race.s.start())))), 60);
+                        RaceHud.sound(who.player, place == 1 ? Sound.UI_TOAST_CHALLENGE_COMPLETE : Sound.ENTITY_PLAYER_LEVELUP, 1f);
+                        log("finished", who.player, Map.of("place", place, "time", d.total(race.s.start())));
+                    }
+                }
+                case DNF -> {
+                    RaceSession.Driver d = race.s.driver(o.who());
+                    if (d != null) all(race, r -> plugin.messenger().send(r.player, "race-dnf", Messenger.Channel.CHAT, ph("who", d.name)));
+                }
+                case RESULTS -> results(race, o.order(), now);
+                case CLOSED -> {
+                    if (race.vote == null) all(race, r -> end(r, true));
+                }
+            }
+        }
+    }
+
+    private void racePose(RaceRun r, double t, CarView at) {
+        Race race = race(r);
+        if (race == null || race.s.phase() != RaceSession.Phase.RACING) return;
+        RaceSession.Driver d = race.s.driver(r.id.toString());
+        if (d == null || d.finished || d.dnf) return;
+        double now = now();
+        List<Timing.Event> ev = r.timing.move(t, r.x, r.y, r.z);
+        double lastAt = Double.NaN;
+        for (Timing.Event e : ev) {
+            switch (e.kind()) {
+                case CHECKPOINT -> lastAt = e.time();
+                case LAP -> {
+                    lastAt = e.time();
+                    boolean clean = e.valid() && !r.dirtyLap;
+                    String trace = r.trace.lap(e.value());
+                    if (e.valid() && (Double.isNaN(race.fastest) || e.value() < race.fastest)) {
+                        race.fastest = e.value();
+                        race.fastestId = r.id.toString();
+                    }
+                    if (clean) racing.lap(r.player, race.track.id, r.car, e.value(), r.timing.lastLapSplits(), trace, refRatio(r, e.value()));
+                    r.dirtyLap = false;
+                    flash(r, msg("race-lap", ph("t", LapTime.format(e.value())), pc("delta", Component.empty())), 3);
+                    handle(race, race.s.lap(d.id, e.lap(), e.value(), e.valid(), e.time(), now));
+                }
+                case LAP_START -> r.trace.start(e.time());
+                case MISSED -> flash(r, msg("race-missed"), 3);
+                case WRONG_WAY -> RaceHud.title(r.player, msg("race-wrong-way"), Component.empty(), 30);
+                default -> { }
+            }
+        }
+        if (!Double.isNaN(lastAt)) race.gaps.passed(d.id, r.timing.laps(), r.timing.passed(), lastAt);
+        if (!d.finished) handle(race, race.s.progress(d.id, r.timing.laps(), r.timing.passed(), Double.isNaN(lastAt) ? d.progressAt : lastAt, r.along));
+        Limits.Cut cut = r.limits.step(t, r.x, r.z, wheels(r.body, at));
+        if (cut != null) {
+            r.dirtyLap = true;
+            log("cut", r.player, Map.of("saved", cut.saved()));
+            handle(race, race.s.cut(d.id));
+        }
+    }
+
+    private void results(Race race, List<String> order, double now) {
+        double start = race.s.start();
+        List<Component> lines = new ArrayList<>();
+        lines.add(msg("race-results-head", ph("track", race.track.name)));
+        for (int i = 0; i < order.size(); i++) {
+            RaceSession.Driver d = race.s.driver(order.get(i));
+            if (d.dnf || !d.finished) {
+                lines.add(msg("race-results-dnf", ph("p", Integer.toString(i + 1)), ph("who", d.name)));
+            } else {
+                Component pen = d.penalty > 0 ? msg("race-results-pen", ph("p", Integer.toString((int) Math.round(d.penalty)))) : Component.empty();
+                lines.add(msg("race-results-row", ph("p", Integer.toString(i + 1)), ph("who", d.name), ph("t", LapTime.format(d.total(start))), pc("pen", pen)));
+            }
+            racing.records().raced(d.id, d.name, race.s.finalPlace(d.id));
+        }
+        if (race.fastestId != null) {
+            RaceSession.Driver f = race.s.driver(race.fastestId);
+            if (f != null) lines.add(msg("race-results-fastest", ph("who", f.name), ph("t", LapTime.format(race.fastest))));
+        }
+        racing.save();
+        List<String> group = new ArrayList<>();
+        all(race, r -> {
+            for (Component c : lines) r.player.sendMessage(Brand.tag().append(Component.space()).append(c));
+            int place = race.s.finalPlace(r.id.toString());
+            if (place >= 1 && place <= 3)
+                RaceHud.title(r.player, msg("race-podium", ph("place", RaceText.place(place))), msg("race-podium-sub", ph("track", race.track.name)), 70);
+            plugin.messenger().send(r.player, "race-vote", Messenger.Channel.CHAT);
+            group.add(r.id.toString());
+        });
+        race.vote = new RaceVote(group, now, race.s.rules().resultsSeconds());
+        log("results", null, Map.of("order", order, "fastest", Double.isNaN(race.fastest) ? -1 : race.fastest));
+        Bukkit.getScheduler().runTaskLater(plugin, () -> all(race, r -> racing.menus().vote(r.player)), 40);
+    }
+
+    void vote(Player p, RaceVote.Choice c) {
+        for (Race race : races) {
+            if (race.vote != null && race.vote.vote(p.getUniqueId().toString(), c)) {
+                all(race, r -> plugin.messenger().send(r.player, "race-voted", Messenger.Channel.CHAT, ph("who", p.getName()),
+                        ph("choice", c == RaceVote.Choice.SAME ? "same track" : "next track")));
+                return;
+            }
+        }
+    }
+
+    /** The vote closed: the group races again (same or next track), everyone straight onto the new grid, ready. */
+    private void again(Race race) {
+        RaceVote v = race.vote;
+        race.vote = null;
+        RaceWorld.Track next = race.track;
+        if (v.result() == RaceVote.Choice.NEXT) {
+            List<RaceWorld.Track> list = world.tracks().values().stream().filter(t -> t.ready && !t.proving()).toList();
+            int i = list.indexOf(race.track);
+            if (!list.isEmpty()) next = list.get((i + 1) % list.size());
+        }
+        List<Player> group = new ArrayList<>();
+        for (String id : v.group()) {
+            RaceRun r = race.runs.get(id);
+            if (r != null && !r.ending && r.player.isOnline()) group.add(r.player);
+        }
+        Map<UUID, String> carOf = new HashMap<>();
+        for (Player p : group) {
+            RaceRun r = run(p);
+            if (r != null) carOf.put(p.getUniqueId(), r.car);
+            if (r != null) end(r, false);
+        }
+        handle(race, race.s.tick(now() + race.s.rules().resultsSeconds()));   // closes it now
+        if (group.isEmpty()) return;
+        String car = race.car != null ? (next == race.track ? race.car : oneMake(next)) : null;
+        String cls = race.car == null ? race.cls : null;
+        if (cls != null && !classesFor(next).contains(cls)) {
+            cls = null;
+            car = oneMake(next);
+        }
+        Player opener = group.get(0);
+        Race nr = open(opener, next, car, cls);
+        if (nr == null) {
+            for (Player p : group) racing.toLobby(p);
+            return;
+        }
+        for (Player p : group) {
+            plugin.messenger().send(p, "race-vote-result", Messenger.Channel.CHAT, ph("track", next.name));
+            String mine = carOf.get(p.getUniqueId());
+            String c = car != null ? car : (mine != null && classCars(cls).contains(mine) ? mine : classCars(cls).stream().findFirst().orElse(null));
+            join(p, nr, c);
+            if (v.group().contains(p.getUniqueId().toString())) handle(nr, nr.s.ready(p.getUniqueId().toString(), true, now()));
+        }
+    }
+
+    List<String> classCars(String cls) {
+        if (cls == null) return List.of();
+        List<String> out = new ArrayList<>(racing.classes().getOrDefault(cls, List.of()));
+        out.removeIf(c -> cars.model(c) == null);
+        return out;
+    }
+
+    // ------------------------------------------------------------------ tests and logs
+
+    private void log(String event, Player p, Map<String, ?> more) {
+        if (!plugin.testHooks().active()) return;
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("event", event);
+        if (p != null) m.put("player", p.getName());
+        m.putAll(more);
+        plugin.testHooks().log("SMPRACE", m);
+    }
+
+    private Object testState(String a) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        Map<String, Object> tr = new LinkedHashMap<>();
+        for (RaceWorld.Track t : world.tracks().values()) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("ready", t.ready);
+            m.put("kind", t.built.spec.kind.name());
+            m.put("copies", t.copies());
+            m.put("cars", carsFor(t));
+            m.put("oneMake", String.valueOf(oneMake(t)));
+            m.put("ref", t.ref.matches(t.built));
+            List<Object> offs = new ArrayList<>();
+            for (int[] o : t.offsets) offs.add(List.of(o[0], o[1], o[2]));
+            m.put("offsets", offs);
+            tr.put(t.id, m);
+        }
+        out.put("tracks", tr);
+        out.put("built", world.allReady());
+        Map<String, Object> rs = new LinkedHashMap<>();
+        for (RaceRun r : runs.values()) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("mode", r.mode.name());
+            m.put("track", r.track.id);
+            m.put("copy", r.copy);
+            m.put("car", r.car);
+            m.put("carId", r.body == null ? -1 : r.body.id);
+            m.put("x", r.x);
+            m.put("y", r.y);
+            m.put("z", r.z);
+            m.put("yaw", r.yaw);
+            m.put("speed", r.speed);
+            m.put("along", Double.isNaN(r.along) ? -1 : r.along);
+            Timing tm = r.mode == RaceRun.Mode.PROVING ? null : r.timing();
+            if (tm != null) {
+                m.put("laps", tm.laps());
+                m.put("passed", tm.passed());
+                m.put("lapStart", Double.isNaN(tm.lapStart()) ? -1 : tm.lapStart());
+                m.put("invalid", String.valueOf(tm.invalid()));
+                m.put("best", Double.isNaN(tm.bestLap()) ? -1 : tm.bestLap());
+            }
+            m.put("resetPending", !Double.isNaN(r.resetAsked));
+            m.put("held", r.body != null && mods.held(r.body));
+            rs.put(r.name, m);
+        }
+        out.put("runs", rs);
+        List<Object> rc = new ArrayList<>();
+        for (Race race : races) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("track", race.track.id);
+            m.put("phase", race.s.phase().name());
+            m.put("car", String.valueOf(race.car));
+            m.put("drivers", race.s.drivers().stream().map(d -> d.name).toList());
+            m.put("positions", race.s.positions());
+            rc.add(m);
+        }
+        out.put("races", rc);
+        return out;
+    }
+}
