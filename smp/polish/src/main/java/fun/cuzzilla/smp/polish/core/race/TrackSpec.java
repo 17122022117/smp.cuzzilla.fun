@@ -36,8 +36,11 @@ public final class TrackSpec {
     public record Section(double from, double to, String block) {
     }
 
-    /** An extra named timing line (proving ground: drag strip marks, speed trap), at a distance along the centerline. */
-    public record Line(String name, double at) {
+    /**
+     * An extra named timing line (proving ground: drag strip marks, speed trap), at a distance along the centerline;
+     * {@code label} (or null): block lettering on a board beside the line, outside the left barrier ('|' breaks a line).
+     */
+    public record Line(String name, double at, String label) {
     }
 
     /**
@@ -62,7 +65,7 @@ public final class TrackSpec {
     public record Pit(double from, double to, boolean left, double width) {
     }
 
-    public record Limits(String offTrack, double cutSeconds, int warnAfter) {
+    public record Limits(String offTrack, double cutSecondsTrial, double cutSecondsRace, int warnAfter) {
     }
 
     public final String id, name, file;
@@ -78,6 +81,8 @@ public final class TrackSpec {
     public final int barrierHeight;
     public final String groundBlock, fillBlock;
     public final int groundMargin;
+    /** Ground also fills the track's convex hull (no void showing through an open infield or a notch). */
+    public final boolean groundHull;
     public final double startAt, finishAt;          // blocks along the centerline from the first point; finish NaN on a circuit
     public final List<Double> sectors;             // fractions of the lap (start → finish), increasing, in (0, 1)
     public final int checkpoints;
@@ -100,7 +105,7 @@ public final class TrackSpec {
         id = b.id; name = b.name; file = b.file; kind = b.kind; classes = List.copyOf(b.classes); laps = b.laps;
         surface = b.surface; elevation = b.elevation; centerline = List.copyOf(b.centerline); kerbs = b.kerbs;
         runoffBlock = b.runoffBlock; barrierBlock = b.barrierBlock; barrierHeight = b.barrierHeight;
-        groundBlock = b.groundBlock; fillBlock = b.fillBlock; groundMargin = b.groundMargin;
+        groundBlock = b.groundBlock; fillBlock = b.fillBlock; groundMargin = b.groundMargin; groundHull = b.groundHull;
         startAt = b.startAt; finishAt = b.finishAt; sectors = List.copyOf(b.sectors); checkpoints = b.checkpoints;
         grid = b.grid; pit = b.pit; limits = b.limits; resetEach = b.resetEach; surfaces = List.copyOf(b.surfaces);
         lines = List.copyOf(b.lines); pads = List.copyOf(b.pads); rings = List.copyOf(b.rings);
@@ -198,12 +203,13 @@ public final class TrackSpec {
         int barrierHeight = 2;
         String groundBlock = "grass_block", fillBlock = "stone";
         int groundMargin = 12;
+        boolean groundHull;
         double startAt = Double.NaN, finishAt = Double.NaN;
         List<Double> sectors = new ArrayList<>();
         int checkpoints;
         Grid grid = new Grid(8, 8, 4, true);
         Pit pit;
-        Limits limits = new Limits("all-wheels", 1.0, 3);
+        Limits limits = new Limits("all-wheels", 0.2, 0.5, 3);
         int resetEach = 1;
         List<Section> surfaces = new ArrayList<>();
         List<Line> lines = new ArrayList<>();
@@ -358,6 +364,7 @@ public final class TrackSpec {
             b.groundBlock = block(g, "block", b.groundBlock, false);
             b.fillBlock = block(g, "fill", b.fillBlock, false);
             b.groundMargin = g.integer("margin", b.groundMargin, 0, 64);
+            b.groundHull = g.bool("hull", false);
             g.done();
         }
 
@@ -431,7 +438,10 @@ public final class TrackSpec {
             R l = new R(file + ".limits", r.raw("limits"));
             String off = l.str("off-track", "all-wheels");
             if (!off.equals("all-wheels")) throw l.bad("off-track", "only all-wheels is defined");
-            b.limits = new Limits(off, l.num("cut-seconds", 1.0, 0, 30), l.integer("warn-after", 3, 0, 20));
+            if (l.has("cut-seconds"))
+                throw l.bad("cut-seconds", "is split in two now: cut-seconds-trial (time trial and records, 0.2) and cut-seconds-race (0.5)");
+            b.limits = new Limits(off, l.num("cut-seconds-trial", 0.2, 0, 30), l.num("cut-seconds-race", 0.5, 0, 30),
+                    l.integer("warn-after", 3, 0, 20));
             l.done();
         }
         if (r.has("reset")) {
@@ -450,7 +460,16 @@ public final class TrackSpec {
         }
         for (Object o : r.list("lines")) {
             R s = new R(file + ".lines[" + b.lines.size() + "]", o);
-            b.lines.add(new Line(s.str("name", null), s.num("at", null, 0, 1e6)));
+            String label = s.str("label", "");
+            if (!label.isEmpty()) {
+                for (String row : label.split("\\|", -1)) {
+                    if (row.isEmpty() || row.length() > 6) throw s.bad("label", "each line (split by |) needs 1 to 6 characters");
+                    for (char ch : row.toCharArray()) {
+                        if (TrackBuild.glyph(ch) == null) throw s.bad("label", "'" + ch + "' has no block letter (A-Z, 0-9, - / . and space)");
+                    }
+                }
+            }
+            b.lines.add(new Line(s.str("name", null), s.num("at", null, 0, 1e6), label.isEmpty() ? null : label));
             s.done();
         }
         for (Object o : r.list("pads")) {

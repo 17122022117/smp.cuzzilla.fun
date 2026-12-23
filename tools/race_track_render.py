@@ -4,7 +4,7 @@
 Input: the generator's dump (BuiltTrack.toJson(), written by the headless track test into
 smp/polish/build/race/<id>.json), optionally with the bot's lap in it ("bot": [[x, z, speed], ...]).
 Output: a PNG with the road, kerbs (corners only; white edge lines elsewhere), run-off, barriers, chevron walls,
-braking boards, pit lane, start/finish, sector lines, numbered checkpoints,
+braking boards, line labels, pit lane, start/finish, sector lines, numbered checkpoints,
 grid slots, reset poses, the bot's line coloured by speed, a scale bar and a legend.
 
     python3 tools/race_track_render.py <dump.json> <out.png> [--px N]
@@ -107,7 +107,7 @@ def render(d, out, px=None):
         for dy in range(px):
             for dx in range(px):
                 pix[(x - mx) * px + dx, head + (z - mz) * px + dy] = c
-    for b in d.get("boards", []):
+    for b in d.get("boards", []) + d.get("labels", []):
         for (x, z) in b["cells"]:
             for dy in range(px):
                 for dx in range(px):
@@ -162,6 +162,9 @@ def render(d, out, px=None):
     for b in d.get("boards", []):
         x, z = b["cells"][-1]
         dr.text(((x - mx) * px + px + 2, head + (z - mz) * px - 4), str(b["n"]), font=f_small, fill=(255, 255, 255))
+    for b in d.get("labels", []):
+        x, z = b["cells"][-1]
+        dr.text(((x - mx) * px + px + 3, head + (z - mz) * px - 6), b["text"].replace("|", " "), font=f_mid, fill=(255, 255, 255))
     # grid slots: a car-sized box (2.4 × 5) facing its yaw, numbered
     for i, (x, y, z, yaw) in enumerate(d["grid"]):
         r = math.radians(yaw)

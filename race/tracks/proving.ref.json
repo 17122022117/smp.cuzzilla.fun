@@ -1,6 +1,6 @@
 {
   "id": "proving",
-  "hash": "42ab3352a24408131734cc55522d89963da6ce48bd06f4f0a1a47b2add9bc2e2",
+  "hash": "3db22de70409bda55cdca090eb933ee7e84c6e31ca110b9758e142f805ff1557",
   "note": "t100/t201/quarter: s from a standing start at the line to the 100 and 201 block lines and the finish (402); trap: b/s over the last 20; brakeFrom/brakeDist: blocks from that speed (25 or just under the car's top) to rest on the apron; lateralG / circle: skidpad radius 25 (the most it holds, the circle's time at that speed); climbTop: the highest point reached on the slab climb",
   "cars": {
     "quad": {"t100": 8.10, "t201": 13.99, "quarter": 25.71, "trap": 17.15, "brakeFrom": 16.81, "brakeDist": 7.64, "lateralG": 0.72, "circle": 9.24, "climbTop": 4.07},

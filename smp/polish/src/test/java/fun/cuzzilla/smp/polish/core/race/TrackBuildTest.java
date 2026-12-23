@@ -426,6 +426,52 @@ class TrackBuildTest {
     }
 
     @Test
+    void namedLinesCanCarryALetteredBoard() {
+        BuiltTrack t = build(box("box", 200, 120, 14, "lines: [{name: mark, at: 50, label: \"0-1\"}]\n"), "box.yml");
+        assertEquals(1, t.labels.size());
+        BuiltTrack.Label l = t.labels.get(0);
+        assertEquals("0-1", l.text());
+        int w = 4 * 3 + 3;
+        assertEquals(w, l.cells().length, "posts, a blank column each side, 3 letters with a column between");
+        Sample m = t.nearestSample(l.cells()[0][0] + 0.5, l.cells()[0][1] + 0.5);
+        int y = (int) Math.ceil(m.y()) + 2;                       // the panel's bottom: the barrier's top
+        int lit = 0;
+        for (int j = 0; j < w; j++) {
+            int[] c = l.cells()[j];
+            assertEquals(Kind.GROUND, t.kind(c[0] + 0.5, c[1] + 0.5), "outside the barrier");
+            double lat = (c[0] + 0.5 - m.x()) * m.hz() - (c[1] + 0.5 - m.z()) * m.hx();
+            assertTrue(lat > 0, "on the left");
+            for (int r = 0; r < 7; r++) if ("white_concrete".equals(t.blockAt(c[0], y + 6 - r, c[1]))) lit++;
+        }
+        assertEquals(12 + 3 + 8, lit, "0, - and 1 in white");
+        // read as the driver does, left to right: the far column is the first; '0' starts with a full column, '1' ends
+        // with its foot only
+        int[] first = l.cells()[w - 3], last = l.cells()[2];
+        for (int r = 1; r <= 5; r++) {
+            assertEquals("white_concrete", t.blockAt(first[0], y + 6 - r, first[1]), "the 0's left column, row " + r);
+            assertEquals(r == 5 ? "white_concrete" : "black_concrete", t.blockAt(last[0], y + 6 - r, last[1]), "the 1's right column, row " + r);
+        }
+        rejects(box("box", 200, 120, 14, "lines: [{name: mark, at: 50, label: ABCDEFG}]\n"), "box.yml", "1 to 6 characters");
+        rejects(box("box", 200, 120, 14, "lines: [{name: mark, at: 50, label: \"A#\"}]\n"), "box.yml", "no block letter");
+        assertEquals(2, build(box("box", 200, 120, 14, "lines: [{name: a, at: 50, label: \"SPEED|TRAP\"}, {name: b, at: 120}]\n"),
+                "box.yml").labels.get(0).text().split("\\|").length);
+    }
+
+    @Test
+    void groundCanFillTheConvexHull() {
+        BuiltTrack open = build(SPRINT, "testsprint.yml");
+        BuiltTrack hull = build(SPRINT.replace("barrier: {block: hay_block, height: 1}",
+                "barrier: {block: hay_block, height: 1}\nground: {hull: true}"), "testsprint.yml");
+        assertEquals(Kind.NONE, open.kind(40.5, 150.5), "the notch beside the bend: void beyond the margin");
+        assertEquals(Kind.GROUND, hull.kind(40.5, 150.5), "filled with ground");
+        assertEquals(open.hash().equals(hull.hash()), false);
+        List<long[]> sq = TrackBuild.hull(List.of(new long[]{0, 0}, new long[]{10, 0}, new long[]{10, 10}, new long[]{0, 10}, new long[]{5, 5}, new long[]{5, 0}));
+        assertEquals(4, sq.size(), "the inner and the collinear points dropped");
+        assertTrue(TrackBuild.insideHull(sq, 10, 5) && TrackBuild.insideHull(sq, 3, 7));
+        assertFalse(TrackBuild.insideHull(sq, 11, 5));
+    }
+
+    @Test
     void chevronWallsStandOutsideTheTightCorners() {
         BuiltTrack.Corner c = box.corners.get(0);
         int red = 0, white = 0;
@@ -644,6 +690,12 @@ class TrackBuildTest {
         rejects(LOOP.replace("start: {at: 60}", "start: {at: 9000}"), f, "past the end");
         rejects(LOOP + "finish: {at: 100}\n", f, "finishes on its start line");
         rejects(LOOP + "limits: {off-track: one-wheel}\n", f, "all-wheels");
+        rejects(LOOP + "limits: {cut-seconds: 1.0}\n", f, "cut-seconds-trial", "cut-seconds-race");
+        TrackSpec lim = TrackSpec.parse(LOOP + "limits: {cut-seconds-trial: 0.3, cut-seconds-race: 0.7}\n", f);
+        assertEquals(0.3, lim.limits.cutSecondsTrial());
+        assertEquals(0.7, lim.limits.cutSecondsRace());
+        assertEquals(0.2, TrackSpec.parse(LOOP, f).limits.cutSecondsTrial());
+        assertEquals(0.5, TrackSpec.parse(LOOP, f).limits.cutSecondsRace());
         rejects(LOOP + "gantry: maybe\n", f, "true or false");
         rejects(LOOP + "surfaces: [{from: 10, to: 5, block: smooth_stone}]\n", f, "after from");
         rejects(LOOP + "surfaces: [{from: 10, to: 50, block: grass_block}]\n", f, "can't be a road surface");
