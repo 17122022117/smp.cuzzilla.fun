@@ -25,10 +25,17 @@ class CarClickBoxesTest {
 
     /** A turn: roll about the car's long axis first, then the heading about the world's up. */
     private static double[] turn(double yawDeg, double rollDeg) {
-        double[] yaw = new double[4], roll = new double[4], q = new double[4];
+        return turn(yawDeg, 0, rollDeg);
+    }
+
+    /** Roll about the long axis, then pitch about the car's left axis (+ tips the nose down), then the heading. */
+    private static double[] turn(double yawDeg, double pitchDeg, double rollDeg) {
+        double[] yaw = new double[4], pitch = new double[4], roll = new double[4], yp = new double[4], q = new double[4];
         M.fromRotVec(0, Math.toRadians(yawDeg), 0, yaw);
+        M.fromRotVec(Math.toRadians(pitchDeg), 0, 0, pitch);
         M.fromRotVec(0, 0, Math.toRadians(rollDeg), roll);
-        M.mul(yaw[0], yaw[1], yaw[2], yaw[3], roll[0], roll[1], roll[2], roll[3], q);
+        M.mul(yaw[0], yaw[1], yaw[2], yaw[3], pitch[0], pitch[1], pitch[2], pitch[3], yp);
+        M.mul(yp[0], yp[1], yp[2], yp[3], roll[0], roll[1], roll[2], roll[3], q);
         return q;
     }
 
@@ -149,14 +156,17 @@ class CarClickBoxesTest {
      * it meets the body (supervisor ruling 2026-12-23; with three boxes it was 1.07 for the longest car).
      */
     private static double worst(Map<String, CarFit.Fitted> cars, String which) {
-        double worst = 0;
+        double worst = 0, pitched = 0;
         java.util.Map<Integer, Integer> counts = new java.util.TreeMap<>();
         for (var e : cars.entrySet()) {
             CarSpec n = PhysCar.bodySpec(e.getValue().spec());
             counts.merge(CarClickBoxes.count(half(n)), 1, Integer::sum);
-            for (double roll : new double[] {0, 180, 90, -90}) {
+            // on its wheels, its roof, either side; and on its wheels nose up or down by 20 and 35 degrees (on a slope,
+            // hung on the edge of a ravine)
+            for (double[] lie : new double[][] {{0, 0}, {0, 180}, {0, 90}, {0, -90}, {20, 0}, {-20, 0}, {35, 0}, {-35, 0}}) {
+                double pitch = lie[0], roll = lie[1];
                 for (int yaw = 0; yaw < 360; yaw++) {
-                    double[] q = turn(yaw, roll), s = span(n, q);
+                    double[] q = turn(yaw, pitch, roll), s = span(n, q);
                     var b = place(n, q);
                     for (int deg = 0; deg < 360; deg += 15) {
                         double far = 1.0 + Math.max(n.hz, Math.max(n.hx, n.hy));
@@ -174,7 +184,10 @@ class CarClickBoxesTest {
                         assertTrue(t >= 0, e.getKey() + ": the look meets the body");
                         double box = hits(b, eye, d);
                         worst = Math.max(worst, box - t);
-                        assertTrue(box - t <= 0.4, e.getKey() + " yaw " + yaw + " roll " + roll + ": a click from bearing " + deg + " meets the body at " + t + " and a box at " + box);
+                        if (pitch != 0) {
+                            pitched = Math.max(pitched, box - t);
+                        }
+                        assertTrue(box - t <= 0.4, e.getKey() + " yaw " + yaw + " pitch " + pitch + " roll " + roll + ": a click from bearing " + deg + " meets the body at " + t + " and a box at " + box);
                     }
                 }
             }
@@ -184,7 +197,7 @@ class CarClickBoxesTest {
             total += c.getKey() * c.getValue();
             n += c.getValue();
         }
-        System.out.println("CLICK BOXES " + which + ": a box at most " + worst + " behind the body; boxes per car → cars " + counts + "; " + total + " for " + n + " cars");
+        System.out.println("CLICK BOXES " + which + ": a box at most " + worst + " behind the body (pitched 20 or 35 degrees: " + pitched + "); boxes per car → cars " + counts + "; " + total + " for " + n + " cars");
         return worst;
     }
 
