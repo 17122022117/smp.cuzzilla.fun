@@ -125,6 +125,7 @@ class Drive:
 
     def __init__(self, c: McClient, gas: float, brake: float, car: int = 0, idle: bool = False):
         self.c, self.info, self.done, self.sent, self.got, self.state = c, [], None, 0, 0, None
+        self.t0 = time.time()
         cp = f"{CLASSES / 'main'}:{CLASSES / 'test'}"
         self.p = subprocess.Popen([stack_mod.JAVA, "-cp", cp, "fun.cuzzilla.smp.cars.net.LiveDriver", str(FLOOR), str(gas), str(brake),
                                    str(car), "idle" if idle else "drive"],
@@ -157,7 +158,7 @@ class Drive:
             elif line.startswith("DONE"):
                 self.done = line
             elif line:
-                self.info.append(line)
+                self.info.append(f"{time.time() - self.t0:6.2f} {line}")      # (seconds since this driver started)
 
     def finish(self, timeout=40):
         try:
@@ -415,6 +416,15 @@ def test_pushing_on_a_real_server(env):
     wait(lambda: car(b)["driver"] != 0, 10)
     time.sleep(1.5)
     d = Drive(pusher, gas=3.5, brake=3, car=a)
+    track = []                                       # both cars on the server, 4 times a second (where it went wrong)
+
+    def sample():
+        while d.done is None and len(track) < 200:
+            c2 = cars(s)
+            row = {c["car"]: round(c["z"], 2) for c in c2["cars"] if c["car"] in (a, b)}
+            track.append((round(time.time() - d.t0, 2), row.get(a), row.get(b), c2["corrected"]))
+            time.sleep(0.25)
+    threading.Thread(target=sample, daemon=True).start()
     res = d.finish()
     sat = sitter.finish()
     time.sleep(1)
@@ -425,7 +435,9 @@ def test_pushing_on_a_real_server(env):
         "pusher moved (blocks)": round(a2["z"] - a1["z"], 2), "pushed car moved (blocks)": round(b2["z"] - b1["z"], 2),
         "corrections": after["corrected"] - before["corrected"], "messages dropped": after["dropped"] - before["dropped"],
         "pusher's car: its client and the server apart at the end (blocks)": apart(res["cars as drawn"], a),
-        "pushed car: its driver's client and the server apart at the end (blocks)": apart(sat["cars as drawn"], b)}
+        "pushed car: its driver's client and the server apart at the end (blocks)": apart(sat["cars as drawn"], b),
+        "pusher info (all, seconds)": d.info, "pushed driver info (all, seconds)": sitter.info,
+        "server z of (pusher, pushed) and corrections so far, by seconds since the pusher started": track}
     if STALE:
         assert after["corrected"] > before["corrected"], "a touch with a car that is not there is corrected"
         assert a2["z"] < b2["z"] - 3.5, f"and the server's car never went through the other: {a2['z']} / {b2['z']}"

@@ -6,7 +6,9 @@ browser, real server, keyboard driving (the pad buzz is counted by the client: n
 """
 import re
 
-from .carkit import car_of, get_in, get_out, server_car, state, wait
+import json
+
+from .carkit import car_of, get_in, get_out, server_car, state, to_door, wait
 from .test_driving import A, new_car, place, scene, site   # noqa: F401 (scene: the fixture)
 
 
@@ -133,3 +135,39 @@ def test_a_car_that_burns_and_wears_nothing_shows_no_fuel_bar_or_tyre_dots(scene
     print(f"HUD: survival car fuel {survival['fuel']} tyres {survival['tyres']!r}; race car fuel {race['fuel']} tyres {race['tyres']!r} note {race['note']!r}")
     assert "fuel" not in race["note"], race
     get_out(a)
+
+
+def test_the_look_at_panel_is_truthful_across_the_roof_line(scene):
+    """Beside the car at the driver's door, the view swept from the door up over the roof and past it: at each angle
+    the look-at panel either says "right-click to get in" or says nothing about the car, and one right-click there
+    does exactly that (seats the player, or does nothing). The roof line is where the client's picture and the
+    server's ray against the car's box could part."""
+    env, a, b = scene
+    x, z = site(env, a, b)
+    car = new_car(env, a, b, model="diplomat")
+    place(env, a, x, z)
+    rows = []
+    for pitch in [20, 6, 0, -4, -8, -12, -16, -20, -25, -32, -40]:   # (from 2.3 m the box top is above the eye)
+        if state(a)["car"]:
+            get_out(a)
+        to_door(env, a, car, 0)
+        env.con.run(f"execute as {A} at @s run tp @s ~ ~ ~ ~ {pitch}")
+        a.page.wait_for_timeout(600)
+        a.grab()
+        wait(lambda: a.locked(), 5, why="the game never captured the mouse")
+        a.page.wait_for_timeout(300)
+        look = json.loads(a.g.js("() => window.__smpHud || '{}'")).get("lookat") or {}
+        says = any("get in" in ln for ln in look.get("lines", []))
+        a.use()
+        try:
+            wait(lambda: state(a)["car"] == car, 1.5)
+            seated = True
+        except AssertionError:
+            seated = False
+        rows.append((pitch, says, seated, look.get("title", "")))
+    if state(a)["car"]:
+        get_out(a)
+    print(f"LOOK-AT AT THE ROOF LINE (pitch, panel says get in, one click seated, title): {rows}")
+    assert any(r[1] for r in rows) and not all(r[1] for r in rows), f"the sweep crossed the roof line: {rows}"
+    wrong = [r for r in rows if r[1] != r[2]]
+    assert not wrong, f"the panel and the click disagree at: {wrong}"

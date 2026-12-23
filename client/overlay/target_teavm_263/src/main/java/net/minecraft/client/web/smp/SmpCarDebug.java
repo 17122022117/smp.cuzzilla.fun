@@ -97,7 +97,7 @@ final class SmpCarDebug {
 			.append(",\"refusedLate\":").append(SmpCarPick.refusedLate)
 			.append(",\"last\":").append(SmpCarPick.lastSent.isEmpty() ? "null" : SmpCarPick.lastSent).append('}');
 		sb.append(",\"menus\":").append(SmpCarNet.menus).append(",\"mine\":").append(SmpCarOwn.state()).append(",\"unloaded\":").append(SmpCarWorld.unloaded);
-		sb.append(",\"sound\":{\"loops\":").append(SmpCarSound.loops).append(",\"shifts\":").append(SmpCarSound.shifts).append(",\"shots\":").append(SmpCarSound.shots)
+		sb.append(",\"sound\":{\"loops\":").append(SmpCarSound.loops).append(",\"shifts\":").append(SmpCarSound.shifts()).append(",\"shots\":").append(SmpCarSound.shots)
 			.append(",\"asked\":").append(SmpCarSound.asked).append(",\"crashes\":").append(SmpCarSound.crashes)
 			.append(",\"lastCrash\":\"").append(SmpCarSound.lastCrash).append("\",\"engine\":\"").append(SmpCarSound.loudest)
 			.append("\",\"gain\":").append(num(SmpCarSound.loudestGain)).append(",\"rate\":").append(num(SmpCarSound.loudestRate)).append("}");
