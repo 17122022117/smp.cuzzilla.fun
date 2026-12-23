@@ -28,17 +28,17 @@ public final class RaceMenuPlan {
         List<Button> b = new ArrayList<>();
         switch (w) {
             case TRIAL -> {
-                if (circuit) b.add(Button.RESTART_FLYING);
-                b.add(Button.RESTART_STANDING);
-                b.add(Button.RESET);
+                b.add(circuit ? Button.RESTART_FLYING : Button.RESTART_STANDING);
+                b.add(Button.RESET);                         // restart and reset: the first two, always
+                if (circuit) b.add(Button.RESTART_STANDING);
                 b.add(Button.CHANGE_CAR);
                 b.add(Button.OTHER_TRACK);
                 b.add(Button.LOBBY);
             }
             case PROVING -> {
+                b.add(Button.RESET);
                 b.add(Button.DRAG);
                 b.add(Button.BRAKING);
-                b.add(Button.RESET);
                 b.add(Button.CHANGE_CAR);
                 b.add(Button.LOBBY);
             }

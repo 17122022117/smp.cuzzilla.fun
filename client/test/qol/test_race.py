@@ -259,30 +259,40 @@ def trialist(race, driver, built):
 
 
 def test_the_menus_are_dialogs_with_text_buttons(race, driver, trialist):
-    """The lobby menu and the car menu (what R / the car button / gamepad X open) are vanilla dialogs with text buttons
-    (car-nerd review G4 item 1): the lobby offers quick race and the time trial on the last track first, the car menu
-    restart and reset first and leaving last. A real click on the client's "Reset to checkpoint" resets the car, a
-    real click on the lobby's footer button closes it. Pictures for the eye."""
-    since = mark(race)
-    act(race, D, "menu")
-    lobby = dialog_shown(race, driver, since, "lobby")
-    assert lobby["buttons"][:2] == ["quick", "trial_last"], lobby
-    assert "proving" in lobby["buttons"] and any(b.startswith("track:") for b in lobby["buttons"]), lobby
-    shot(driver, "menu-lobby")
-    click_dialog(race, driver, lobby, lobby["exit"])
-    wait_for(lambda: not (driver.g.screens and "Dialog" in driver.g.screens[-1]), "the lobby dialog closed", 10)
+    """The car menu (what R / the car button / gamepad X open) is a chest of named items while seated: the client holds a
+    dialog sent to a seated player until they leave the car (G5 runs 1-2, open client question), restart and reset in
+    the first two slots, leaving last; a real click on "Reset to checkpoint" resets the car. On foot the lobby is a
+    vanilla dialog with text buttons (car-nerd review G4 item 1), quick race and the last track's time trial first; a
+    real click on a track opens the track dialog (a second dialog: its delay is noted too), its footer goes back."""
     side = run_of(race, D)["sidebar"]
     assert len(side) >= 3, f"the time-trial sidebar: car, best, record (+ medals): {side}"
     since = mark(race)
     act(race, D, "carmenu")
-    car = dialog_shown(race, driver, since, "car-trial")
-    assert car["buttons"] == ["restart_flying", "restart_standing", "reset", "change_car", "other_track", "lobby"], car
+    car = menu_shown(race, driver, since, "car-trial")
+    assert car.get("chest"), f"seated: the chest form {car}"
+    assert car["buttons"] == ["restart_flying", "reset", "restart_standing", "change_car", "other_track", "lobby"], car
     shot(driver, "menu-car")
     since = mark(race)
-    click_dialog(race, driver, car, "reset")
-    wait_for(lambda: events(race, since, "reset", D), "the reset from the clicked button", 10)
-    wait_for(lambda: not (driver.g.screens and "Dialog" in driver.g.screens[-1]), "the car menu closed after the click", 10)
+    click_menu(race, driver, car, "reset")
+    wait_for(lambda: events(race, since, "reset", D), "the reset from the clicked item", 10)
+    wait_for(lambda: not (driver.g.screens and driver.g.screens[-1] == "ContainerScreen"), "the car menu closed after the click", 10)
     assert run_of(race, D)["carId"] >= 0, "still in the car"
+    bot(race, D, "drive", 0, 0, 0)
+    act(race, D, "lobby")                                         # on foot in the lobby
+    wait_for(lambda: run_of(race, D) is None or run_of(race, D).get("carId", -1) < 0, "out of the car", 15)
+    since = mark(race)
+    act(race, D, "menu")
+    lobby = menu_shown(race, driver, since, "lobby")
+    assert not lobby.get("chest"), f"on foot: a dialog {lobby}"
+    assert lobby["buttons"][:2] == ["quick", "trial_last"], lobby
+    assert "proving" in lobby["buttons"] and any(b.startswith("track:") for b in lobby["buttons"]), lobby
+    shot(driver, "menu-lobby")
+    since = mark(race)
+    click_menu(race, driver, lobby, "track:" + TRACK)
+    track = menu_shown(race, driver, since, "track")
+    shot(driver, "menu-track")
+    click_menu(race, driver, track, track["exit"])                # back: the lobby again
+    close_dialog(driver)
 
 
 def test_the_boss_bar_carries_the_lap_clock_and_seating_says_what_shift_does(race, trialist):
@@ -463,6 +473,30 @@ def close_dialog(drv):
         drv.page.wait_for_timeout(600)
 
 
+def menu_shown(race, drv, since, kind):
+    """A racing menu, as the server logged it: the chest form for a seated player (RaceMenus.showChest), else a dialog."""
+    scr = wait_for(lambda: ([e for e in events(race, since, "screen", drv.name) if e["kind"] == kind] or [None])[-1],
+                   f"the {kind} menu for {drv.name}", 15)
+    if not scr.get("chest"):
+        return dialog_shown(race, drv, since, kind)
+    wait_for(lambda: drv.g.screens and drv.g.screens[-1] == "ContainerScreen",
+             f"{drv.name}'s client shows the {kind} chest (screens {drv.g.screens[-4:]})", 20)
+    drv.page.wait_for_timeout(500)
+    return scr
+
+
+def click_menu(race, drv, scr, button):
+    """A real click on a racing menu's button: an item of the chest form, or a dialog button."""
+    if not scr.get("chest"):
+        return click_dialog(race, drv, scr, button)
+    since = mark(race)
+    slot = scr["exitSlot"] if button == scr["exit"] else scr["slots"][scr["buttons"].index(button)]
+    drv.click(drv.container_slot_xy(scr["rows"], slot))
+    got = wait_for(lambda: events(race, since, "choose", drv.name), f"{drv.name}'s click on {button} ({scr['kind']})", 10)[0]
+    assert got["button"] == button and got["kind"] == scr["kind"], f"clicked {button} on {scr}, the server heard {got}"
+    return got
+
+
 def click_dialog(race, drv, scr, button):
     """A real click on the button in the driver's client; the server must hear exactly that button."""
     since = mark(race)
@@ -535,11 +569,13 @@ def test_a_two_player_race_counts_down_and_gives_results(race, driver, rival, bu
     wait_for(lambda: events(race, at_results, "vote-open"), "the race-again dialog", 15)
     after = time.time() - t_results
     assert after >= 5.0, f"the vote opened {after:.1f} s after the results (item 2: ~6-8 s)"
-    vote = dialog_shown(race, driver, at_results, "vote")
-    assert vote["buttons"] == ["vote_same", "vote_next", "lobby"] and vote["bodyLines"] >= 3, vote
+    vote = menu_shown(race, driver, at_results, "vote")
+    # (the results are in the dialog's body; the chest form, for a driver still seated, has them in the chat table)
+    assert vote["buttons"] == ["vote_same", "vote_next", "lobby"] and (vote.get("chest") or vote["bodyLines"] >= 3), vote
     shot(driver, "race-vote")
-    click_dialog(race, driver, vote, vote["exit"])
-    wait_for(lambda: not (driver.g.screens and "Dialog" in driver.g.screens[-1]), "the vote dialog closed", 10)
+    click_menu(race, driver, vote, vote["exit"])
+    wait_for(lambda: not (driver.g.screens and ("Dialog" in driver.g.screens[-1] or driver.g.screens[-1] == "ContainerScreen")),
+             "the vote menu closed", 10)
 
 
 def test_shift_in_a_race_is_refused_without_flicker_and_twice_retires(race, driver, rival, built):

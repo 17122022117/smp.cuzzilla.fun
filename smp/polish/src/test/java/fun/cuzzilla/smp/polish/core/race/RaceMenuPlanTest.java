@@ -9,12 +9,13 @@ import org.junit.jupiter.api.Test;
 
 class RaceMenuPlanTest {
     @Test void theCarMenuPutsRestartAndResetFirstAndLeavingLast() {
-        assertEquals(List.of(RESTART_FLYING, RESTART_STANDING, RESET, CHANGE_CAR, OTHER_TRACK, LOBBY), RaceMenuPlan.carMenu(Where.TRIAL, true, false));
+        assertEquals(List.of(RESTART_FLYING, RESET, RESTART_STANDING, CHANGE_CAR, OTHER_TRACK, LOBBY), RaceMenuPlan.carMenu(Where.TRIAL, true, false),
+                "restart and reset are the first two");
         assertEquals(List.of(RESTART_STANDING, RESET, CHANGE_CAR, OTHER_TRACK, LOBBY), RaceMenuPlan.carMenu(Where.TRIAL, false, false),
                 "a sprint has no flying lap");
         assertEquals(List.of(RESET, RETIRE), RaceMenuPlan.carMenu(Where.RACING, true, false));
         assertEquals(List.of(RETIRE), RaceMenuPlan.carMenu(Where.GRID, true, false), "no reset on the grid");
-        assertEquals(List.of(DRAG, BRAKING, RESET, CHANGE_CAR, LOBBY), RaceMenuPlan.carMenu(Where.PROVING, false, false));
+        assertEquals(List.of(RESET, DRAG, BRAKING, CHANGE_CAR, LOBBY), RaceMenuPlan.carMenu(Where.PROVING, false, false));
         assertEquals(List.of(LOBBY), RaceMenuPlan.carMenu(Where.DONE, true, false));
     }
 

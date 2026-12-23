@@ -44,10 +44,41 @@ final class RaceMenus {
     static final int BODY_WIDTH = 300, WIDE = 220, NARROW = 150;
 
     /** What a player has on screen now (from the server's side), for the test hooks. */
-    record Shown(String kind, int seq, List<String> buttons, int bodyLines, int columns) {
+    record Shown(String kind, int seq, List<String> buttons, int bodyLines, int columns, boolean chest) {
     }
 
-    private record Choice(String id, Component label, Component tip, Consumer<Player> action) {
+    /**
+     * The chest form of a menu, for a player seated in a car (e2e G5: a dialog sent to a seated player is held by the
+     * client until they leave the car; open client question, RACING-PLAN § Menus). Text-labelled items in one row,
+     * the first slots first; the exit item below. Clicks: Racing's InventoryClickEvent → {@link #clicked}.
+     */
+    static final class Chest implements org.bukkit.inventory.InventoryHolder {
+        org.bukkit.inventory.Inventory inv;
+        final UUID who;
+        final int seq;
+        final Map<Integer, String> slots = new HashMap<>();
+
+        Chest(UUID who, int seq) {
+            this.who = who;
+            this.seq = seq;
+        }
+
+        @Override
+        public org.bukkit.inventory.Inventory getInventory() {
+            return inv;
+        }
+    }
+
+    /** The chest form's layout: buttons 7 to a row from slot 10 (an empty frame around them), the exit item in the last row's middle. */
+    static int chestSlot(int i) {
+        return 9 * (1 + i / 7) + 1 + i % 7;
+    }
+
+    static int chestRows(int buttons) {
+        return Math.min(6, 1 + Math.max(1, (buttons + 6) / 7) + 1);
+    }
+
+    private record Choice(String id, Component label, Component tip, List<Component> tipLines, Consumer<Player> action) {
     }
 
     private final SmpPolish plugin;
@@ -81,7 +112,8 @@ final class RaceMenus {
     }
 
     private Choice choice(String id, Component label, List<Component> tip, Consumer<Player> action) {
-        return new Choice(id, label, tip == null || tip.isEmpty() ? null : lines(tip), action);
+        boolean none = tip == null || tip.isEmpty();
+        return new Choice(id, label, none ? null : lines(tip), none ? List.of() : List.copyOf(tip), action);
     }
 
     /**
@@ -89,6 +121,16 @@ final class RaceMenus {
      * buttons in {@code columns}, and the exit button (Escape does the same).
      */
     private void show(Player p, String kind, Component title, List<Component> body, List<Choice> choices, Choice exit, int columns) {
+        show(p, kind, title, title, body, choices, exit, columns);
+    }
+
+    /** As a dialog, or as a chest for a seated player ({@link #asChest}): chestTitle names the row for the chest. */
+    private void show(Player p, String kind, Component title, Component chestTitle, List<Component> body, List<Choice> choices,
+                      Choice exit, int columns) {
+        if (asChest(p)) {
+            showChest(p, kind, chestTitle, choices, exit);
+            return;
+        }
         UUID id = p.getUniqueId();
         int mine = ++seq;
         int width = columns == 1 ? WIDE : NARROW;
@@ -107,10 +149,95 @@ final class RaceMenus {
                         .afterAction(DialogBase.DialogAfterAction.WAIT_FOR_RESPONSE).body(b).build())
                 .type(DialogType.multiAction(buttons, ex, columns))));
         List<String> ids = choices.stream().map(Choice::id).toList();
-        shown.put(id, new Shown(kind, mine, ids, body.size(), columns));
+        shown.put(id, new Shown(kind, mine, ids, body.size(), columns, false));
         actions.put(id, acts);
         plugin.testHooks().log("SMPRACE", Map.of("event", "screen", "player", p.getName(), "kind", kind, "buttons", ids,
                 "exit", exit.id(), "bodyLines", body.size(), "columns", columns));
+    }
+
+    /** The chest form of {@link #show} (a seated player): the buttons as named items in a row, the exit item below. */
+    private void showChest(Player p, String kind, Component title, List<Choice> choices, Choice exit) {
+        UUID id = p.getUniqueId();
+        int mine = ++seq;
+        Chest c = new Chest(id, mine);
+        int rows = chestRows(choices.size());
+        c.inv = Bukkit.createInventory(c, rows * 9, title);
+        Map<String, Consumer<Player>> acts = new LinkedHashMap<>();
+        List<Object> slots = new ArrayList<>();
+        for (int i = 0; i < choices.size() && chestSlot(i) < (rows - 1) * 9; i++) {
+            Choice ch = choices.get(i);
+            int slot = chestSlot(i);
+            c.inv.setItem(slot, item(ch));
+            c.slots.put(slot, ch.id());
+            acts.put(ch.id(), ch.action());
+            slots.add(slot);
+        }
+        int exitSlot = (rows - 1) * 9 + 4;
+        c.inv.setItem(exitSlot, item(exit));
+        c.slots.put(exitSlot, exit.id());
+        acts.put(exit.id(), exit.action());
+        p.openInventory(c.inv);
+        List<String> ids = choices.stream().map(Choice::id).toList();
+        shown.put(id, new Shown(kind, mine, ids, 0, 1, true));
+        actions.put(id, acts);
+        plugin.testHooks().log("SMPRACE", Map.of("event", "screen", "player", p.getName(), "kind", kind, "buttons", ids,
+                "exit", exit.id(), "chest", true, "rows", rows, "slots", slots, "exitSlot", exitSlot));
+    }
+
+    private static org.bukkit.inventory.ItemStack item(Choice c) {
+        org.bukkit.inventory.ItemStack it = new org.bukkit.inventory.ItemStack(icon(c.id()));
+        org.bukkit.inventory.meta.ItemMeta meta = it.getItemMeta();
+        meta.displayName(c.label().decoration(net.kyori.adventure.text.format.TextDecoration.ITALIC, false));
+        if (!c.tipLines().isEmpty()) {
+            List<Component> lore = new ArrayList<>();
+            for (Component l : c.tipLines()) lore.add(l.decoration(net.kyori.adventure.text.format.TextDecoration.ITALIC, false));
+            meta.lore(lore);
+        }
+        meta.addItemFlags(org.bukkit.inventory.ItemFlag.values());
+        it.setItemMeta(meta);
+        return it;
+    }
+
+    /** Obvious icons (car-nerd review G4: a clock = restart, an arrow = reset). */
+    private static org.bukkit.Material icon(String id) {
+        if (id.startsWith("track:")) return org.bukkit.Material.FILLED_MAP;
+        if (id.startsWith("car:")) return org.bukkit.Material.MINECART;
+        if (id.startsWith("class:")) return org.bukkit.Material.NAME_TAG;
+        return switch (id) {
+            case "quick" -> org.bukkit.Material.FIREWORK_ROCKET;
+            case "trial_last", "trial" -> org.bukkit.Material.CLOCK;
+            case "proving" -> org.bukkit.Material.IRON_INGOT;
+            case "join", "race_one_make" -> org.bukkit.Material.WHITE_BANNER;
+            case "restart_flying", "restart_standing" -> org.bukkit.Material.CLOCK;
+            case "reset" -> org.bukkit.Material.ARROW;
+            case "retire", "leave_race", "lobby" -> org.bukkit.Material.OAK_DOOR;
+            case "ready" -> org.bukkit.Material.LIME_DYE;
+            case "unready" -> org.bukkit.Material.GRAY_DYE;
+            case "drag" -> org.bukkit.Material.REPEATER;
+            case "braking" -> org.bukkit.Material.RED_CONCRETE;
+            case "change_car" -> org.bukkit.Material.MINECART;
+            case "other_track" -> org.bukkit.Material.FILLED_MAP;
+            case "vote_same" -> org.bukkit.Material.FIREWORK_ROCKET;
+            case "vote_next" -> org.bukkit.Material.COMPASS;
+            default -> org.bukkit.Material.BARRIER;                  // the exit item: back to driving / close
+        };
+    }
+
+    /** A click in a racing chest (Racing cancels every click there; a right click only points). */
+    void clicked(Player p, Chest c, int slot) {
+        Shown s = shown.get(p.getUniqueId());
+        String id = c.slots.get(slot);
+        if (s == null || !s.chest() || s.seq() != c.seq || id == null) return;
+        choose(p, id);
+    }
+
+    /** The racing chest was closed (Escape, or replaced): nothing open from racing any more. */
+    void closed(Player p, Chest c) {
+        Shown s = shown.get(p.getUniqueId());
+        if (s != null && s.chest() && s.seq() == c.seq) {
+            shown.remove(p.getUniqueId());
+            actions.remove(p.getUniqueId());
+        }
     }
 
     private ActionButton button(Choice c, int width, UUID who, int mine, ClickCallback.Options once) {
@@ -137,9 +264,10 @@ final class RaceMenus {
         shown.remove(who);
         actions.remove(who);
         plugin.testHooks().log("SMPRACE", Map.of("event", "choose", "player", p.getName(), "kind", s.kind(), "button", button));
+        if (s.chest()) p.closeInventory();                      // (the chest first, then what the button does)
         Consumer<Player> a = acts.get(button);
         if (a != null) a.accept(p);
-        if (!shown.containsKey(who) || shown.get(who).seq() <= s.seq()) dismiss(p);
+        if (!s.chest() && (!shown.containsKey(who) || shown.get(who).seq() <= s.seq())) dismiss(p);
         return true;
     }
 
@@ -162,9 +290,11 @@ final class RaceMenus {
 
     /** Takes a racing dialog down (the run it was about ended, the player was moved). */
     void close(Player p) {
-        if (shown.remove(p.getUniqueId()) != null) {
+        Shown s = shown.remove(p.getUniqueId());
+        if (s != null) {
             actions.remove(p.getUniqueId());
-            p.closeDialog();
+            if (s.chest()) p.closeInventory();
+            else p.closeDialog();
         }
     }
 
@@ -382,6 +512,16 @@ final class RaceMenus {
 
     // ------------------------------------------------------------------ in the car
 
+    /**
+     * A seated player gets the chest form: the client holds a dialog sent to a player in a car until they leave it
+     * (e2e G5 runs 1-2; open client question). race.menus.seated-dialogs: true once that is solved.
+     */
+    private boolean asChest(Player p) {
+        var c = game.cfg();
+        boolean dialogs = c != null && c.getBoolean("menus.seated-dialogs", false);
+        return !dialogs && p.isInsideVehicle();
+    }
+
     /** Where the driver is, for the car menu. */
     private RaceMenuPlan.Where where(RaceRun r) {
         return switch (r.mode) {
@@ -430,8 +570,9 @@ final class RaceMenus {
             });
         }
         List<Component> body = List.of(m("race-car-menu-body-" + w.name().toLowerCase(java.util.Locale.ROOT), ph("car", game.carName(r.car))));
-        show(p, "car-" + w.name().toLowerCase(java.util.Locale.ROOT), m("race-car-menu-title", ph("track", r.track.name)), body, c,
-                choice("drive", m("race-car-drive-on"), null, pl -> { }), 1);
+        String kind = "car-" + w.name().toLowerCase(java.util.Locale.ROOT);
+        Choice drive = choice("drive", m("race-car-drive-on"), null, pl -> { });
+        show(p, kind, m("race-car-menu-title", ph("track", r.track.name)), m("race-car-menu-chest-title"), body, c, drive, 1);
     }
 
     /**
@@ -450,7 +591,8 @@ final class RaceMenus {
                 });
             });
         }
-        show(p, "vote", m("race-vote-title"), results, c, choice("close", m("race-vote-later"), null, pl -> { }), 1);
+        Choice later = choice("close", m("race-vote-later"), null, pl -> { });
+        show(p, "vote", m("race-vote-title"), m("race-vote-chest-title"), results, c, later, 1);
     }
 
     /** The vote from the car menu (R) while the results are up. */

@@ -470,9 +470,25 @@ final class Racing implements Listener {
             e.setCancelled(true);
             return;
         }
+        if (e.getInventory().getHolder() instanceof RaceMenus.Chest c) {
+            e.setCancelled(true);
+            // a right click only points (phones: a long-press is a right click and shows the item's name); a tap acts
+            if (e.getClick().isRightClick()) return;
+            if (e.getWhoClicked() instanceof Player p && e.getClickedInventory() == e.getInventory() && menus != null) {
+                int slot = e.getSlot();
+                Bukkit.getScheduler().runTask(plugin, () -> menus.clicked(p, c, slot));
+            }
+            return;
+        }
         if (isMenuItem(e.getCurrentItem()) || isMenuItem(e.getCursor())) e.setCancelled(true);   // the menu item stays put
         if (e.getClick() == org.bukkit.event.inventory.ClickType.NUMBER_KEY && e.getWhoClicked() instanceof Player p
                 && isMenuItem(p.getInventory().getItem(e.getHotbarButton()))) e.setCancelled(true);
+    }
+
+    @EventHandler
+    void onClose(org.bukkit.event.inventory.InventoryCloseEvent e) {
+        if (active() && menus != null && e.getInventory().getHolder() instanceof RaceMenus.Chest c && e.getPlayer() instanceof Player p)
+            menus.closed(p, c);
     }
 
     /** The sneak key's presses, for "sneak again to retire" (RaceCars.mayLeave counts presses, not dismount attempts). */
@@ -483,12 +499,13 @@ final class Racing implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST)
     void onDrag(InventoryDragEvent e) {
-        if (active() && (e.getInventory().getHolder() instanceof Menu)) e.setCancelled(true);
+        if (active() && (e.getInventory().getHolder() instanceof Menu
+                || e.getInventory().getHolder() instanceof RaceMenus.Chest)) e.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     void onOpen(InventoryOpenEvent e) {
-        if (!active() || e.getInventory().getHolder() instanceof Menu) return;
+        if (!active() || e.getInventory().getHolder() instanceof Menu || e.getInventory().getHolder() instanceof RaceMenus.Chest) return;
         InventoryType t = e.getInventory().getType();
         if (t != InventoryType.PLAYER && t != InventoryType.CRAFTING && e.getPlayer() instanceof Player p && !exempt(p))
             e.setCancelled(true);

@@ -46,7 +46,11 @@ Everything below is the plan; "Open" at the end lists what needs the owner or th
 
 ## Car selection
 - Lobby menu (G5: vanilla server dialogs with text buttons, `RaceMenus` + `core/race/RaceMenuPlan`; the chest menus
-  were icon-only, car-nerd review G4): quick race, time trial on the last track, proving ground, then track → mode → car. The car list shows each of the 11 launch
+  were icon-only, car-nerd review G4): quick race, time trial on the last track, proving ground, then track → mode → car.
+  A player seated in a car gets the same menu as a **chest of named items** instead (the car menu on R, a race-again
+  vote while still seated): the client holds a dialog sent to a seated player until they leave the car (e2e G5 runs
+  1-2; open client question, client/UPSTREAM.md § webcraft gaps). Restart and reset are the first two items (clock,
+  arrow), the exit item below, the chest's title names the row. Switch: `race.menus.seated-dialogs: true` once solved. The car list shows each of the 11 launch
   cars with its class, top speed road/grass, 0→top, grip/climb words, and the player's best on that track in that car.
 - **Classes** keep races fair (proposal; owner question): **Sport** (thunderclap, vandal), **Road** (diplomat,
   diplomat_estate, highwayman, cagouille), **Off-road** (quad, crocodile, prospector), **Heavy** (hippo, longhauler),
@@ -213,7 +217,7 @@ tick sound per light, a higher note on green), the boss bar's title for the per-
 0:18.6 · ▼ +4.3", 10 updates a second; the time trial "track · lap n · clock delta · best"), the action bar only for
 events (a checkpoint's delta, track limits, an invalid lap, what Shift does right after seating), the sidebar for the
 standings (⚠n = warnings, +5s = penalty), the results first (a "P2 · 2:23.8" title and the chat table), then after 7 s
-the race-again dialog with the table as its body. The cars' own HUD (speed, revs) stays as it is.
+the race-again dialog with the table as its body (a chest of three items if the driver is still seated). The cars' own HUD (speed, revs) stays as it is.
 Later (client overlay, owner question): a proper race panel (lap time with tenths updating at frame rate, sector
 colours, a track minimap with the other cars, a translucent ghost car).
 

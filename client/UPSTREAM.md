@@ -218,3 +218,9 @@ handlers instead.
   `RaceHud.sidebar`). Evidence: racing e2e run 6 (customName rows: title only, while the server held the rows) against
   run 7 (team prefixes: every row visible; the objective's blank number format is fine). Don't build a customName
   sidebar for this client.
+- **A server dialog sent to a player seated in a car shows only after they leave it** (found 2026-12-24, open
+  question for the client/cars side): racing e2e G5 runs 1-2: the lobby dialog the server showed to our real client
+  while it sat in a race car (CarBot driving) never appeared in 40 s; it came up right after the player left the car
+  (run 2: its exit click reached the server at that moment). Vanilla 26.3 `showDialog` has no riding check (bytecode)
+  and our overlay has no dialog code, so something in the car path holds it (the car client? the seat?). Until solved,
+  racing shows menus to a seated player as a chest (`race.menus.seated-dialogs: false`, RACING-PLAN § Car selection).
