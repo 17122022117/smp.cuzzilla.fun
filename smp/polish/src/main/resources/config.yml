@@ -241,6 +241,16 @@ help:
     glider: Flying
     waypoint: Map
     minimap: Map
+    # QoL batch 4 (worker A)
+    portal: Extras
+    pet: Extras
+    recap: Extras
+    refill: Extras
+    slab: Blocks
+    door: Blocks
+    knock: Blocks
+    ladder: Blocks
+    frame: Blocks
 
 crops:
   enabled: true
@@ -891,10 +901,52 @@ sleep:
   enabled: true
   percent: 30
 
+# ---------------------------------------------------------------- QoL batch 4, server group (docs/QOL4-PLAN.md)
+# Season worlds + the test plot (Settings.play), never the museum. Each switch turns one feature off.
+qol4-server:
+  portals:              # #2 going back through a nether portal leads to the portal you came from (portal-links.yml)
+    enabled: true
+  slabs:                # #5 breaking a double slab takes the half you aim at (sneak: both)
+    enabled: true
+  pets:                 # #17 an owner's own hits don't hurt their tamed animals (a sneak-attack does)
+    enabled: true
+  doors:                # #18 wooden/copper door pairs open together; left-click a door with an empty hand knocks
+    double: true
+    knock: true
+  ladders:              # #21 right-click a ladder with a ladder: the new one goes at the bottom of the column
+    place-down: true
+  frames:               # #20 sneak + right-click a framed item with shears hides the frame (a whole /image picture at once)
+    enabled: true
+  death-recap:          # #16 who killed you + the damage of the last 20 s, after the grave line
+    enabled: true
+  refill:               # #8 a used-up hand stack / broken tool refills from the inventory
+    enabled: true
+  look-info:            # #13 breeding cooldown, baby growth, pet owner in the look-at panel (asked over smp:qol)
+    enabled: true
+
 # Player-facing messages (Messenger). MiniMessage with BRAND colour tags only: <glow> <iron> <ember> <blood> <doom>
 # <text> (ConfigTest rejects raw colours). Chat messages get the [SMP] tag in front; action-bar ones don't.
 # The private file can override any key.
 messages:
+  # --- QoL batch 4 (worker A): server group
+  hint-portals: "<glow>▚</glow> <text>portals remember: going back leads to the portal you came from</text>"
+  hint-slabs: "<glow>▚</glow> <text>double slabs break one half at a time</text> <iron>· sneak to break both</iron>"
+  hint-pets: "<glow>▚</glow> <text>your own hits don't hurt your pets</text> <iron>· sneak to hit anyway</iron>"
+  hint-doors: "<glow>▚</glow> <text>double doors open together</text> <iron>· left-click with an empty hand to knock</iron>"
+  hint-ladders: "<glow>▚</glow> <text>right-click a ladder with a ladder to extend it downward</text>"
+  hint-frames: "<glow>▚</glow> <text>sneak + right-click a framed item with shears hides the frame</text>"
+  frames-empty: "<iron>put something in the frame first: an empty frame can't be hidden</iron>"
+  hint-death-recap: "<glow>▚</glow> <text>hover the recap line to see every hit</text>"
+  hint-refill: "<glow>▚</glow> <text>your hand refilled from your inventory</text> <iron>· same item, same slot</iron>"
+  recap-killed: "<blood>☠</blood> <text>killed by</text> <glow><killer></glow>"
+  recap-killed-with: "<blood>☠</blood> <text>killed by</text> <glow><killer></glow> <text>with</text> <weapon>"
+  recap-doomed: "<blood>☠</blood> <text>doomed by</text> <glow><killer></glow>"
+  recap-doomed-with: "<blood>☠</blood> <text>doomed by</text> <glow><killer></glow> <text>with</text> <weapon>"
+  recap-self: "<blood>☠</blood> <text>killed by your own doing</text>"
+  recap-self-with: "<blood>☠</blood> <text>killed by your own</text> <weapon>"
+  recap-died: "<blood>☠</blood> <text>died:</text> <glow><killer></glow>"
+  recap-parts: "<iron>last 20 s:</iron> <text><parts></text>"
+  # --- end of QoL batch 4 (worker A)
   # short on purpose (owner 2026-12-13): 3 things + a click to /help features, which lists everything
   welcome: "<glow>▚</glow> <text>signal acquired.</text> <iron>survival with a few extras: graves keep your things · sneak-mine whole veins and trees · hold V to talk to people near you · map, stats + more in the pause menu ·</iron> <click:run_command:'/help features'><hover:show_text:'/help features'><glow>everything else: /help features</glow></hover></click>"
   hint-sleep: "<glow>▚</glow> <text>night: <pct>% of the players who are awake can sleep it away</text> <iron>· AFK players don't count</iron>"

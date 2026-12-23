@@ -99,12 +99,21 @@ general-topics:
     shortText: staying alive, farming
     permission: bukkit.command.help
     fullText: |
-      graves keep your things: 10 min only yours, 30 min total, max 3
+      graves keep your things: 10 min only yours, 30 in all, max 3
       sneak while mining takes the whole ore vein or tree
       right-click grown crops to harvest + replant; farmland can't be trampled; sneaking next to crops helps them grow
       right-click an empty slot sorts that inventory
       30% of the awake players can skip the night
       /help loot: tools, anvils, bows, fishing, signal drops
+      /help extras: portals, pets, death recap, refill
+  Extras:
+    shortText: portals, pets, death recap, refill
+    permission: bukkit.command.help
+    fullText: |
+      a nether portal leads back to the portal you came through
+      your own hits don't hurt your tamed animals (sneak to hit anyway)
+      after a death: who killed you and every hit of the last 20 s (hover it)
+      a hand stack that runs out or a tool that breaks refills from your inventory
   Loot:
     shortText: gear and loot
     permission: bukkit.command.help
@@ -118,11 +127,20 @@ general-topics:
     shortText: getting around and building
     permission: bukkit.command.help
     fullText: |
-      sit: right-click a stair or slab with an empty hand (sneak to get up)
+      sit: right-click a stair or slab, empty-handed (sneak: get up)
       elevators: craft them (recipe book), place one straight above another; jump to go up, sneak to go down
       lights: a held or dropped torch, lantern or glowstone glows; held, red marks show where monsters spawn (yellow: at night)
       /help flying: hang glider, armored elytra
       /help machines: chunk loader, schematics
+      /help blocks: slabs, doors, ladders, hidden frames
+  Blocks:
+    shortText: slabs, doors, ladders, frames
+    permission: bukkit.command.help
+    fullText: |
+      double slabs break one half at a time, the half you aim at (sneak: both)
+      double doors open together; left-click a door with an empty hand to knock
+      right-click a ladder with a ladder: the new one goes at the bottom
+      sneak + right-click a framed item with shears hides the frame (a whole /image picture at once)
   Flying:
     shortText: hang glider, armored elytra
     permission: bukkit.command.help
@@ -151,7 +169,7 @@ general-topics:
     permission: bukkit.command.help
     fullText: |
       zoom: hold C (scroll while zooming)
-      the panel at the top left tells you what you're looking at
+      the panel at the top left tells you what you're looking at (animals: breeding, growing up, owner)
       the food bar shows your saturation (gold frames) and what the food in your hand would restore
       look at a horse, donkey or llama to see its speed, jump and health; hover a shulker box to see what's inside
       more map + HUD settings: Options, SMP Settings, Map
