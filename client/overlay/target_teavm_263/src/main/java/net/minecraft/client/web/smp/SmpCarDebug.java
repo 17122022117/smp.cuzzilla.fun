@@ -59,6 +59,8 @@ final class SmpCarDebug {
 		sb.append("{\"hello\":").append(SmpCarNet.serverSpeaks).append(",\"me\":").append(mc.player == null ? 0 : mc.player.getId())
 			.append(",\"car\":").append(SmpCarNet.myCar).append(",\"seat\":").append(SmpCarNet.mySeat)
 			.append(",\"driving\":").append(c.driving()).append(",\"corrections\":").append(c.corrections)
+			.append(",\"moved\":").append(c.predictor() == null ? 0 : c.predictor().corrections)       // (corrections that moved the picture, this drive)
+			.append(",\"confirmed\":").append(c.predictor() == null ? 0 : c.predictor().confirmed)
 			.append(",\"tows\":").append(c.tows).append(",\"joints\":").append(c.joints).append(",\"releases\":").append(c.releases)
 			.append(",\"sent\":").append(SmpCarNet.sent).append(",\"received\":").append(SmpCarNet.received)
 			.append(",\"malformed\":").append(SmpCarNet.malformed).append(",\"frames\":").append(SmpCarNet.frames)

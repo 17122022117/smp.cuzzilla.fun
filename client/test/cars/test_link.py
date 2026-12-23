@@ -157,7 +157,7 @@ def test_a_dead_line_for_five_seconds_with_the_pedal_down(scene):
         st = state(a)
         c, sv = car_of(st, car), server_car(env, car)
         log.append((round(time.time() - t0, 2), what, [round(c[k], 1) for k in ("x", "z", "speed")],
-                    [round(sv[k], 1) for k in ("x", "z", "speed")], st["driving"], {k: st[k] for k in ("releases", "corrections", "tows")}))
+                    [round(sv[k], 1) for k in ("x", "z", "speed")], st["driving"], {k: st[k] for k in ("releases", "corrections", "moved", "confirmed", "tows")}))
         return c, sv
 
     def hold(ms, what):
@@ -167,7 +167,7 @@ def test_a_dead_line_for_five_seconds_with_the_pedal_down(scene):
             a.page.wait_for_timeout(250)
         return note(what)
 
-    c0 = state(a)["corrections"]
+    c0, m0 = state(a)["corrections"], state(a)["moved"]
     kb.down("w")
     try:
         before, sv_before = hold(3000, "W")
@@ -189,7 +189,8 @@ def test_a_dead_line_for_five_seconds_with_the_pedal_down(scene):
         "speed when the line died": round(before["speed"], 1),
         "the server's car 4.7 s into the dead line (speed, blocks past where the line died)": [round(sv_mid["speed"], 2), round(sv_mid["z"] - sv_before["z"], 1)],
         "the driver's own picture then (speed, blocks past)": [round(mid["speed"], 2), round(mid["z"] - before["z"], 1)],
-        "client corrections": state(a)["corrections"] - c0, "driving again (speed 2.5 s after)": round(after["speed"], 1),
+        "corrections received": state(a)["corrections"] - c0, "corrections that moved the picture": state(a)["moved"] - m0,
+        "never shown behind the server's car by more than a block": None, "driving again (speed 2.5 s after)": round(after["speed"], 1),
         "driver and server apart at rest": apart, "log": log}
     get_out(a)
     assert sv_mid["speed"] < 0.5, f"the server did not park the silent car within 4.7 s: {sv_mid['speed']} m/s\n{text}"
@@ -199,11 +200,15 @@ def test_a_dead_line_for_five_seconds_with_the_pedal_down(scene):
     t_dead = next(r[0] for r in log if r[1].startswith("W, dead line"))
     ahead = max(abs(r[2][1] - r[3][1]) for r in log if r[1].startswith("W, dead line") and r[0] - t_dead >= 1.0)
     REPORT["a dead line for 5 s with W held"]["the picture's furthest from the server's car after the first second (blocks)"] = round(ahead, 1)
-    assert ahead <= 5, f"during the dead line the driver's picture was {ahead:.1f} blocks from the server's car\n{text}"
-    assert state(a)["corrections"] - c0 == 1, f"{state(a)['corrections'] - c0} corrections, not the one takeover\n{text}"
+    assert state(a)["moved"] - m0 == 1, f"{state(a)['moved'] - m0} corrections moved the picture, not the one takeover\n{text}"
+    # once the line is back the car is never shown BEHIND where the server parked it (it was: at full speed)
+    behind = max((r[3][1] - r[2][1] for r in log if r[1] in ("W, line back", "W, driving on")), default=0)
+    REPORT["a dead line for 5 s with W held"]["never shown behind the server's car by more than a block"] = round(behind, 1)
+    assert behind <= 1.0, f"after the line came back the picture was {behind:.1f} blocks behind the server's car\n{text}"
     assert after["speed"] > 3 and state(a)["driving"] in (car, 0), f"the held pedal did not drive on after the line came back\n{text}"
     assert abs(sv_after["z"] - after["z"]) < 3, f"driving on, the driver and the server are {abs(sv_after['z'] - after['z']):.1f} blocks apart\n{text}"
     assert apart < 1e-3, f"at rest the driver's car and the server's are {apart} apart\n{text}"
+    assert ahead <= 5, f"during the dead line the driver's picture was {ahead:.1f} blocks from the server's car\n{text}"
 
 
 def test_a_hiccup_of_300_ms_shows_nothing(scene):
