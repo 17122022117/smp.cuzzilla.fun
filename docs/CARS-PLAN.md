@@ -525,8 +525,11 @@ golden state ever held a −0.0 (checked with a hash that folds ±0.0 together, 
     a FREE driverless car gets `CarInput.stop`/`park` (foot brake above 1 m/s, then the HANDBRAKE input), so it never
     latches `CarState.parked` and its locked tyres take the driver's-handbrake path. The parked path (and `parkGrip`,
     the slope hold, the coast brake) applies to an empty car inside a push group (it gets coast input) and to the
-    physics/Bench tests. A dead engine (fuel out, stalled) is never taken up by the clutch: with a driver aboard the
-    car coasts as in neutral (owner's list, named feel change).
+    physics/Bench tests. A dead engine (fuel out, flooded, disabled) is never taken up by the clutch (spun up from rest
+    in a step it kicked the car), but left in gear it is turned over by the wheels: its friction at the revs they turn
+    it drags through the drive line, faded in from idle to take-up revs, so a car that runs dry stops in about 400
+    blocks (sedan from 26 m/s: 385 blocks, 53.5 s; rolling as in neutral it went 1214). An engine only switched off
+    (an empty car) is not taken up: the car rolls as in neutral (owner's list, named feel change).
   - Driver, no input: rolls freely when pushed (engine on or off); a hold stops it only against the slope it stands on
     (hill hold: someone who stops on a hill to type doesn't roll away; any push moves it). The slope is the steeper of
     the body's pitch and the ground under any tyre (a wheel against a block step pulls harder than the tilt shows); the
@@ -688,7 +691,7 @@ full throttle under 3°; the slalom, the golden scripts and the honest drives ne
    a scene unlike the rig's showed one speed. Next: the rig's push scene exactly, no network, with a dip
    (§ Netcode Open, "The quad's 'same push at every ping'").
 
-**Resolved (physics workers P1 + P2, 2026-12-23; goldens re-recorded once: `stairs` only).**
+**Resolved (physics workers P1 + P2, 2026-12-23; goldens re-recorded: `stairs`, then `truck`, the slab hill crossing a pitch of 0.3-0.45 where the ground window now fades).**
 
 - *Knife-edge push of a parked car* (thunderclap / cagouille 60 % leaning: 0.83-49.7 and 4.5-35.9 blocks by
   millimetres of gap): the coast brake was a step at 0.5 m/s and a parked tyre's resistance fell with slide speed.
@@ -713,6 +716,16 @@ full throttle under 3°; the slalom, the golden scripts and the honest drives ne
 - Slopes a parked car holds (smooth plane, nose up / down / across), f4ca41eb → now: every car the same or steeper
   (sedan 30/24/30 → 32/26/32, quad 30/20/26 → 32/22/26, vandal 54/38/50 → 54/48/52), except a chaotic band of the
   cagouille across (old held 22°, not 23°, then 24°; now 22°: it already failed 24° before this change).
+- *A slab then a block launched three cars* (the foot of a slab road, what /help tells players to build): at 14-17 m/s
+  at the slab the highwayman flew 1.10 blocks above the plateau, the thunderclap 1.45, the vandal 1.51, nose first
+  (f4ca41eb had the same band; the dead-engine coast only moved `CarsTest`'s 15 m/s sample into it). Cause: the
+  speed-widened ground window was cut at once at a pitch of 0.3, so a car pitched up by the rise had its ground
+  steepen under it in a step, pitched further, and its rear axle hit the bump stop at the crest. The widening now fades
+  out from 0.3 to 0.45 (unchanged below 0.3; a stair flight at 0.6-0.7 still gets the narrow window). Worst rise per
+  car over 12-20 m/s at the slab: prospector 0.66, hippo 0.59, thunderclap 0.58, vandal 0.57, highwayman 0.56,
+  crocodile 0.51, quad 0.50, longhauler 0.49, diplomat_estate 0.48, cagouille 0.44, diplomat 0.41, sedan 0.31.
+  Kerb, half-block and stair climb tables byte-identical. Pin `CarsTest.aSlabThenABlockNeverLaunchesACarAtAnySpeed`
+  (every car, 12-20 m/s at the slab in quarter steps of release speed, < 1.0 block, never tipped past up 0.6).
 
 Pins added in wave 3, green on 1f7abcd, built-in specs and pack geometry (`RealCarsTest`, skipped without the
 private geometry file): `HandlingTest.rollPin` (no car rolls, lighter side's load share > 0.05; lowest: built-in

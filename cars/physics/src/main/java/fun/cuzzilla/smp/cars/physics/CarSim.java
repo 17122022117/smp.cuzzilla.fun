@@ -66,6 +66,7 @@ public final class CarSim {
     private final Vec3[] wheelCentre = new Vec3[16], wheelHalf = new Vec3[16];
     private final double[] wheelFloor = new double[16];
     private boolean touching;          // the body rests on or against blocks this step
+    private boolean dead;              // the engine can't run (dry, flooded, disabled): not just switched off
     private double window;             // this step's profile half-width
     private final double bodyBottom;   // lowest body point, car frame y
 
@@ -232,6 +233,7 @@ public final class CarSim {
 
         // --- engine on/off: runs dry, stalls in deep fluid, restarts by cranking (throttle held) once it can run
         boolean canRun = s.engineEnabled && s.fuel > 0 && !flooded;
+        dead = !canRun;
         double thr = in.throttle01(), brk = in.brake01();
         if (!canRun) {
             s.running = false;
@@ -287,7 +289,12 @@ public final class CarSim {
         // --- pass 1: suspension rays (the ground profile; a fast tyre bridges a small rise: the window widens)
         // (only near level: on a stair flight the steps must stay steps; and only slab-high steps are bridged: while the
         // window is widened a taller step is a wall, so a fast car never ramps up a full block)
-        window = Math.abs(fwd.y) < 0.3 ? spec.stepWindow * Math.max(1, Math.abs(fwdSpeed) / spec.stepWindowSpeed) : spec.stepWindow;
+        // The widening fades out from a pitch of 0.3 to 0.45, not at once at 0.3: cut at once, a car pitched up past 0.3
+        // by a slab then a block at 14-17 m/s had its ground steepen under it in a step (the ramp it was climbing became
+        // the narrow window's, a rise of a block over a block and a half), which pitched it up further: the rear axle
+        // was kicked into its bump stop at the crest and the car flew 1.0-1.5 blocks above the plateau, nose first
+        double widen = clamp((0.45 - Math.abs(fwd.y)) / 0.15, 0, 1);
+        window = spec.stepWindow * Math.max(1, 1 + widen * (Math.abs(fwdSpeed) / spec.stepWindowSpeed - 1));
         double speedFactor = 0;
         int grounded = 0;
         boolean anyFlat = false;
@@ -1161,6 +1168,18 @@ public final class CarSim {
                 }
             }
         }
+        // a dead engine left in gear (ran dry, flooded, disabled) is turned over by the wheels: its friction at the revs
+        // they turn it drags through the drive line, faded in from idle revs to the clutch's take-up revs as a coupled
+        // engine was (so it never turns a wheel round), without the engine's inertia (spun up from rest in a step, it
+        // took 2 m/s off a coasting quad in 0.1 s). An engine only switched off (an empty car) is not taken up at all:
+        // the car rolls as in neutral. Rolling as in neutral after running dry, a sedan from 26 m/s went 1214 blocks
+        // (95 s); with the drag, about 400, as before the neutral coast
+        double deadDrag = 0;
+        if (dead && total != 0 && s.shiftTimer <= 0) {
+            double idleW = spec.idleRpm / RAD_TO_RPM, fullW = spec.clutchEngageRpm / RAD_TO_RPM, turned = Math.abs(wg);
+            double drag = engineBrake * (0.15 + 0.85 * clamp((turned * RAD_TO_RPM - spec.idleRpm) / (spec.redlineRpm - spec.idleRpm), 0, 1));
+            deadDrag = M.neg(Math.signum(wg)) * drag * clamp((turned - idleW) / (fullW - idleW), 0, 1);
+        }
         clutchTorque = clamp((te - friction) * sideAtCrank / (engineInertia + sideAtCrank) + ieq * (we - wg) / DT, M.neg(slipCap), slipCap);
         double ie = engineInertia * total * total * spec.efficiency;
         double loaded = 0;
@@ -1177,6 +1196,7 @@ public final class CarSim {
                 wheelTorque[i] = clutchTorque * total * spec.efficiency * share;
             }
             wheelTorque[i] += creepWheel * share;
+            wheelTorque[i] += deadDrag * total * spec.efficiency * share;
         }
         for (CarSpec.Axle a : spec.axles) {
             if (a.lsd <= 0) continue;

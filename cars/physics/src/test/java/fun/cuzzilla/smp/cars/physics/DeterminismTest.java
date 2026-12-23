@@ -71,7 +71,7 @@ class DeterminismTest {
         // stairs re-recorded 2026-12-23 (cars physics P1+P2): the empty crocodile pauses between pulses, and an empty car
         // below 1 m/s is on its parking brake: its locked tyres now give one constant grip (parkGrip) plus the slope hold
         GOLDEN.put("stairs", 0xa9e3d0cde159b660L);
-        GOLDEN.put("truck", 0x16385f0127090a82L);
+        GOLDEN.put("truck", 0xfc3a6fefadb53bc6L);   // (2026-12-23: the slab hill crosses pitch 0.3-0.45, where the widened ground window now fades out)
     }
 
     @Test
