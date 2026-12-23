@@ -194,10 +194,11 @@ class CarCodecTest {
             assertEquals(0xfffffff0L, a2.odometer);
 
             CarCodec.Mods mo = new CarCodec.Mods();
-            in = new Wire.In(CarCodec.mods(m.car, 5, new byte[] {1, 2, -3}));
+            in = new Wire.In(CarCodec.mods(m.car, 5, 123456789, new byte[] {1, 2, -3}));
             assertEquals(Net.S_MODS, in.u8());
             CarCodec.readMods(in, mo);
             assertEquals(5, mo.version);
+            assertEquals(123456789, mo.from);
             assertArrayEquals(new byte[] {1, 2, -3}, mo.blob);
         }
     }

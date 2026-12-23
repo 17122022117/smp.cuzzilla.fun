@@ -833,6 +833,37 @@ final class CarNet implements Listener, PluginMessageListener {
         server.setMods(b.id, blob, now());
     }
 
+    /**
+     * Racing: the values hold from the step that is {@code serverMs} on the car's race clock ({@link #serverMs}), so
+     * every car of a grid switches at the same server instant whatever its ping (a release: RaceMods' topSpeedScale
+     * back to 1). Call it at least a round trip and a margin ahead; returns the lead its driver gets (ms), 0 for a car
+     * nobody drives (it takes the values at once). See CarServer.setModsAt.
+     */
+    double modsAt(Body b, byte[] blob, double serverMs) {
+        return server.setModsAt(b.id, blob, serverMs, now());
+    }
+
+    /**
+     * THE race clock (CarServer.serverMs): the server time, ms on this plugin's clock ({@link #clock()}), at which the
+     * car's step {@code seq} counts as run. Monotonic in seq; a client that holds its reports back is never credited
+     * earlier than they imply. Race timing (start, splits, finish) reads this, never a time a client states. NaN while
+     * nobody drives the car.
+     */
+    double serverMs(Body b, int seq) {
+        return server.serverMs(b.id, seq);
+    }
+
+    /** The car step of the server's newest state of the car (with {@link #serverMs}: when it was run). */
+    int seq(Body b) {
+        CarServer.Car c = server.car(b.id);
+        return c == null ? 0 : c.now.seq;
+    }
+
+    /** The clock setModsAt and serverMs count in (ms). */
+    static long clock() {
+        return now();
+    }
+
     void disable() {
         for (Body b : new ArrayList<>(cars.values())) {
             shelve(b, false);

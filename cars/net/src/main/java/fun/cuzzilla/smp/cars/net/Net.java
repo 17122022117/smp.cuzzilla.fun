@@ -9,8 +9,8 @@ public final class Net {
     }
 
     public static final String CHANNEL = "smp:car";
-    /** 2: C_MENU, S_STATUS and S_OWN. 3: C_INPUT and S_JOINT, S_TIME and C_TIME. 4: up to three others in S_JOINT. 5: the end of a joint names the others. */
-    public static final int VERSION = 6;
+    /** 2: C_MENU, S_STATUS and S_OWN. 3: C_INPUT and S_JOINT, S_TIME and C_TIME. 4: up to three others in S_JOINT. 5: the end of a joint names the others. 6: S_BEAT. 7: S_MODS names the car step it holds from. */
+    public static final int VERSION = 7;
 
     /**
      * The car simulation's fixed step: the physics core's substep (cars/physics CarSim.DT, 6 per 20 Hz game tick).

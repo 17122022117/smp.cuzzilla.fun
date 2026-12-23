@@ -244,6 +244,9 @@ class NetSimCarsTest {
             }
             if (knife) {                                 // (the same knife edge: reported, not a bar; ruled 2026-12-23)
                 System.out.println(f("PUSHKNIFE pedal %.1f gap %.0f: the same push at every ping: %.2f to %.2f blocks", kind[0], kind[1], least, most));
+            } else if (alone != null) {                  // (a pack car: held to the physics alone's own spread, as the rows; ruled 2026-12-23)
+                assertTrue(least >= alone[0] - 0.03 * Math.abs(alone[0]) - 0.3 && most <= alone[1] + 0.03 * Math.abs(alone[1]) + 0.3,
+                        f("the same push at every ping: %.2f to %.2f blocks (physics alone %.2f to %.2f)", least, most, alone[0], alone[1]));
             } else {
                 assertTrue(most - least <= Math.max(0.05 * most, 0.1), f("the same push at every ping: %.2f to %.2f blocks", least, most));
             }
