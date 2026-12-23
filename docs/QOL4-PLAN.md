@@ -292,4 +292,5 @@ or assets, and player-facing text never names them. Branch `qol4`. Nothing gets 
 ## Owner answers (12-23)
 - Ladders: climbing is faster when *not* sneaking; sneaking still holds you like vanilla (owner chose (a)).
 - The supervisor's small calls stand: sneaking breaks the whole double slab, an owner's sneak-attack hurts their pet,
-  double doors are wood and copper only, ping is on O (X clashes with vanilla), the trash undo is lost on disconnect or death.
+  double doors are wood and copper only, ping is on O (X clashes with vanilla; O and G were vanilla's
+  key.friends / key.quickActions, useless here: the overlay unbinds both once on first boot, owner 12-23), the trash undo is lost on disconnect or death.
