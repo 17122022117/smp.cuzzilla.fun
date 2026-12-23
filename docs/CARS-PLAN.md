@@ -2253,6 +2253,13 @@ before that (links not timed yet, the other driver idle or late).
     pressed as the server has it; the rig within that range + 3 % + 0.3, the network may not widen it); the sedan
     keeps > 0.3. All five pack cars pass it on draws 0 and 3 at every ping (the quad's and thunderclap's "same push
     at every ping" misses are separate and stay listed). Whether 60 % should move a parked truck: physics list.
+    **Open (sweep at b2a18524, 6 cars × 10 draws):** the row misses on the 250 ms, 2 % rows only, the same network
+    numbers as N5's fd417d2 sweep (old behaviour newly held): quad 60 % leaning 14.08 / 14.14 (physics 10.71-12.10,
+    draws 4, 8); thunderclap 60 % leaning 4.34 (physics 0.955-0.988, draws 4, 6, 8), 8 blocks back 74.16 at 60 %
+    (76.96-77.07) and 143.66 at 100 % (138.27-138.85). These are the "same push at every ping" spread (0.71 to 4.34 on
+    those draws), a push near the parking brake's grip. Soft red, named, not loosened. Also open, not netcode:
+    NetSimStallTest's late-joint premise ("it begins just before the touch", bfaea38b) misses for the quad, cagouille
+    and longhauler (touch 0.48-0.55 s after the start; the loop only moves the pedals later), the same at 3621d94b.
   - *The 5 s dead line in a browser (the driving-client worker's protocol-6 build, site cars-p6, 16.5 m/s, W held)
     against the simulator's row (5.0 s, 16.7 m/s, pedal held):* during the stall the picture at most 1.4 blocks from
     the server's car (simulator 2.28 after the first second; bar 5); once back, furthest behind 1.3 (simulator 1.49 at
