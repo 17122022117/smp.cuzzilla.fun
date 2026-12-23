@@ -1317,7 +1317,10 @@ final class RaceGame {
             group.add(r.id.toString());
         });
         race.vote = new RaceVote(group, now, race.s.rules().resultsSeconds());
-        log("results", null, Map.of("order", order, "fastest", Double.isNaN(race.fastest) ? -1 : race.fastest));
+        Map<String, String> names = new HashMap<>();
+        for (var d : race.s.drivers()) names.put(d.id, d.name);
+        log("results", null, Map.of("order", order.stream().map(id -> names.getOrDefault(id, id)).toList(),
+                "fastest", Double.isNaN(race.fastest) ? -1 : race.fastest));
         Bukkit.getScheduler().runTaskLater(plugin, () -> all(race, r -> racing.menus().vote(r.player)), 40);
     }
 
@@ -1435,6 +1438,15 @@ final class RaceGame {
             }
             m.put("resetPending", !Double.isNaN(r.resetAsked));
             m.put("held", r.body != null && mods.held(r.body));
+            var obj = r.player.getScoreboard().getObjective(RaceHud.OBJECTIVE);   // what the server shows in the sidebar
+            List<Object> side = new ArrayList<>();
+            if (obj != null && obj.getDisplaySlot() == org.bukkit.scoreboard.DisplaySlot.SIDEBAR)
+                for (int i = 0; i < 15; i++) {
+                    var sc = obj.getScore("#" + i);
+                    if (sc.isScoreSet()) side.add(sc.customName() == null ? "#" + i
+                            : net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(sc.customName()));
+                }
+            m.put("sidebar", side);
             rs.put(r.name, m);
         }
         out.put("runs", rs);

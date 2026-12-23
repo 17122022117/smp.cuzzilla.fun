@@ -199,6 +199,8 @@ def test_the_menus_open_without_chat_or_keys(race, driver, trialist):
     wait_for(lambda: race.test("state", "race")["players"][D]["screen"] == "lobby", "the lobby menu", 10)
     driver.page.wait_for_timeout(600)
     shot(driver, "menu-lobby")
+    side = run_of(race, D)["sidebar"]
+    assert len(side) >= 3, f"the time-trial sidebar: car, best, record (+ medals): {side}"
     act(race, D, "carmenu")
     wait_for(lambda: race.test("state", "race")["players"][D]["screen"].startswith("car"), "the car menu", 10)
     driver.page.wait_for_timeout(600)
@@ -310,12 +312,16 @@ def test_a_two_player_race_counts_down_and_gives_results(race, driver, rival, bu
         assert time.time() < deadline, game(race)["races"]
         for d in drivers:
             d.step()
-        if not shotted and (run_of(race, D) or {}).get("along", 0) > 300:
+        mine = run_of(race, D) or {}
+        if not shotted and mine.get("passed", 0) >= 3:               # (along wraps: ~1070 on the grid before the line)
+            side = mine["sidebar"]
+            assert len(side) == 2 and any(D in l for l in side), f"the race sidebar lists both drivers: {side}"
             shot(driver, "race-hud-mid-lap")
             shotted = True
         time.sleep(0.05)
     for d in drivers:
         d.stop()
+    assert shotted, "the mid-lap HUD check ran"
     res = events(race, since, "results")[0]
     assert sorted(res["order"]) == sorted([D, R]), res
     fin = events(race, since, "finished")
@@ -328,6 +334,8 @@ def test_a_two_player_race_counts_down_and_gives_results(race, driver, rival, bu
 def test_shift_in_a_race_is_refused_without_flicker_and_twice_retires(race, driver, rival, built):
     """Our client, in a race car: one Shift is refused (the seat never empties on the server, the bot keeps the wheel),
     a second Shift within the window retires. Screenshots before/after the refused Shift go to RACE_SHOTS for the eye."""
+    wait_for(lambda: not [r for r in game(race)["races"] if r["track"] == TRACK and r["phase"] != "CLOSED"],
+             "the last race on the track closed (results and the vote take 15 s)", 40)
     since = mark(race)
     for who in (D, R):
         bot(race, who, "on")

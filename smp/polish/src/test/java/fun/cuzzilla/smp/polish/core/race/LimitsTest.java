@@ -73,6 +73,26 @@ class LimitsTest {
         assertEquals(1, cuts.size());
     }
 
+    @Test void aDriverSlowerThanTheReferenceIsJudgedAtTheirOwnPace() {
+        // the reference does 20 b/s, the car 10: across the infield it skips ~80 blocks (4 s for the reference, 8 s
+        // for this car) in 5.7 s. Against the bare reference it "lost" time; at its own pace it saved over 2 s.
+        Limits l = new Limits(c, (from, len) -> len / 20.0, 1.0);
+        List<Limits.Cut> cuts = new ArrayList<>();
+        double t = line(l, 5, 0, 60, 0, 10, 0, cuts);
+        t = line(l, 60, 0, 100, 40, 10, t, cuts);
+        line(l, 100, 40, 100, 60, 10, t, cuts);
+        assertEquals(1, cuts.size(), cuts.toString());
+        assertTrue(cuts.get(0).saved() > 2.0, "saved " + cuts.get(0).saved());
+        // ... and the same slow car sliding along the gravel at its own speed still gains nothing
+        Limits slide = new Limits(c, (from, len) -> len / 20.0, 1.0);
+        cuts.clear();
+        t = line(slide, 5, 0, 40, 0, 10, 0, cuts);
+        t = line(slide, 40, 0, 45, -10, 10, t, cuts);
+        t = line(slide, 45, -10, 70, -10, 10, t, cuts);
+        line(slide, 70, -10, 80, 0, 10, t, cuts);
+        assertTrue(cuts.isEmpty(), cuts.toString());
+    }
+
     @Test void nothingIsJudgedWithoutAPace() {
         Limits l = new Limits(c, null, 1.0);
         List<Limits.Cut> cuts = new ArrayList<>();

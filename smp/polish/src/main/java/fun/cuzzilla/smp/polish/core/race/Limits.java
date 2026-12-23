@@ -9,6 +9,11 @@ import java.util.ArrayDeque;
  * is compared with how long the reference takes for it (the track's reference lap for this car, else the car's own
  * pace just before it left). Saved more than {@code cutSeconds} = a cut.
  *
+ * <p>The reference is scaled to the driver: a car slower than the reference over the last seconds on track would need
+ * that much longer for the skipped stretch too (never scaled below 1: a car faster than the reference is judged by the
+ * reference itself). Without it, anyone slower than the reference lap could cut a corner and gain real time unseen
+ * (e2e 2026-12-23: a 12 b/s bot cut over the run-off, 1.45 s quicker, no cut).
+ *
  * <p>The session decides what a cut costs: an invalid lap in time trial; warnings, then a time penalty in a race.
  */
 public final class Limits {
@@ -26,13 +31,15 @@ public final class Limits {
     static final double PACE_WINDOW = 3.0;
     /** Below this pace (blocks/s) the car's own pace says nothing (it was crawling or parked). */
     static final double MIN_PACE = 3.0;
+    /** The most a reference is scaled up for a slow driver (a crawl isn't a pace to judge by). */
+    static final double MAX_SCALE = 3.0;
 
     private final Course course;
     private final Reference reference;
     private final double cutSeconds;
     private boolean off;
     private double exitTime, exitDist;
-    private double exitPace = Double.NaN;
+    private double exitPace = Double.NaN, exitScale = 1;
     /** Recent on-track samples (time, distance along) for the own-pace fallback. */
     private final ArrayDeque<double[]> trail = new ArrayDeque<>();
     private int cuts;
@@ -75,6 +82,7 @@ public final class Limits {
             exitTime = t;
             exitDist = d;
             exitPace = pace();
+            exitScale = scale();
             return null;
         }
         if (off && !nowOff) {
@@ -83,7 +91,7 @@ public final class Limits {
             trail.add(new double[] {t, d});
             double skipped = forward(exitDist, d);
             if (skipped <= 0) return null;                       // came back behind where it left: nothing gained
-            double ref = reference == null ? Double.NaN : reference.seconds(exitDist, skipped);
+            double ref = reference == null ? Double.NaN : reference.seconds(exitDist, skipped) * exitScale;
             if (Double.isNaN(ref) && exitPace >= MIN_PACE) ref = skipped / exitPace;
             if (Double.isNaN(ref)) return null;
             double saved = ref - (t - exitTime);
@@ -96,6 +104,15 @@ public final class Limits {
             while (trail.size() > 2 && t - trail.peekFirst()[0] > PACE_WINDOW) trail.pollFirst();
         }
         return null;
+    }
+
+    /** How much slower than the reference the car went over the recent on-track samples: 1 .. MAX_SCALE (1 = unknown). */
+    private double scale() {
+        if (reference == null || trail.size() < 2 || pace() < MIN_PACE) return 1;
+        double[] a = trail.peekFirst(), b = trail.peekLast();
+        double ref = reference.seconds(a[1], forward(a[1], b[1]));
+        if (Double.isNaN(ref) || ref <= 0) return 1;
+        return Math.max(1, Math.min(MAX_SCALE, (b[0] - a[0]) / ref));
     }
 
     /** Blocks/s along the centreline over the recent on-track samples (NaN with too little to go on). */
