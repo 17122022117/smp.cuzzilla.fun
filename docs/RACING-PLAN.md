@@ -76,45 +76,68 @@ Ideas tied to ENGAGEMENT-PLAN item 15 that live here or on the smp later: speed 
 keep an odometer), timed delivery runs. Not in scope until the core modes ship.
 
 ## Track file (`race/tracks/<id>.yml`, tracked: our own designs, no assets)
-One file per track, read by `core/race/TrackSpec`. Coordinates are relative to the track's origin; the plugin places
-each track at its own slot in the void world. Y is the road surface.
+One file per track, read by `core/race/TrackSpec` (unknown keys and bad values are refused with the file, key and
+reason). Coordinates are relative to the track's origin; the plugin places each track at its own slot in the void
+world. A `y` is a surface height: the ground a car stands on (a full block at cell y−1 or a slab at cell y−0.5).
 
 ```yaml
-id: harbour            # neutral id
+id: harbour            # neutral id, a-z 0-9 _, must match the file name
 name: "Harbour Loop"   # display name (ours)
-kind: circuit          # circuit | sprint | proving
-classes: [road, sport, one-make]
-laps: 3                # default for races
-surface: smooth_stone  # road block (must be one of the cars' road blocks: CARS-PLAN § Numbers)
-centerline:            # closed for circuits; points in order of travel; the generator splines them (Catmull-Rom)
-  - {x: 0,   z: 0,   y: 0, w: 12}     # w = road width in blocks at this point
-  - {x: 120, z: 0,   y: 0, w: 12, bank: 0}
-  - ...
-kerbs: 1               # kerb width each side (red/white concrete), counts as track
-runoff: {width: 6, block: gravel}     # slows a car (off-road speed), counts as off track
-barrier: {block: stone_brick_wall, height: 2, gap: 0}   # hard edge beyond the run-off
-start: {at: 0.0}       # distance along the centerline (0..length): the start/finish line
-sectors: [0.33, 0.66]  # sector boundaries as fractions of the lap
-checkpoints: 24        # gates spread along the centerline (more where it bends), all must be passed in order
-grid: {slots: 8, spacing: 8, stagger: 3}   # behind the start line, two columns
-pit: {from: 0.95, to: 0.05, side: left}    # optional pit lane (later: a drive-through penalty)
-limits:
-  off-track: all-wheels   # a wheel on the kerb is on track; all four past the kerb = off track
-  cut-seconds: 1.0        # time gained off track beyond this = lap invalid (time trial) / +penalty (race)
-  warn-after: 3           # track-limit warnings before a penalty in a race
-reset: {each: 1}          # reset points = every checkpoint (car put back on the centerline, facing forward, 1 s held)
-scenery: [...]            # optional: grandstands, gantry, trees, lights (primitive shapes, ours)
+kind: circuit          # circuit (closed) | sprint (point to point) | proving (free area, see below)
+classes: [road, sport, one-make]   # sport | road | offroad (or off-road) | heavy | one-make
+laps: 3                # races' default (circuits only)
+surface: smooth_stone  # road block: one of the cars' road blocks with a slab (smooth_stone, stone_bricks,
+                       # polished_andesite/diorite/granite/blackstone/deepslate/tuff, deepslate_tiles, bricks, mud_bricks)
+                       # or *_concrete (no slab: level tracks only). An offroad-only track may drive on gravel,
+                       # grass_block, dirt, coarse_dirt, podzol, rooted_dirt, moss_block, sand, red_sand.
+elevation: slabs       # slabs (default: ≤ 0.5 between neighbouring cells, grade ≤ 1:2, every car) |
+                       # blocks (whole-block steps, grade ≤ 1:4; offroad-only tracks: the "best" climbers)
+centerline:            # closed for circuits; points in order of travel; centripetal Catmull-Rom spline through them
+  - {x: 0,   z: 0,   y: 0, w: 12, ro: 6}   # w road width; ro run-off each side, or [left, right]
+  - {x: 120, z: 0}                          # w, ro carry over from the previous point; y defaults to 0
+  - ...                                     # (w, ro, y are eased between points; bank: only 0 for now)
+kerbs: 1               # kerb width each side (red/white concrete; slabs at half heights), counts as track
+runoff: {width: 6, block: gravel}          # default ro; block = the run-off ground (off track)
+barrier: {block: white_concrete, height: 2}  # full block; built on EVERY cell outside but touching an allowed cell
+ground: {block: grass_block, fill: stone, margin: 12}   # grass inside the lap + a margin; fill under raised road
+start: {at: 0}         # blocks along the centerline from the first point (sprint default: room for the grid)
+finish: {at: 900}      # sprints only (default: 60 before the end; at least 20 blocks to stop after it)
+sectors: [0.33, 0.66]  # sector lines as fractions of the lap
+checkpoints: 24        # gates spread by 1 + 40·|curvature| (more where it bends), ≥ 5 blocks from other gates
+grid: {slots: 8, spacing: 8, stagger: 4, pole: left}   # two columns; pole slot's ground point 8 blocks behind the line
+pit: {from: 0.95, to: 0.05, side: left, width: 6}     # circuits; lane behind a 1-high pit wall, 20-block tapers
+limits: {off-track: all-wheels, cut-seconds: 1.0, warn-after: 3}   # passed through to the timing
+reset: {each: 1}       # a reset pose 3 blocks past every N-th lap gate
+surfaces: [{from: 120, to: 160, block: gravel}]   # stretches of another surface (blocks along the centerline)
+gantry: true           # start gantry: pillars outside the barriers, beam 7 above the road, 5 lamps (start lights)
+# proving ground pieces (any kind may use them):
+lines: [{name: "100", at: 120}]            # named timing lines (gates of kind LINE, not part of a lap)
+pads: [{name: apron, rect: [x0, z0, x1, z1], y: 0, block: smooth_stone}]   # flat paved areas (road)
+rings: [{name: skidpad, x: 0, z: 0, r: 25, w: 1, block: yellow_concrete}]   # painted circles on pads
+markers: [{name: slalom, from: 60, to: 200, every: 15, offset: 3, block: orange_carpet}]  # carpets, ±offset
+scenery: []            # reserved (ignored for now)
 ```
 
-What the plugin derives from it (and what the tests check):
-- The road, kerbs, run-off, barriers and the start gantry, block by block (`core/race/TrackBuild`, pure Java: same
-  output on every run; elevation through the cars' slab-road rule, never steeper than 1:2 for road cars; banking
-  only as slab steps).
-- **Gates**: a vertical plane across the road at each checkpoint, sector line and the start/finish, as wide as road +
-  kerbs + run-off + a margin, so a car can't go round one without leaving the track.
-- **Boundary**: the polygon of road + kerbs (on track) and the polygon of everything inside the barriers (allowed).
-- **Reset poses**: on the centerline at each checkpoint, facing the direction of travel.
-- **Grid poses** and the pit lane.
+What `core/race/TrackBuild` derives (pure Java, deterministic: `BuiltTrack.hash()` is the rebuild stamp):
+- **Blocks** (relative cells): road, kerbs, run-off, pit lane, pit wall, barriers, ground, fill, start line
+  (checkered), gantry + 5 lamps (`startLights`). Only full cubes, bottom slabs and carpets, so the cars' world adapter
+  knows every shape exactly. A step between neighbouring allowed cells is never more than a slab (or a block on an
+  `elevation: blocks` track); a block without a slab at a half height is refused.
+- **Cell map** (`kind(x,z)`: road, kerb, run-off, pit, pit wall, barrier, ground): `onTrack` = road or kerb,
+  `allowed` = road, kerb, run-off or pit. The queries read exactly what was built.
+- **Samples** every 0.5 block: position, surface y, heading, distance along `s` (0 at the start line; a sprint's are
+  negative behind it), width, curvature. `distanceAlong(x,z)` = nearest sample + offset along it.
+- **Gates** (`Gate`): vertical segment across the whole allowed width + 3 blocks each side, heights y−3..y+8,
+  forward direction, kind START / SECTOR / CHECKPOINT / FINISH (sprint) with their lap `order`, plus LINE gates
+  (order −1). `cross(p0, p1)` = fraction along the move where it crosses forward, or −1; `crossBack` for wrong way.
+- **Boundaries** as polylines (on track, allowed; right and left edges) for drawing; the truth is the cell map.
+- **Reset poses** (3 blocks past every reset gate, facing the way of travel), **grid poses** (ground point under
+  the car's model origin, yaw), the **pit lane** centre line.
+- Refused: overlaps (no bridges yet: two parts of the track claiming one cell, or touching without a barrier),
+  too steep, a step over a slab, grid slots off the road, a gantry pillar on the track.
+
+Known limits: slabs are road to a car (`CarBlocks`), so run-off cells at half heights (on a slope) grip like road;
+keep run-off on slopes narrow or put slopes on straights. No banking, no bridges/crossovers yet.
 
 ## Timing and penalties (server side, `core/race/Timing`)
 - Input: every tick, each race car's authoritative pose from CarNet (position, yaw, wheel contact points). A gate
