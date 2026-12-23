@@ -73,6 +73,9 @@ public final class SmpVoiceTags {
 			drawnPrev.clear();
 			drawnPrev.putAll(drawn);
 			StringBuilder sb = new StringBuilder("{");
+			if (!net.minecraft.client.renderer.entity.EntityRenderer.webNameMarkMissed.isEmpty()) {   // a pipeline the mark can't reach
+				sb.append("\"_missed\":\"").append(net.minecraft.client.renderer.entity.EntityRenderer.webNameMarkMissed).append('"');
+			}
 			for (Map.Entry<String, String> e : drawnPrev.entrySet()) {
 				sb.append(sb.length() > 1 ? "," : "").append('"').append(e.getKey()).append("\":\"").append(e.getValue()).append('"');
 			}

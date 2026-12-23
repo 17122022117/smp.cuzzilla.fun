@@ -520,17 +520,22 @@ PATCH_EDITS = [
         # the voice mic beside other players' name tags (SmpVoiceTags, owner 2026-12-23): asked only while vanilla shows
         # the tag, drawn one box to its right with the tag's own plane, light and see-through rules
         ("   public Font getFont() {\n",
-         "   public static java.util.function.Function<EntityRenderState, Component> webNameMark; // SmpVoiceTags\n\n"
+         "   public static java.util.function.Function<EntityRenderState, Component> webNameMark; // SmpVoiceTags\n"
+         "   public static String webNameMarkMissed = \"\";\n\n"
          "   public Font getFont() {\n"),
         ("      if (state.nameTag != null) {\n"
          "         submitNodeCollector.submitNameTag(poseStack, state.nameTagAttachment, offset, state.nameTag, !state.isDiscrete, state.lightCoords, camera);\n"
          "      }\n",
          "      if (state.nameTag != null) {\n"
          "         submitNodeCollector.submitNameTag(poseStack, state.nameTagAttachment, offset, state.nameTag, !state.isDiscrete, state.lightCoords, camera);\n"
-         "         if (webNameMark != null && submitNodeCollector instanceof net.minecraft.client.renderer.SubmitNodeStorage webStorage) { // SmpVoiceTags\n"
+         # the collector is the storage in the plain pipeline, one of its order collections under a shader pack
+         "         net.minecraft.client.renderer.SubmitNodeCollection webTo = submitNodeCollector instanceof net.minecraft.client.renderer.SubmitNodeStorage webStorage\n"
+         "            ? webStorage.order(0) : submitNodeCollector instanceof net.minecraft.client.renderer.SubmitNodeCollection webCollection ? webCollection : null;\n"
+         "         if (webTo == null && webNameMark != null) {\n            webNameMarkMissed = submitNodeCollector.getClass().getName(); // tests: a collector we don't know\n         }\n"
+         "         if (webNameMark != null && webTo != null) { // SmpVoiceTags / SmpNameMarks\n"
          "            Component webMark = webNameMark.apply(state);\n"
          "            if (webMark != null) {\n"
-         "               webStorage.order(0).webSubmitNameMark(poseStack, state.nameTagAttachment, offset, state.nameTag, webMark, !state.isDiscrete, state.lightCoords, camera);\n"
+         "               webTo.webSubmitNameMark(poseStack, state.nameTagAttachment, offset, state.nameTag, webMark, !state.isDiscrete, state.lightCoords, camera);\n"
          "            }\n"
          "         }\n"
          "      }\n"),
