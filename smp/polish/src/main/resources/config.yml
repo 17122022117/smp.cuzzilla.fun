@@ -47,8 +47,15 @@ discord:
 test-guard:
   enabled: true
   worlds: [testworld]
-  # Mobs are blocked outright (every living entity except players and armor stands), so spawn eggs etc. are listed
-  # here only so they vanish from the creative menu instead of failing silently. "*" = wildcard on one side.
+  # Owner 12-23: passive and tameable mobs on the plot (spawn eggs, breeding, eggs, buckets, natural spawning under the
+  # "animal" cap below); monsters never. Also sets the plot's gamerules at startup: spawn_mobs = this, spawn_monsters off.
+  animals: true
+  # A small test nether ("testnether", 256 border) for the plot's portals; the real Nether stays off in the test
+  # phase. Created/loaded only while a test plot world is loaded (never in the season). smp-polish TestPlotWorlds.
+  test-nether: true
+  # Mobs are blocked (every living entity except players and armor stands; with animals on, passive mobs are let in), so
+  # spawn eggs etc. are listed here so they vanish from the creative menu instead of failing silently (with animals on,
+  # the ones that only make animals stay: TestGuard.animalItem). "*" = wildcard on one side.
   banned-items:
     - "*_spawn_egg"
     - spawner
@@ -82,6 +89,7 @@ test-guard:
     - test_instance_block
   # Max entities of each group per chunk (0 = none at all). Groups: TestGuard.group().
   entity-caps:
+    animal: 16
     armor_stand: 8
     minecart: 8
     boat: 8
@@ -241,6 +249,21 @@ help:
     glider: Flying
     waypoint: Map
     minimap: Map
+    # QoL batch 4 (worker A)
+    portal: Extras
+    pet: Extras
+    recap: Extras
+    refill: Extras
+    slab: Blocks
+    door: Blocks
+    knock: Blocks
+    ladder: Blocks
+    frame: Blocks
+    # QoL batch 4 (worker B)
+    trash: Inventory
+    sort: Inventory
+    quickstack: Inventory
+    crafting: Inventory
 
 crops:
   enabled: true
@@ -279,6 +302,25 @@ veinminer:
 # or the 27 main slots of your own inventory. Identical items merge; nothing else changes.
 sorting:
   enabled: true
+
+# --- QoL batch 4 (worker B): buttons the client draws on inventory screens; the server moves the items (smp:qol,
+# docs/QOL4-PLAN.md). Each on in the play worlds (season + test plot) only.
+qol4-client:
+  sort-button:              # 6: a sort button on chests, barrels, shulker boxes and your inventory (creative too)
+    enabled: true
+  quick-stack:              # 7: inventory items into nearby chests that already hold them
+    enabled: true
+    radius: 6               # blocks, eye to the container's centre
+  craft-buttons:            # 3: rotate / spread / clear beside the crafting grid
+    enabled: true
+  trash:                    # 4: a trash slot beside the survival inventory, with undo for the last deletion
+    enabled: true
+  ladders:                  # 21: climbing a ladder is faster (sneaking still holds you); our client does it
+    enabled: true
+  mouse-tweaks:             # 9: scroll over a stack to move one item, shift-drag to move many (vanilla clicks)
+    enabled: true
+  chest-peek:               # 12: looking at a chest you could open shows what's in it (look-at panel)
+    enabled: true
 
 # Graves: on death, the drops + the XP vanilla would drop go into a grave (a player head) at the death spot.
 # 0..owner-only-minutes only the owner can open it, then anyone, and at lifetime-minutes it breaks open and the items
@@ -891,10 +933,83 @@ sleep:
   enabled: true
   percent: 30
 
+# ---------------------------------------------------------------- QoL batch 4, server group (docs/QOL4-PLAN.md)
+# Season worlds + the test plot (Settings.play), never the museum. Each switch turns one feature off.
+qol4-server:
+  portals:              # #2 going back through a nether portal leads to the portal you came from (portal-links.yml)
+    enabled: true
+  slabs:                # #5 breaking a double slab takes the half you aim at (sneak: both)
+    enabled: true
+  pets:                 # #17 an owner's own hits don't hurt their tamed animals (a sneak-attack does)
+    enabled: true
+  doors:                # #18 wooden/copper door pairs open together; left-click a door with an empty hand knocks
+    double: true
+    knock: true
+  ladders:              # #21 right-click a ladder with a ladder: the new one goes at the bottom of the column
+    place-down: true
+  frames:               # #20 sneak + right-click a framed item with shears hides the frame (a whole /image picture at once)
+    enabled: true
+  death-recap:          # #16 who killed you + the damage of the last 20 s, after the grave line
+    enabled: true
+  refill:               # #8 a used-up hand stack / broken tool refills from the inventory
+    enabled: true
+  look-info:            # #13 breeding cooldown, baby growth, pet owner in the look-at panel (asked over smp:qol)
+    enabled: true
+  poser:                # #19 sneak + right-click an armor stand with an empty hand: a pose dialog
+    enabled: true
+  item-chat:            # #15 "[item]" in chat shows the held item with a hover card (every server, through cross chat)
+    enabled: true
+
 # Player-facing messages (Messenger). MiniMessage with BRAND colour tags only: <glow> <iron> <ember> <blood> <doom>
 # <text> (ConfigTest rejects raw colours). Chat messages get the [SMP] tag in front; action-bar ones don't.
 # The private file can override any key.
 messages:
+  # --- QoL batch 4 (worker A): server group
+  hint-portals: "<glow>▚</glow> <text>portals remember: going back leads to the portal you came from</text>"
+  hint-slabs: "<glow>▚</glow> <text>double slabs break one half at a time</text> <iron>· sneak to break both</iron>"
+  hint-pets: "<glow>▚</glow> <text>your own hits don't hurt your pets</text> <iron>· sneak to hit anyway</iron>"
+  hint-doors: "<glow>▚</glow> <text>double doors open together</text> <iron>· left-click with an empty hand to knock</iron>"
+  hint-ladders: "<glow>▚</glow> <text>a ladder on a ladder goes down to the bottom · climbing is quicker too</text>"
+  hint-frames: "<glow>▚</glow> <text>sneak + right-click a framed item with shears hides the frame</text>"
+  frames-empty: "<iron>put something in the frame first: an empty frame can't be hidden</iron>"
+  hint-death-recap: "<glow>▚</glow> <text>hover the recap line to see every hit</text>"
+  hint-refill: "<glow>▚</glow> <text>your hand refilled from your inventory</text> <iron>· same item, same slot</iron>"
+  recap-killed: "<blood>☠</blood> <text>killed by</text> <glow><killer></glow>"
+  recap-killed-with: "<blood>☠</blood> <text>killed by</text> <glow><killer></glow> <text>with</text> <weapon>"
+  recap-doomed: "<blood>☠</blood> <text>doomed by</text> <glow><killer></glow>"
+  recap-doomed-with: "<blood>☠</blood> <text>doomed by</text> <glow><killer></glow> <text>with</text> <weapon>"
+  recap-self: "<blood>☠</blood> <text>killed by your own doing</text>"
+  recap-self-with: "<blood>☠</blood> <text>killed by your own</text> <weapon>"
+  recap-died: "<blood>☠</blood> <text>died:</text> <glow><killer></glow>"
+  recap-parts: "<iron>last 20 s:</iron> <text><parts></text>"
+  hint-item-chat: "<glow>▚</glow> <text>everyone can hover your item now</text>"
+  hint-poser: "<glow>▚</glow> <text>sneak + right-click with an empty hand to pose an armor stand</text>"
+  poser-title: "pose the armor stand"
+  poser-body: "<text>pick a pose, or a part to bend</text>"
+  poser-arms: "<text>arms</text>"
+  poser-small: "<text>small</text>"
+  poser-base: "<text>base plate</text>"
+  poser-name: "<text>show its name</text>"
+  poser-preset-stand: "<text>stand</text>"
+  poser-preset-wave: "<text>wave</text>"
+  poser-preset-walk: "<text>walk</text>"
+  poser-preset-sit: "<text>sit</text>"
+  poser-preset-salute: "<text>salute</text>"
+  poser-preset-zombie: "<text>zombie</text>"
+  poser-preset-point: "<text>point</text>"
+  poser-part-head: "<text>head…</text>"
+  poser-part-body: "<text>body…</text>"
+  poser-part-left_arm: "<text>left arm…</text>"
+  poser-part-right_arm: "<text>right arm…</text>"
+  poser-part-left_leg: "<text>left leg…</text>"
+  poser-part-right_leg: "<text>right leg…</text>"
+  poser-axis-x: "<text>tilt</text>"
+  poser-axis-y: "<text>turn</text>"
+  poser-axis-z: "<text>lean</text>"
+  poser-apply: "<glow>apply</glow>"
+  poser-back: "<text>back</text>"
+  poser-done: "<text>done</text>"
+  # --- end of QoL batch 4 (worker A)
   # short on purpose (owner 2026-12-13): 3 things + a click to /help features, which lists everything
   welcome: "<glow>▚</glow> <text>signal acquired.</text> <iron>survival with a few extras: graves keep your things · sneak-mine whole veins and trees · hold V to talk to people near you · map, stats + more in the pause menu ·</iron> <click:run_command:'/help features'><hover:show_text:'/help features'><glow>everything else: /help features</glow></hover></click>"
   hint-sleep: "<glow>▚</glow> <text>night: <pct>% of the players who are awake can sleep it away</text> <iron>· AFK players don't count</iron>"
@@ -1181,6 +1296,13 @@ messages:
   help-more: "<iron>‹ <cmd> for the whole page</iron>"
   help-unknown: "<iron>no help page for that ·</iron> <glow>/help features</glow> <iron>lists everything</iron>"
   hint-crops: "<glow>▚</glow> <text>right-click a grown crop to harvest and replant it</text> <iron>· farmland here can't be trampled</iron>"
+  # --- QoL batch 4 (worker B): inventory buttons
+  hint-inv-buttons: "<glow>▚</glow> <text>the small buttons by your inventory sort, stack and tidy</text> <iron>· hover one · /help inventory</iron>"
+  hint-trash: "<glow>▚</glow> <text>trashed · click the empty trash slot to get it back</text> <iron>· gone for good if you log off or die</iron>"
+  hint-chest-peek: "<glow>▚</glow> <text>looking at a chest shows what's inside</text> <iron>· top left</iron>"
+  hint-mouse-tweaks: "<glow>▚</glow> <text>scroll over a stack to move one item across · shift-drag to move many</text>"
+  qol-quick-stack: "<glow>▚</glow> <text><stacks> stack<s> into <chests> chest<cs></text>"
+  qol-quick-stack-none: "<iron>▚ no chest nearby already holds those items</iron>"
 
 # Screenshot gallery (client F2 + gateway /gallery): only its one-time hint lives here.
 gallery:

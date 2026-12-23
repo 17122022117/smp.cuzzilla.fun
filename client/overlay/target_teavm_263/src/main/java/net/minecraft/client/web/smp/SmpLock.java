@@ -132,6 +132,11 @@ public final class SmpLock {
 		} catch (Throwable t) {
 			System.out.println("[smp] guns: " + t);
 		}
+		try {
+			SmpQolNet.drain();
+		} catch (Throwable t) {
+			System.out.println("[smp] qol: " + t);
+		}
 	}
 
 	public static void install() {
@@ -148,6 +153,10 @@ public final class SmpLock {
 		SmpHud.install();   // minimap, waypoints, look-at panel, food bar (client mods round)
 		SmpTv.install();     // TV spike (docs/TV-PLAN.md step 1)
 		SmpGuns.install();   // guns: TaCZ models + animations, fire/aim input, smp:gun channel (docs/GUNS-PLAN.md)
+		SmpQolNet.install();   // smp:qol (QoL batch 4): after the guns, it passes smp:gun payloads on
+		net.minecraft.client.gui.screens.inventory.SmpInvBar.install();   // inventory buttons (sort, stack, grid, trash)
+		net.minecraft.client.gui.screens.inventory.SmpMouseTweaks.install();   // scroll a stack across, shift-drag (QoL batch 4 #9)
+		SmpLadders.install();                                                  // faster ladder climbing (QoL batch 4 #21)
 		net.minecraft.client.multiplayer.ClientPacketListener.webEffectFilter =   // 1.8 combat: no modern swing sounds
 				a -> SmpCombat.drop((String) a[0], (Double) a[1], (Double) a[2], (Double) a[3]);
 		net.minecraft.client.Minecraft.webBlockHit = SmpCombat::blockHit;   // 1.8 block-hit (COMBAT-11)
@@ -295,10 +304,49 @@ public final class SmpLock {
 			dirty = true;
 		}
 		dirty |= sprintKey(mc);
+		dirty |= unbindVanilla(mc);
 		if (dirty) {
 			mc.options.save();
 		}
 	}
+
+	/**
+	 * Vanilla 26.3 keys that clash with ours, unbound once (owner 12-23, DECISIONS § Keys): Friends on O (our ping) and
+	 * Quick Actions on G (gun fire mode), both screens nobody needs here; creative's Save Hotbar on C (zoom, which
+	 * SmpHud.bootOptions binds to C: owner 12-23 kept zoom and gave up saving hotbars on the test plot). Only while the key is still on vanilla's
+	 * default, and only once (localStorage flag): a key the player sets later stays theirs.
+	 * client/test/test_configs.py reads this table (no default key collides).
+	 */
+	static final String[][] UNBIND_VANILLA = {{"key.friends", "key.keyboard.o"}, {"key.quickActions", "key.keyboard.g"},
+		{"key.saveToolbarActivator", "key.keyboard.c"}};
+
+	static boolean unbindVanilla(final Minecraft mc) {
+		if (vanillaUnbound()) {
+			return false;
+		}
+		boolean changed = false;
+		for (net.minecraft.client.KeyMapping k : new net.minecraft.client.KeyMapping[] {mc.options.keyFriends, mc.options.keyQuickActions,
+			mc.options.keySaveHotbarActivator}) {
+			for (String[] u : UNBIND_VANILLA) {
+				if (k.getName().equals(u[0]) && k.saveString().equals(u[1])) {
+					k.setDown(false);
+					k.setKey(com.mojang.blaze3d.platform.InputConstants.UNKNOWN);
+					changed = true;
+				}
+			}
+		}
+		if (changed) {
+			net.minecraft.client.KeyMapping.resetMapping();
+		}
+		setVanillaUnbound();
+		return changed;
+	}
+
+	@JSBody(script = "try { return window.localStorage.getItem('smp.vanilla-keys-unbound') === '1'; } catch (e) { return true; }")
+	private static native boolean vanillaUnbound();
+
+	@JSBody(script = "try { window.localStorage.setItem('smp.vanilla-keys-unbound', '1'); } catch (e) {}")
+	private static native void setVanillaUnbound();
 
 	/** Sprint: Ctrl, vanilla's own default, in and out of fullscreen (owner 12-22). */
 	static final String SPRINT_KEY = "key.keyboard.left.control";

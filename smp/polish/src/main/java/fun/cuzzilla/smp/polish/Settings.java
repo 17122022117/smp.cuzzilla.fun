@@ -104,8 +104,17 @@ public record Settings(
                 new Lines(lines, ThreadLocalRandom.current()),
                 Map.copyOf(messages), priv.getBoolean("hints.enabled", true), java.util.Set.copyOf(priv.getStringList("hints.off")),
                 java.util.Set.copyOf(priv.getStringList("qol.worlds")),
-                priv.getBoolean("test-guard.enabled") ? java.util.Set.copyOf(priv.getStringList("test-guard.worlds")) : java.util.Set.of(),
+                plotWorlds(priv),
                 priv);
+    }
+
+    /** test-guard.worlds while the guard is on, plus the test nether when it is switched on (it only exists while a plot
+     *  world is loaded: TestPlotWorlds). */
+    private static java.util.Set<String> plotWorlds(org.bukkit.configuration.Configuration c) {
+        if (!c.getBoolean("test-guard.enabled")) return java.util.Set.of();
+        java.util.Set<String> w = new java.util.HashSet<>(c.getStringList("test-guard.worlds"));
+        if (c.getBoolean("test-guard.test-nether")) w.add(fun.cuzzilla.smp.polish.core.TestPlotRules.NETHER);
+        return java.util.Set.copyOf(w);
     }
 
     private static <T> T safe(java.util.function.Supplier<T> parse, T fallback, String key, java.util.logging.Logger log) {

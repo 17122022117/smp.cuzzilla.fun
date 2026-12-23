@@ -613,6 +613,12 @@ saving from the world, pasting). Config `mods:` (each has `enabled`). Season wor
   (Xaero's keys; first M/N, which clashed with voice mute/deafen: the slow suite caught N opening the screen mid-test) —
   Options.webExtraKeys (Options patch), registered at WebMain boot before Options is built. Key codes must be the port's
   InputConstants (webcraft's codes aren't GLFW's: 66 came out as F9).
+- **Vanilla keys that clash with ours are unbound once (owner, 2026-12-23):** 26.3 binds Friends to O (our ping) and
+  Quick Actions to G (gun fire mode), and creative's Save Hotbar to C, where our boot binds zoom (owner kept zoom on C:
+  no saving hotbars on the test plot). SmpLock.unbindVanilla clears all three on the first boot with the rule (localStorage
+  `smp.vanilla-keys-unbound`), only while they're still on vanilla's default; a key the player sets later stays theirs.
+  `test_configs.py::test_no_two_default_keys_collide` checks that no default key of ours meets another of ours, a vanilla key
+  (outside F3 combos, pinned and checked against the port's Options) or a key another branch reserved (cars: H, K).
 - **Look-at panel** (SmpLookAt, Jade-like, top-left: boss bars from signal drops / the finale own the top centre): block
   or mob + icon + only what the client already knows (growth %, composter/honey/cake/anchor levels, redstone power, note,
   your tool gets the drop or not; mob health but not players' — no PvP edge; baby).
@@ -999,3 +1005,100 @@ time). Button menus cancel every click and hold no items. e2e: `test_menu_reopen
 - Supersedes the 12-09 "kitpvp + museum: vanilla tab list, VoiceTags teams / InputBadges list names" path: TAB owns the
   teams and list names everywhere now (the old code stays as the fallback for a server without TAB).
 - Racing (later): plugs in with `TabLines.source("racing", ...)` (best lap), see smp/plugins/README.md.
+
+## QoL batch 4 (owner 2026-12-23; docs/QOL4-PLAN.md)
+### Server group (worker A)
+- Switches live in their own top-level block `qol4-server:` (not `qol4:`), so the client group's keys can't collide in
+  config.yml (a duplicate top-level YAML key would silently drop one block).
+- Portals link back: the stored portal is handed to vanilla as the PlayerPortalEvent destination, so vanilla's own exit
+  search still places the player (no hand-made exit spot). A portal is keyed by world + axis + lowest corner + size; a
+  changed or broken frame makes the link stale (forgotten, vanilla decides). 16 links per player, `portal-links.yml`.
+- Half slabs: done at MONITOR (only when nothing cancelled the break, so every protection had its say), then the vanilla
+  break is cancelled and redone by hand with one slab's loot-table drops, BlockDropItemEvent, tool wear
+  (`tool.damage_per_block`), the mining stat and exhaustion. Sneaking = vanilla (whole block).
+- Pet protection resolves the attacker through the damage source's causing entity: melee, sweeps, projectiles, guns
+  and grenades (their DamageSource names the shooter), TNT, potions and fire all follow from that one rule.
+- Double doors: the partner follows one tick later and only if vanilla really toggled the clicked door, so a refused
+  click (protection, spectator) never moves the partner. Knock = the door's own hit sound, two raps.
+- Ladders: a real BlockPlaceEvent decides each downward ladder; clicking a ladder column with a ladder never does the
+  vanilla side placement (sneak for vanilla).
+- Invisible frames: a frame that loses its item turns visible (no lost empty invisible frames). A /image picture hides
+  and shows as a whole (all tiles of that picture within 8 blocks, one point of shear wear); the maps, renderers and
+  animation pushes don't depend on frame visibility (owner: "must not clash", tested in qol/test_image.py).
+- Death recap: hits are capped at the health left, so the parts always add up to the life lost; a hit by a living
+  source within 10 s before a fall/void/lava death makes it "doomed by". After Graves' line (Graves at +5 ticks, the
+  recap at +6). Not on side servers.
+- Auto-refill: a potion/stew's leftover bottle/bowl swaps places with the refill (no free slot needed, never a copy);
+  milk buckets aren't refilled (the empty bucket stays, as planned for buckets).
+- [item] in chat: the hover is a text card we build (never `show_item` with the raw item), from core/ItemCard caps.
+  It crosses to every server as an opaque base64url code in the bot's chat event; the bot only checks the charset and
+  length, the receiving plugin decodes and re-sanitises (`smppolish fromserveritem`). Discord gets "[Name]" as text.
+- Poser: one dialog with presets, toggles and a button per part; each part opens its own 3-slider dialog (6 × 3
+  sliders in one dialog would be a wall on a phone). Refused on markers, invulnerable stands and stands with plugin data.
+- Test plot animals + test nether (owner 12-23, after the server group showed portals, pets and breeding lines couldn't
+  be tried on the plot):
+  - `test-guard.animals`: passive and tameable mobs (animals, fish/squid/dolphins, bats; never an `Enemy`, so no
+    hoglins) from spawn eggs, breeding, thrown eggs, buckets and natural spawning, under a per-chunk `animal` cap (16).
+    The eggs/buckets that only make animals leave the banned list while it's on. Natural spawning: smp-polish sets the
+    plot's gamerules at startup (`spawn_mobs` = the switch, `spawn_monsters` false); ops.sh no longer turns all mobs off.
+  - `test-guard.test-nether`: the real Nether stays off in the test phase; smp-polish creates its own NETHER world
+    `testnether` (key minecraft:testnether, 256 border, no structures, no mob griefing/fire spread, the plot's difficulty)
+    and routes plot portals there and back with Paper's EntityPortalReadyEvent (vanilla still finds/builds the exit
+    portal, Portals' link-back works on top); with a real Nether loaded (the e2e) the PlayerPortalEvent/EntityPortalEvent
+    reroute does the same. The world is made ahead of time (startup, then a 5 s check), never inside a portal: Paper
+    refuses to create a world while worlds tick. It's a test plot world (Settings adds it), so TestGuard covers it.
+  - Never in the season: the world is created/loaded only while a test-guard world is loaded on this server (season
+    loads `world`), never on a side server or in the museum (core/TestPlotRules, unit + config + e2e tested). Its data
+    stays in the plot's level folder; portal-links.yml joins TEST_DATA/WORLD_FILES (wiped at launch / set aside on wipe).
+
+## QoL batch 4: inventory buttons and the smp:qol channel (worker B, 2026-12-23)
+- **One channel, `smp:qol`** (server QolNet, client SmpQolNet), built like smp:gun: typed binary messages with a fixed
+  length per type, a per-player budget (burst 20, 10/s) plus a minimum gap per type, a 64-byte cap. Anything that is
+  too big, too fast, unknown or the wrong length is dropped and counted, never answered with a kick. Only helloed
+  clients get answers, and the server says which buttons are on (FEATURES), so a switched-off feature shows no button.
+- **Every item mover acts on the open view the client clicked in, as the client saw it:** the request names the window
+  id, and for the cursor and grid movers the state id. Bukkit doesn't expose either, so MenuIds reads them by
+  reflection (Mojang-mapped Paper: `containerMenu.containerId`, `getStateId()`). If that lookup ever fails, every mover
+  refuses (logged severe), never a guess. A stale state id resyncs the client (`updateInventory`).
+- **Planner plus count check:** core/ItemMoves plans rotate, spread, clear and quick-stack (property-tested: the item
+  multiset never changes). InvButtons counts every touched slot by `isSimilar` kinds before and after it writes, and
+  puts everything back if a total moved (never seen; the belt to the planner's braces).
+- **Where the buttons sit:** the right side of the inventory is the status effects' column (vanilla draws them there,
+  down the whole height), and the left is the recipe book. So the inventory buttons use the free corner inside the panel
+  right of the recipe-book button (crafting row and inventory row), and the trash slot hangs under the panel as a
+  small tab (or left of the hotbar if the screen is too short). Chests: the title row and the "Inventory" label row.
+  Crafting table: a column right of the result. Creative inventory tab: the space right of the armour.
+- **A click on a button never reaches the slot logic**, and neither does its release: AbstractContainerScreen hook.
+  A release outside the panel with an item on the cursor would otherwise throw the item.
+- **Sort button:** the same Sorting.sort and the same 250 ms gap as the right-click (one shared timer). It shows on a
+  container only when the server says (VIEW) that this window is a real container, so plugin GUIs (vault, graves) get
+  no container sort button. It works in the creative inventory, where the right-click can't (no server click).
+- **Quick-stack:** main inventory only (never the hotbar, armour or off hand), into containers within 6 blocks that
+  already hold that kind, nearest first, partial stacks before free slots. ContainerAccess.canOpen decides for
+  quick-stack and chest peek alike: chests, trapped chests, barrels and placed shulker boxes; not locked; vanilla's own
+  refusals (a solid block or a sitting cat on a chest, a blocked shulker lid); line of sight; never our special blocks
+  (signal pod, mailbox, grave, lucky block, the bench). A container someone has open is skipped, so nothing changes
+  under another player's cursor.
+- **Trash:** deletes the open inventory's cursor item, keeps it as the last deleted item in memory (lost on disconnect
+  and death; the hint says so). The client shows the item it sent, and only after the server confirms (TRASHED with a
+  result: deleted / empty / unchanged).
+- **Test ledger counts open crafting grids** (a ledgerExtra), because the grid buttons move items in and out of them.
+- **Trash slot moved into the panel (supervisor 12-23):** hanging below the panel it covered the HUD's last food icons;
+  it is now an 18 px slot right of the recipe-book button, the stack/sort buttons shifted 2 px right to make room.
+- **Faster ladders (#21) are client movement:** a LivingEntity patch (hook `webFastLadder`) raises the climb impulse
+  0.2 → 0.26 (2.35 → 3.5 blocks/s up) and the slide cap 0.15 → 0.225 (3 → 4.5 blocks/s down), only for our own
+  player, only on ladders (vines, scaffolding stay vanilla), not while sneaking (sneak holds and climbs at vanilla
+  speed), not flying. Paper's checks never notice: "moved too quickly" starts near 10 blocks per packet, "moved
+  wrongly" only compares collisions, and a ladder counts as a block around you for the floating check. The server
+  switches it per player (FEATURES bit 16: config, museum). The discovery text rides on worker A's ladder hint and
+  help line (one path for ladders).
+- **Mouse tweaks (#9) are vanilla clicks only:** scroll = pick up, right-click one onto the target, put back; shift-drag
+  = a quick-move per slot passed. So the server validates every step and a refusal just resyncs. Never on a slot an
+  item can't go back into (result slots: picking those up would craft), never with a held item, never in the creative
+  screen, and a bundle under the cursor scrolls itself first. Own inventory: main ↔ hotbar. FEATURES bit 32.
+- **Chest peek (#12) is a deliberate exception** to "the look-at panel shows only what the client already knows"
+  (owner 12-23). Bounded so it never becomes an x-ray: the server (LookNet) answers only for a chest, barrel or shulker
+  box the player looks at (its box within 0.35 blocks of the view ray), within block reach + 2, and only if
+  ContainerAccess.canOpen says they could open it right now (not locked, not blocked, in sight, never a mailbox, grave,
+  lucky block, pod or bench). Up to 9 kinds by total, then "and N more". The client asks on a new target (≤ 5/s) and
+  once a second while looking (so it updates); the same request path carries worker A's animal and pet lines (#13/#17).

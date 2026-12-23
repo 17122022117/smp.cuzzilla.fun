@@ -497,6 +497,9 @@ final class SignalDrops implements Listener {
     }
 
     // ------------------------------------------------------------------ the pod as a container
+    /** The signal pod's barrel (QoL batch 4 ContainerAccess: never quick-stacked into or peeked). */
+    boolean isPodBlock(Block b) { return isPod(b); }
+
     private boolean isPod(Block b) {
         return pod != null && b != null && b.getWorld().getName().equals(pod.world) && b.getX() == pod.x && b.getY() == pod.y && b.getZ() == pod.z;
     }
