@@ -336,6 +336,8 @@ public final class CarServer {
     public int jointsLeft, jointsMerged;
     /** Reports whose clock had jumped past ours (see report): re-simulated over the steps they carry. */
     public int clockJumps;
+    /** Cars held after a second rate correction within Tuning.rateAgainMs (an honest driver never meets it). */
+    public int rateHolds;
     /** S_BEAT messages sent. */
     public int beats;
     /** The most steps a car ran alone on its way into a joint simulation (see enter). */
@@ -939,6 +941,7 @@ public final class CarServer {
             c.ladderCredit = 0;
             if (nowMs - c.lastRateMs < tune.rateAgainMs) {
                 c.rateHoldUntilMs = nowMs + tune.rateHoldMs;
+                rateHolds++;
             }
             c.lastRateMs = nowMs;
             return;

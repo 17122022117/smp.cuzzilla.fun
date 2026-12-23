@@ -369,6 +369,7 @@ class NetSimStallTest {
                 assertTrue(seen <= 1, what + ": one correction moves the picture when it is back: " + seen);
                 assertTrue(worst[2] <= Math.max(worst[1], 2.5), what + ": from the moment it is back the picture is never further from the server's car than just before (" + worst[1] + ") or 2.5 blocks: " + worst[2]);
                 assertTrue(worst[3] < 0.5, what + ": under half a block a second after the last held message is answered: " + worst[3]);
+                assertEquals(0, rig.server.rateHolds, what + ": an honest driver's car is never held for its clock");
             }
         }
         out("");
@@ -445,6 +446,10 @@ class NetSimStallTest {
             assertEquals(late[0], d.pred.corrections + rig.server.corrected, what + ": none later than a second after it");
             assertEquals(CarServer.DRIVEN, rig.server.car(1).mode, what + ": the car is its driver's");
             assertTrue(worst[0] < 0.5, what + ": driving normally within a second: " + worst[0]);
+            // (40.5 blocks after 1.6 s both ways and 52.6 at the takeover before RemoteCar.snap passed over a stall's
+            // old snapshots and kept the stand-in line under the server's word; 1.0 is the eased rate correction)
+            assertTrue(worst[1] < 1.5, what + ": a watcher never sees the car jump: " + worst[1]);
+            assertEquals(0, rig.server.rateHolds, what + ": an honest driver's car is never held for its clock");
         }
         out("");
     }

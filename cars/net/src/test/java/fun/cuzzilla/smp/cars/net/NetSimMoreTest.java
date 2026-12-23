@@ -576,12 +576,13 @@ class NetSimMoreTest {
             double ahead = reach(rig) - honest;
             out(f("| %s | %.1f | %.1f | %d |", names[k], ahead, ahead / 7, rig.server.corrected));
             System.out.println(f("MINUTE | %d | ahead %.2f | corrections %d rate %d |", k, ahead, rig.server.corrected, rig.server.correctedWhy[Net.WHY_RATE]));
-            // OPEN (docs/CARS-PLAN.md § Netcode, Open, "Bad news taken late"): the supervisor's bar is MINUTE_AHEAD, one
-            // block a minute, and these rows miss it by what the grace is worth. Until the grace is gone (a new value
-            // that holds from a named step) they are held to that worth, so that it cannot grow unseen: seven ramps
-            // of 15 m/s, each taken the grace late (0.85 s), and by the claimed lateness (at most 1 s) on top where
-            // one is claimed.
-            double worth = 7 * (27 - 12) * (0.85 + (k >= 2 ? 1.0 : 0));
+            // INTERIM, NOT THE RULED BAR (docs/CARS-PLAN.md § Netcode, Open, "Bad news taken late"): the target is
+            // MINUTE_AHEAD, one block a minute, and these rows miss it by what the grace is worth. Until the grace is
+            // gone (a new value that holds from a named step) they are held to that worth, so that it cannot grow
+            // unseen: seven ramps of 15 m/s, each taken the grace late (0.85 s).
+            // (0.85 s and the tick and report it is counted in: the 0.95 s of aFakedSlowLinkKeepsOldValuesOnlyBriefly.
+            // The toggling row reads 93: corrections cost a client that takes them nothing.)
+            double worth = 7 * (27 - 12) * (0.85 + 0.1);
             System.out.println(f("MINUTE | %d | misses the bar of %.0f block a minute by %.1f; held to what the grace is worth, %.0f |", k, MINUTE_AHEAD, Math.max(0, ahead - MINUTE_AHEAD), worth));
             assertTrue(ahead <= worth, names[k] + ": ahead of an honest driver after a minute of seven ramps: " + ahead + ", the grace is worth " + worth);
         }
