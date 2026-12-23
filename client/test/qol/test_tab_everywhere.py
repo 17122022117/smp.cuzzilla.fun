@@ -83,7 +83,7 @@ def screenshot_tab(g, name: str, shots) -> str:
     page.keyboard.down("w")                                                  # past the "Move with WASD" tutorial
     for i in range(6):
         page.keyboard.press("Space")
-        page.wait_for_timeout(300)
+        page.wait_for_timeout(550)
     page.keyboard.up("w")
     for i in range(48):                                                      # ... and "Look around" (its bar fills slowly)
         page.mouse.move(VIEW[0] // 2 + (400 if i % 2 else -400), VIEW[1] // 2, steps=4)
@@ -119,6 +119,10 @@ def side_page(qol, uid, path, what):
     for attempt in (1, 2):                 # software-rendered clients sometimes stall while booting next to others
         ctx = cap_frames(qol.browser.new_context(viewport={"width": VIEW[0], "height": VIEW[1]}))
         ctx.add_cookies([qol.stack.cookie(uid)])
+        pre = ctx.new_page()                   # a returning player: the tutorial toasts were done long ago
+        pre.goto(qol.stack.base + "/")
+        pre.evaluate("() => localStorage.setItem('mc:/options.txt', 'version:5023\\ntutorialStep:none\\n')")
+        pre.close()
         g = Game(ctx.new_page(), qol.stack.base)
         g.open(path)
         try:

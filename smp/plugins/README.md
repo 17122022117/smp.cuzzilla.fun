@@ -40,8 +40,11 @@ you are on is drawn in the glow colour). No counts for 20 s (an old smp-return) 
 
 **A new server** (e.g. racing): give it smp-polish (a `racing.server: true` private config makes `%smppolish_server%`
 `racing`), TAB + PlaceholderAPI in `MODRINTH_PROJECTS`, the `TAB/` mount, a label in `tab.network.labels` keyed by its
-Velocity name, and its own numbers through `TabLines.source("racing", ...)` (best lap etc.); without a source it shows
-just its name. Commands stay hidden on their own (see below: side servers allow-list the command tree).
+Velocity name, and its own numbers through `TabLines.source("racing", ...)`; without a source it shows just its name.
+The racing branch (not on main yet, so nothing in the live config refers to it) exposes `%smppolish_race_best%` (best
+lap on the track the player last picked, any car; empty without one; cached on the main thread, safe from TAB's
+thread): the racing source's footer info should read it there, e.g. `TabText.placeInfo("racing")` + `SEP` + "best lap "
++ that value, and its name suffix the same value, so the shared TAB config needs no change. Commands stay hidden on their own (see below: side servers allow-list the command tree).
 
 Side servers have no LuckPerms: TAB's and PlaceholderAPI's commands are hidden there by smp-polish alone (`hide-commands`
 puts `/tab` and `/papi` behind `smppolish.admin` on every server; the side servers send a non-op an allow-listed
