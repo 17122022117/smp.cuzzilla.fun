@@ -2215,6 +2215,10 @@ before that (links not timed yet, the other driver idle or late).
     frame after 2 s of held sendings (`aStallUnderTheTakeoverCostsAtMostOneCorrection`, draw 0): sedan 1.01 → 0.015,
     cagouille 1.73 → 0.016, longhauler 2.08 → 0.020, quad 1.33 → 0.013, thunderclap 0.73 → 0.024, diplomat 0.87 →
     0.016 (bar 1.5, not moved). 16 classes in hard mode, draws 0 to 2: 101 passed each.
+    **Bar tightened 1.5 → 0.045 (ruled):** 6 cars × 10 draws × 8 rows at four decimals: worst thunderclap 0.0341
+    (longhauler 0.0265, diplomat 0.0242, sedan 0.0237, cagouille 0.0229, quad 0.0177; both-ways rows at most 0.0034),
+    every worst on a "sendings only" row; worst + a quarter = 0.0426. Frame by frame what is left is the eased rate
+    change after the hold (the cut itself is blended at once), a few hundredths of a block in one frame.
     (a) *Not a visible defect; a limit of the cubic, asked.* After its wall hit at 18.08 s the cagouille slides along
     the arena wall at 3 m/s with the pedal down until 23 s (the sedan hits its wall at 23.39 s, as the pedal lifts, so
     it never drives pressed against one). Pressed against the wall, the body's velocity into it (0.43 to 0.51 m/s) is
@@ -2253,6 +2257,29 @@ before that (links not timed yet, the other driver idle or late).
     pressed as the server has it; the rig within that range + 3 % + 0.3, the network may not widen it); the sedan
     keeps > 0.3. All five pack cars pass it on draws 0 and 3 at every ping (the quad's and thunderclap's "same push
     at every ping" misses are separate and stay listed). Whether 60 % should move a parked truck: physics list.
+    **Open (sweep at b2a18524, 6 cars × 10 draws):** the row misses on the 250 ms, 2 % rows only, the same network
+    numbers as N5's fd417d2 sweep (old behaviour newly held): quad 60 % leaning 14.08 / 14.14 (physics 10.71-12.10,
+    draws 4, 8); thunderclap 60 % leaning 4.34 (physics 0.955-0.988, draws 4, 6, 8), 8 blocks back 74.16 at 60 %
+    (76.96-77.07) and 143.66 at 100 % (138.27-138.85). These are the "same push at every ping" spread (0.71 to 4.34 on
+    those draws), a push near the parking brake's grip. Soft red, named, not loosened. **Cause found and ruled
+    (option 3):** with no network at all the thunderclap's 60 % push moves its parked twin 0.83 to 49.7 blocks over a
+    gap 0-5 cm wider × the pedal ±24 steps (357 runs; clusters near 1, 4.3 and 30-50). A trace of draw 4 against draw 0
+    shows the same pusher, the latch held, no correction or replayed contact: the pair settles at 0.50 m/s, where the
+    empty car's coast brake (`speed >= 0.5`) steps on and off (applied brake 0.06 ↔ 0): a run falls through it and
+    stops, or catches on it and crawls on. The row's reference is now that widened sample (`pushAloneRange`, pack cars
+    only: soft sweeps, never the gradle gate, which runs the sedan); a tight range (most ≤ 2 × least + 1 block) is a bar
+    (+ 3 % + 0.3), a loose one is **knife-edge physics**, reported (PUSHALONE / PUSHKNIFE lines), not a bar, and so is
+    its "same push at every ping". Knife-edge rows (draws 4 and 8 checked, the range does not depend on the draw):
+    thunderclap 60 % leaning (0.83-49.7), cagouille 60 % leaning (4.54-35.9); cause: the empty car's coast brake steps
+    in at 0.5 m/s. Every other pack-car row is tight and passes (thunderclap 74.16 / 143.66 now inside 74.9-77.3 /
+    137.9-144.9). Still red, named: the quad's "same push at every ping" (11.05 to 14.1 at 60 % leaning; physics alone
+    10.71-13.84 is itself wider than that bar's 5 %). **Physics list:** the coast brake as a smooth fade instead of a
+    step at 0.5 m/s (not now: physics goldens change only by the owner's decision). Also open, not netcode:
+    NetSimStallTest's late-joint premise ("it begins just before the touch", bfaea38b) misses for the quad, cagouille
+    and longhauler (touch 0.48-0.55 s after the start; the loop only moves the pedals later), the same at 3621d94b.
+    **Fixed (test only, premise check unchanged):** a slow car's two cars stand a block closer per try (earlier pedals
+    move nothing: the driver is set at 0.6 s; from 0 s the cagouille touched only 0.05 s sooner). Quad 1, cagouille
+    1-2, longhauler 1-2 blocks closer; every car meets the premise on draws 0 and 4; the sedan's scene is unchanged.
   - *The 5 s dead line in a browser (the driving-client worker's protocol-6 build, site cars-p6, 16.5 m/s, W held)
     against the simulator's row (5.0 s, 16.7 m/s, pedal held):* during the stall the picture at most 1.4 blocks from
     the server's car (simulator 2.28 after the first second; bar 5); once back, furthest behind 1.3 (simulator 1.49 at
