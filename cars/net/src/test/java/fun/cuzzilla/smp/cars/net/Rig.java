@@ -149,16 +149,20 @@ final class Rig implements CarServer.Host {
                 bodySeq = newest;
             }
             for (int i = 0; pred != null && i < pred.pushed(); i++) {     // the cars we push: from our own simulation
+                if (!pred.draws(pred.pushedCar(i))) {
+                    continue;                            // (held on the snapshots for now: below)
+                }
                 pred.pushedView(i, tmp);
                 record(drawn.computeIfAbsent(pred.pushedCar(i), k -> new ArrayList<>()), t, tmp, 0, false);
             }
             for (RemoteCar r : remotes.values()) {
-                if (pred != null && (r.id == pred.car || pred.pushes(r.id))) {
+                if (pred != null && (r.id == pred.car || pred.draws(r.id))) {
                     continue;
                 }
                 r.view(t, tmp);
                 if (pred != null) {
                     pred.keepOff(r, tmp);
+                    pred.shownHeld(r.id, tmp);
                 }
                 CarView was = shown.computeIfAbsent(r.id, k -> new CarView());
                 Double wasAt = shownAt.put(r.id, t);
