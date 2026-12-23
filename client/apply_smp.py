@@ -385,6 +385,71 @@ EDITS = [
      ' : (knownModel.isEmpty() ? "classic" : knownModel));'),
 ]
 
+# Hidden settings (owner 2026-12-23, overlay SmpOptions): webcraft's options list asks SmpOptions which options to drop,
+# its exclusive-fullscreen check gets 26.3's key name, the Skin screen's Cape button goes, and a section never ends on a
+# half row with a gap: a lone option at a section's end becomes full width, and a button whose partner was hidden waits
+# for the next row's option (Accessibility: Controls... pairs up instead of standing alone).
+WEB_OPTIONS = "target_teavm_263/src/main/java/net/minecraft/client/web/WebOptionsList.java"
+EDITS += [
+    (WEB_OPTIONS, "\t\treturn option == options.exclusiveFullscreen()\n",
+     "\t\treturn net.minecraft.client.web.smp.SmpOptions.hidden(option) // SmpOptions: hidden + pinned settings\n"
+     "\t\t\t|| option == options.exclusiveFullscreen()\n"),
+    (WEB_OPTIONS, 'Component.translatable("options.fullscreen.resolution")',
+     'Component.translatable("options.fullscreen.exclusive.mode")'),
+    (WEB_OPTIONS, "\tprivate Component pendingHeader;\n",
+     "\tprivate Component pendingHeader;\n"
+     "\tprivate @Nullable AbstractWidget smpPendingWidget; // SmpOptions: a button whose partner was hidden\n"
+     "\tprivate @Nullable OptionInstance<?> smpPendingOption; // SmpOptions: the odd one out of a group, for the next group\n\n"
+     "\t/** SmpOptions: what's still waiting goes in as a row of its own, full width (end of a section / the list). */\n"
+     "\tpublic void smpFlush() {\n"
+     "\t\tif (this.smpPendingOption != null) {\n\t\t\tOptionInstance<?> o = this.smpPendingOption;\n\t\t\tthis.smpPendingOption = null;\n"
+     "\t\t\tflushHeader();\n\t\t\tsuper.addBig(o);\n\t\t}\n"
+     "\t\tif (this.smpPendingWidget != null) {\n\t\t\tAbstractWidget w = this.smpPendingWidget;\n\t\t\tthis.smpPendingWidget = null;\n"
+     "\t\t\tflushHeader();\n\t\t\tsuper.addBig(w);\n\t\t}\n\t}\n\n"
+     "\t@Override\n\tpublic void addSmall(java.util.List<AbstractWidget> widgets) { // SmpOptions: Skin Customization (Cape)\n"
+     "\t\tList<AbstractWidget> kept = new ArrayList<>(widgets.size());\n"
+     "\t\tfor (AbstractWidget w : widgets) {\n\t\t\tif (!net.minecraft.client.web.smp.SmpOptions.hiddenWidget(w)) {\n\t\t\t\tkept.add(w);\n\t\t\t}\n\t\t}\n"
+     "\t\tif (kept.size() % 2 == 1 && this.smpPendingOption != null) { // an odd row takes the waiting option (Controls: Controller...)\n"
+     "\t\t\tOptionInstance<?> o = this.smpPendingOption;\n\t\t\tthis.smpPendingOption = null;\n"
+     "\t\t\tkept.add(0, o.createButton(Minecraft.getInstance().options));\n"
+     "\t\t} else if (kept.size() % 2 == 1 && this.smpPendingWidget != null) {\n"
+     "\t\t\tkept.add(0, this.smpPendingWidget);\n\t\t\tthis.smpPendingWidget = null;\n\t\t}\n"
+     "\t\tAbstractWidget smpLast = null; // a hidden one made the row odd (Skin: Cape gone): the last goes full width\n"
+     "\t\tif (kept.size() % 2 == 1 && kept.size() < widgets.size()) {\n\t\t\tsmpLast = kept.remove(kept.size() - 1);\n\t\t}\n"
+     "\t\tif (!kept.isEmpty()) {\n\t\t\tsmpFlush();\n\t\t\tflushHeader();\n\t\t\tsuper.addSmall(kept);\n\t\t}\n"
+     "\t\tif (smpLast != null) {\n\t\t\taddBig(smpLast);\n\t\t}\n\t}\n"),
+    # a group of options: the odd one left from the last group joins it first; this group's odd one waits for the next
+    (WEB_OPTIONS, "\t\tif (!kept.isEmpty()) {\n\t\t\tflushHeader();\n\t\t\tsuper.addSmall(kept.toArray(new OptionInstance<?>[0]));\n\t\t}\n",
+     "\t\tif (this.smpPendingOption != null && !kept.isEmpty()) { // SmpOptions: no half rows\n"
+     "\t\t\tkept.add(0, this.smpPendingOption);\n\t\t\tthis.smpPendingOption = null;\n\t\t}\n"
+     "\t\tif (this.smpPendingWidget != null && !kept.isEmpty()) {\n"
+     "\t\t\tAbstractWidget w = this.smpPendingWidget;\n\t\t\tthis.smpPendingWidget = null;\n\t\t\tOptionInstance<?> first = kept.remove(0);\n"
+     "\t\t\tflushHeader();\n\t\t\tsuper.addSmall(first.createButton(Minecraft.getInstance().options), first, w);\n\t\t}\n"
+     "\t\tif (kept.size() % 2 == 1) {\n\t\t\tthis.smpPendingOption = kept.remove(kept.size() - 1);\n\t\t}\n"
+     "\t\tif (!kept.isEmpty()) {\n\t\t\tflushHeader();\n\t\t\tsuper.addSmall(kept.toArray(new OptionInstance<?>[0]));\n\t\t}\n"),
+    (WEB_OPTIONS, "\t\t} else if (secondOption != null) {\n\t\t\taddSmall(secondOption, null);\n\t\t}\n",
+     "\t\t} else if (secondOption != null) {\n\t\t\tsmpFlush();\n\t\t\tthis.smpPendingWidget = secondOption; // SmpOptions: pairs with the next option\n\t\t}\n"),
+    (WEB_OPTIONS, "\tpublic void addHeader(Component text) {\n\t\tthis.pendingHeader = text;\n",
+     "\tpublic void addHeader(Component text) {\n\t\tsmpFlush(); // SmpOptions: the last section's odd one ends it, full width\n\t\tthis.pendingHeader = text;\n"),
+    # anything else added first lets the waiting option in, in order
+    (WEB_OPTIONS, "\t\tif (!hidden(option)) {\n\t\t\tflushHeader();\n\t\t\tsuper.addBig(option);\n",
+     "\t\tif (!hidden(option)) {\n\t\t\tsmpFlush(); // SmpOptions\n\t\t\tflushHeader();\n\t\t\tsuper.addBig(option);\n"),
+    (WEB_OPTIONS, "\tpublic void addBig(AbstractWidget widget) {\n\t\tflushHeader();\n",
+     "\tpublic void addBig(AbstractWidget widget) {\n\t\tsmpFlush(); // SmpOptions\n\t\tflushHeader();\n"),
+    (WEB_OPTIONS, "@Nullable AbstractWidget secondOption) {\n\t\tflushHeader();\n",
+     "@Nullable AbstractWidget secondOption) {\n\t\tsmpFlush(); // SmpOptions\n\t\tflushHeader();\n"),
+    (WEB_OPTIONS, "\t\tif (!hidden(firstOptionInstance)) {\n\t\t\tflushHeader();\n",
+     "\t\tif (!hidden(firstOptionInstance)) {\n\t\t\tsmpFlush(); // SmpOptions\n\t\t\tflushHeader();\n"),
+    # the end of the list: whatever still waits
+    ("target_teavm_263/src/main/java/net/minecraft/client/gui/screens/options/OptionsSubScreen.java",
+     "      this.addOptions();\n",
+     "      this.addOptions();\n      if (this.list instanceof WebOptionsList smpList) {\n         smpList.smpFlush(); // SmpOptions\n      }\n"),
+    # the chunk-mesh budget per frame followed Max Framerate, which is pinned to Unlimited now: the measured display rate
+    ("target_teavm_263/src/main/java/net/minecraft/client/web/WebMain.java",
+     "\t\tint limit = minecraft.options.framerateLimit().get();\n",
+     f"\t\tint limit = {SMP}.ENABLED ? net.minecraft.client.web.smp.SmpOptions.presentedFps() : minecraft.options.framerateLimit().get();\n"),
+]
+
 # TV spike: a transparent canvas, so a player behind it shows through the screen's hole (?noalpha=1: as before)
 EDITS.append(("target_teavm_263/src/main/java/net/minecraft/client/web/WebMain.java",
               "getContext('webgl2', {alpha:false,",
@@ -452,8 +517,62 @@ PATCH_EDITS = [
         ("   protected void extractNameTags(final T entity, final S state, final float partialTicks) {\n",
          "   public static java.util.function.Predicate<Entity> webHeat; // SmpThermal: is this a heat source right now\n\n"
          "   protected void extractNameTags(final T entity, final S state, final float partialTicks) {\n"),
+        # the voice mic beside other players' name tags (SmpVoiceTags, owner 2026-12-23): asked only while vanilla shows
+        # the tag, drawn one box to its right with the tag's own plane, light and see-through rules
+        ("   public Font getFont() {\n",
+         "   public static java.util.function.Function<EntityRenderState, Component> webNameMark; // SmpVoiceTags\n"
+         "   public static String webNameMarkMissed = \"\";\n\n"
+         "   public Font getFont() {\n"),
+        ("      if (state.nameTag != null) {\n"
+         "         submitNodeCollector.submitNameTag(poseStack, state.nameTagAttachment, offset, state.nameTag, !state.isDiscrete, state.lightCoords, camera);\n"
+         "      }\n",
+         "      if (state.nameTag != null) {\n"
+         "         submitNodeCollector.submitNameTag(poseStack, state.nameTagAttachment, offset, state.nameTag, !state.isDiscrete, state.lightCoords, camera);\n"
+         # the collector is the storage in the plain pipeline, one of its order collections under a shader pack
+         "         net.minecraft.client.renderer.SubmitNodeCollection webTo = submitNodeCollector instanceof net.minecraft.client.renderer.SubmitNodeStorage webStorage\n"
+         "            ? webStorage.order(0) : submitNodeCollector instanceof net.minecraft.client.renderer.SubmitNodeCollection webCollection ? webCollection : null;\n"
+         "         if (webTo == null && webNameMark != null) {\n            webNameMarkMissed = submitNodeCollector.getClass().getName(); // tests: a collector we don't know\n         }\n"
+         "         if (webNameMark != null && webTo != null) { // SmpVoiceTags / SmpNameMarks\n"
+         "            Component webMark = webNameMark.apply(state);\n"
+         "            if (webMark != null) {\n"
+         "               webTo.webSubmitNameMark(poseStack, state.nameTagAttachment, offset, state.nameTag, webMark, !state.isDiscrete, state.lightCoords, camera);\n"
+         "            }\n"
+         "         }\n"
+         "      }\n"),
     ]),
     ("net/minecraft/client/renderer/SubmitNodeCollection", [
+        # SmpVoiceTags: a second text right of a name tag (the voice mic), built exactly like the tag itself
+        ("   private static net.minecraft.client.renderer.feature.TextFeatureRenderer.Submit nameTag(\n",
+         "   public void webSubmitNameMark(\n"
+         "      final PoseStack poseStack, final @Nullable Vec3 nameTagAttachment, final int offset, final Component name, final Component mark,\n"
+         "      final boolean seeThrough, final int lightCoords, final CameraRenderState camera\n"
+         "   ) {\n"
+         "      if (nameTagAttachment != null) {\n"
+         "         Minecraft minecraft = Minecraft.getInstance();\n"
+         "         poseStack.pushPose();\n"
+         "         poseStack.translate(nameTagAttachment.x, nameTagAttachment.y + 0.5, nameTagAttachment.z);\n"
+         "         poseStack.rotate(camera.orientation);\n"
+         "         poseStack.scale(0.025F, -0.025F, 0.025F);\n"
+         "         Matrix4f pose = new Matrix4f(poseStack.last().pose());\n"
+         "         float x = minecraft.font.width(name) / 2.0F + 3.0F;\n"
+         "         float backgroundAlpha = minecraft.gameRenderer.gameRenderState().optionsRenderState.getBackgroundOpacity(0.25F);\n"
+         "         int backgroundColor = ARGB.color(backgroundAlpha, -16777216);\n"
+         "         float textAlpha = Math.max((backgroundAlpha + 0.75F) * 0.5F, 0.5F);\n"
+         "         int textColor = ARGB.color(textAlpha, -1);\n"
+         "         FormattedCharSequence visualOrderMark = mark.getVisualOrderText();\n"
+         "         if (seeThrough) {\n"
+         "            this.submitNameTagPart(\n"
+         "               nameTag(pose, x, offset, visualOrderMark, LightCoordsUtil.lightCoordsWithEmission(lightCoords, 2), -1, 0, DisplayMode.NORMAL)\n"
+         "            );\n"
+         "            this.seeThrough\n"
+         "               .submit((TranslucentSubmit)nameTag(pose, x, offset, visualOrderMark, lightCoords, textColor, backgroundColor, DisplayMode.SEE_THROUGH));\n"
+         "         } else {\n"
+         "            this.submitNameTagPart(nameTag(pose, x, offset, visualOrderMark, lightCoords, textColor, backgroundColor, DisplayMode.NORMAL));\n"
+         "         }\n\n"
+         "         poseStack.popPose();\n"
+         "      }\n"
+         "   }\n\n"
+         "   private static net.minecraft.client.renderer.feature.TextFeatureRenderer.Submit nameTag(\n"),
         ("   public final SimpleFeatureRenderPhase outline = new SimpleFeatureRenderPhase();\n",
          "   public final SimpleFeatureRenderPhase outline = new SimpleFeatureRenderPhase();\n"
          "   public final SimpleFeatureRenderPhase webThermal = new SimpleFeatureRenderPhase(); // SmpThermal\n"),
@@ -576,6 +695,9 @@ PATCH_EDITS = [
     # V-Sync is forced on (SmpLock.enforceOptions), so its button is gone
     ("net/minecraft/client/gui/screens/options/VideoSettingsScreen", [
         ("         options.enableVsync(),\n", ""),
+        # no "Exclusive Fullscreen Mode" slider (owner 12-23): a browser can't switch the monitor's video mode, and it
+        # showed a made-up 1920x1080@60 on a 240 Hz screen. The Fullscreen ON/OFF button stays (browser fullscreen works).
+        ("      this.list.addBig(exclusiveFullscreenModeOption);\n", ""),
     ]),
     # --- clouds under a shader pack (WebGL): 26.3 clouds are a vertex-less pipeline, so webcraft's WebGL shader
     #     runtime can't route them through the pack's gbuffers_clouds (which packs use to hide or restyle them) and
@@ -679,7 +801,14 @@ PATCH_EDITS = [
     ]),
     ("net/minecraft/client/gui/Hud", [
         ('   private boolean web263LastBuildHadDynamicOverlay;\n',
-         '   private boolean web263LastBuildHadDynamicOverlay;\n   public static java.util.function.@Nullable Predicate<GuiGraphicsExtractor> webHudExtra; // SmpLock: minimap, look-at panel, waypoints (true = moving)\n   public static @Nullable WebFoodOverlay webFoodOverlay; // SmpLock: AppleSkin-style saturation + food preview\n   public static java.util.function.@Nullable BooleanSupplier webHudAlwaysRebuild; // SmpLock: waypoint markers follow the camera\n   public static java.util.function.@Nullable LongSupplier webHudFingerprintExtra; // SmpLock: look-at panel content (no per-tick rebuild)\n   public interface WebFoodOverlay { boolean draw(GuiGraphicsExtractor graphics, Player player, int yLineBase, int xRight); }\n'),
+         '   private boolean web263LastBuildHadDynamicOverlay;\n   public static java.util.function.@Nullable Predicate<GuiGraphicsExtractor> webHudExtra; // SmpLock: minimap, look-at panel, waypoints (true = moving)\n   public static @Nullable WebFoodOverlay webFoodOverlay; // SmpLock: AppleSkin-style saturation + food preview\n   public static java.util.function.@Nullable BooleanSupplier webHudAlwaysRebuild; // SmpLock: waypoint markers follow the camera\n   public static java.util.function.@Nullable LongSupplier webHudFingerprintExtra; // SmpLock: look-at panel content (no per-tick rebuild)\n   public static java.util.function.@Nullable Predicate<GuiGraphicsExtractor> webHudLate; // SmpVoiceHud: voice badge + radio label + hints\n   public interface WebFoodOverlay { boolean draw(GuiGraphicsExtractor graphics, Player player, int yLineBase, int xRight); }\n'),
+        # voice badge, radio label, voice hints (SmpVoiceHud): after the chat (a hint is never under chat lines), before
+        # the tab list; its elements don't count as the block's dynamic ones (they are in the fingerprint instead)
+        ('            this.extractChat(graphics, deltaTracker);\n',
+         '            this.extractChat(graphics, deltaTracker);\n            if (webHudLate != null) { // SmpVoiceHud\n'
+         '               int smpN = grs.web263ElementAddedCount;\n'
+         '               if (webHudLate.test(graphics)) {\n                  this.web263LastBuildHadDynamicOverlay = true;\n               }\n'
+         '               beforeDyn2 += grs.web263ElementAddedCount - smpN;\n            }\n'),
         ('            this.extractDemoOverlay(graphics, deltaTracker);\n',
          '            if (webHudExtra != null && webHudExtra.test(graphics)) { // SmpLock\n               this.web263LastBuildHadDynamicOverlay = true;\n            }\n            this.extractDemoOverlay(graphics, deltaTracker);\n'),
         ('            this.extractFood(graphics, player, yLineBase, xRight);\n',

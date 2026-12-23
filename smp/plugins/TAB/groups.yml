@@ -5,4 +5,4 @@ _DEFAULT_:
   tagprefix: ""
   customtabname: "&#e9ecef%player%"
   tabsuffix: "%smppolish_tab_suffix%%smppolish_afk%"
-  tagsuffix: "%smppolish_voice%"         # mic while talking, struck mic while muted (smp-polish VoiceTags)
+  tagsuffix: ""                          # the voice mic is drawn beside the tag by the client (SmpVoiceTags, 12-23)

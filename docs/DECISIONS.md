@@ -1102,3 +1102,46 @@ time). Button menus cancel every click and hold no items. e2e: `test_menu_reopen
   ContainerAccess.canOpen says they could open it right now (not locked, not blocked, in sight, never a mailbox, grave,
   lucky block, pod or bench). Up to 9 kinds by total, then "and N more". The client asks on a new target (≤ 5/s) and
   once a second while looking (so it updates); the same request path carries worker A's animal and pet lines (#13/#17).
+
+## Voice badge in the HUD, hints as a toast (owner, 2026-12-23)
+- Your own voice badge and the radio label are drawn by the game's HUD (SmpVoiceHud via Hud.webHudLate), never as page
+  elements over the game on desktop: they scale with the GUI scale, hide with F1 and sit under screens like the hotbar.
+  While the chat is open they hide (the chat box owns that corner, and V is text then).
+- Icons are pixel art from grids in code, one icon pixel per GUI pixel, with a computed black outline (readable on snow
+  and in caves). Style inspired by a voice mod's mic; never its texture.
+- The one-time hint and the mic-blocked notice are a tutorial-style toast: the bottom-left strip is chat territory, and
+  a hint wrapped into it landed on the join messages (seen in the first screenshots).
+- Phones keep the page-element radio pill at the top and no badge (the talk button shows the state).
+- No "Exclusive Fullscreen Mode" slider in Video Settings: browsers can't change the monitor's video mode.
+
+## Hidden settings (owner, 2026-12-23)
+Settings that do nothing in a browser, lie, or break our mods are hidden from every options screen and pinned (overlay
+SmpOptions, asked by webcraft's WebOptionsList; enforced at every screen change, Improved Transparency + Only Show Secure
+Chat + the F3+X key every frame). The owner ticked them from an audit:
+- Video: Max Framerate (Unlimited; V-Sync paces frames, and webcraft's chunk-mesh budget now follows the measured
+  display rate instead of the option), Reduce fps when (AFK), Improved Transparency (off, F3+X unbound: it froze the
+  client), Simulation Distance, Autosave Indicator, Exclusive Fullscreen Mode.
+- Sound: Narrator/Voice (1.0; our voice chat has its own volume), Directional Audio (ignored by the browser engine).
+- Chat/Accessibility/Controls: Narrator + Narrator Hotkey (off), Only Show Secure Chat (off: it strips our chat format),
+  High Contrast (off: pack not shipped), Quit Shortcuts, Monochrome Logo, Hide Splash Texts, Panorama Scroll Speed,
+  Rotate with Minecarts. Skin: Cape.
+- No half rows: a lone option at a section's end becomes full width; a button whose partner was hidden pairs with the
+  next option. The Graphics Preset is a separate change (browser-tuned presets, branch shader-switch-fix).
+
+## Voice mic beside the name tag, drawn by the client (owner 2026-12-23)
+- Owner: the popular voice mod draws the mic *beside* the name above the head, natively, and it follows perfectly; ours
+  was a glyph in the name (TAB tagsuffix `%smppolish_voice%`), so it also showed in chat. Now each client draws it:
+  overlay `SmpVoiceTags`, hooked into the game's own name-tag pass (PATCH_EDITS: `EntityRenderer.webNameMark`,
+  `SubmitNodeCollection.webSubmitNameMark`; one owner, overlay `SmpNameMarks`, joins marks from several providers, voice
+  first, then qol4's activity icons): a second text one box right of the tag, same plane, scale, light and
+  see-through rules. It is asked only when vanilla shows the tag, so sneaking (dimmed, hidden behind walls), invisibility,
+  team tag visibility, F1, spectators, the 64-block distance and "never your own" all hold by construction.
+- Icons: bitmap font `smp:voice` (client/icons/make_voice_tags.py) generated from the HUD badge's grids (talking with the
+  voice level, muted, deafened); a config test keeps them in sync.
+- Who: smp-voice.js (audio in the last 350 ms = talking, own voice or radio; muted / deafened from the gateway's states).
+  The gateway now also sends a speaker's state to whoever comes near later (`Relay.state_sync`, with each positions post;
+  "off" when they drift apart), since `set_state` only reached who was near at the moment of the change.
+- smp-polish `VoiceTags` keeps knowing who talks (radios need it) but writes no name: `%smppolish_voice%` is "", TAB's
+  tagsuffix is empty, `voice.name-tags` is gone, the old `smpv.*` teams a saved scoreboard kept are removed at start.
+- The 12-09 client-drawn icon over heads lagged because it was a separate overlay; this one is the name tag's own pass.
+

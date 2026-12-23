@@ -248,6 +248,9 @@ def test_zz_a_held_radio_reaches_its_channel_far_away_and_nobody_else(qol, trio)
     assert radio(pb)["tx"] == 0, "a radio in the bag doesn't talk"
     wait(lambda: "hold V to talk" in radio(pa)["pill"] and "CH 12" in radio(pa)["pill"], f"HUD while held: {radio(pa)}")
     wait(lambda: radio(pb)["pill"] == "radio CH 12", f"B's HUD while carried: {radio(pb)}", timeout=6)   # an earlier call fades
+    # desktop: the label is drawn by the game's HUD beside the badge (SmpVoiceHud), not a page element over the game
+    wait(lambda: (dbg(pb).get("hud") or {}).get("drawn", {}).get("label") == "radio CH 12", f"B's label in the HUD: {dbg(pb).get('hud')}", timeout=6)
+    assert pb.g.js("() => !document.getElementById('smp-radio')"), "no radio pill element on desktop"
     near0, c0, r0, rb0, rc0 = dbg(pb)["recv"].get(A, 0), radio(pb)["calls"], radio(pb)["squelch"], heard_radio(pb, A), heard_radio(pc, A)
     self0 = radio(pa)["selfClicks"]
     grab(pa)

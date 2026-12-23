@@ -798,7 +798,6 @@ radio:
 voice:
   enabled: true
   position-ticks: 4      # 5 updates a second
-  name-tags: true        # mic / struck mic after the name while talking / muted (VoiceTags; the gateway says who)
   server: smp            # prefix for world names + the stats page's server (Season 0 sends "museum", the arena "kitpvp")
 
 # Chunk loaders (owner, 2026-12-09): an expensive crafted lodestone (obsidian corners, eye of ender on top, 3 diamond

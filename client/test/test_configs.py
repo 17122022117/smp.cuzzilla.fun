@@ -711,6 +711,18 @@ def test_inlined_scripts_lose_their_comments_and_stay_valid(tmp_path):
             assert r.returncode == 0, (name, r.stderr)
 
 
+def test_voice_tag_font_matches_the_hud_badge_grids():
+    """The mic beside name tags (font smp:voice, client/icons) is generated from SmpVoiceHud's grids: regenerating it
+    must change nothing, so the in-world icon and the HUD badge never drift apart."""
+    import hashlib
+    import runpy
+    icons = SMP / "client" / "icons"
+    files = [icons / "assets/smp/textures/font/voice_tags.png", icons / "assets/smp/font/voice.json"]
+    before = [hashlib.sha1(f.read_bytes()).hexdigest() for f in files]
+    runpy.run_path(str(icons / "make_voice_tags.py"), run_name="__main__")
+    assert [hashlib.sha1(f.read_bytes()).hexdigest() for f in files] == before, "run client/icons/make_voice_tags.py and commit"
+
+
 def test_schematic_ghosts_never_glow_through_walls():
     """A glowing entity's outline is drawn through every block: wrong-block ghosts must be plain, depth-tested blocks
     (owner 2026-12-13, review COVL-6), and the guide works in slices, never the whole box in one frame (REV-012)."""

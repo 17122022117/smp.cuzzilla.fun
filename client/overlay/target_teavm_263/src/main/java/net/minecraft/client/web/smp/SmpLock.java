@@ -305,6 +305,7 @@ public final class SmpLock {
 		}
 		dirty |= sprintKey(mc);
 		dirty |= unbindVanilla(mc);
+		dirty |= SmpOptions.enforce(mc);   // hidden settings keep their pinned values (owner 2026-12-23)
 		if (dirty) {
 			mc.options.save();
 		}

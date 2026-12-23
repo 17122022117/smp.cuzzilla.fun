@@ -62,6 +62,7 @@ def test_built_tree_has_the_client_patches():
     port = TREE / "port263" / "java" / "net" / "minecraft" / "client"
     video = (port / "gui" / "screens" / "options" / "VideoSettingsScreen.java").read_text()
     assert "options.enableVsync()" not in video, "the V-Sync button is back"
+    assert "this.list.addBig(exclusiveFullscreenModeOption);" not in video, "the Exclusive Fullscreen Mode slider is back"
     cpl = (port / "multiplayer" / "ClientPacketListener.java").read_text()
     assert "if (false && this.serverData != null && !this.seenInsecureChatWarning" in cpl
     gl = (TREE / "game263-teavm/src/main/java/com/mojang/renderpearl/backend/opengl/GlApi.java").read_text()

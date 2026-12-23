@@ -76,6 +76,10 @@ def phone(qol):
     g.wait_until(lambda: g.js("() => !document.getElementById('smp-voice-choice')"), "the choice closes", 5000)
     assert g.js("() => window.__smpVoice.get('mode')") == "vad"
     assert g.js("() => !document.getElementById('smp-voice-icons')"), "no badge canvas under the thumb on a phone"
+    assert g.js("() => !document.getElementById('smp-radio') || getComputedStyle(document.getElementById('smp-radio')).top !== 'auto'"), \
+        "a phone's radio pill stays at the top"
+    assert (g.js("() => JSON.parse(window.__smpVoice.debug()).hud") or {}).get("drawn", {}) == {}, \
+        "no HUD badge under the thumb on a phone either (the talk button shows the state)"
     yield g
     ctx.close()
 

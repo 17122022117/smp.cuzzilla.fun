@@ -29,7 +29,7 @@ differs comes from smp-polish placeholders (`TabLines.java`), which know which s
 | `%smppolish_server%` | `smp` | `kitpvp` | `fps` | `museum` (for TAB conditions) |
 
 The shared parts are the same everywhere: header (wordmark + brand line), ping column, input badge before names
-(`%smppolish_input%`), voice mic in name tags (`%smppolish_voice%`), AFK mark.
+(`%smppolish_input%`), AFK mark.
 
 **Network line.** Velocity knows who is where: our Velocity plugin `velocity-return/` (smp-return) sends every backend
 with players on it the count per server over plugin messaging (channel `smp:network`, `NetworkCounts.java`) right after

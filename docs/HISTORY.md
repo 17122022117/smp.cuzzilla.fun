@@ -2,6 +2,27 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-23: voice badge drawn in the game's HUD, pixel-art icons; no exclusive-fullscreen slider (branch voice-hud, not live)
+- Owner: the bottom-left voice icon "doesn't draw in the in-game HUD, it's like an overlay on top of the game", and should
+  look Minecraft-themed (a popular voice mod's pixel mic as the style reference; our own icons, drawn from grids).
+- SmpVoiceHud (overlay) draws your own badge (16x16 GUI px: talking mic with the voice level lit in the capsule, muted =
+  red strike, deafened = struck headset, no mic = grey strike) and the hand radio's label in the HUD through a new Hud
+  hook `webHudLate`; it scales with the GUI scale, hides with F1, sits under screens, hides while the chat is open, and
+  keeps clear of the hotbar/offhand slot (the label wraps to two lines at " | " when the strip is narrow). The first-time
+  "hold V to talk" hint and the mic-blocked notice became a tutorial-style toast with the same mic. smp-voice.js no
+  longer adds a canvas or the desktop radio pill: what to show comes back from every frame's pose() call. Phones unchanged
+  (talk button shows the state, radio pill at the top).
+- Video Settings: the "Exclusive Fullscreen Mode" slider is gone (a browser can't set the monitor's mode; it showed
+  1920x1080@60 on a 240 Hz screen). Fullscreen ON/OFF stays.
+- The owner's ticked settings are hidden and pinned (DECISIONS "Hidden settings"; overlay SmpOptions + WebOptionsList
+  edits; rows still pair up).
+- HUD kit (overlay SmpHudKit: pixel grids, brand panel, text, layout slots; docs/BRANDING.md "HUD"): every overlay of our
+  features in the game's HUD. The finale's static is drawn by the game now (SmpSignal; smp-signal.js is a state shim),
+  the look-at panel uses the kit frame, the gun ammo panel sits in the AMMO slot (above the car HUD for a seated passenger).
+- Other players' voice mic is drawn beside their name tag in the game's name-tag pass (SmpVoiceTags), no longer a glyph in
+  the name (it showed in chat); follows every vanilla tag rule. Gateway: late-comers learn a speaker's state
+  (state_sync). DECISIONS "Voice mic beside the name tag".
+
 ## 2026-12-23: deployed the same tab menu on every server (main cf58689)
 - ~16:00 (GMT+4), nobody online, backup first: build-return + build-polish, old data/smp/plugins/TAB/{config,groups}.yml
   removed (the shared mount now feeds every server), kitpvp/fps/museum recreated (TAB + PlaceholderAPI downloaded),
