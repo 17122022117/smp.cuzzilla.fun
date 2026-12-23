@@ -53,6 +53,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private GunBench gunBench;
     private AttachMenu attachMenu;
     private Grenades grenades;
+    private LookInfo lookInfo;
+    private ItemChat itemChat;                             // QoL batch 4 (worker A): look-at lines for QolNet
 
     @Override
     public void onEnable() {
@@ -140,11 +142,13 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(warps, this);
         afk = new Afk(this);
         getServer().getPluginManager().registerEvents(afk, this);
+        registerQol4Server();
         PolishCommands commands = new PolishCommands(this);
         getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, e -> commands.register(e.registrar()));
         addServerLinks();
         TestGuard.start(this);
         getServer().getPluginManager().registerEvents(new TestPlotModes(this), this);   // /gamemode on the test plot
+        getServer().getPluginManager().registerEvents(new TestPlotWorlds(this), this);  // plot animals + test nether
         seasonGuard = new SeasonGuard(this);
         getServer().getPluginManager().registerEvents(seasonGuard, this);
         lagWatch = new LagWatch(this, seasonGuard);
@@ -170,6 +174,23 @@ public final class SmpPolish extends JavaPlugin implements Listener {
             getLogger().info("PlaceholderAPI placeholders registered (%smppolish_*%)");
         }
         testHooks.startTabTap();                              // test mode only: what each client's tab list is sent
+    }
+
+    /** QoL batch 4, server group (docs/QOL4-PLAN.md; config `qol4-server:`). */
+    private void registerQol4Server() {
+        var pm = getServer().getPluginManager();
+        pm.registerEvents(new Portals(this), this);             // #2 nether portals link back
+        pm.registerEvents(new Slabs(this), this);               // #5 half-slab breaking
+        pm.registerEvents(new Pets(this), this);                // #17 pet protection
+        pm.registerEvents(new Doors(this), this);               // #18 double doors + knock
+        pm.registerEvents(new Ladders(this), this);             // #21 ladders placed downward
+        pm.registerEvents(new Frames(this), this);              // #20 invisible item frames (+ /image pictures)
+        pm.registerEvents(new DeathRecaps(this), this);         // #16 death recap (after the grave line)
+        pm.registerEvents(new Refills(this), this);             // #8 auto-refill hotbar
+        lookInfo = new LookInfo(this);                          // #13 + #17 look-at lines (QolNet answers with them)
+        itemChat = new ItemChat(this);                          // #15 [item] in chat (+ the card through the bot)
+        pm.registerEvents(itemChat, this);
+        pm.registerEvents(new Poser(this), this);               // #19 armor stand poser (dialog)
     }
 
     /** Players whose shader pack lights their own held light (client report via the gateway): DynamicLights skips them. */
@@ -343,5 +364,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     Season0 season0() { return season0; }
     KitPvp kitpvp() { return kitpvp; }
     TabLines tabLines() { return tabLines; }
+    LookInfo lookInfo() { return lookInfo; }
+    ItemChat itemChat() { return itemChat; }
 
 }

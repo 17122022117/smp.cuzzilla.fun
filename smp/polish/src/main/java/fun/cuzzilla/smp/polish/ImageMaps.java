@@ -226,7 +226,7 @@ final class ImageMaps implements Listener {
                 int map = it.getItemMeta() instanceof MapMeta mm && mm.hasMapView() ? mm.getMapView().getId() : -1;
                 out.add(Map.of("x", f.getLocation().getBlockX(), "y", f.getLocation().getBlockY(),
                         "z", f.getLocation().getBlockZ(), "facing", f.getFacing().name(), "glow", f instanceof GlowItemFrame,
-                        "item", it.getType().getKey().getKey(), "map", map));
+                        "item", it.getType().getKey().getKey(), "map", map, "visible", f.isVisible()));
             }
             return Map.of("frames", out);
         });
@@ -890,6 +890,15 @@ final class ImageMaps implements Listener {
     }
 
     // ------------------------------------------------------------------ log + admin
+    /** The map ids of the /image picture this map belongs to, or empty (QoL batch 4 #20: a picture hides as a whole). */
+    List<Integer> pictureMaps(int mapId) {
+        for (String k : keys()) {
+            List<Integer> ids = log.getIntegerList("images." + k + ".maps");
+            if (ids.contains(mapId)) return List.copyOf(ids);
+        }
+        return List.of();
+    }
+
     private List<String> keys() {
         ConfigurationSection s = log.getConfigurationSection("images");
         if (s == null) return List.of();
