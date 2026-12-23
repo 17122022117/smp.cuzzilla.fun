@@ -31,8 +31,8 @@ or assets, and player-facing text never names them. Branch `qol4`. Nothing gets 
 - **Testing on the test plot:** everything can be tested there, including portals. The test plot has a nether
   dimension through `test-guard.worlds`; check that and add it if missing.
 - **Input:** every UI piece works with a mouse, on a phone (tap) and with a controller (SmpPadMenu cursor). Keys go in
-  Options › Controls › smp.cuzzilla.fun (`Options.webExtraKeys`), rebindable, and must not clash: B U Y J C V M N G Z R I
-  are taken.
+  Options › Controls › smp.cuzzilla.fun (`Options.webExtraKeys`), rebindable, and must not clash: B U Y J R I G Z V M N (ours), H K (cars) and
+  vanilla's WASD E Q F T L P C X are taken; O is the ping key.
 - **No dupes, ever:** every item move happens on the server, on the main thread, inside one tick, on the player's
   *open view*, checked against the window id and state id the client sent. Each mover has a pure `core/` planner with
   unit tests that count every item (multiset in = multiset out) and **e2e tests that count items before and after**,
@@ -244,8 +244,10 @@ or assets, and player-facing text never names them. Branch `qol4`. Nothing gets 
 
 ### 14. Ping a spot
 - **How:**
-  - a key (default `X`, checked for clashes first; rebindable; middle mouse is pick block, so not that) marks the
-    block you look at, up to 128 blocks away;
+  - a key (default **O**, owner 12-23; rebindable) marks the block you look at, up to 128 blocks away. X clashes with
+    vanilla (Load Hotbar Activator, Toggle Improved Transparency; DECISIONS "Sprint key"), and O is the only free letter
+    (vanilla WASD E Q F T L P C X; ours B U Y J R I G Z V M N; cars H K). A test checks that no two default keys
+    collide (ours vs ours, ours vs vanilla), unless one exists already;
   - friends in the same world within 256 blocks see a marker with your name and the distance for 8 s, drawn by
     SmpWaypoints' projection, plus a dot on the minimap and world map, and a short ping sound;
   - phones: a touch button in the top bar; controller: D-pad up.
@@ -290,4 +292,4 @@ or assets, and player-facing text never names them. Branch `qol4`. Nothing gets 
 ## Owner answers (12-23)
 - Ladders: climbing is faster when *not* sneaking; sneaking still holds you like vanilla (owner chose (a)).
 - The supervisor's small calls stand: sneaking breaks the whole double slab, an owner's sneak-attack hurts their pet,
-  double doors are wood and copper only, ping is on X, the trash undo is lost on disconnect or death.
+  double doors are wood and copper only, ping is on O (X clashes with vanilla), the trash undo is lost on disconnect or death.
