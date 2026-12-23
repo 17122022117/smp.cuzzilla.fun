@@ -51,6 +51,13 @@ public final class Net {
      * send C_INPUT from the step after seq (no states). END: it is over, the car is yours alone again from this state.
      */
     public static final int JOINT_START = 1, JOINT_END = 2;
+    /**
+     * A state sent with START, before the group has stepped (docs/CARS-PLAN.md § Netcode, "A joint start"): our car at
+     * seq (its last report) and each other car at its own last report, with the step of ours at which that state
+     * holds ({@link CarCodec.Joint#otherAt}). The other car comes into our prediction at that step. In the simulator
+     * these draw from their own random stream.
+     */
+    public static final int JOINT_FIRST = 4;
 
     /** SNAP flags. */
     public static final int SNAP_SERVER = 1;   // the server simulated this one (nobody drives, or the driver is silent)

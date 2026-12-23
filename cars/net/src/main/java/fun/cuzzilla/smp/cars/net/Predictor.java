@@ -60,6 +60,8 @@ public final class Predictor {
         // known up to planTo, and after that this one
         int[] held, plan;
         int planTo = Integer.MIN_VALUE, hold;
+        /** A car that comes in at a later step of ours than the replay starts from (JOINT_FIRST): stepped from here. */
+        int joinAt = Integer.MIN_VALUE;
     }
 
     /** Told when a pushed car is no longer ours to simulate: its picture goes back to the snapshots from there. */
@@ -586,10 +588,21 @@ public final class Predictor {
                 jointWaiting.remove(o);
                 bodies[nBodies++] = o;
             }
-            o.seq = m.otherSeq[k] - n;
+            // (JOINT_FIRST: the other car's state holds at step otherAt of ours, not at n. Before n it is run on alone,
+            // on the input it held, as the server's group runs a car from its report to the group's clock; after n it
+            // comes into our replay at that step.)
+            int at = m.otherAt[k];
+            o.seq = m.otherSeq[k] - at;
             o.sim.load(m.otherExact[k]);
+            o.joinAt = Integer.MIN_VALUE;
+            for (int s = at + 1; s <= n; s++) {
+                o.sim.step(m.otherInput[k]);
+            }
+            if (at > n) {
+                o.joinAt = at + 1;
+            }
             o.sim.view(o.cur);
-            o.cur.seq = m.otherSeq[k];
+            o.cur.seq = Math.max(n, at) + o.seq;
             o.cur.input = m.otherInput[k];
             o.prev.set(o.cur);
             o.exact = had ? null : NEW;                  // (marks a newcomer until its blend is set, below)
@@ -709,6 +722,9 @@ public final class Predictor {
                     k++;
                     placed = true;
                 }
+                if (o != null && step < o.joinAt) {
+                    continue;                            // (not in it yet: it stands where its state has it)
+                }
                 if (o != null) {
                     int theirs = planned(o, step);
                     o.held[step & HIST - 1] = theirs;
@@ -725,6 +741,9 @@ public final class Predictor {
             push.step(gSims, gSpecs, gInputs, k, first);
             for (int i = 0; i < nBodies; i++) {
                 Body o = bodies[i];
+                if (step < o.joinAt) {
+                    continue;
+                }
                 o.sim.view(o.cur);
                 o.cur.seq = step + o.seq;
                 o.cur.input = o.input;
