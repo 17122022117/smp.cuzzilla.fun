@@ -1,0 +1,12 @@
+{
+  "id": "foundry",
+  "hash": "833ffb4898e749369656de49aaa351653ee134bc3410b269f356a12c1a02ab62",
+  "length": 1119.83,
+  "note": "bot reference: racing line, pure pursuit, the fastest clean lap over grip margins (flying lap); written by TrackLapTest on the pack geometry",
+  "cars": {
+    "cagouille": {"lap": 56.98, "sectors": [19.91, 20.27, 16.81], "top": 22.07, "min": 8.80, "margin": 1.15},
+    "diplomat": {"lap": 46.84, "sectors": [16.38, 16.19, 14.26], "top": 26.93, "min": 11.42, "margin": 1.45},
+    "diplomat_estate": {"lap": 47.99, "sectors": [16.91, 16.44, 14.64], "top": 25.11, "min": 11.02, "margin": 1.60},
+    "highwayman": {"lap": 46.72, "sectors": [16.19, 16.38, 14.16], "top": 26.67, "min": 11.81, "margin": 1.60}
+  }
+}

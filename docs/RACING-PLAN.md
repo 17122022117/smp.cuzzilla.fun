@@ -94,7 +94,7 @@ elevation: slabs       # slabs (default: ≤ 0.5 between neighbouring cells, gra
                        # blocks (whole-block steps, grade ≤ 1:4; offroad-only tracks: the "best" climbers)
 centerline:            # closed for circuits; points in order of travel; centripetal Catmull-Rom spline through them
   - {x: 0,   z: 0,   y: 0, w: 12, ro: 6}   # w road width; ro run-off each side, or [left, right]
-  - {x: 120, z: 0}                          # w, ro carry over from the previous point; y defaults to 0
+  - {x: 120, z: 0}                          # w, ro and y carry over from the previous point (y starts at 0)
   - ...                                     # (w, ro, y are eased between points; bank: only 0 for now)
 kerbs: 1               # kerb width each side (red/white concrete; slabs at half heights), counts as track
 runoff: {width: 6, block: gravel}          # default ro; block = the run-off ground (off track)
@@ -112,7 +112,8 @@ surfaces: [{from: 120, to: 160, block: gravel}]   # stretches of another surface
 gantry: true           # start gantry: pillars outside the barriers, beam 7 above the road, 5 lamps (start lights)
 # proving ground pieces (any kind may use them):
 lines: [{name: "100", at: 120}]            # named timing lines (gates of kind LINE, not part of a lap)
-pads: [{name: apron, rect: [x0, z0, x1, z1], y: 0, block: smooth_stone}]   # flat paved areas (road)
+pads: [{name: apron, rect: [x0, z0, x1, z1], y: 0, block: smooth_stone}]   # flat paved areas (road); a later pad
+                       # overrides an earlier one's cells; `hole: true` cuts a pad's cells out again (walls, gaps)
 rings: [{name: skidpad, x: 0, z: 0, r: 25, w: 1, block: yellow_concrete}]   # painted circles on pads
 markers: [{name: slalom, from: 60, to: 200, every: 15, offset: 3, block: orange_carpet}]  # carpets, ±offset
 scenery: []            # reserved (ignored for now)
@@ -134,10 +135,23 @@ What `core/race/TrackBuild` derives (pure Java, deterministic: `BuiltTrack.hash(
 - **Reset poses** (3 blocks past every reset gate, facing the way of travel), **grid poses** (ground point under
   the car's model origin, yaw), the **pit lane** centre line.
 - Refused: overlaps (no bridges yet: two parts of the track claiming one cell, or touching without a barrier),
-  too steep, a step over a slab, grid slots off the road, a gantry pillar on the track.
+  too steep, a step over a slab, grid slots off the road, a gantry pillar on the track, and (on `elevation: blocks`)
+  a whole-block step where the road doesn't run along x or z: across a diagonal road a step is a jagged staircase of
+  cell corners that stops even the best climbers (measured on the rally sprint), so height changes go on straights
+  along an axis.
+- The renderer's json (`BuiltTrack.toJson`) also has `tops` + `topRows` (the top block of every allowed cell), so the
+  sheet shows the real surfaces (dirt, grass, gravel, sand).
 
-Known limits: slabs are road to a car (`CarBlocks`), so run-off cells at half heights (on a slope) grip like road;
-keep run-off on slopes narrow or put slopes on straights. No banking, no bridges/crossovers yet.
+Known limits (accepted by the racing supervisor 12-23, no cars change asked): slabs are road to a car (`CarBlocks`:
+every `*_slab` and `*_carpet` is ROAD), so run-off cells at half heights (on a slope) grip like road. The tracks put
+slopes on straights and keep the run-off there narrow. No banking. No bridges/crossovers (the cell map is 2-D, so
+track limits would be ambiguous: ask the supervisor before designing one).
+
+**Reference laps** (`race/tracks/<id>.ref.json`, written by `TrackLapTest` on the real geometry): a bot on a relaxed
+racing line with pure pursuit and a speed plan from curvature × measured car grip; the reference is its fastest clean
+lap over grip margins 1.0–1.6 (and step-up speeds 3.5–8 b/s on off-road tracks). It is a decent driver, not a
+perfect one: margins above 1.3 still gain ~1 %, and a late-braking bot was faster in places. Humans will beat it, so
+anti-cheat must not flag at 0.9 × reference on its own (see Timing).
 
 ## Timing and penalties (server side, `core/race/Timing`)
 - Input: every tick, each race car's authoritative pose from CarNet (position, yaw, wheel contact points). A gate
@@ -154,7 +168,8 @@ keep run-off on slopes narrow or put slopes on straights. No banking, no bridges
   no collisions for 3 s; a reset lap is invalid in time trial and costs the time it takes in a race.
 - Anti-cheat: the clock is the server's car; checkpoint order makes shortcuts impossible; each sector time is compared
   to the headless reference for that car and track (e.g. faster than 0.9 × reference = flagged to ops and kept off the
-  leaderboard until an op confirms). The cars' validator already corrects impossible speed/teleport/through-wall claims.
+  leaderboard until an op confirms). The reference bot is beatable (see Reference laps), so treat the ratio as a hint
+  next to the validator's corrections and the checkpoint order, and tune it on real laps from the test phase. The cars' validator already corrects impossible speed/teleport/through-wall claims.
 
 ## HUD and sounds
 First version from vanilla elements (no client build needed): a title countdown (5 red lights as coloured blocks, a

@@ -1,0 +1,81 @@
+# Proving Ground: the owner's tuning place (smp.cuzzilla.fun racing, our own design). Always open, no laps.
+# North: the drag strip (standing start at the line, timing lines at 100 and 201 blocks, the quarter mile = the
+# finish, a speed trap over its last 20 blocks), a shutdown area, then a slalom. South: one big paved apron with a
+# skidpad circle (radius 25), a braking box (braking line + a mark every 5 blocks), and a slab climb (1:2 up to
+# 4 blocks, a plateau, 1:2 down) walled on both sides.
+id: proving
+name: "Proving Ground"
+kind: proving
+classes: [one-make, sport, road, offroad, heavy]
+surface: smooth_stone
+kerbs: 1
+runoff: {width: 6, block: gravel}
+barrier: {block: white_concrete, height: 2}
+ground: {block: grass_block, fill: stone, margin: 10}
+gantry: false
+start: {at: 30}
+finish: {at: 432}
+grid: {slots: 2, spacing: 10, stagger: 0, pole: left}
+checkpoints: 0
+lines:
+  - {name: "100", at: 130}
+  - {name: "201", at: 231}
+  - {name: trap, at: 412}
+markers:
+  - {name: slalom, from: 520, to: 616, every: 16, offset: 3, block: orange_carpet}
+centerline:
+  - {x: 0, z: 0, w: 16, ro: 6}
+  - {x: 640, z: 0}
+pads:
+  - {name: apron, rect: [0, 15, 640, 200], block: smooth_stone}
+  - {name: skidpad, rect: [120, 110, 120, 110], block: yellow_concrete}
+  - {name: braking line, rect: [350, 160, 350, 180], block: red_concrete}
+  - {name: braking 5, rect: [355, 160, 355, 162], block: white_concrete}
+  - {name: braking 5, rect: [355, 178, 355, 180], block: white_concrete}
+  - {name: braking 10, rect: [360, 160, 360, 164], block: white_concrete}
+  - {name: braking 10, rect: [360, 176, 360, 180], block: white_concrete}
+  - {name: braking 15, rect: [365, 160, 365, 162], block: white_concrete}
+  - {name: braking 15, rect: [365, 178, 365, 180], block: white_concrete}
+  - {name: braking 20, rect: [370, 160, 370, 164], block: white_concrete}
+  - {name: braking 20, rect: [370, 176, 370, 180], block: white_concrete}
+  - {name: braking 25, rect: [375, 160, 375, 162], block: white_concrete}
+  - {name: braking 25, rect: [375, 178, 375, 180], block: white_concrete}
+  - {name: braking 30, rect: [380, 160, 380, 164], block: white_concrete}
+  - {name: braking 30, rect: [380, 176, 380, 180], block: white_concrete}
+  - {name: braking 35, rect: [385, 160, 385, 162], block: white_concrete}
+  - {name: braking 35, rect: [385, 178, 385, 180], block: white_concrete}
+  - {name: braking 40, rect: [390, 160, 390, 164], block: white_concrete}
+  - {name: braking 40, rect: [390, 176, 390, 180], block: white_concrete}
+  - {name: braking 45, rect: [395, 160, 395, 162], block: white_concrete}
+  - {name: braking 45, rect: [395, 178, 395, 180], block: white_concrete}
+  - {name: braking 50, rect: [400, 160, 400, 164], block: white_concrete}
+  - {name: braking 50, rect: [400, 176, 400, 180], block: white_concrete}
+  - {name: braking 55, rect: [405, 160, 405, 162], block: white_concrete}
+  - {name: braking 55, rect: [405, 178, 405, 180], block: white_concrete}
+  - {name: braking 60, rect: [410, 160, 410, 164], block: white_concrete}
+  - {name: braking 60, rect: [410, 176, 410, 180], block: white_concrete}
+  - {name: braking 65, rect: [415, 160, 415, 162], block: white_concrete}
+  - {name: braking 65, rect: [415, 178, 415, 180], block: white_concrete}
+  - {name: braking 70, rect: [420, 160, 420, 164], block: white_concrete}
+  - {name: braking 70, rect: [420, 176, 420, 180], block: white_concrete}
+  - {name: climb wall, rect: [470, 69, 497, 69], hole: true}
+  - {name: climb wall, rect: [470, 80, 497, 80], hole: true}
+  - {name: climb up, rect: [470, 70, 470, 79], y: 0.5, block: smooth_stone}
+  - {name: climb up, rect: [471, 70, 471, 79], y: 1.0, block: smooth_stone}
+  - {name: climb up, rect: [472, 70, 472, 79], y: 1.5, block: smooth_stone}
+  - {name: climb up, rect: [473, 70, 473, 79], y: 2.0, block: smooth_stone}
+  - {name: climb up, rect: [474, 70, 474, 79], y: 2.5, block: smooth_stone}
+  - {name: climb up, rect: [475, 70, 475, 79], y: 3.0, block: smooth_stone}
+  - {name: climb up, rect: [476, 70, 476, 79], y: 3.5, block: smooth_stone}
+  - {name: climb up, rect: [477, 70, 477, 79], y: 4.0, block: smooth_stone}
+  - {name: climb top, rect: [478, 70, 489, 79], y: 4, block: smooth_stone}
+  - {name: climb down, rect: [490, 70, 490, 79], y: 3.5, block: smooth_stone}
+  - {name: climb down, rect: [491, 70, 491, 79], y: 3.0, block: smooth_stone}
+  - {name: climb down, rect: [492, 70, 492, 79], y: 2.5, block: smooth_stone}
+  - {name: climb down, rect: [493, 70, 493, 79], y: 2.0, block: smooth_stone}
+  - {name: climb down, rect: [494, 70, 494, 79], y: 1.5, block: smooth_stone}
+  - {name: climb down, rect: [495, 70, 495, 79], y: 1.0, block: smooth_stone}
+  - {name: climb down, rect: [496, 70, 496, 79], y: 0.5, block: smooth_stone}
+rings:
+  - {name: skidpad, x: 120.5, z: 110.5, r: 25, w: 1, block: yellow_concrete}
+  - {name: skidpad outer, x: 120.5, z: 110.5, r: 33, w: 1, block: white_concrete}
