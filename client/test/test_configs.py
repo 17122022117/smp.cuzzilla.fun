@@ -1098,7 +1098,7 @@ def test_no_two_default_keys_collide():
     """Every default key of ours is free: not another of ours (KeyMappings in the overlay, the voice keys), not a vanilla
     key (outside F3 combos), not a key another branch has taken. A clash means one press does two things."""
     ours = _our_default_keys()
-    assert {"key.smp.waypoint", "key.smp.reload", "voice.pttKey", "voice.muteKey", "voice.deafenKey"} <= set(ours), ours
+    assert {"key.smp.waypoint", "key.smp.ping", "key.smp.reload", "voice.pttKey", "voice.muteKey", "voice.deafenKey"} <= set(ours), ours
     assert ours.get("key.zoom") == "C", "the boot binding of zoom isn't read"
     found = _key_collisions(ours)
     assert not found, f"default keys collide: {found}"

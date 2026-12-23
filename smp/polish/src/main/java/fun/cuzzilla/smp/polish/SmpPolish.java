@@ -114,6 +114,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         invButtons = new InvButtons(this);                    // (reads the other features lazily, at click time)
         new ClientTweaks(this);                               // client-side movement + click tweaks, switched over smp:qol
         lookNet = new LookNet(this);                          // server lines in the look-at panel (chest peek; A's look info)
+        new PingNet(this);                                    // ping a spot (key O): a marker for friends nearby
+        new ActivityNet(this);                                // typing / chest / book... icons by name tags nearby
         getServer().getPluginManager().registerEvents(invButtons, this);
         graves = new Graves(this);
         getServer().getPluginManager().registerEvents(graves, this);
@@ -204,6 +206,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         pm.registerEvents(new DeathRecaps(this), this);         // #16 death recap (after the grave line)
         pm.registerEvents(new Refills(this), this);             // #8 auto-refill hotbar
         lookInfo = new LookInfo(this);                          // #13 + #17 look-at lines (QolNet answers with them)
+        lookNet.entityLines = lookInfo::lines;                  // A's animal lines through B's look requests
         itemChat = new ItemChat(this);                          // #15 [item] in chat (+ the card through the bot)
         pm.registerEvents(itemChat, this);
         pm.registerEvents(new Poser(this), this);               // #19 armor stand poser (dialog)

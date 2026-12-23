@@ -751,7 +751,13 @@ PATCH_EDITS = [
          "         this.levelData = levelData;\n         webSeed = spawnInfo.seed(); // SmpLock: SmpWorldMap\n         this.level = new ClientLevel(\n"),
         ("   public static java.util.function.Predicate<Object[]> webEffectFilter; // SmpLock: SmpCombat.drop\n",
          "   public static java.util.function.Predicate<Object[]> webEffectFilter; // SmpLock: SmpCombat.drop\n"
-         "   public static long webSeed; // SmpLock: SmpWorldMap (the world's hashed seed, as sent to every client)\n"),
+         "   public static long webSeed; // SmpLock: SmpWorldMap (the world's hashed seed, as sent to every client)\n"
+         "   public static java.util.function.Consumer<ItemStack> webPickup; // SmpPickupFeed (QoL batch 4 #11)\n"),
+        # pickup feed: what our own player just collected from the ground (the server's take-item packet, with its count)
+        ("         if (from instanceof ItemEntity itemEntity) {\n            ItemStack itemStack = itemEntity.getItem();\n",
+         "         if (from instanceof ItemEntity itemEntity) {\n            ItemStack itemStack = itemEntity.getItem();\n"
+         "            if (webPickup != null && to == this.minecraft.player && !itemStack.isEmpty() && packet.getAmount() > 0) {\n"
+         "               webPickup.accept(itemStack.copyWithCount(packet.getAmount()));\n            }\n"),
     ]),
     # V-Sync is forced on (SmpLock.enforceOptions), so its button is gone
     ("net/minecraft/client/gui/screens/options/VideoSettingsScreen", [

@@ -1102,6 +1102,19 @@ time). Button menus cancel every click and hold no items. e2e: `test_menu_reopen
   ContainerAccess.canOpen says they could open it right now (not locked, not blocked, in sight, never a mailbox, grave,
   lucky block, pod or bench). Up to 9 kinds by total, then "and N more". The client asks on a new target (≤ 5/s) and
   once a second while looking (so it updates); the same request path carries worker A's animal and pet lines (#13/#17).
+- **Pickup feed (#11)** comes from the take-item packet (our own player collecting a ground item, with its count), so
+  /give, trades and crafting never show; it sits in a FEED-shaped slot (right edge, above the car/gun panel) behind one
+  draw function, ready for SmpHudKit. Server switch (FEATURES 128) + a player toggle in SMP Settings → HUD.
+- **Ping (#14):** key O; on a controller D-pad up stays the camera-view tap and a **hold** pings (taking the tap away
+  would lose the camera view); on a phone a ping button in the top bar. Server-checked: 128 blocks, 1 per 1.5 s,
+  6 per 30 s, relayed within 256 blocks to players who can see the pinger (the sender too). 8 s marker pinned to the
+  screen edge when behind you (clear of the map and the bottom corners), a dot on both maps, a bell. FEATURES 256.
+- **Activity icons (#1):** the client sends only an id from its open screen (typing, container, crafting, book, map,
+  inventory; ≤ 4/s), never content; away is the server's own AFK state, a client can't claim it. Relayed within 32 blocks
+  to players who can see them (not invisible, vanished or spectating), non-zero ids repeated each second, forgotten by
+  the client after 3 s. Drawn by voice-hud's SmpNameMarks (a provider, so hidden whenever the name tag is); no arm pose
+  for now (the icon carries it, and the player model hook is voice-hud's). Config `qol4-client.activity` ships **off**
+  until the name marks are merged (a hint about an icon nobody can see would be wrong); FEATURES 512.
 
 ## Voice badge in the HUD, hints as a toast (owner, 2026-12-23)
 - Your own voice badge and the radio label are drawn by the game's HUD (SmpVoiceHud via Hud.webHudLate), never as page

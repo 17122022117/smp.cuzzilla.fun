@@ -21,7 +21,7 @@ import org.teavm.jso.typedarrays.Float32Array;
  *
  * World:  left stick move · right stick look · RT attack/break · LT use · A jump · B sneak · Y inventory
  *         X drop one (hold: the whole stack) · LB/RB hotbar · left-stick click sprint · right-stick click (hold) talk
- *         Start pause · Back chat (hold: quick menu, SmpPadMenu) · d-pad up perspective · down pick block (hold:
+ *         Start pause · Back chat (hold: quick menu, SmpPadMenu) · d-pad up perspective (hold: ping a spot) · down pick block (hold:
  *         player list)
  *         left screenshot (F2, gallery) · right swap offhand
  * Screens: left stick cursor · A click (hold to drag) · Y right-click (hold to spread) · X shift-click · B / Start back
@@ -60,6 +60,7 @@ public final class SmpGamepad {
 	private static double cursorX = -1, cursorY = -1, scrollAcc;
 	private static boolean dragging, rightDragging, escPending;
 	private static long backAt = -1;              // Back went down here (world): tap = chat, hold = the quick menu
+	private static long upAt = -1;                // D-pad up went down (world): tap = camera view, hold = ping (QoL 4 #14)
 	private static boolean padChat;               // the pad opened chat: show the on-screen keyboard at once
 	private static boolean wasMoving, navMode;
 	private static int tabIdx = -1;
@@ -253,7 +254,15 @@ public final class SmpGamepad {
 			padChat = true;
 			SmpKeys.click(o.keyChat);
 		}
-		if (pressed(UP)) SmpKeys.click(o.keyTogglePerspective);
+		if (pressed(UP)) upAt = ms;
+		if (upAt >= 0 && now[UP] && ms - upAt >= HOLD_MS) {
+			upAt = -1;
+			SmpPings.request();
+		}
+		if (upAt >= 0 && !now[UP]) {
+			upAt = -1;
+			SmpKeys.click(o.keyTogglePerspective);
+		}
 		if (pressed(LEFT)) SmpGallery.request();               // the capture itself: a binding click never takes one
 		if (pressed(RIGHT)) SmpKeys.click(o.keySwapOffhand);
 		if ((pressed(LB) || pressed(RB)) && mc.player.isSpectator()) {

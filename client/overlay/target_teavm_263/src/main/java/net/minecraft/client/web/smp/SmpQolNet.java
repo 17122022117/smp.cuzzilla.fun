@@ -36,7 +36,7 @@ public final class SmpQolNet {
 	static final int VERSION = 1;
 	static final Identifier CHANNEL = Identifier.fromNamespaceAndPath("smp", "qol");
 	private static final Identifier REGISTER = Identifier.fromNamespaceAndPath("minecraft", "register");
-	public static final int F_SORT = 1, F_QUICK = 2, F_CRAFT = 4, F_TRASH = 8, F_LADDER = 16, F_MOUSE = 32, F_PEEK = 64;
+	public static final int F_SORT = 1, F_QUICK = 2, F_CRAFT = 4, F_TRASH = 8, F_LADDER = 16, F_MOUSE = 32, F_PEEK = 64, F_FEED = 128, F_PING = 256, F_ACT = 512;
 	public static final int AREA_TOP = 0, AREA_MAIN = 1;
 	public static final int ROTATE = 0, SPREAD = 1, CLEAR = 2;
 
@@ -82,11 +82,11 @@ public final class SmpQolNet {
 
 	// ------------------------------------------------------------------ out
 
-	private interface Body {
+	interface Body {
 		void write(DataOutputStream o) throws java.io.IOException;
 	}
 
-	private static boolean send(final int type, final Body body) {
+	static boolean send(final int type, final Body body) {
 		ClientPacketListener c = Minecraft.getInstance().getConnection();
 		if (c == null || c != said) {
 			return false;
@@ -174,6 +174,15 @@ public final class SmpQolNet {
 		}
 	}
 
+	/** Ping the block at x y z (SmpPings): the server checks distance and its rate limit, then relays it. */
+	public static void ping(final int x, final int y, final int z) {
+		send(6, o -> {
+			o.writeInt(x);
+			o.writeInt(y);
+			o.writeInt(z);
+		});
+	}
+
 	/** The server's lines for that target, or null when it hasn't answered for it (yet). */
 	public static List<String> lookLines(final long key) {
 		return key == gotKey ? got : null;
@@ -207,6 +216,7 @@ public final class SmpQolNet {
 		gotKey = lookSentKey = Long.MIN_VALUE;
 		got = List.of();
 		pending.clear();
+		SmpActivity.reset();
 		c.send(new ServerboundCustomPayloadPacket(new DiscardedPayload(REGISTER, CHANNEL.toString().getBytes(StandardCharsets.UTF_8))));
 		try {
 			ByteArrayOutputStream b = new ByteArrayOutputStream();
@@ -256,6 +266,8 @@ public final class SmpQolNet {
 						got = lines;
 						lookVersion++;
 					}
+					case 4 -> SmpPings.received(in.readInt(), in.readInt(), in.readInt(), in.readUTF());
+					case 5 -> SmpActivity.received(in.readInt(), in.readByte());
 					default -> {
 					}
 				}

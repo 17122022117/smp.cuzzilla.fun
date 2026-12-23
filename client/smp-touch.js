@@ -8,7 +8,7 @@
 // World: floating joystick (left; to the edge = sprint) · drag anywhere else to look · Attack button (hold = break) · Use
 // button (place; hold: bow, food, shield) · setting "Screen taps": tap = use / place (on a mob: hit), hold = break /
 // attack · jump · sneak (tap: toggle) · hotbar: tap or slide = select, long-press =
-// drop · top: pause, chat, inventory, screenshot, talk (hold; tap = mute when voice is voice-activated), "…" (camera
+// drop · top: pause, chat, inventory, screenshot, ping, talk (hold; tap = mute when voice is voice-activated), "…" (camera
 // view, pick block, swap hands, player list, hide HUD, coordinates, drop stack, people nearby, mute, settings).
 // Flying: sneak is held, not toggled (fly down while the finger is on it) · spectator: fly speed − / +.
 // Menus: tap = click (the cursor stays, so tooltips show) · long-press = right click · drag = drag · two fingers =
@@ -140,6 +140,7 @@
 		shot: '<path d="M2 5h3l1-2h4l1 2h3v8H2zM8 6.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/>',
 		talk: '<path d="M6 2h4v7H6zM4 7h1v2a3 3 0 0 0 6 0V7h1v2a4 4 0 0 1-3.5 4V15h-1v-2A4 4 0 0 1 4 9z"/>',
 		more: '<path d="M2 7h3v3H2zM6.5 7h3v3h-3zM11 7h3v3h-3z"/>',
+		ping: '<path d="M8 1a5 5 0 0 1 5 5c0 3.5-5 9-5 9S3 9.5 3 6a5 5 0 0 1 5-5zm0 3a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/>',
 		jump: '<path d="M8 2l6 7h-4v5H6V9H2z"/>',
 		sneak: '<path d="M4 4h8v8H4z"/>',
 		use: '<path d="M3 13L13 3M9 3h4v4" stroke="#fff" stroke-width="2" fill="none"/>',
@@ -619,6 +620,7 @@
 		tappable(chat, function () { ev("chat"); });
 		tappable(button("st-t", "Inventory", "inv", top), function () { ev("inv"); });
 		tappable(button("st-t", "Screenshot", "shot", top), function () { ev("shot"); });
+		tappable(button("st-t st-ping", "Ping this spot", "ping", top), function () { ev("ping"); });   // QoL batch 4 #14
 		// push-to-talk: hold to talk · voice-activated (touch default) or always on: tap mutes / unmutes
 		var talk = talkBtn = button("st-t st-talk", "Talk (hold) / mute", "talk", top);
 		var V = function () { return window.__smpVoice || null; };

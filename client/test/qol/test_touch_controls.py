@@ -804,3 +804,19 @@ def test_one_finger_scrolls_a_menu_list_and_sideways_still_drags(qol, phone, f):
     phone.wait_until(lambda: scroll() < top, f"and back up: {scroll()} (was {top})", 5000)
     phone.page.keyboard.press("Escape")
     phone.page.wait_for_timeout(800)
+
+
+def test_the_ping_button_pings_the_looked_at_spot(qol, phone, f):
+    """QoL batch 4 #14: phones ping from the top bar."""
+    import time
+    block = (X, GROUND, Z + 4)
+    qol.scene.set(*block, "gold_block")
+    aim(qol, phone, block)
+    time.sleep(1.6)
+    mark = qol.con.mark
+    f.tap(*center(phone, ".st-top [aria-label='Ping this spot']"))
+    deadline = time.time() + 4
+    while not qol.con.logs("SMPPING", mark) and time.time() < deadline:
+        time.sleep(0.2)
+    got = qol.con.logs("SMPPING", mark)
+    assert got and got[-1]["player"] == NAME and (got[-1]["x"], got[-1]["z"]) == (block[0], block[2]), got

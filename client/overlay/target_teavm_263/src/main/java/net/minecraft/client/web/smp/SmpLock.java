@@ -157,6 +157,7 @@ public final class SmpLock {
 		SmpClouds.install();   // no raw vanilla clouds under a shader pack (WebGL)
 		SmpTooltips.install();   // shulker box previews (mod-style pack)
 		SmpHud.install();   // minimap, waypoints, look-at panel, food bar (client mods round)
+		SmpPickupFeed.install();   // "+12 Cobblestone" at the right edge (QoL batch 4 #11)
 		SmpTv.install();     // TV spike (docs/TV-PLAN.md step 1)
 		SmpGuns.install();   // guns: TaCZ models + animations, fire/aim input, smp:gun channel (docs/GUNS-PLAN.md)
 		SmpQolNet.install();   // smp:qol (QoL batch 4): after the guns, it passes smp:gun payloads on

@@ -183,10 +183,11 @@ general-topics:
     shortText: zoom and what the screen tells you
     permission: bukkit.command.help
     fullText: |
-      zoom: hold C (scroll while zooming)
+      zoom: hold C, scroll to zoom more · O pings a spot for friends
       top-left panel: what you look at (animals: breeding, owner)
-      the food bar shows your saturation (gold frames) and what the food in your hand would restore
+      food bar: saturation in gold + what your food would restore
       look at a horse, donkey or llama to see its speed, jump and health; hover a shulker box to see what's inside
+      what you pick up shows on the right for a moment
       render distance: 8-16 chunks by server load (Video Settings)
       more map + HUD settings: Options, SMP Settings, Map
   Social:
@@ -196,8 +197,8 @@ general-topics:
       /warp set gives a spot a secret code to share
       /vault keeps 9 slots safe forever, even when you die
       /trade name swaps items safely, both have to confirm
-      /image link hangs a picture on a wall (GIFs move)
-      screenshots: F2 (phones: the camera button)
+      an icon by a name: typing, in a chest, reading, away
+      /image link hangs a picture (GIFs move) · F2: a screenshot
       /help mailbox: get items + letters while you're away
       /help voice: voice chat, hand radios
       /help servers: map, stats, gallery, season 0, arenas

@@ -21,7 +21,7 @@ import org.teavm.jso.JSBody;
  */
 public final class SmpHud {
 	static KeyMapping keyWaypoint, keyScreen, keyMinimap, keyWorldMap;
-	static boolean minimap = true, waypoints = true, lookAt = true, food = true;
+	static boolean minimap = true, waypoints = true, lookAt = true, food = true, pickups = true;
 	static int size = 64;
 	private static int frames, probe;
 
@@ -36,7 +36,8 @@ public final class SmpHud {
 			keyScreen = new KeyMapping("key.smp.waypoints", com.mojang.blaze3d.platform.InputConstants.KEY_U, cat);
 			keyMinimap = new KeyMapping("key.smp.minimap", com.mojang.blaze3d.platform.InputConstants.KEY_Y, cat);
 			keyWorldMap = new KeyMapping("key.smp.worldmap", com.mojang.blaze3d.platform.InputConstants.KEY_J, cat);
-			Options.webExtraKeys = new KeyMapping[] {keyWaypoint, keyScreen, keyMinimap, keyWorldMap,
+			SmpPings.keyPing = new KeyMapping("key.smp.ping", com.mojang.blaze3d.platform.InputConstants.KEY_O, cat);
+			Options.webExtraKeys = new KeyMapping[] {keyWaypoint, keyScreen, keyMinimap, keyWorldMap, SmpPings.keyPing,
 					SmpGuns.keyReload = new KeyMapping("key.smp.reload", com.mojang.blaze3d.platform.InputConstants.KEY_R, cat),
 					SmpGuns.keyInspect = new KeyMapping("key.smp.inspect", com.mojang.blaze3d.platform.InputConstants.KEY_I, cat),
 					SmpGuns.keyFireMode = new KeyMapping("key.smp.firemode", com.mojang.blaze3d.platform.InputConstants.KEY_G, cat),
@@ -59,11 +60,13 @@ public final class SmpHud {
 	public static void install() {
 		Hud.webHudExtra = SmpHud::draw;
 		SmpVoiceTags.install();                   // the voice mic beside other players' name tags (in the world)
+		SmpNameMarks.register(SmpActivity::mark); // then what they're busy with (QoL batch 4 #1)
 		Hud.webCrosshair = SmpGunFx::crosshair;   // guns: blooming crosshair, none while aiming
 		Hud.webFoodOverlay = (g, p, y, x) -> food && SmpFood.draw(g, p, y, x);
 		// every frame only while waypoint markers are on screen (they follow the camera); the minimap is fine per tick
 		Hud.webHudAlwaysRebuild = () -> waypoints && SmpWaypoints.anyShown() || SmpSchematics.arrow(Minecraft.getInstance()) != null;
-		Hud.webHudFingerprintExtra = () -> (lookAt ? SmpLookAt.hash() : 0L) ^ SmpGunFx.hash() ^ SmpVoiceHud.hash() ^ SmpSignal.hash();
+		Hud.webHudFingerprintExtra = () -> (lookAt ? SmpLookAt.hash() : 0L) ^ SmpGunFx.hash() ^ SmpVoiceHud.hash() ^ SmpSignal.hash()
+			^ (SmpPickupFeed.version * 0x9E3779B97F4A7C15L) ^ (SmpPings.version * 0xC2B2AE3D27D4EB4FL);
 		// after the chat: the finale's static over the whole picture, then your own voice badge + radio label (bottom left)
 		Hud.webHudLate = g -> SmpSignal.draw(g) | SmpVoiceHud.draw(g);
 	}
@@ -84,6 +87,10 @@ public final class SmpHud {
 			if (lookAt) {
 				SmpLookAt.draw(g);                // its content is in the fingerprint (webHudFingerprintExtra): no per-tick rebuild
 			}
+			if (pickups) {
+				moving |= SmpPickupFeed.draw(g);  // QoL batch 4 #11: every frame only while lines show (they fade)
+			}
+			moving |= SmpPings.draw(g);           // QoL batch 4 #14: pinged spots (follow the camera while shown)
 		} catch (Throwable t) {
 			System.out.println("[smp] hud: " + t);
 		}
@@ -146,6 +153,8 @@ public final class SmpHud {
 			}
 		}
 		SmpWaypoints.frame(mc);
+		SmpPings.frame(mc);
+		SmpActivity.frame(mc);
 		SmpWorldMap.frame(mc);
 		if (minimap) {
 			SmpMinimap.frame(mc);
@@ -167,6 +176,7 @@ public final class SmpHud {
 			case "waypoints" -> waypoints = a.length < 2 || !a[1].equals("off");
 			case "lookat" -> lookAt = a.length < 2 || !a[1].equals("off");
 			case "food" -> food = a.length < 2 || !a[1].equals("off");
+			case "pickups" -> pickups = a.length < 2 || !a[1].equals("off");
 			case "screen" -> Minecraft.getInstance().gui.setScreen(new SmpHudScreen(null));
 			case "worldmap" -> Minecraft.getInstance().gui.setScreen(a.length > 1 && a[1].equals("off") ? null : new SmpMapScreen(null));
 			case "probe" -> {                                            // tests: "probe x z" = the map's pixel for that column
@@ -224,6 +234,7 @@ public final class SmpHud {
 			waypoints = !o.has("waypoints") || o.get("waypoints").getAsBoolean();
 			lookAt = !o.has("lookat") || o.get("lookat").getAsBoolean();
 			food = !o.has("food") || o.get("food").getAsBoolean();
+			pickups = !o.has("pickups") || o.get("pickups").getAsBoolean();
 			size = o.has("size") ? Math.max(48, Math.min(128, o.get("size").getAsInt())) : 64;
 		} catch (Throwable ignored) {
 		}
@@ -231,7 +242,7 @@ public final class SmpHud {
 
 	static void save() {
 		lsSet("smp.hud", "{\"minimap\":" + minimap + ",\"waypoints\":" + waypoints + ",\"lookat\":" + lookAt + ",\"food\":" + food
-			+ ",\"size\":" + size + "}");
+			+ ",\"pickups\":" + pickups + ",\"size\":" + size + "}");
 	}
 
 	/** Tests: how far the open screen's list is scrolled (-1 = no list). */
@@ -335,7 +346,8 @@ public final class SmpHud {
 		publishState("{\"minimap\":" + SmpMinimap.state() + ",\"worldmap\":" + SmpWorldMap.state() + ",\"mapscreen\":" + map
 			+ ",\"waypoints\":" + SmpWaypoints.state() + ",\"shared\":" + SmpWaypoints.sharedState() + ",\"lookat\":" + SmpLookAt.state()
 			+ ",\"food\":" + SmpFood.state() + ",\"probe\":" + probe + ",\"zoomKey\":\"" + zoom + "\",\"settings\":{\"minimap\":" + minimap + ",\"waypoints\":" + waypoints
-			+ ",\"lookat\":" + lookAt + ",\"food\":" + food + "},\"debug\":" + debugShown(mc) + ",\"scroll\":" + listScroll(mc) + ",\"labels\":" + labels(mc) + ",\"rows\":" + rows(mc) + ",\"widgets\":" + widgets(mc) + "}");
+			+ ",\"lookat\":" + lookAt + ",\"food\":" + food + ",\"pickups\":" + pickups + "},\"pickupFeed\":" + SmpPickupFeed.state() + ",\"pings\":" + SmpPings.state() + ",\"activity\":" + SmpActivity.state()
+			+ ",\"debug\":" + debugShown(mc) + ",\"scroll\":" + listScroll(mc) + ",\"labels\":" + labels(mc) + ",\"rows\":" + rows(mc) + ",\"widgets\":" + widgets(mc) + "}");
 	}
 
 	static String json(final String s) {

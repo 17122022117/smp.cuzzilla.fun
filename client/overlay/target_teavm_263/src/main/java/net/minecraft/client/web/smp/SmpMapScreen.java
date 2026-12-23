@@ -309,6 +309,7 @@ public final class SmpMapScreen extends Screen {
 				g.centeredText(this.font, label, x, y - 14, c);
 			}
 		}
+		SmpPings.drawOnWorldMap(g, this.font, this::screenX, this::screenY, this.width, this.height);   // QoL batch 4 #14
 		// you: an arrow pointing where you look
 		double px = this.screenX(mc.player.getX()), pz = this.screenY(mc.player.getZ());
 		if (px >= 0 && pz >= 0 && px <= this.width && pz <= this.height) {
