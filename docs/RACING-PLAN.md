@@ -45,7 +45,8 @@ Everything below is the plan; "Open" at the end lists what needs the owner or th
   of a race car = retire (asks "Shift again to retire") or reset, never stranded on the track.
 
 ## Car selection
-- Lobby menu (chest-style menu like the car workshop's): track → mode → car. The car list shows each of the 11 launch
+- Lobby menu (G5: vanilla server dialogs with text buttons, `RaceMenus` + `core/race/RaceMenuPlan`; the chest menus
+  were icon-only, car-nerd review G4): quick race, time trial on the last track, proving ground, then track → mode → car. The car list shows each of the 11 launch
   cars with its class, top speed road/grass, 0→top, grip/climb words, and the player's best on that track in that car.
 - **Classes** keep races fair (proposal; owner question): **Sport** (thunderclap, vandal), **Road** (diplomat,
   diplomat_estate, highwayman, cagouille), **Off-road** (quad, crocodile, prospector), **Heavy** (hippo, longhauler),
@@ -68,7 +69,7 @@ Everything below is the plan; "Open" at the end lists what needs the owner or th
 2. **Circuit race** (2-8 players, N laps): join through the menu while a race is "forming" (60 s, starts early when
    everyone readies), grid by qualifying (best time trial lap) or reverse/random (owner question), standing start with
    3-2-1 "get ready", 5 red lights → out, no jump start (car-game review: the car is held with the engine running until
-   GO; see "Named limit: the launch step" below). Live positions, lap counter, gap ahead/behind, final results with podium.
+   GO; see "The start" below). Live positions, lap counter, gap ahead/behind, final results with podium.
 3. **Sprint** (point-to-point A → B): same flow as a circuit race, one run, or solo against the clock.
 4. **Elimination** (knockout, later): last car over the line each lap is out.
 5. **Drift** (later): needs the cars' holdable drift, which is not achieved yet (CARS-PLAN § Physics wave 3, the power
@@ -208,8 +209,11 @@ must not flag at 0.9 × reference on its own (see Timing).
 
 ## HUD and sounds
 First version from vanilla elements (no client build needed): a title countdown (5 red lights as coloured blocks, a
-tick sound per light, a higher note on green), the action bar for live lap time + delta, a boss bar for lap N/M and
-position, the sidebar for the standings, chat for the results. The cars' own HUD (speed, revs) stays as it is.
+tick sound per light, a higher note on green), the boss bar's title for the per-frame numbers (G5: "Lap 3/4 · P1 ·
+0:18.6 · ▼ +4.3", 10 updates a second; the time trial "track · lap n · clock delta · best"), the action bar only for
+events (a checkpoint's delta, track limits, an invalid lap, what Shift does right after seating), the sidebar for the
+standings (⚠n = warnings, +5s = penalty), the results first (a "P2 · 2:23.8" title and the chat table), then after 7 s
+the race-again dialog with the table as its body. The cars' own HUD (speed, revs) stays as it is.
 Later (client overlay, owner question): a proper race panel (lap time with tenths updating at frame rate, sector
 colours, a track minimap with the other cars, a translucent ghost car).
 
@@ -341,16 +345,19 @@ refused dismount blocks those too. Every move Racing makes goes through `CarNet.
 (race/README.md § Ops notes). G4 e2e: a refused Shift on our client must show no seat or camera flicker, and the car's
 input must stay with the driver. If it flickers, it goes to the cars team; we don't patch client car code.
 
-### Named limit: the launch step (phase 1, cars ruling 2026-12-23)
-The grid hold (engine running + brake + handbrake, no jump-start penalty) lives in one adapter, `RaceMods`; at GO the
-server releases every held car on the same server step. The release still reaches each driver's client after their
-own one-way latency, so a driver at ping 250 starts pulling away about half the ping difference later than one at
-ping 20. Measured (RaceLaunchTest, NetSim, floored from before the lights): the car really moves 83 ms (10 car steps)
-after GO at ping 20 and 217 ms (26 steps) at ping 250, a 133 ms (16 steps) difference. **Not compensated, on purpose:** staggering the release by
-measured latency was refused by the cars supervisor because latency is client-influenced (beat replies can be held
-back), so a driver could fake a high ping and get an earlier, invisible jump start. No latency-based compensation of
-any kind. **The fix** is the cars team's step-stamped S_MODS (N6): a release stamped with a future server step that
-every client applies on that step. RaceMods is the single place that changes when it lands.
+### The start (protocol 7, G5 2026-12-23; replaces the named limit "the launch step")
+The grid hold (engine running + brake + handbrake, no jump-start penalty) lives in one adapter, `RaceMods`. The
+release is step-stamped (cars protocol 7): `RaceSession.goAt()` knows lights out from the first light on, and
+`RaceGame.announce` sends `CarNet.modsAt(car, release, lights out)` to every held car of the grid a lead ahead
+(`core/race/RaceStart`: the slowest link's round trip + one retransmission max(200 ms, 1.5 RTT) + 0.15 s, capped at
+2 s; the game's ping only moves the announcement, never anyone's release). Every car lets go at the step that is
+lights out on its race clock, on its driver's screen and on the server alike. Measured (RaceLaunchTest, NetSim, floored
+from before the lights): on the race clock (server view) the car is moving 24.0 ms after lights out at ping 20 (lead 370
+ms) and 17.5 ms at ping 250 (lead 775 ms), the same instant within a car step (8.3 ms); was 83 and 217 ms (a 133 ms
+difference) with the unstamped release. No creep on the grid, no correction. On the true clock the ping-250 car moved
+33 ms before lights out and the ping-20 one 58 ms after: the race clock maps a car's steps by the low edge of its
+report timing, so a client's own screen runs up to its one-way latency ahead of it (inherent, CARS-PLAN § Netcode
+"Inherent: a true-time early start"); every time racing judges is on the race clock. A car placed after the announcement (none in normal play) is released at GO.
 
 ### Track status after T5c (2026-12-23)
 Green layouts at the T5c merge: both circuits meet the corner bands by the centerline-grip classes. Known: Ridgeway T2
@@ -359,19 +366,19 @@ with corner classes from the racing-line apex speed (branch `racing-t5c-apex-wip
 +6.2 % (sport) / +5.4 % (classic) over the 5 % bar, and the apex window also caught the slow exit of the corner before.
 Next try, if wanted: measure the minimum only around the apex, and ease T2's entry for keyboard drivers.
 
-### Named limit: the timing clock (phase 1, cars ruling 2026-12-23)
+### Timing in server view (G5 2026-12-23; replaces the named limit "the timing clock")
 All race timing (start, checkpoints, splits, finish, penalties) is judged in server view: the car's own step (1/120 s)
-mapped to server time through one seam, `core/race/RaceClock` (RaceRun.time). Until the cars team's N6 brings
-`CarNet.serverMs(Body, seq)`, the interim `RaceClock.Anchored` maps by an anchor the server picks: the run's first pose,
-and at a race's GO the server's current step of each car. **Times are mapped by the car's first-pose offset; a client
-that held back its sends at that first pose shifts all its times by up to 1.5 s, until CarNet.serverMs lands.** Lap
-and sector times (differences of steps) are not affected; only where a car's times sit against GO and against other
-cars. `RaceClockTest.aHeldBackClientGetsTheSameTimesInServerView` is written and @Disabled until serverMs exists; the
-switch is one line in RaceRun.
+read on the cars' race clock, `CarNet.serverMs(Body, seq)`, through one seam, `core/race/RaceClock.served`
+(RaceRun.time, set with the car in RaceGame.clockOf). The race clock maps a step by the low edge of its driver's report
+timing and never reads lower than when the release was stamped, so a client that holds its reports back is never
+credited earlier than they imply. A pose whose clock is still unknown (no report from the driver yet) is skipped.
+`RaceClockTest.aHeldBackClientGetsNoEarlierTimesInServerView` (polish tests, package cars.net, on the NetSim rig):
+an honest driver at ping 60 is moving 16.8 ms after lights out and covers 40 blocks in 3.117 s; one that holds its
+reports back 1.5 s until lights out starts 305.7 ms and finishes 3.406 s after it, held back 0.75 s 22.4 ms / 3.122 s:
+never earlier, never shorter.
 
 ### Workarounds (remove when the cause is fixed)
-- **Settle before the race car (RaceGame.SETTLE_TICKS = 10):** after the long teleport to a track, Paper re-runs the
-  player's entity tracking; CarNet then re-adds the car to its own seated driver without S_DRIVE (ADD, DRIVE, REMOVE,
-  ADD, SEAT), so the driver has no wheel. Reported to the cars team (2026-12-23). Until CarNet resends S_DRIVE on a
-  re-watch by the seated driver, the race car only spawns once the player has stood at the target for 10 ticks. The
-  logged seat retry (RaceGame.seatLater, `seat-miss` events) stays as a safety net either way.
+- (Removed in G5, 2026-12-23: the settle wait before the race car, `RaceGame.SETTLE_TICKS`. The cars fix in
+  e0e06cfc resends S_DRIVE when the seated driver re-tracks the car after the long teleport. The car spawns on the
+  first tick the player stands at the target. The logged seat retry (RaceGame.seatLater, `seat-miss` events) stays as
+  a safety net.)

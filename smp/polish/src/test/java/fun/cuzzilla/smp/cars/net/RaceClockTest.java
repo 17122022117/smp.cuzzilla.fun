@@ -51,7 +51,8 @@ class RaceClockTest {
         rig.net.at(GO - RaceStart.lead(60) / 1000, () -> rig.server.setModsAt(1, blob[1], GO * 1000, rig.ms()));
         rig.net.run(GO + 8);
         RaceClock clock = RaceClock.served(seq -> rig.server.serverMs(1, seq), () -> 0);
-        int moved = d.firstStepWhere(f -> f.z > z0 + 0.01), done = d.firstStepWhere(f -> f.z - z0 >= RUN);
+        // moving: as NetSimRaceTest counts it (faster than 1 cm/s along the lane), looked for from a second before GO
+        int moved = d.firstStepWhere(f -> f.t >= GO - 1 && f.vz > 0.01), done = d.firstStepWhere(f -> f.z - z0 >= RUN);
         assertTrue(moved >= 0 && done >= 0, "it ran (held back " + holdBack + ")");
         return new double[] {clock.seconds(moved) - GO, clock.seconds(done) - GO};
     }
@@ -60,7 +61,7 @@ class RaceClockTest {
         double[] honest = run(0), held = run(1.5), half = run(0.75);
         System.out.printf(java.util.Locale.ROOT, "RACECLOCK honest start %.4f run %.4f; held back 1.5 s start %.4f run %.4f; 0.75 s start %.4f run %.4f%n",
                 honest[0], honest[1], held[0], held[1], half[0], half[1]);
-        assertTrue(honest[0] >= -1e-9 && honest[0] <= 4 * STEP_S, "honest: released at lights out on the race clock: " + honest[0]);
+        assertTrue(honest[0] >= -1e-9 && honest[0] <= 3 * STEP_S + 1e-9, "honest: released at lights out on the race clock (its step or the clutch's next two): " + honest[0]);
         for (double[] c : new double[][] {held, half}) {
             assertTrue(c[0] >= -1e-9, "a held-back client never starts before lights out in server view: " + c[0]);
             assertTrue(c[1] >= honest[1] - STEP_S, "and never finishes the run sooner, to the step: " + c[1] + " / " + honest[1]);

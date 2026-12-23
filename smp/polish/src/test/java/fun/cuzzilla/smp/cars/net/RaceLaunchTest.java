@@ -41,7 +41,9 @@ class RaceLaunchTest {
     private static double[] launch(double rtt) {
         Rig rig = new Rig(41, new Bench.World());
         Rig.Client d = rig.client(1, rtt, 0.3, 0), w = rig.client(2, rtt, 0.3, 0);
-        d.script = t -> t < 0.9 ? 0 : CarInput.pack(1, 0, 0, 0);       // engine started, then floored all through
+        // floored from 2 s, long after the hold took (protocol 7: setMods holds from a step a round trip, one resend and
+        // 0.15 s ahead, about 0.4 s after HOLD_AT), as on a grid where the hold comes before anyone presses anything
+        d.script = t -> t < 2.0 ? 0 : CarInput.pack(1, 0, 0, 0);
         rig.car(1, 0, 0, 0);
         d.start();
         w.start();
@@ -63,8 +65,8 @@ class RaceLaunchTest {
             }
             if (!Double.isNaN(z0) && Double.isNaN(movedTrue) && x.z > z0 + 0.01) movedTrue = x.t - GO;
         }
-        double base = z0;
-        int seq = d.firstStepWhere(fr -> fr.z > base + 0.01);
+        // moving on the race clock: as NetSimRaceTest counts it (faster than 1 cm/s along the lane), from 0.5 s before GO
+        int seq = d.firstStepWhere(fr -> fr.t >= GO - 0.5 && fr.vz > 0.01);
         double movedClock = rig.server.serverMs(1, seq) - GO * 1000;
         return new double[] {movedClock, movedTrue * 1000, hi - lo, d.corrections, lead};
     }
@@ -72,7 +74,7 @@ class RaceLaunchTest {
     @Test void theGridLetsGoOnOneInstantAtPing20And250() {
         OUT.add("### Race start: held from the grid, the release stamped on lights out (setModsAt), announced RaceStart.lead ahead");
         OUT.add("");
-        OUT.add("| ping | lead (ms) | first move after GO, race clock (ms) | first move after GO, true (ms) | creep while held (blocks) | corrections |");
+        OUT.add("| ping | lead (ms) | moving after GO, race clock (ms) | 1 cm moved after GO, true (ms) | creep while held (blocks) | corrections |");
         OUT.add("|---|---|---|---|---|---|");
         double[] pings = {20, 250};
         double[][] at = new double[2][];
@@ -80,7 +82,7 @@ class RaceLaunchTest {
             at[i] = launch(pings[i]);
             OUT.add(String.format(Locale.ROOT, "| %.0f ms | %.0f | %.1f | %.1f | %.3f | %.0f |", pings[i], at[i][4], at[i][0], at[i][1], at[i][2], at[i][3]));
             assertTrue(at[i][0] >= -1e-6, "never before lights out on the race clock, ping " + pings[i] + ": " + at[i][0]);
-            assertTrue(at[i][0] <= 4 * STEP_MS, "released at its stamped step (the clutch's first steps), ping " + pings[i] + ": " + at[i][0]);
+            assertTrue(at[i][0] <= 3 * STEP_MS + 1e-6, "released at its stamped step (or the clutch's next two), ping " + pings[i] + ": " + at[i][0]);
             assertTrue(at[i][2] < 0.02, "no creep on the grid: " + at[i][2]);
             assertEquals(0, at[i][3], "nobody corrected, ping " + pings[i]);
         }
