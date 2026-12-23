@@ -723,6 +723,23 @@ kitpvp:
       effects: ["speed 0"]
 
 # Stats page (StatsExport.java → the gateway's /stats; SMP_STATS_URL, no URL = off)
+# The tab list on every server (owner 2026-12-23; TabLines.java, TAB config in smp/plugins/TAB/, the same files on
+# every server). TAB draws it; smp-polish hands it each server's own numbers (%smppolish_tab_info%, _tab_suffix%,
+# _below%, _below_fancy%) and the network line (%smppolish_network%: counts per server from smp-return over the
+# smp:network channel, no names). Keys are Velocity's server names (velocity/velocity.toml).
+tab:
+  network:
+    order: [smp, kitpvp, fps, museum, racing, limbo]   # servers not listed come after these, alphabetically
+    labels:
+      smp: smp
+      kitpvp: kitpvp
+      fps: deathmatch
+      museum: season 0
+      racing: racing
+      limbo: reconnecting      # the waiting room while the smp restarts
+    hidden: []                 # servers never shown (their players are left out of the total too)
+    stale-seconds: 20          # smp-return pushes every 5 s; older counts fall back to "N online" (this server)
+
 stats:
   enabled: true
   minutes: 1             # the SMP

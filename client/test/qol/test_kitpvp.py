@@ -398,7 +398,8 @@ def test_logging_out_mid_fight_is_a_death(arena, fighters):
 
 
 def test_the_input_badge_shows_in_the_arena_tab_list(qol, arena, fighters):
-    """No TAB plugin on the arena: smp-polish puts the badge in the vanilla player-list name (U+E101 = controller)."""
+    """TAB on the arena too (owner 2026-12-23, the same tab menu everywhere): the badge is TAB's tab prefix
+    (%smppolish_input%, U+E101 = controller), read off what the fighter's client is sent (TabTap)."""
     g = fighters[FIGHTER].g
     g.js("""() => {
       window.__pad = {axes: [0, 0, 0, 0], buttons: new Array(17).fill(0)};
@@ -409,15 +410,18 @@ def test_the_input_badge_shows_in_the_arena_tab_list(qol, arena, fighters):
     time.sleep(0.5)                                    # the pad is seen at rest first: a stick that starts off-centre is drift
     g.js("() => { window.__pad.axes = [0, 0, 0.8, 0]; }")
     try:
-        wait_for(lambda: arena.player(FIGHTER).get("listName", "").startswith("\ue101 "), "the controller badge", 30)
-        assert arena.player(FIGHTER)["listName"] == "\ue101 " + FIGHTER
+        def row():
+            return arena.test("tab", FIGHTER)["list"].get(FIGHTER, "")
+        wait_for(lambda: row().startswith("\ue101 "), "the controller badge", 30)
+        assert row().startswith("\ue101 " + FIGHTER + "  ⚔ "), row()
     finally:
         g.js("() => { window.__pad.axes = [0, 0, 0, 0]; }")
 
 
 
 def test_muting_puts_the_struck_mic_in_the_name_tag(arena, fighters):
-    """No TAB on the arena: smp-polish VoiceTags keeps a team per player whose suffix is the voice mark (U+E104 = muted).
+    """TAB owns the arena's teams too (since 2026-12-23): the voice mark (U+E104 = muted) is TAB's tag suffix
+    (%smppolish_voice%), read off what the fighter's client is sent (TabTap).
     Muting needs no microphone: the voice socket says "muted" and the gateway hands it back with the positions post."""
     d = fighters[FIGHTER]
     d.close_any_screen()
@@ -426,10 +430,10 @@ def test_muting_puts_the_struck_mic_in_the_name_tag(arena, fighters):
     wait_for(lambda: json.loads(d.g.js("() => window.__smpVoice.debug()"))["ws"], "voice socket open", 20)
 
     def team():
-        return arena.test("state", "voice-tags").get(FIGHTER, {}).get("team")
+        return arena.test("tab", FIGHTER)["tags"].get(FIGHTER, {}).get("suffix")
     d.page.keyboard.press("m")
     try:
-        wait_for(lambda: team() == " \ue104", f"struck mic in the name tag: {arena.test('state', 'voice-tags')}", 10)
+        wait_for(lambda: team() == " \ue104", f"struck mic in the name tag: {arena.test('tab', FIGHTER)['tags']}", 10)
     finally:
         d.page.keyboard.press("m")
     wait_for(lambda: team() == "", "unmuted: the mark is gone", 10)

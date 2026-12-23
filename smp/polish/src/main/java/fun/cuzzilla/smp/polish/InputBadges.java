@@ -56,8 +56,8 @@ final class InputBadges {
     private final Map<java.util.UUID, String> listed = new ConcurrentHashMap<>();
 
     /**
-     * Servers without TAB (kitpvp, the Season 0 museum) have vanilla tab lists: put the badge in the player-list name
-     * there (TAB does it with %smppolish_input% on the smp). Main thread; only touches a name when its mode changed.
+     * A server without TAB (none today since 2026-12-23; the fallback) has the vanilla tab list: put the badge in the
+     * player-list name there (TAB does it with %smppolish_input%). Main thread; only touches a name when its mode changed.
      */
     void applyListNames(Iterable<? extends Player> online) {
         java.util.Set<java.util.UUID> seen = new java.util.HashSet<>();

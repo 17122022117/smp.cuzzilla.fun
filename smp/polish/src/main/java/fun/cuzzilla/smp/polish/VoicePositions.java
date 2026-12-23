@@ -112,7 +112,7 @@ final class VoicePositions {
     private void inputs(String body) {
         try {
             JsonObject o = com.google.gson.JsonParser.parseString(body).getAsJsonObject();
-            boolean noTab = Bukkit.getPluginManager().getPlugin("TAB") == null;   // kitpvp, museum: vanilla tab list + teams
+            boolean noTab = Bukkit.getPluginManager().getPlugin("TAB") == null;   // fallback: vanilla tab list + teams
             if (o.has("handlight") && o.get("handlight").isJsonArray()) {         // their shader pack lights their own torch
                 java.util.Set<String> h = new java.util.HashSet<>();
                 for (com.google.gson.JsonElement el : o.getAsJsonArray("handlight")) if (el.isJsonPrimitive()) h.add(el.getAsString());

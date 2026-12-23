@@ -3,6 +3,10 @@ _Short current state, overwritten each session (not appended). The dated history
 why things are the way they are: docs/DECISIONS.md._
 
 ## NEXT SESSION
+- **Branch `tab-everywhere` (12-23, NOT deployed, waits for the owner's yes):** the same tab menu on every server (TAB +
+  PAPI on kitpvp/fps/museum, one shared config, own numbers per server, network line with counts per server from
+  smp-return). Deploy: smp-return rebuilt (Velocity restart), smp-polish on all four, compose up for kitpvp/fps/museum
+  (new Modrinth plugins + TAB mount), delete `data/{smp,kitpvp,fps,museum}/plugins/TAB/*.yml` first (HISTORY 12-23).
 - **Branch `testplot-everything` (12-22, NOT deployed, waits for the owner's yes):** the test plot = everything
   testable (DECISIONS § Pre-season test phase). Every player feature works on the plot (lucky blocks with every outcome,
   mailboxes, vault, trade, warps, radios, graves, ...); `/gamemode survival|creative` for everyone there (own mode only,

@@ -202,6 +202,8 @@ services:
       OPS: ${SMP_OPS:-}
       MODRINTH_PROJECTS: |
         squaremap:YqUtyFYN
+        tab-was-taken:HlsRTW5F
+        placeholderapi:pIvQcXW8
       RCON_PASSWORD: ${RCON_PASSWORD_MUSEUM:-${RCON_PASSWORD}}   # its own (review REG-13; ./ops.sh secrets)
       REPLACE_ENV_VARIABLES: "TRUE"
       REPLACE_ENV_IN_PLACE: "FALSE"     # like the smp: only synced /config files are interpolated
@@ -218,6 +220,7 @@ services:
       - ${SMP_DATA_DIR:-./data}/museum:/data
       - ./museum/config:/config:ro                       # config/paper-global.yml (Velocity forwarding)
       - ./smp/plugins/smp-polish.jar:/plugins/smp-polish.jar:ro
+      - ./smp/plugins/TAB:/plugins/TAB:ro                # the tab list: ONE config for every server (TabLines)
       - ./museum/plugins/squaremap:/plugins/squaremap:ro
       - ./museum/polish.yml:/private/polish.yml:ro       # season0.server: true (museum mode)
 
@@ -255,6 +258,10 @@ services:
       SPAWN_PROTECTION: "0"
       ENABLE_WHITELIST: "FALSE"         # the Discord gateway is the whitelist
       OPS: ${SMP_OPS:-}
+      # the tab list, the same as the smp's (smp/plugins/README.md)
+      MODRINTH_PROJECTS: |
+        tab-was-taken:HlsRTW5F
+        placeholderapi:pIvQcXW8
       RCON_PASSWORD: ${RCON_PASSWORD_KITPVP:-${RCON_PASSWORD}}   # its own (review REG-13; ./ops.sh secrets)
       REPLACE_ENV_VARIABLES: "TRUE"
       REPLACE_ENV_IN_PLACE: "FALSE"     # like the smp: only synced /config files are interpolated
@@ -271,6 +278,7 @@ services:
       - ${SMP_DATA_DIR:-./data}/kitpvp:/data
       - ./kitpvp/config:/config:ro                       # config/paper-global.yml (Velocity forwarding)
       - ./smp/plugins/smp-polish.jar:/plugins/smp-polish.jar:ro
+      - ./smp/plugins/TAB:/plugins/TAB:ro                # the tab list: ONE config for every server (TabLines)
       - ./kitpvp/polish.yml:/private/polish.yml:ro       # kitpvp.server: true (arena mode)
 
   # FPS deathmatch: the guns test range (docs/GUNS-PLAN.md, fps/README.md), its own small server, adventure mode,
@@ -308,6 +316,10 @@ services:
       SPAWN_PROTECTION: "0"
       ENABLE_WHITELIST: "FALSE"         # the Discord gateway is the whitelist
       OPS: ${SMP_OPS:-}
+      # the tab list, the same as the smp's (smp/plugins/README.md)
+      MODRINTH_PROJECTS: |
+        tab-was-taken:HlsRTW5F
+        placeholderapi:pIvQcXW8
       RCON_PASSWORD: ${RCON_PASSWORD_FPS:-${RCON_PASSWORD}}   # its own (review REG-13; ./ops.sh secrets)
       REPLACE_ENV_VARIABLES: "TRUE"
       REPLACE_ENV_IN_PLACE: "FALSE"     # like the smp: only synced /config files are interpolated
@@ -324,6 +336,7 @@ services:
       - ${SMP_DATA_DIR:-./data}/fps:/data
       - ./fps/config:/config:ro                       # config/paper-global.yml (Velocity forwarding)
       - ./smp/plugins/smp-polish.jar:/plugins/smp-polish.jar:ro
+      - ./smp/plugins/TAB:/plugins/TAB:ro                # the tab list: ONE config for every server (TabLines)
       - ./fps/polish.yml:/private/polish.yml:ro          # fps.server: true (deathmatch mode), guns on
 
   # Discord bot: online status, transmission posts, #general <-> game chat, day recap. The only live Discord

@@ -192,6 +192,7 @@ general-topics:
       same menu: season 0 (last year's world), the kitpvp arena, the fps deathmatch (pick guns, then click Deploy)
       over there, the same menu has the way back: smp.cuzzilla.fun (back to the smp)
       chat reaches every server; the grey tag before a name ([arena], [deathmatch], [season 0]) is where they are
+      hold Tab on any server: how many are where (3 smp · 1 kitpvp), and that place's own numbers
   Lucky:
     shortText: lucky blocks (a gamble)
     permission: bukkit.command.help

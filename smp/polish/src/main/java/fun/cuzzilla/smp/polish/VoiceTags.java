@@ -20,8 +20,9 @@ import org.bukkit.scoreboard.Team;
  * client-drawn icon above heads lagged). The gateway's voice relay says who talks with every positions post
  * (VoicePositions, ~5x a second). Glyphs: the client's built-in icon pack (client/icons), U+E103 mic, U+E104 struck mic.
  * <p>
- * smp: TAB owns the scoreboard teams, so the mark is %smppolish_voice% in TAB's tagsuffix. kitpvp + museum (no TAB):
- * a team per player on every scoreboard in use (kitpvp gives each player their own sidebar board), suffix only.
+ * TAB owns the scoreboard teams on every server (since 2026-12-23), so the mark is %smppolish_voice% in TAB's tagsuffix.
+ * A server without TAB (none today; the fallback): a team per player on every scoreboard in use (the arenas give each
+ * player their own sidebar board), suffix only.
  */
 final class VoiceTags {
     static final String TEAM_PREFIX = "smpv.";

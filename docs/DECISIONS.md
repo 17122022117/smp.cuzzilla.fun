@@ -984,3 +984,18 @@ only if `getViewers()` is empty then (Vault, Mailboxes owner view, Graves alread
 without such a map (trade, parcel) settles or hands back in the close itself and is never reopened (a new holder each
 time). Button menus cancel every click and hold no items. e2e: `test_menu_reopen.py` with the test hook
 `smppolish test reopen <player>`. A new menu (e.g. the car trunk) follows the same rule.
+
+## The same tab menu on every server (owner, 2026-12-23)
+- Owner: "the same tab menu on all servers, I like the one in the test plot". The smp, kitpvp, the deathmatch and Season 0
+  all run TAB + PlaceholderAPI with ONE shared config (`smp/plugins/TAB/`, mounted on each); never a copy per server.
+  Per-server parts come from smp-polish placeholders (`TabLines`): season stats (day, playtime, deaths) stay on the smp
+  ("own stats per server", owner); kitpvp shows kills / K/D / best streak, the deathmatch time left + your score + the
+  leader, Season 0 "last year's world" + visitors so far (a new count, `season0/visitors.txt`). Under name tags: deaths on
+  the smp, kills in the arenas, nothing on Season 0.
+- Network line on every server: counts per server, no names ("counts per server", owner). Source: Velocity (smp-return
+  pushes counts over plugin messaging, channel `smp:network`, on every join/hop/leave + every 5 s); no new port, no
+  gateway/bot hop, survives a backend restart; clients can't forge it (Velocity drops the channel from clients). The
+  waiting room counts as "reconnecting"; your own server glows.
+- Supersedes the 12-09 "kitpvp + museum: vanilla tab list, VoiceTags teams / InputBadges list names" path: TAB owns the
+  teams and list names everywhere now (the old code stays as the fallback for a server without TAB).
+- Racing (later): plugs in with `TabLines.source("racing", ...)` (best lap), see smp/plugins/README.md.

@@ -63,6 +63,14 @@ QOL_JARS = {
 }
 
 
+def install_tab(plugins: Path) -> None:
+    """The tab list like production (owner 2026-12-23): TAB + PlaceholderAPI (the pinned jars the smp gets) and the ONE
+    shared TAB config (smp/plugins/TAB) on every server, side servers included."""
+    for jar in ("TAB.jar", "PlaceholderAPI.jar"):
+        shutil.copy(stack_mod.STACK / "jars" / jar, plugins / jar)
+    shutil.copytree(SMP / "smp" / "plugins" / "TAB", plugins / "TAB", dirs_exist_ok=True)
+
+
 def ops_perm_nodes() -> list[str]:
     """The node list `./ops.sh perms` negates for the default group (read from ops.sh, so they never drift)."""
     src = (SMP / "ops.sh").read_text()
@@ -159,6 +167,7 @@ class QolStack(stack_mod.Stack):
         plugins = m / "plugins"
         plugins.mkdir()
         shutil.copy(stack_mod.build_polish(), plugins / "smp-polish.jar")
+        install_tab(plugins)
         meta = plugins / "SmpPolish" / "season0"
         (meta / "warps").mkdir(parents=True)
         for name, world, x, y, z in SEASON0_WARPS:
@@ -237,6 +246,7 @@ class QolStack(stack_mod.Stack):
         plugins = k / "plugins"
         (plugins / "SmpPolish").mkdir(parents=True)
         shutil.copy(stack_mod.build_polish(), plugins / "smp-polish.jar")
+        install_tab(plugins)
         (plugins / "SmpPolish" / "kitpvp-arena.txt").write_text(KITPVP_BOX + "\n")
         self.kitpvp_private = stack_mod.STACK / "kitpvp-polish.yml"
         shutil.copy(SMP / "kitpvp" / "polish.yml", self.kitpvp_private)
@@ -267,6 +277,7 @@ class QolStack(stack_mod.Stack):
         plugins = k / "plugins"
         (plugins / "SmpPolish").mkdir(parents=True)
         shutil.copy(stack_mod.build_polish(), plugins / "smp-polish.jar")
+        install_tab(plugins)
         self.fps_private = stack_mod.STACK / "fps-polish.yml"
         import yaml as _yaml
         d = _yaml.safe_load((SMP / "fps" / "polish.yml").read_text()) or {}
