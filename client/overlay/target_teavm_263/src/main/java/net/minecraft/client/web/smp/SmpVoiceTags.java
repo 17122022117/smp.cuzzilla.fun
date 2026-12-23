@@ -5,6 +5,7 @@ package net.minecraft.client.web.smp;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.TreeMap;
+import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FontDescription;
@@ -68,14 +69,15 @@ public final class SmpVoiceTags {
 				}
 			}
 		}
-		// tests: which marks the name-tag pass drew last frame (window.__smpVoice.debug().tags)
+		// tests: which marks the name-tag pass drew last frame (window.__smpVoice.debug().tags), "_missed" = a pipeline
+		// whose collector the mark can't reach (EntityRenderer.webNameMarkMissed)
+		if (!EntityRenderer.webNameMarkMissed.isEmpty()) {
+			drawn.put("_missed", EntityRenderer.webNameMarkMissed);
+		}
 		if (!drawn.equals(drawnPrev)) {
 			drawnPrev.clear();
 			drawnPrev.putAll(drawn);
 			StringBuilder sb = new StringBuilder("{");
-			if (!net.minecraft.client.renderer.entity.EntityRenderer.webNameMarkMissed.isEmpty()) {   // a pipeline the mark can't reach
-				sb.append("\"_missed\":\"").append(net.minecraft.client.renderer.entity.EntityRenderer.webNameMarkMissed).append('"');
-			}
 			for (Map.Entry<String, String> e : drawnPrev.entrySet()) {
 				sb.append(sb.length() > 1 ? "," : "").append('"').append(e.getKey()).append("\":\"").append(e.getValue()).append('"');
 			}
