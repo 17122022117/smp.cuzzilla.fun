@@ -1008,8 +1008,10 @@ time). Button menus cancel every click and hold no items. e2e: `test_menu_reopen
   only (send follows it, simulation stays 6). Nobody gets more than they asked for, so a phone on 6 costs 6.
 - The cap: floor 8, normal 12 (where it starts and settles), ceiling 16. Down fast (over 40 ms/tick for 10 s: −1, over
   50: −2), up slow (60 s quiet; above normal a stricter 15 ms), 5 min hold after a step down, a dead band between. Above
-  normal only with at most 8 players online and while little terrain is being generated (< 40 new chunks/s): generation
-  is what a bigger radius really multiplies (elytra / cars into fresh terrain).
+  normal only with at most 8 players online and while little terrain is being generated (< 20 new chunks/s server-wide).
+- Whoever generates fresh terrain fast (≥ 15 new chunks/s near them: elytra, cars past the pregen) gets the floor until
+  it calms down. Measured: at speed a bigger radius spreads the generator out and the flier sees LESS (0 chunks ahead
+  from 12 up, 2 at 8), so the floor is both cheaper and better for them. Pre-generation stays the real answer.
 - smp only (`enabled: auto`); kitpvp, the deathmatch and Season 0 keep their fixed small distance (small or static maps).
   The old world-wide step-down in the lag watch is gone (the lag watch keeps its owner alert).
 - Client: the slider's range stays; the label fixes the misleading part. "Render Dist.: 32 (actual: 12)" (the longest
