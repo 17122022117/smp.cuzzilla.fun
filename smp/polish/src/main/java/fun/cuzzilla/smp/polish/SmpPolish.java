@@ -39,6 +39,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private QolNet qolNet;
     private ContainerAccess containerAccess;
     private InvButtons invButtons;
+    private LookNet lookNet;
     private Warps warps;
     private ChunkLoaders loaders;
     private LuckyBlocks lucky;
@@ -109,6 +110,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(qolNet, this);
         containerAccess = new ContainerAccess(this);
         invButtons = new InvButtons(this);                    // (reads the other features lazily, at click time)
+        new ClientTweaks(this);                               // client-side movement + click tweaks, switched over smp:qol
+        lookNet = new LookNet(this);                          // server lines in the look-at panel (chest peek; A's look info)
         getServer().getPluginManager().registerEvents(invButtons, this);
         graves = new Graves(this);
         getServer().getPluginManager().registerEvents(graves, this);
@@ -354,6 +357,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     Sorting sorting() { return sorting; }
     QolNet qolNet() { return qolNet; }
     ContainerAccess containerAccess() { return containerAccess; }
+    /** Server lines in the look-at panel; A's LookInfo plugs in through {@code lookNet().entityLines}. */
+    LookNet lookNet() { return lookNet; }
     PlacedBlocks placed() { return placed; }
     Trade trade() { return trade; }
     ImageMaps images() { return images; }

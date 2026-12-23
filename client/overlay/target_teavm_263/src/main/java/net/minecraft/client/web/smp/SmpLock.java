@@ -155,6 +155,8 @@ public final class SmpLock {
 		SmpGuns.install();   // guns: TaCZ models + animations, fire/aim input, smp:gun channel (docs/GUNS-PLAN.md)
 		SmpQolNet.install();   // smp:qol (QoL batch 4): after the guns, it passes smp:gun payloads on
 		net.minecraft.client.gui.screens.inventory.SmpInvBar.install();   // inventory buttons (sort, stack, grid, trash)
+		net.minecraft.client.gui.screens.inventory.SmpMouseTweaks.install();   // scroll a stack across, shift-drag (QoL batch 4 #9)
+		SmpLadders.install();                                                  // faster ladder climbing (QoL batch 4 #21)
 		net.minecraft.client.multiplayer.ClientPacketListener.webEffectFilter =   // 1.8 combat: no modern swing sounds
 				a -> SmpCombat.drop((String) a[0], (Double) a[1], (Double) a[2], (Double) a[3]);
 		net.minecraft.client.Minecraft.webBlockHit = SmpCombat::blockHit;   // 1.8 block-hit (COMBAT-11)

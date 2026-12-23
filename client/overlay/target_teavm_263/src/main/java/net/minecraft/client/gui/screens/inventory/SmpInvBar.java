@@ -72,14 +72,14 @@ public final class SmpInvBar implements AbstractContainerScreen.WebBar {
 		boolean carrying = !menu.getCarried().isEmpty();
 		if (s instanceof InventoryScreen) {
 			if (SmpQolNet.has(SmpQolNet.F_CRAFT)) {
-				craftButtons(out, menu, window, carrying, 1, 4, 131, 50, true);
+				craftButtons(out, menu, window, carrying, 1, 4, 133, 50, true);
 			}
 			if (SmpQolNet.has(SmpQolNet.F_QUICK)) {
-				out.add(new Btn("quick", 144, 66, SIZE, SIZE, QUICK, Component.literal("Stack into nearby chests"), true,
+				out.add(new Btn("quick", 146, 66, SIZE, SIZE, QUICK, Component.literal("Stack into nearby chests"), true,
 					() -> SmpQolNet.quickStack(0)));
 			}
 			if (SmpQolNet.has(SmpQolNet.F_SORT)) {
-				out.add(sortMain(157, 66, window));
+				out.add(sortMain(159, 66, window));
 			}
 			if (SmpQolNet.has(SmpQolNet.F_TRASH) && !mc.player.hasInfiniteMaterials() && !mc.player.isSpectator()) {
 				out.add(trash(s, menu));
@@ -137,14 +137,9 @@ public final class SmpInvBar implements AbstractContainerScreen.WebBar {
 		}
 	}
 
-	/** The trash slot: a small tab under the panel's right end (18 px slot), or left of the hotbar when that won't fit. */
+	/** The trash slot: an 18 px slot inside the panel, right of the recipe-book button (nothing of the HUD under it). */
 	private static Btn trash(final AbstractContainerScreen<?> s, final AbstractContainerMenu menu) {
-		int w = 24, h = 24;
-		int x = s.imageWidth - w - 6, y = s.imageHeight - 2;
-		if (s.topPos + y + h > s.height) {
-			x = -w + 2;
-			y = s.imageHeight - h - 4;
-		}
+		int w = 18, h = 18, x = 125, y = 61;
 		ItemStack shown = SmpQolNet.trashShown();
 		ItemStack carried = menu.getCarried();
 		Component tip = !carried.isEmpty() ? Component.literal("Trash: click to delete the held item")
@@ -200,14 +195,7 @@ public final class SmpInvBar implements AbstractContainerScreen.WebBar {
 
 	private static void drawTrash(final AbstractContainerScreen<?> s, final GuiGraphicsExtractor g, final Btn b, final int x,
 		final int y, final boolean hover) {
-		int w = b.w(), h = b.h();
-		g.fill(x, y, x + w, y + h, 0xFF000000);                      // vanilla panel: dark rim, light top-left, grey body
-		g.fill(x + 1, y + 1, x + w - 1, y + h - 1, 0xFFC6C6C6);
-		g.fill(x + 1, y + 1, x + w - 2, y + 2, 0xFFFFFFFF);
-		g.fill(x + 1, y + 1, x + 2, y + h - 2, 0xFFFFFFFF);
-		g.fill(x + 2, y + h - 2, x + w - 1, y + h - 1, 0xFF555555);
-		g.fill(x + w - 2, y + 2, x + w - 1, y + h - 1, 0xFF555555);
-		int sx = x + 3, sy = y + 3;                                  // the 18 px slot
+		int sx = x, sy = y;                                          // a vanilla slot: dark top-left, light bottom-right
 		g.fill(sx, sy, sx + 18, sy + 18, 0xFF8B8B8B);
 		g.fill(sx, sy, sx + 17, sy + 1, 0xFF373737);
 		g.fill(sx, sy, sx + 1, sy + 17, 0xFF373737);

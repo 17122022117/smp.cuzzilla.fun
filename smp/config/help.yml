@@ -94,20 +94,21 @@ general-topics:
       /help map: minimap, world map, waypoints, zoom, look-at
       /help social: warps, vault, mailbox, trades, voice chat, radio
       /help devices: controllers and phones
-      /help inventory: sort, stack into chests, trash, crafting grid
+      /help inventory: sort, stack, trash, scroll, chest peek
       /help combat: 1.8 combat · /help guns: bench, ammo
   # QoL batch 4 (worker B): the inventory buttons (smp-polish InvButtons, client SmpInvBar)
   Inventory:
-    shortText: sorting, stacking, trash, crafting grid
+    shortText: sorting, stacking, trash, scrolling, chest peek
     permission: bukkit.command.help
     fullText: |
       buttons by your inventory and chests: hover one to see it
       sort tidies an inventory (right-click an empty slot too)
       stack: items go into chests nearby that already hold them
       crafting grid: turn the recipe, spread evenly, or clear it
-      trash slot under your inventory: click it with an item
-      click it again for the last one back (lost on log off or death)
-      a used-up hotbar stack or broken tool refills from your inventory
+      trash slot by the book: click with an item, again to undo
+      a used-up hotbar stack or broken tool refills itself
+      scroll over a stack: one item across · shift-drag: many
+      look at a chest: what's inside shows top left
   Survival:
     shortText: staying alive, farming
     permission: bukkit.command.help

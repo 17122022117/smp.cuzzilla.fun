@@ -25,11 +25,12 @@ import java.util.UUID;
  * <pre>
  * client → server: 0 HELLO(int version) · 1 SORT(int window, byte area: 0 the open container, 1 own main inventory)
  *                  2 QUICK_STACK(int window) · 3 CRAFT(byte op: 0 rotate 1 spread 2 clear, int window, int state)
- *                  4 TRASH(int window, int state, int seq)
- * server → client: 0 FEATURES(int bits: 1 sort, 2 quick-stack, 4 crafting buttons, 8 trash) · 1 VIEW(int window,
+ *                  4 TRASH(int window, int state, int seq) · 5 LOOK (LookNet)
+ * server → client: 0 FEATURES(int bits: 1 sort, 2 quick-stack, 4 crafting buttons, 8 trash, 16 faster ladders,
+ *                  32 mouse tweaks, 64 chest peek) · 1 VIEW(int window,
  *                  byte flags: 1 = the open container can be sorted) · 2 TRASHED(int seq, byte result: 1 = the trash
  *                  slot now holds what that request deleted, 0 = it is empty, 2 = nothing changed; seq -1 = emptied by
- *                  a death)
+ *                  a death) · 3 LINES (LookNet)
  * </pre>
  * The client is UX only: every request is checked again here. Each player has a budget (burst {@link #BURST}, refilled
  * {@link #PER_SECOND}/s) plus a minimum gap per type, and a size cap. A message that is too big, too fast, unknown, short
@@ -43,9 +44,9 @@ final class QolNet implements PluginMessageListener, Listener {
     static final double PER_SECOND = 10;
 
     static final int HELLO = 0, SORT = 1, QUICK_STACK = 2, CRAFT = 3, TRASH = 4;
-    static final int F_SORT = 1, F_QUICK = 2, F_CRAFT = 4, F_TRASH = 8;
+    static final int F_SORT = 1, F_QUICK = 2, F_CRAFT = 4, F_TRASH = 8, F_LADDER = 16, F_MOUSE = 32, F_PEEK = 64;
     /** Minimum gap per message type (ms). The sort's own 250 ms gap (Sorting) applies on top. */
-    private static final long[] GAP_MS = {500, 0, 400, 60, 60};
+    private static final long[] GAP_MS = {500, 0, 400, 60, 60, 150};
 
     /** A message handler: reads its fields from {@code in}; the reader checks nothing is left over afterwards. */
     interface Handler {

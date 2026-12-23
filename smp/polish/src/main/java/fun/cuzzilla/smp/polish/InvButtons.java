@@ -178,7 +178,8 @@ final class InvButtons implements Listener {
                 o.writeInt(ids[0]);
                 o.writeByte(sortable ? 1 : 0);
             });
-            if (sortable) plugin.hints().offer(p, "inv-buttons");
+            if (sortable && !plugin.hints().offer(p, "inv-buttons") && on(p, "mouse-tweaks"))
+                plugin.hints().offerAfterScreen(p, "mouse-tweaks");   // the next chest after the buttons' hint (#9)
         });
     }
 

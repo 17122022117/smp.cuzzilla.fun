@@ -161,10 +161,10 @@ def me(qol):
 def test_the_client_says_hello_and_gets_the_features(qol, me):
     st = qol.con.test("state", "qol-net", ME)
     assert st["hello"] == 1, st
-    assert st["features"] == 15, st                          # sort, quick-stack, crafting buttons, trash
+    assert st["features"] == 63, st                          # sort, quick-stack, grid, trash, ladders, mouse tweaks
     open_inventory(me)
     b = wait_bar(me, "inventory", ["rotate", "spread", "clear", "quick", "sort-main", "trash"])
-    assert b["net"]["features"] == 15, b
+    assert b["net"]["features"] == 63, b
     shot(me, "desktop-inventory")
 
 
@@ -371,6 +371,7 @@ def test_quick_stack_spam_and_a_disconnect_never_dupe(qol, me):
     time.sleep(2)
     p = qol.player(ME)                                        # back in (the ledger only counts online players)
     p.page.wait_for_timeout(1000)
+    quiet_toasts(qol, p.page, ME)                             # a new page: the tutorial again, out of later pictures
     led.assert_conserved(t1)
 
 
@@ -587,6 +588,7 @@ def test_trash_refuses_stale_screens_creative_and_forgets_on_death_and_disconnec
     time.sleep(2)
     p = qol.player(ME)
     assert not trash_state(qol)["kept"]
+    quiet_toasts(qol, p.page, ME)
     # creative: no trash button, a forged request is refused
     qol.con.run(f"gamemode creative {ME}")
     p.page.wait_for_timeout(500)

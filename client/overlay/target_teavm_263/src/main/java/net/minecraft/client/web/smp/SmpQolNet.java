@@ -7,7 +7,9 @@ import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import net.minecraft.client.Minecraft;
@@ -34,7 +36,7 @@ public final class SmpQolNet {
 	static final int VERSION = 1;
 	static final Identifier CHANNEL = Identifier.fromNamespaceAndPath("smp", "qol");
 	private static final Identifier REGISTER = Identifier.fromNamespaceAndPath("minecraft", "register");
-	public static final int F_SORT = 1, F_QUICK = 2, F_CRAFT = 4, F_TRASH = 8;
+	public static final int F_SORT = 1, F_QUICK = 2, F_CRAFT = 4, F_TRASH = 8, F_LADDER = 16, F_MOUSE = 32, F_PEEK = 64;
 	public static final int AREA_TOP = 0, AREA_MAIN = 1;
 	public static final int ROTATE = 0, SPREAD = 1, CLEAR = 2;
 
@@ -140,6 +142,48 @@ public final class SmpQolNet {
 		return sent;
 	}
 
+	// ------------------------------------------------------------------ look-at lines (LookNet on the server)
+
+	private static long lookSentKey = Long.MIN_VALUE, lookSentAt, gotKey = Long.MIN_VALUE;
+	private static List<String> got = List.of();
+	private static int lookVersion;
+
+	/** A look-at target's key: an entity id or a block position. */
+	public static long lookKey(final int kind, final int id, final int x, final int y, final int z) {
+		return kind == 0 ? (1L << 62) | (id & 0xFFFFFFFFL) : (2L << 62) ^ net.minecraft.core.BlockPos.asLong(x, y, z);
+	}
+
+	/**
+	 * Every frame while the look-at panel is on and the target is something the server may know more about: asks when
+	 * the target changed (at most every 200 ms) and once a second while it stays (countdowns, a chest's contents).
+	 */
+	public static void wantLook(final int kind, final int id, final int x, final int y, final int z) {
+		long key = lookKey(kind, id, x, y, z), now = System.currentTimeMillis();
+		if (key != lookSentKey ? now - lookSentAt < 200 : now - lookSentAt < 1000) {
+			return;
+		}
+		if (send(5, o -> {
+			o.writeByte(kind);
+			o.writeInt(id);
+			o.writeInt(x);
+			o.writeInt(y);
+			o.writeInt(z);
+		})) {
+			lookSentKey = key;
+			lookSentAt = now;
+		}
+	}
+
+	/** The server's lines for that target, or null when it hasn't answered for it (yet). */
+	public static List<String> lookLines(final long key) {
+		return key == gotKey ? got : null;
+	}
+
+	/** Changes with every answer: part of the panel's cache key. */
+	public static int lookVersion() {
+		return lookVersion;
+	}
+
 	// ------------------------------------------------------------------ connection
 
 	/** Once per connection: register the channel (Paper only sends plugin messages on registered channels), hello. */
@@ -153,6 +197,8 @@ public final class SmpQolNet {
 		features = 0;
 		viewWindow = -1;
 		trashShown = null;
+		gotKey = lookSentKey = Long.MIN_VALUE;
+		got = List.of();
 		pending.clear();
 		c.send(new ServerboundCustomPayloadPacket(new DiscardedPayload(REGISTER, CHANNEL.toString().getBytes(StandardCharsets.UTF_8))));
 		try {
@@ -190,6 +236,18 @@ public final class SmpQolNet {
 						}
 						// older requests can't be answered any more (the server answers in order)
 						pending.keySet().removeIf(k -> k < s);
+					}
+					case 3 -> {
+						int kind = in.readByte(), id = in.readInt(), x = in.readInt(), y = in.readInt(), z = in.readInt();
+						int n = Math.min(in.readByte() & 0xFF, 10);
+						List<String> lines = new ArrayList<>();
+						for (int i = 0; i < n; i++) {
+							String l = in.readUTF();
+							lines.add(l.length() > 64 ? l.substring(0, 64) : l);
+						}
+						gotKey = lookKey(kind, id, x, y, z);
+						got = lines;
+						lookVersion++;
 					}
 					default -> {
 					}

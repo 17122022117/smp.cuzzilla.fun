@@ -1038,3 +1038,22 @@ time). Button menus cancel every click and hold no items. e2e: `test_menu_reopen
   and death; the hint says so). The client shows the item it sent, and only after the server confirms (TRASHED with a
   result: deleted / empty / unchanged).
 - **Test ledger counts open crafting grids** (a ledgerExtra), because the grid buttons move items in and out of them.
+- **Trash slot moved into the panel (supervisor 12-23):** hanging below the panel it covered the HUD's last food icons;
+  it is now an 18 px slot right of the recipe-book button, the stack/sort buttons shifted 2 px right to make room.
+- **Faster ladders (#21) are client movement:** a LivingEntity patch (hook `webFastLadder`) raises the climb impulse
+  0.2 → 0.26 (2.35 → 3.5 blocks/s up) and the slide cap 0.15 → 0.225 (3 → 4.5 blocks/s down), only for our own
+  player, only on ladders (vines, scaffolding stay vanilla), not while sneaking (sneak holds and climbs at vanilla
+  speed), not flying. Paper's checks never notice: "moved too quickly" starts near 10 blocks per packet, "moved
+  wrongly" only compares collisions, and a ladder counts as a block around you for the floating check. The server
+  switches it per player (FEATURES bit 16: config, museum). The discovery text rides on worker A's ladder hint and
+  help line (one path for ladders).
+- **Mouse tweaks (#9) are vanilla clicks only:** scroll = pick up, right-click one onto the target, put back; shift-drag
+  = a quick-move per slot passed. So the server validates every step and a refusal just resyncs. Never on a slot an
+  item can't go back into (result slots: picking those up would craft), never with a held item, never in the creative
+  screen, and a bundle under the cursor scrolls itself first. Own inventory: main ↔ hotbar. FEATURES bit 32.
+- **Chest peek (#12) is a deliberate exception** to "the look-at panel shows only what the client already knows"
+  (owner 12-23). Bounded so it never becomes an x-ray: the server (LookNet) answers only for a chest, barrel or shulker
+  box the player looks at (its box within 0.35 blocks of the view ray), within block reach + 2, and only if
+  ContainerAccess.canOpen says they could open it right now (not locked, not blocked, in sight, never a mailbox, grave,
+  lucky block, pod or bench). Up to 9 kinds by total, then "and N more". The client asks on a new target (≤ 5/s) and
+  once a second while looking (so it updates); the same request path carries worker A's animal and pet lines (#13/#17).

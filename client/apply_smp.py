@@ -916,6 +916,22 @@ PATCH_EDITS = [
     # QoL batch 4 (docs/QOL4-PLAN.md): the inventory button bar (SmpInvBar: sort, quick-stack, crafting grid, trash) is
     # drawn on every container screen and takes its clicks before the slots do. A click on it never reaches the slot
     # logic, and neither does its release (a release outside the panel with an item on the cursor would throw it).
+    # QoL batch 4 #21 (SmpLadders): the local player climbs a ladder faster while not sneaking. Up: the climb impulse
+    # 0.2 -> 0.26 (after gravity and drag 0.118 -> 0.176 blocks/tick); down: the slide cap 0.15 -> 0.225 blocks/tick.
+    ("net/minecraft/world/entity/LivingEntity", [
+        ("   private Vec3 handleOnClimbable(Vec3 delta) {\n      if (this.onClimbable()) {\n         this.resetFallDistance();\n"
+         "         float max = 0.15F;\n         double xd = Mth.clamp(delta.x, -0.15F, 0.15F);\n"
+         "         double zd = Mth.clamp(delta.z, -0.15F, 0.15F);\n         double yd = Math.max(delta.y, -0.15F);\n",
+         "   public static java.util.function.Predicate<LivingEntity> webFastLadder; // SmpLadders (QoL batch 4)\n\n"
+         "   private Vec3 handleOnClimbable(Vec3 delta) {\n      if (this.onClimbable()) {\n         this.resetFallDistance();\n"
+         "         float max = 0.15F;\n         double xd = Mth.clamp(delta.x, -0.15F, 0.15F);\n"
+         "         double zd = Mth.clamp(delta.z, -0.15F, 0.15F);\n"
+         "         double yd = Math.max(delta.y, webFastLadder != null && webFastLadder.test(this) ? -0.225 : -0.15F);\n"),
+        ("      if ((this.horizontalCollision || this.jumping) && (this.onClimbable() || this.wasInPowderSnow && PowderSnowBlock.canEntityWalkOnPowderSnow(this))) {\n"
+         "         movement = new Vec3(movement.x, 0.2, movement.z);\n",
+         "      if ((this.horizontalCollision || this.jumping) && (this.onClimbable() || this.wasInPowderSnow && PowderSnowBlock.canEntityWalkOnPowderSnow(this))) {\n"
+         "         movement = new Vec3(movement.x, webFastLadder != null && webFastLadder.test(this) ? 0.26 : 0.2, movement.z);\n"),
+    ]),
     ("net/minecraft/client/gui/screens/inventory/AbstractContainerScreen", [
         ("public abstract class AbstractContainerScreen<T extends AbstractContainerMenu> extends Screen implements MenuAccess<T> {\n",
          "public abstract class AbstractContainerScreen<T extends AbstractContainerMenu> extends Screen implements MenuAccess<T> {\n"
@@ -925,7 +941,15 @@ PATCH_EDITS = [
          "      boolean click(AbstractContainerScreen<?> screen, MouseButtonEvent event);\n\n"
          "      boolean over(AbstractContainerScreen<?> screen, double x, double y);\n"
          "   }\n\n"
-         "   public static WebBar webBar;\n"),
+         "   public static WebBar webBar;\n\n"
+         "   /** SmpMouseTweaks: scroll a stack across, shift-drag to quick-move (made of plain vanilla clicks). */\n"
+         "   public interface WebMouse {\n"
+         "      boolean scrolled(AbstractContainerScreen<?> screen, Slot slot, double scrollY);\n\n"
+         "      void pressed(AbstractContainerScreen<?> screen, MouseButtonEvent event, Slot slot);\n\n"
+         "      boolean dragged(AbstractContainerScreen<?> screen, MouseButtonEvent event, Slot slot);\n\n"
+         "      void released();\n"
+         "   }\n\n"
+         "   public static WebMouse webMouse;\n"),
         ("      graphics.pose().popMatrix();\n   }\n\n   public void extractCarriedItem(",
          "      graphics.pose().popMatrix();\n"
          "      if (webBar != null) { // SmpInvBar\n         webBar.render(this, graphics, mouseX, mouseY);\n      }\n"
@@ -934,12 +958,26 @@ PATCH_EDITS = [
          "   public boolean mouseClicked(final MouseButtonEvent event, final boolean doubleClick) {\n"
          "      if (webBar != null && webBar.click(this, event)) { // SmpInvBar\n"
          "         this.skipNextRelease = true;\n         return true;\n      }\n\n"
+         "      if (webMouse != null) { // SmpMouseTweaks: a shift-drag starts here (vanilla quick-moves this first slot)\n"
+         "         webMouse.pressed(this, event, this.getHoveredSlot(event.x(), event.y()));\n      }\n\n"
          "      if (super.mouseClicked(event, doubleClick)) {\n"),
         ("   public boolean mouseReleased(final MouseButtonEvent event) {\n",
          "   public boolean mouseReleased(final MouseButtonEvent event) {\n"
+         "      if (webMouse != null) { // SmpMouseTweaks\n         webMouse.released();\n      }\n\n"
          "      if (webBar != null && webBar.over(this, event.x(), event.y())) { // SmpInvBar\n"
          "         this.isQuickCrafting = false;\n         this.quickCraftSlots.clear();\n         this.skipNextRelease = false;\n"
          "         this.doubleclick = false;\n         return super.mouseReleased(event);\n      }\n\n"),
+        # after the bundle's own scrolling, which wins over ours
+        ("this.hoveredSlot.index, this.hoveredSlot.getItem())) {\n               return true;\n            }\n         }\n      }\n\n      return false;\n   }\n",
+         "this.hoveredSlot.index, this.hoveredSlot.getItem())) {\n               return true;\n            }\n         }\n      }\n\n"
+         "      if (webMouse != null && this.hoveredSlot != null && webMouse.scrolled(this, this.hoveredSlot, scrollY)) { // SmpMouseTweaks\n"
+         "         return true;\n      }\n\n      return false;\n   }\n"),
+        ("      Slot slot = this.getHoveredSlot(event.x(), event.y());\n      ItemStack carried = this.menu.getCarried();\n"
+         "      if (slot != null && this.shouldAddSlotToQuickCraft(slot, carried)",
+         "      Slot slot = this.getHoveredSlot(event.x(), event.y());\n"
+         "      if (webMouse != null && webMouse.dragged(this, event, slot)) { // SmpMouseTweaks\n         return true;\n      }\n\n"
+         "      ItemStack carried = this.menu.getCarried();\n"
+         "      if (slot != null && this.shouldAddSlotToQuickCraft(slot, carried)"),
     ]),
 ]
 
