@@ -201,7 +201,7 @@ public final class SmpQolNet {
 	}
 
 	/** Test probe state (SmpLock's JS bridge): features, the sortable window, the trash slot. */
-	static String probe() {
+	public static String probe() {
 		return "{\"features\":" + features + ",\"view\":" + viewWindow + ",\"viewFlags\":" + viewFlags
 			+ ",\"trash\":" + (trashShown == null ? "null" : "\"" + trashShown.getItem() + " x" + trashShown.getCount() + "\"") + "}";
 	}

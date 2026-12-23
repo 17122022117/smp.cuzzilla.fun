@@ -80,8 +80,9 @@ general-topics:
     only: test-plot
     fullText: |
       /gamemode survival: for what only survival shows (a gun wearing out + its repair, attachments back, frag damage)
-      /gamemode creative: back to creative. Only your own mode, only on the test plot
+      /gamemode creative: back (only your own mode, only here)
       everything else works here too: lucky blocks, mailboxes, radios, vault, trades, warps, graves
+      sorting: the button works in creative, right-click doesn't
       nothing carries over: the season starts in a new world, and test mail, vaults and warps are wiped
   Features:
     shortText: what works here beyond vanilla (tap a line)
@@ -93,8 +94,20 @@ general-topics:
       /help map: minimap, world map, waypoints, zoom, look-at
       /help social: warps, vault, mailbox, trades, voice chat, radio
       /help devices: controllers and phones
-      /help combat: 1.8 combat (every server)
-      /help guns: the bench, ammo, attachments, thermal sights
+      /help inventory: sort, stack into chests, trash, crafting grid
+      /help combat: 1.8 combat · /help guns: bench, ammo
+  # QoL batch 4 (worker B): the inventory buttons (smp-polish InvButtons, client SmpInvBar)
+  Inventory:
+    shortText: sorting, stacking, trash, crafting grid
+    permission: bukkit.command.help
+    fullText: |
+      buttons by your inventory and chests: hover one to see it
+      sort tidies an inventory (right-click an empty slot too)
+      stack: items go into chests nearby that already hold them
+      crafting grid: turn the recipe, spread evenly, or clear it
+      trash slot under your inventory: click it with an item
+      click it again for the last one back (lost on log off or death)
+      a used-up hotbar stack or broken tool refills from your inventory
   Survival:
     shortText: staying alive, farming
     permission: bukkit.command.help

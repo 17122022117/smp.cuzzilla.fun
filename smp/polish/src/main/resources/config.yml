@@ -241,6 +241,11 @@ help:
     glider: Flying
     waypoint: Map
     minimap: Map
+    # QoL batch 4 (worker B)
+    trash: Inventory
+    sort: Inventory
+    quickstack: Inventory
+    crafting: Inventory
 
 crops:
   enabled: true
