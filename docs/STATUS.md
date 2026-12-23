@@ -28,6 +28,13 @@ why things are the way they are: docs/DECISIONS.md._
   sprints and circuits. Also a proving ground for tuning the cars. Not started; idea only.
 - **Engagement features (owner 12-22, after launch):** 15 picked from a research list (advancements, records, weekly paper,
   gun kill counters, trophies + shiny mobs, Field Log, Saturday event night, radio hunts, ...): docs/ENGAGEMENT-PLAN.md.
+- **Deathmatch killcam (owner 12-23, to do; judged doable without jank):** after a death, ~4 s replay from the killer's
+  eyes before the loadout menu opens (any key skips; the deploy clock starts after it). Smooth only if the SERVER sends
+  the track: it keeps the last ~6 s of every player's exact look (floats from their movement packets, not the 1.4 deg
+  entity bytes), aim-down-sights, shots, reloads and gun/attachments at 20 Hz, and sends the killer's track to the
+  victim on death (~4 KB). The client plays it with a client-side camera entity, the killer's gun drawn in first person
+  by our gun renderer (fire/reload/scope from the track), other players from its own recent entity buffer. Deathmatch
+  only (static map); the smp gets none. Check every gun/scope in it (owner rule).
 - **Chest shops (owner 12-22, to do):** players sell items from chests to each other. Implementation to be brainstormed with
   the owner first.
 - **Guns LIVE on the smp (2026-12-15 23:4x, deployed with nobody online, watchdog 37/37; `/gun dump` answers on smp +
