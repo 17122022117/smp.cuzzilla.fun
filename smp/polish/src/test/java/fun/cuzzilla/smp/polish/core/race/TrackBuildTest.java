@@ -11,6 +11,7 @@ import fun.cuzzilla.smp.polish.core.race.BuiltTrack.Pose;
 import fun.cuzzilla.smp.polish.core.race.BuiltTrack.Sample;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import org.junit.jupiter.api.Test;
 
 /** The track file, the generator and the queries the timing code uses (docs/RACING-PLAN.md § Track file). */
@@ -36,7 +37,10 @@ class TrackBuildTest {
               - {x: 160, z: 10}
               - {x: 170, z: 60}
               - {x: 140, z: 100, ro: [8, 5]}
-              - {x: 40, z: 100, y: 3}
+              - {x: 110, z: 100, y: 3}
+              - {x: 80, z: 100}
+              - {x: 55, z: 100}
+              - {x: 40, z: 100}
               - {x: -20, z: 80, ro: 8}
               - {x: -30, z: 30}
             """;
@@ -59,14 +63,44 @@ class TrackBuildTest {
               - {x: 0, z: 0, w: 9}
               - {x: 0, z: 40}
               - {x: 0, z: 140, y: 2}
-              - {x: 0, z: 180}
-              - {x: 50, z: 250}
-              - {x: 50, z: 280}
-              - {x: 50, z: 360, y: 0}
-              - {x: 50, z: 400}
+              - {x: 0, z: 185}
+              - {x: 0, z: 200}
+              - {x: 50, z: 270}
+              - {x: 50, z: 300}
+              - {x: 50, z: 380, y: 0}
+              - {x: 50, z: 420}
             """;
 
     static BuiltTrack build(String yaml, String file) { return TrackBuild.build(TrackSpec.parse(yaml, file)); }
+
+    /**
+     * A rounded rectangle, clockwise from (0, 0) heading +x: straights of {@code a} and {@code b} blocks, four right
+     * corners of radius {@code r} (dense points, so the spline is the arcs), road 12, run-off 8 / 3.
+     */
+    static String box(String id, double a, double b, double r, String extra) {
+        StringBuilder sb = new StringBuilder("id: " + id + "\nname: Box\nkind: circuit\nclasses: [road]\nsurface: smooth_stone\nkerbs: 1\n"
+                + "barrier: {block: stone, height: 2}\nstart: {at: 60}\ngrid: {slots: 2, spacing: 9, stagger: 4, pole: left}\n" + extra + "centerline:\n");
+        double x = 0, z = 0, h = 0;
+        boolean first = true;
+        for (int side = 0; side < 4; side++) {
+            double len = side % 2 == 0 ? a : b;
+            for (double d = 0; d < len - 1e-9; d += 10) {
+                sb.append(String.format(Locale.ROOT, "  - {x: %.2f, z: %.2f%s}%n", x + Math.cos(h) * d, z + Math.sin(h) * d, first ? ", w: 12, ro: [8, 3]" : ""));
+                first = false;
+            }
+            x += Math.cos(h) * len;
+            z += Math.sin(h) * len;
+            double cx = x - Math.sin(h) * r, cz = z + Math.cos(h) * r;             // the centre on the right (+z of +x)
+            for (int k = 0; k < 6; k++) {
+                double a0 = h - Math.PI / 2 + Math.PI / 2 * k / 6;
+                sb.append(String.format(Locale.ROOT, "  - {x: %.2f, z: %.2f}%n", cx + Math.cos(a0) * r, cz + Math.sin(a0) * r));
+            }
+            h += Math.PI / 2;
+            x = cx + Math.cos(h - Math.PI / 2) * r;
+            z = cz + Math.sin(h - Math.PI / 2) * r;
+        }
+        return sb.toString();
+    }
 
     static final BuiltTrack loop = build(LOOP, "testloop.yml");
     static final BuiltTrack sprint = build(SPRINT, "testsprint.yml");
@@ -140,7 +174,7 @@ class TrackBuildTest {
                         case RUNOFF, PIT, PITWALL -> 2;
                         default -> 3;
                     };
-                    if (k == Kind.ROAD && o > s.width() / 2 + 1) break;   // a cell of another stretch (corner insides)
+                    if (k == Kind.ROAD && o > s.width() / 2 + loop.spec.kerbs + 1) break;   // a cell of another stretch (corner insides)
                     assertTrue(st >= stage, "sample " + i + " side " + side + " at " + o + ": " + k + " after stage " + stage);
                     stage = st;
                     if (st == 3) break;
@@ -315,6 +349,126 @@ class TrackBuildTest {
         int[] b = loop.bounds();
         assertTrue(b[0] < b[3] && b[1] < b[4] && b[2] < b[5]);
         assertNull(loop.blockAt(0, 100, 0));
+    }
+
+    // ------------------------------------------------------------------ corners: kerbs, boards, chevrons, crests
+
+    static final BuiltTrack box = build(box("box", 200, 120, 14, ""), "box.yml");
+
+    /** The cell this far to one side (left +) of the sample at lap distance s. */
+    static int[] side(BuiltTrack t, double s, double off) {
+        Sample m = t.samples.get((int) Math.round((((s % t.length) + t.length) % t.length) / TrackBuild.STEP) % t.samples.size());
+        return new int[]{(int) Math.floor(m.x() + m.hz() * off), (int) Math.floor(m.z() - m.hx() * off)};
+    }
+
+    static String top(BuiltTrack t, int[] c) { return t.blockAt(c[0], (int) Math.ceil(t.surfaceY(c[0] + 0.5, c[1] + 0.5)) - 1, c[1]); }
+
+    @Test
+    void theGeneratorFindsTheCorners() {
+        assertEquals(4, box.corners.size());
+        for (BuiltTrack.Corner c : box.corners) {
+            assertEquals(-1, c.sign(), "right turns");
+            assertEquals(14, c.radius(), 1.5, "the radius as laid out");
+            assertTrue(c.from() < c.turnIn() && c.turnIn() < c.apex() && c.apex() < c.to(), c.toString());
+        }
+        assertEquals(3, loop.corners.size());
+    }
+
+    @Test
+    void kerbsOnlyOnCornersAndAWhiteEdgeElsewhere() {
+        double half = 6.5;                                            // road 12: the kerb's cells are 6..7 out
+        BuiltTrack.Corner c = box.corners.get(1);
+        double mid = (box.corners.get(0).to() + c.from()) / 2;        // the middle of the 120-block straight
+        for (int sd = -1; sd <= 1; sd += 2) {
+            int[] e = side(box, mid, sd * half);
+            assertEquals(Kind.ROAD, box.kind(e[0] + 0.5, e[1] + 0.5), "a plain edge on the straight");
+            assertEquals("white_concrete", top(box, e));
+        }
+        int[] inside = side(box, c.apex(), -half), outside = side(box, c.apex() + 3, half);
+        assertEquals(Kind.KERB, box.kind(inside[0] + 0.5, inside[1] + 0.5), "a kerb inside at the apex");
+        assertEquals(Kind.KERB, box.kind(outside[0] + 0.5, outside[1] + 0.5), "a kerb outside from the apex out");
+        int[] exit = side(box, c.to() + 4, half), entry = side(box, c.turnIn() + 1, half);
+        assertEquals(Kind.KERB, box.kind(exit[0] + 0.5, exit[1] + 0.5), "the outside kerb runs on past the exit");
+        assertEquals(Kind.ROAD, box.kind(entry[0] + 0.5, entry[1] + 0.5), "no kerb outside at the turn-in");
+        assertTrue(Math.abs(box.onTrack(entry[0] + 0.5, entry[1] + 0.5) ? 1 : 0) == 1, "the edge is on track");
+    }
+
+    @Test
+    void brakingBoardsStandOutsideTheBarrierBeforeEverySlowCorner() {
+        assertEquals(12, box.boards.size(), "3 boards before each of the 4 slow corners");
+        for (BuiltTrack.Corner c : box.corners) {
+            for (int n = 3; n >= 1; n--) {
+                double dist = new double[]{0, 20, 40, 60}[n];
+                int num = n;
+                BuiltTrack.Board b = box.boards.stream().filter(q -> q.corner() == c.turnIn() && q.number() == num).findFirst().orElseThrow();
+                assertEquals(c.turnIn() - dist, b.s(), 1e-6);
+                Sample m = box.nearestSample(b.cells()[0][0] + 0.5, b.cells()[0][1] + 0.5);
+                double y = m.y();
+                int lit = 0;
+                for (int[] cell : b.cells()) {
+                    assertEquals(Kind.GROUND, box.kind(cell[0] + 0.5, cell[1] + 0.5), "on the ground outside the barrier");
+                    double lat = (cell[0] + 0.5 - m.x()) * m.hz() - (cell[1] + 0.5 - m.z()) * m.hx();
+                    assertTrue(lat > 0, "on the corner's outside (the left, before a right turn)");
+                    for (int r = 0; r < 7; r++) {
+                        String id = box.blockAt(cell[0], (int) y + 2 + r, cell[1]);
+                        assertTrue("white_concrete".equals(id) || "black_concrete".equals(id), id);
+                        if ("white_concrete".equals(id)) lit++;
+                    }
+                }
+                assertEquals(new int[]{0, 8, 11, 10}[n], lit, "board " + n + " shows its number");
+            }
+        }
+        // the barrier between the board and the road is still the barrier: the boards never touch the track
+        rejects(box("box", 200, 120, 14, "ground: {margin: 3}\n"), "box.yml", "no room for braking board");
+        assertTrue(build(box("box", 200, 120, 14, "boards: []\n"), "box.yml").boards.isEmpty());
+        assertEquals(4, build(box("box", 200, 120, 14, "boards: [30]\n"), "box.yml").boards.size());
+        assertTrue(build(box("box", 200, 120, 24, ""), "box.yml").boards.isEmpty(), "radius 24 is not slow");
+    }
+
+    @Test
+    void chevronWallsStandOutsideTheTightCorners() {
+        BuiltTrack.Corner c = box.corners.get(0);
+        int red = 0, white = 0;
+        for (int[] ch : box.chevrons) {
+            if (ch[2] == 1) red++; else white++;
+        }
+        assertTrue(red > 20 && white > 20, red + " red, " + white + " white");
+        // the outside wall at the apex: red/white, 3 high; the inside wall and the straights: the barrier block
+        Sample m = box.samples.get((int) Math.round(c.apex() / TrackBuild.STEP));
+        for (double off = 6; off < 30; off += 0.5) {
+            int x = (int) Math.floor(m.x() + m.hz() * off), z = (int) Math.floor(m.z() - m.hx() * off);
+            if (box.kind(x + 0.5, z + 0.5) != Kind.BARRIER) continue;
+            int y = (int) Math.ceil(box.surfaceY(m.x(), m.z()));
+            for (int r = 0; r < 3; r++) {
+                String id = box.blockAt(x, y + r, z);
+                assertTrue("red_concrete".equals(id) || "white_concrete".equals(id), "chevron row " + r + ": " + id);
+            }
+            break;
+        }
+        boolean plain = false;
+        for (int x = box.minX; x < box.minX + box.sizeX && !plain; x++) {
+            int z = (int) Math.floor(box.samples.get(0).z() + 6 + 1 + 8 + 0.5);   // beside the start straight, left
+            if (box.kind(x + 0.5, z + 0.5) == Kind.BARRIER && Math.abs(x - 100) < 20) {
+                assertEquals("stone", box.blockAt(x, (int) Math.ceil(box.samples.get(0).y()), z));
+                plain = true;
+            }
+        }
+        assertTrue(build(box("box", 200, 120, 14, "chevrons: false\n"), "box.yml").chevrons.isEmpty());
+    }
+
+    @Test
+    void aBlindCrestIntoACornerIsRefused() {
+        // a climb that ends where the road bends: refused; the same climb ending 40+ blocks before the bend: fine
+        String climb = box("box", 200, 120, 14, "").replaceFirst("\\{x: 150\\.00, z: 0\\.00\\}", "{x: 150.00, z: 0.00, y: 0}")
+                .replaceFirst("\\{x: 190\\.00, z: 0\\.00\\}", "{x: 190.00, z: 0.00, y: 2}")
+                .replaceFirst("\\{x: 100\\.00, z: 148\\.00\\}", "{x: 100.00, z: 148.00, y: 2}")
+                .replaceFirst("\\{x: 30\\.00, z: 148\\.00\\}", "{x: 30.00, z: 148.00, y: 0}");
+        rejects(climb, "box.yml", "blind crest");
+        String early = box("box", 200, 120, 14, "").replaceFirst("\\{x: 100\\.00, z: 0\\.00\\}", "{x: 100.00, z: 0.00, y: 0}")
+                .replaceFirst("\\{x: 140\\.00, z: 0\\.00\\}", "{x: 140.00, z: 0.00, y: 1.5}")
+                .replaceFirst("\\{x: 100\\.00, z: 148\\.00\\}", "{x: 100.00, z: 148.00, y: 1.5}")
+                .replaceFirst("\\{x: 30\\.00, z: 148\\.00\\}", "{x: 30.00, z: 148.00, y: 0}");
+        assertDoesNotThrow(() -> build(early, "box.yml"));
     }
 
     // ------------------------------------------------------------------ poses
@@ -499,6 +653,9 @@ class TrackBuildTest {
         rejects(LOOP.replace("name: \"Test Loop\"", "name: [x]"), f, "must be text");
         rejects(LOOP.replace("centerline:", "centerline: 5\nold:"), f, "must be a list");
         rejects(LOOP.replace("runoff: {width: 8, block: gravel}", "runoff: 8"), f, "must be a map");
+        rejects(LOOP + "boards: [20, 40]\n", f, "farthest first");
+        rejects(LOOP + "boards: [90, 60, 40, 20]\n", f, "at most 3");
+        rejects(LOOP + "chevrons: often\n", f, "true or false");
         // geometry the generator refuses
         rejects("""
                 id: tiny
@@ -527,12 +684,12 @@ class TrackBuildTest {
                 runoff: {width: 10}
                 centerline: [{x: 0, z: 0, w: 12}, {x: 200, z: 0}, {x: 200, z: 30}, {x: 0, z: 30}]
                 """, "hairpin.yml"));
-        rejects(SPRINT + "finish: {at: 415}\n", "testsprint.yml", "20 blocks to stop");
+        rejects(SPRINT + "finish: {at: 425}\n", "testsprint.yml", "20 blocks to stop");
         rejects(SPRINT + "finish: {at: 40}\n", "testsprint.yml", "50 blocks after the start");
         rejects(SPRINT.replace("kind: sprint", "kind: sprint\nlaps: 2"), "testsprint.yml", "only a circuit has laps");
         rejects(SPRINT + "pit: {from: 0.1, to: 0.3}\n", "testsprint.yml", "only a circuit has a pit");
         rejects(SPRINT.replace("{x: 0, z: 140, y: 2}", "{x: 0, z: 140, y: 30}"), "testsprint.yml", "too steep");
-        rejects(SPRINT.replace("{x: 50, z: 250}", "{x: 50, z: 250, y: 4}"), "testsprint.yml", "doesn't run along x or z");
+        rejects(SPRINT.replace("{x: 50, z: 270}", "{x: 50, z: 270, y: 4}"), "testsprint.yml", "doesn't run along x or z");
         rejects(SPRINT + "start: {at: 2}\n", "testsprint.yml", "off the end");
         rejects(SPRINT + "markers: [{name: m, from: 100, to: 120, every: 10, offset: 15}]\n", "testsprint.yml", "not on a level road");
     }

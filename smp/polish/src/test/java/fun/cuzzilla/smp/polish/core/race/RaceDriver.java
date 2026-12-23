@@ -37,6 +37,13 @@ final class RaceDriver {
     final int n;
     /** Brakes this many blocks late for every corner (sizing the run-off: a missed braking point); 0 = on the plan. */
     double late;
+    /**
+     * A keyboard driver (car-game review 12-23): steering only -1 / 0 / +1 and the pedals only on or off, as A / D and
+     * W / S give them (SmpCarInput); the analog wish becomes a key pattern by sigma-delta at the tick rate (20 Hz), each
+     * key press or release held at least {@link #KEY_MIN} ticks (a quick human tap, 0.1 s).
+     */
+    boolean keys;
+    static final int KEY_MIN = 2;
 
     /** {@code lane}: a fixed sideways offset (left +) instead of the racing line (grid lanes); NaN = racing line. */
     RaceDriver(BuiltTrack t, String car, double lane, double safety) { this(t, car, lane, safety, STEP_UP_SPEED); }
@@ -145,6 +152,8 @@ final class RaceDriver {
         double minUp = 1, maxSpeed, maxRoll, maxPitch;
         String failure;
         double cap = Double.MAX_VALUE;                  // a speed cap from the car ahead (grid starts)
+        double accSteer, accPedal;                      // keyboard: what the keys still owe the analog wish
+        int keySteer, keyPedal, heldSteer, heldPedal;
         final List<double[]> trace = new ArrayList<>();
 
         Run(Pose p) {
@@ -177,7 +186,25 @@ final class RaceDriver {
             int preview = idx(at + (int) Math.round((2 + v * 0.3) / LINE_STEP));
             double vt = Math.min(cap, Math.min(lv[preview], lv[idx(at + 1)]));
             if (late > 0) vt = Math.max(vt, lv[idx(at - (int) Math.round(late / LINE_STEP))]);
-            return RaceRig.pursue(spec, s, o, f, lx[target], lz[target], vt);
+            CarInput a = RaceRig.pursue(spec, s, o, f, lx[target], lz[target], vt);
+            return keys ? keyboard(a) : a;
+        }
+
+        /** The analog input as keys: -1 / 0 / +1 steering, pedals on or off (sigma-delta, presses held KEY_MIN ticks). */
+        CarInput keyboard(CarInput a) {
+            accSteer += a.steer11();
+            int ks = accSteer > 0.5 ? 1 : accSteer < -0.5 ? -1 : 0;
+            if (ks != keySteer && heldSteer < KEY_MIN) ks = keySteer;
+            heldSteer = ks == keySteer ? heldSteer + 1 : 1;
+            keySteer = ks;
+            accSteer = Math.max(-2, Math.min(2, accSteer - ks));
+            accPedal += a.throttle01() - a.brake01();
+            int kp = accPedal > 0.5 ? 1 : accPedal < -0.5 ? -1 : 0;
+            if (kp != keyPedal && heldPedal < KEY_MIN) kp = keyPedal;
+            heldPedal = kp == keyPedal ? heldPedal + 1 : 1;
+            keyPedal = kp;
+            accPedal = Math.max(-2, Math.min(2, accPedal - kp));
+            return CarInput.of(kp > 0 ? 1 : 0, kp < 0 ? 1 : 0, ks, false);
         }
 
         /** After a tick: checks and bookkeeping; returns the move (previous origin, new origin) for the gates. */

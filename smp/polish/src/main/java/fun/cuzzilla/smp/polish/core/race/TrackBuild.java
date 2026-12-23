@@ -46,6 +46,20 @@ public final class TrackBuild {
     public static final double RESET_SLIDE = 60;
     /** The longest car's nose ahead of its model origin and the widest car's half width (pack geometry, 12-23). */
     static final double CAR_FRONT = 5, CAR_HALF_WIDTH = 1.45;
+    /** A corner: the centerline bends tighter than this (1/blocks: radius 130), turning at least {@link #CORNER_TURN}. */
+    public static final double CORNER_K = 1.0 / 130, CORNER_TURN = 0.2;
+    /** Kerbs: the inside one starts this far before the corner and ends this far after it, blocks. */
+    public static final double KERB_LEAD = 3;
+    /** Kerbs: the outside one runs from the apex to this far past the corner, plus {@link #KERB_EXIT_PER_R} × its radius. */
+    public static final double KERB_EXIT = 6, KERB_EXIT_PER_R = 0.15;
+    /** Braking boards stand before corners this tight (radius ≤ 16 laid out; the spline measures a little tighter). */
+    public static final double BOARD_RADIUS = 17;
+    /** Chevron walls stand outside corners this tight (radius ≤ 25 laid out), from this far before to after them. */
+    public static final double CHEVRON_RADIUS = 26, CHEVRON_LEAD = 6;
+    /** After a crest (the end of a climb) the road runs straight at least this far: no blind crest into a corner. */
+    public static final double CREST_STRAIGHT = 40;
+    /** "Straight" for the crest rule: bending less than this (radius 150). */
+    public static final double STRAIGHT_K = 1.0 / 150;
 
     static IllegalArgumentException bad(TrackSpec spec, String why) {
         return new IllegalArgumentException(spec.file + ": " + why);
@@ -228,6 +242,39 @@ public final class TrackBuild {
             double span = (closed ? 2 * kk : b - a) * step;
             kap[i] = span > 0 ? -cross / span : 0;           // left turns positive (+x is left of +z)
         }
+        // --- corners (car-game review 12-23): kerbs only on corners (the inside from just before the corner to just
+        // after it, the outside from the apex to the exit; a plain white edge elsewhere), chevron walls outside the
+        // tight ones, braking boards before the slow ones (below)
+        List<BuiltTrack.Corner> corners = new ArrayList<>();
+        int[][] cornerAt = corners(kap, closed, count, step);
+        boolean[] kerbL = new boolean[count], kerbR = new boolean[count];
+        int[] chev = new int[count];                       // +1: a chevron wall on the left, -1: on the right
+        for (int[] c : cornerAt) {
+            int start = c[0], len = c[1], apex = c[2], turnIn = c[3], sign = c[4];
+            double maxK = 0;
+            for (int k = 0; k < len; k++) maxK = Math.max(maxK, Math.abs(kap[(start + k) % count]));
+            double radius = 1 / maxK;
+            corners.add(new BuiltTrack.Corner(ss[start], ss[(start + len - 1) % count], ss[(start + apex) % count], ss[(start + turnIn) % count],
+                    sign, radius));
+            int lead = (int) Math.round(KERB_LEAD / step), exit = (int) Math.round((KERB_EXIT + KERB_EXIT_PER_R * radius) / step);
+            for (int k = -lead; k < len + lead; k++) {
+                int i = closed ? Math.floorMod(start + k, count) : start + k;
+                if (i < 0 || i >= count) continue;
+                if (sign > 0) kerbL[i] = true; else kerbR[i] = true;
+            }
+            for (int k = apex; k < len + exit; k++) {
+                int i = closed ? Math.floorMod(start + k, count) : start + k;
+                if (i < 0 || i >= count) continue;
+                if (sign > 0) kerbR[i] = true; else kerbL[i] = true;
+            }
+            if (spec.chevrons && radius <= CHEVRON_RADIUS) {
+                int cl = (int) Math.round(CHEVRON_LEAD / step);
+                for (int k = -cl; k < len + cl; k++) {
+                    int i = closed ? Math.floorMod(start + k, count) : start + k;
+                    if (i >= 0 && i < count) chev[i] = -sign;
+                }
+            }
+        }
         // blocks: a flight of whole-block steps one every 3 blocks at most. Measured on the off-road cars (12-23):
         // one every 2 is the steepest they all climb and descend (up and down at 3-8 b/s, nobody flips); one every
         // block (45°) stops every car going up and flips them coming down at 5 b/s and more. 1:3 keeps a margin.
@@ -247,6 +294,27 @@ public final class TrackBuild {
                 if (Math.floor(sy[i] + 0.5) != Math.floor(sy[i - 1] + 0.5) && Math.max(Math.abs(hx[i]), Math.abs(hz[i])) < 0.9995) {
                     throw bad(spec, String.format(java.util.Locale.ROOT,
                             "a whole-block step at s=%.0f on a road that doesn't run along x or z: put the height change on a straight along an axis", ss[i]));
+                }
+            }
+        }
+
+        // no blind crest: where a climb of a block or more ends, the road runs straight on for CREST_STRAIGHT blocks
+        for (int i = 0; i < count; i++) {
+            int prev = closed ? (i - 1 + count) % count : i - 1, next = closed ? (i + 1) % count : i + 1;
+            if (prev < 0 || next >= count || !(sy[i] > sy[prev] + 1e-6) || sy[next] > sy[i] + 1e-6) continue;
+            int from = prev;
+            for (int k = 0; k < count; k++) {
+                int q = closed ? (from - 1 + count) % count : from - 1;
+                if (q < 0 || !(sy[from] > sy[q] + 1e-6)) break;
+                from = q;
+            }
+            if (sy[i] - sy[from] < 1 - 1e-9) continue;
+            for (int k = (int) Math.ceil(2.5 / step); k * step <= CREST_STRAIGHT; k++) {   // (κ is measured over ±2 blocks)
+                int j = closed ? (i + k) % count : i + k;
+                if (j >= count) break;
+                if (Math.abs(kap[j]) > STRAIGHT_K) {
+                    throw bad(spec, String.format(java.util.Locale.ROOT, "a blind crest at s=%.0f: the road bends %.0f blocks after the top of the climb "
+                            + "(keep %.0f blocks straight after a crest)", ss[i], k * step, CREST_STRAIGHT));
                 }
             }
         }
@@ -314,6 +382,7 @@ public final class TrackBuild {
         for (int i = 0; i < count; i++) bucketItems[fillAt[bucket(sx[i], sz[i], minX, minZ, bs, bnx, bnz)]++] = i;
 
         byte[] kinds = new byte[cells];
+        boolean[] edgeLine = new boolean[cells];               // a white edge line: the kerb's place where there is no kerb
         float[] hgt = new float[cells];
         Arrays.fill(hgt, Float.NaN);
         int[] nearest = new int[cells];
@@ -352,7 +421,9 @@ public final class TrackBuild {
                 if (a <= sw[best] / 2) {
                     k = Kind.ROAD;
                 } else if (a <= kw) {
-                    k = Kind.KERB;
+                    boolean kerbed = left ? kerbL[best] : kerbR[best];
+                    k = kerbed ? Kind.KERB : Kind.ROAD;
+                    edgeLine[c] = !kerbed;
                 } else if (a > edge) {
                     k = Kind.NONE;
                 } else if (pit != null && !Double.isNaN(pitIn[best]) && left == pit.left()) {
@@ -400,6 +471,7 @@ public final class TrackBuild {
                         continue;
                     }
                     kinds[c] = (byte) Kind.ROAD.ordinal();
+                    edgeLine[c] = false;
                     hgt[c] = (float) p.y();
                     padBlock.put(c, p.block());
                     String paint = null;
@@ -516,6 +588,13 @@ public final class TrackBuild {
         }
 
         // --- blocks
+        // the arc length along each wall (an offset curve: ds (1 − d κ), d its side offset, left +) for the chevrons
+        double[] wallL = new double[count], wallR = new double[count];
+        for (int i = 1; i < count; i++) {
+            wallL[i] = wallL[i - 1] + step * (1 - (awL[i] + 1) * kap[i]);
+            wallR[i] = wallR[i - 1] + step * (1 + (awR[i] + 1) * kap[i]);
+        }
+        List<int[]> chevrons = new ArrayList<>();
         Blocks out = new Blocks();
         double startLine = 0, finishLine = closed ? Double.NaN : length;
         for (int cz = 0; cz < sizeZ; cz++) {
@@ -529,7 +608,20 @@ public final class TrackBuild {
                         int top = (int) Math.ceil(barrierBase[c]);
                         for (int y = groundY - 1; y < top; y++) out.add(x, y, z, spec.fillBlock);
                         int h = k == Kind.PITWALL ? 1 : spec.barrierHeight;
-                        for (int y = top; y < top + h; y++) out.add(x, y, z, spec.barrierBlock);
+                        double ws = k == Kind.BARRIER ? chevronAt(x, z, nearest[c], chev, sx, sz, hx, hz, kap, wallL, wallR, awL, awR) : Double.NaN;
+                        if (!Double.isNaN(ws)) {
+                            // a chevron wall: a block higher, red/white stripes 2 wide, the middle row a block ahead so
+                            // each stripe is a ">" pointing the way the track goes
+                            h = Math.max(3, h);
+                            for (int r = 0; r < h; r++) {
+                                double off = Math.floor((h - 1) / 2.0 - Math.abs(r - (h - 1) / 2.0) + 0.5);
+                                boolean red = Math.floorMod((long) Math.floor((ws - off) / 2), 2) == 0;
+                                out.add(x, top + r, z, red ? "red_concrete" : "white_concrete");
+                                if (r == 0) chevrons.add(new int[]{x, z, red ? 1 : 0});
+                            }
+                        } else {
+                            for (int y = top; y < top + h; y++) out.add(x, y, z, spec.barrierBlock);
+                        }
                     }
                     default -> {
                         double h = hgt[c];
@@ -542,6 +634,8 @@ public final class TrackBuild {
                             full = Math.floorMod((long) Math.floor(ss[i] / 2), 2) == 0 ? "red_concrete" : "white_concrete";
                         } else if (k == Kind.RUNOFF) {
                             full = spec.runoffBlock;
+                        } else if (edgeLine[c]) {
+                            full = "white_concrete";
                         } else {
                             full = surfaceAt(spec, raw[i]);
                             double along = (x + 0.5 - sx[i]) * hx[i] + (z + 0.5 - sz[i]) * hz[i];
@@ -565,6 +659,53 @@ public final class TrackBuild {
                         out.add(x, topCell, z, top);
                     }
                 }
+            }
+        }
+
+        // --- braking boards: 3/2/1 before every slow corner, outside the barrier on the corner's outside, facing the
+        // driver: a black panel (5 wide, 7 high) with the number in white, its bottom at the barrier's top, on two posts
+        List<BuiltTrack.Board> boards = new ArrayList<>();
+        for (BuiltTrack.Corner cn : corners) {
+            if (cn.radius() > BOARD_RADIUS) continue;
+            for (int b = 0; b < spec.boards.size(); b++) {
+                int number = spec.boards.size() - b;
+                double sb = cn.turnIn() - spec.boards.get(b);
+                if (!closed && sb < ss[0] + 1) continue;
+                int i = sampleAt(sb, ss, closed, length, step, count);
+                if (Math.abs(kap[i]) > 1.0 / 60) continue;        // still in the corner before: no board there
+                boolean left = cn.sign() < 0;                  // the outside of the corner
+                double side = left ? 1 : -1, nx = hz[i] * side, nz = -hx[i] * side;
+                double cell = 1 / Math.max(Math.abs(nx), Math.abs(nz));   // one cell per column, also on a diagonal
+                int[][] cols = null;
+                for (int shift = 0; shift <= 4 && cols == null; shift++) {
+                    int[][] tryCols = new int[5][];
+                    boolean ok = true;
+                    for (int j = 0; j < 5 && ok; j++) {
+                        double lat = (left ? awL[i] : awR[i]) + 2 + (shift + j) * cell;
+                        int x = (int) Math.floor(sx[i] + nx * lat), z = (int) Math.floor(sz[i] + nz * lat);
+                        int cx = x - minX, cz = z - minZ;
+                        ok = cx >= 0 && cz >= 0 && cx < sizeX && cz < sizeZ && kinds[cz * sizeX + cx] == Kind.GROUND.ordinal();
+                        for (BuiltTrack.Board o : boards) for (int[] q : o.cells()) if (q[0] == x && q[1] == z) ok = false;
+                        tryCols[j] = new int[]{x, z};
+                    }
+                    if (ok) cols = tryCols;
+                }
+                if (cols == null) {
+                    throw bad(spec, String.format(java.util.Locale.ROOT, "no room for braking board %d (s=%.0f) outside the barrier before the corner at s=%.0f: "
+                            + "leave 5 blocks of ground beside the barrier there", number, sb, cn.turnIn()));
+                }
+                int top = (int) Math.ceil(Math.floor(sy[i] * 2 + 0.5) / 2) + spec.barrierHeight;
+                String[] glyph = DIGITS[number];
+                for (int j = 0; j < 5; j++) {
+                    int gc = (left ? 4 - j : j) - 1;             // the driver's left to right: the far column is on the left on the left side
+                    int x = cols[j][0], z = cols[j][1];
+                    if (j == 0 || j == 4) for (int y = groundY; y < top; y++) out.add(x, y, z, "black_concrete");
+                    for (int r = 0; r < 7; r++) {                 // r = 0: the top row
+                        boolean lit = r >= 1 && r <= 5 && gc >= 0 && gc <= 2 && glyph[r - 1].charAt(gc) == '#';
+                        out.add(x, top + 6 - r, z, lit ? "white_concrete" : "black_concrete");
+                    }
+                }
+                boards.add(new BuiltTrack.Board(number, sb, cn.turnIn(), cols));
             }
         }
 
@@ -720,8 +861,70 @@ public final class TrackBuild {
             al.add(new double[]{sx[i] + hz[i] * awL[i], sz[i] - hx[i] * awL[i]});
         }
         @SuppressWarnings("unchecked") List<double[]>[] edges = new List[]{tr, tl, ar, al};
+        int[] kerbBits = new int[count];
+        for (int i = 0; i < count; i++) kerbBits[i] = (kerbL[i] ? 1 : 0) | (kerbR[i] ? 2 : 0);
         return new BuiltTrack(spec, length, 0, closed ? Double.NaN : length, samples, gates, resets, grid, pitLane, markers, lights, edges,
+                corners, boards, chevrons, kerbBits,
                 minX, minZ, sizeX, sizeZ, kinds, hgt, nearest, out.palette(), out.xs(), out.ys(), out.zs(), out.ids());
+    }
+
+    /** The board numbers as 3 × 5 glyphs ('#' lit), top row first. */
+    private static final String[][] DIGITS = {null,
+            {".#.", "##.", ".#.", ".#.", "###"},
+            {"###", "..#", "###", "#..", "###"},
+            {"###", "..#", ".##", "..#", "###"}};
+
+    /**
+     * The corners of the centerline: runs bending tighter than {@link #CORNER_K} the same way, turning at least
+     * {@link #CORNER_TURN} radians. Each {start, length, apex offset, turn-in offset, sign (left +1)} in samples; the apex
+     * is the middle of the part bending at least 0.8 of its tightest, the turn-in the first sample bending half of it.
+     */
+    static int[][] corners(double[] kap, boolean closed, int count, double step) {
+        int origin = 0;
+        if (closed) {
+            origin = -1;
+            for (int i = 0; i < count && origin < 0; i++) if (Math.abs(kap[i]) <= CORNER_K) origin = i;
+            if (origin < 0) return new int[0][];
+        }
+        List<int[]> out = new ArrayList<>();
+        int k = 0;
+        while (k < count) {
+            int i = (origin + k) % count;
+            if (Math.abs(kap[i]) <= CORNER_K) {
+                k++;
+                continue;
+            }
+            int sign = kap[i] > 0 ? 1 : -1, len = 0;
+            double maxK = 0, turn = 0;
+            while (k + len < count) {
+                double q = kap[(origin + k + len) % count];
+                if (Math.abs(q) <= CORNER_K || (q > 0 ? 1 : -1) != sign) break;
+                maxK = Math.max(maxK, Math.abs(q));
+                turn += Math.abs(q) * step;
+                len++;
+            }
+            if (turn >= CORNER_TURN) {
+                int first = -1, last = -1, turnIn = -1;
+                for (int j = 0; j < len; j++) {
+                    double q = Math.abs(kap[(i + j) % count]);
+                    if (q >= 0.8 * maxK) { if (first < 0) first = j; last = j; }
+                    if (q >= 0.5 * maxK && turnIn < 0) turnIn = j;
+                }
+                out.add(new int[]{i, len, (first + last) / 2, turnIn, sign});
+            }
+            k += len;
+        }
+        return out.toArray(new int[0][]);
+    }
+
+    /** A barrier cell's distance along its chevron wall, or NaN when it isn't on one (outside a tight corner). */
+    private static double chevronAt(int x, int z, int i, int[] chev, double[] sx, double[] sz, double[] hx, double[] hz, double[] kap,
+                                    double[] wallL, double[] wallR, double[] awL, double[] awR) {
+        if (i < 0 || chev[i] == 0) return Double.NaN;
+        double lat = (x + 0.5 - sx[i]) * hz[i] - (z + 0.5 - sz[i]) * hx[i];
+        if ((lat > 0 ? 1 : -1) != chev[i]) return Double.NaN;
+        double along = (x + 0.5 - sx[i]) * hx[i] + (z + 0.5 - sz[i]) * hz[i];
+        return lat > 0 ? wallL[i] + along * (1 - (awL[i] + 1) * kap[i]) : wallR[i] + along * (1 + (awR[i] + 1) * kap[i]);
     }
 
     private static int bucket(double x, double z, int minX, int minZ, int bs, int bnx, int bnz) {

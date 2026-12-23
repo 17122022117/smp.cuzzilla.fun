@@ -3,7 +3,8 @@
 
 Input: the generator's dump (BuiltTrack.toJson(), written by the headless track test into
 smp/polish/build/race/<id>.json), optionally with the bot's lap in it ("bot": [[x, z, speed], ...]).
-Output: a PNG with the road, kerbs, run-off, barriers, pit lane, start/finish, sector lines, numbered checkpoints,
+Output: a PNG with the road, kerbs (corners only; white edge lines elsewhere), run-off, barriers, chevron walls,
+braking boards, pit lane, start/finish, sector lines, numbered checkpoints,
 grid slots, reset poses, the bot's line coloured by speed, a scale bar and a legend.
 
     python3 tools/race_track_render.py <dump.json> <out.png> [--px N]
@@ -99,8 +100,19 @@ def render(d, out, px=None):
             for dy in range(px):
                 for dx in range(px):
                     pix[x * px + dx, head + z * px + dy] = c
-    dr = ImageDraw.Draw(img)
     mx, mz = d["minX"], d["minZ"]
+    # chevron walls (red/white barrier outside the tight corners) and braking boards (black, numbered)
+    for (x, z, red) in d.get("chevrons", []):
+        c = (210, 40, 36) if red else (250, 250, 250)
+        for dy in range(px):
+            for dx in range(px):
+                pix[(x - mx) * px + dx, head + (z - mz) * px + dy] = c
+    for b in d.get("boards", []):
+        for (x, z) in b["cells"]:
+            for dy in range(px):
+                for dx in range(px):
+                    pix[(x - mx) * px + dx, head + (z - mz) * px + dy] = (10, 10, 12)
+    dr = ImageDraw.Draw(img)
 
     def P(x, z):
         return ((x - mx) * px, head + (z - mz) * px)
@@ -147,6 +159,9 @@ def render(d, out, px=None):
         else:
             dr.line([a, b], fill=(255, 140, 0), width=max(2, px))
             dr.text((b[0] + 3, b[1] - 7), g["name"] or "line", font=f_mid, fill=(255, 160, 40))
+    for b in d.get("boards", []):
+        x, z = b["cells"][-1]
+        dr.text(((x - mx) * px + px + 2, head + (z - mz) * px - 4), str(b["n"]), font=f_small, fill=(255, 255, 255))
     # grid slots: a car-sized box (2.4 × 5) facing its yaw, numbered
     for i, (x, y, z, yaw) in enumerate(d["grid"]):
         r = math.radians(yaw)
@@ -192,7 +207,8 @@ def render(d, out, px=None):
     ly = head
     items = [("road", COL["#"]), ("kerb", COL["k"]), ("run-off", COL["o"]), ("barrier / pit wall", COL["B"]),
              ("pit lane", COL["p"]), ("ground", COL[","]), ("sector line", SECTOR[0]), ("checkpoint", (255, 255, 255)),
-             ("grid slot", (255, 255, 0)), ("reset pose", (120, 255, 255)), ("named line", (255, 140, 0))]
+             ("grid slot", (255, 255, 0)), ("reset pose", (120, 255, 255)), ("named line", (255, 140, 0)),
+             ("chevron wall", (210, 40, 36)), ("braking board 3/2/1", (10, 10, 12))]
     for name, c in items:
         dr.rectangle([lx, ly, lx + 16, ly + 16], fill=c)
         dr.text((lx + 24, ly), name, font=f_mid, fill=(230, 230, 230))

@@ -101,7 +101,12 @@ centerline:            # closed for circuits; points in order of travel; centrip
   - {x: 0,   z: 0,   y: 0, w: 12, ro: 6}   # w road width; ro run-off each side, or [left, right]
   - {x: 120, z: 0}                          # w, ro and y carry over from the previous point (y starts at 0)
   - ...                                     # (w, ro, y are eased between points; bank: only 0 for now)
-kerbs: 1               # kerb width each side (red/white concrete; slabs at half heights), counts as track
+kerbs: 1               # kerb width (red/white concrete; slabs at half heights), counts as track. Corners only:
+                       # inside from 3 blocks before the corner to 3 after, outside from the apex to 6 + 0.15·radius
+                       # past the exit; a white concrete edge line (road) of the same width everywhere else
+boards: [60, 40, 20]   # braking boards 3/2/1 before every slow corner (radius ≤ 16): blocks before its turn-in,
+                       # farthest first; [] = none (default: these three; none on a proving ground)
+chevrons: true         # chevron walls (red/white, a block higher) outside corners of radius ≤ 25 (default: on)
 runoff: {width: 6, block: gravel}          # default ro; block = the run-off ground (off track)
 barrier: {block: white_concrete, height: 2}  # full block; built on EVERY cell outside but touching an allowed cell
 ground: {block: grass_block, fill: stone, margin: 12}   # grass inside the lap + a margin; fill under raised road
@@ -111,6 +116,7 @@ sectors: [0.33, 0.66]  # sector lines as fractions of the lap
 checkpoints: 24        # gates spread by 1 + 40·|curvature| (more where it bends), ≥ 5 blocks from other gates
 grid: {slots: 8, spacing: 8, stagger: 4, pole: left}   # two columns; pole slot's ground point 8 blocks behind the line
 pit: {from: 0.95, to: 0.05, side: left, width: 6}     # circuits; lane behind a 1-high pit wall, 20-block tapers
+                       # (no track has one: no pit rules, no wear/fuel; 12-23)
 limits: {off-track: all-wheels, cut-seconds: 1.0, warn-after: 3}   # passed through to the timing
 reset: {each: 1}       # a reset pose 3 blocks past every N-th lap gate
 surfaces: [{from: 120, to: 160, block: gravel}]   # stretches of another surface (blocks along the centerline)
@@ -129,6 +135,14 @@ What `core/race/TrackBuild` derives (pure Java, deterministic: `BuiltTrack.hash(
   (checkered), gantry + 5 lamps (`startLights`). Only full cubes, bottom slabs and carpets, so the cars' world adapter
   knows every shape exactly. A step between neighbouring allowed cells is never more than a slab (or a block on an
   `elevation: blocks` track); a block without a slab at a half height is refused.
+- **Corners** (`corners`: from, to, apex, turn-in, direction, tightest radius): runs of the centerline bending
+  tighter than radius 130 one way and turning at least 0.2 rad, measured over ±2 blocks (a little tighter than the
+  laid-out arc where the spline joins a straight). They place the kerbs, the braking boards (outside the barrier on
+  the corner's outside, a black 5 × 7 panel with the white number, its bottom at the barrier's top, on two posts;
+  refused when the ground there isn't free) and the chevron walls (the stripes slant into a ">" pointing the way
+  the track goes). A board falling inside the corner before it is left out.
+- **No blind crest**: where a climb of a block or more ends, the road runs straight (radius ≥ 150) for 40 blocks,
+  or the file is refused.
 - **Cell map** (`kind(x,z)`: road, kerb, run-off, pit, pit wall, barrier, ground): `onTrack` = road or kerb,
   `allowed` = road, kerb, run-off or pit. The queries read exactly what was built.
 - **Samples** every 0.5 block: position, surface y, heading, distance along `s` (0 at the start line; a sprint's are
@@ -294,7 +308,8 @@ Binding for the workers; numbers are the reviewer's. M = before go-live, S = sho
   checked on the 844×390 touch layout. Bot references also with keyboard-quantised steering: every corner drivable
   within ~5 % of analog (S, tracks).
 - **Leaving mid-race (S):** car removed at once, DNF, back to the lobby on rejoin.
-- **Pit lane:** no pit rules (no wear/fuel). Keep only if used as the time-trial start/exit.
+- **Pit lane:** no pit rules (no wear/fuel). Keep only if used as the time-trial start/exit. (Tracks, 12-23: Ridgeway's
+  pit lane removed; the time trial starts on the grid or flying, so no lane is needed.)
 - **Spectating (S, after G4):** lobby players can follow a car in a running race.
 - **Later:** night series points, pursuit/handicap start, speed traps/zones with boards, track of the week.
 - **Owner answers:** reverse grid, medals yes (§ Owner decisions).

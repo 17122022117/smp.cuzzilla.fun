@@ -33,6 +33,8 @@ class TrackLapTest {
     /** Safety margins on the measured grip tried for the reference lap (the fastest clean one counts). */
     static final double[] SAFETY = {1.0, 1.15, 1.3, 1.45, 1.6, 1.8, 2.0};
     static final double LATE = 12;
+    /** A keyboard driver (steering -1/0/+1, pedals on or off) laps within this much of the analog one (car-game review). */
+    static final double KEYS_SLOWER = 0.05;
     /** Whole-block steps (off-road tracks): the speeds tried for taking a step up (b/s). */
     static final double[] STEP_UP = {3.5, 5, 6.5, 8};
 
@@ -89,6 +91,28 @@ class TrackLapTest {
                     assertTrue(fastest.lap() > 5 && Double.isFinite(fastest.lap()));
                     assertEquals(t.spec.sectors.size() + 1, fastest.sectors().length, "a time for every sector");
                     best.put(car, fastest);
+                }));
+                tests.add(DynamicTest.dynamicTest(car + " on a keyboard laps cleanly within " + Math.round(KEYS_SLOWER * 100) + " % of the analog lap", () -> {
+                    RaceDriver.Lap analog = best.get(car);
+                    assertNotNull(analog, t.spec.id + " " + car + ": no analog lap to compare with");
+                    RaceDriver.Lap fastest = null;
+                    StringBuilder tried = new StringBuilder();
+                    double[] steps = t.spec.elevation == TrackSpec.Elevation.BLOCKS ? STEP_UP : new double[]{RaceDriver.STEP_UP_SPEED};
+                    for (double up : steps) {
+                        for (double s : SAFETY) {
+                            RaceDriver d = new RaceDriver(t, car, Double.NaN, s, up);
+                            d.keys = true;
+                            RaceDriver.Lap l = d.lap();
+                            tried.append(String.format(Locale.ROOT, " %.2f%s:%s", s, steps.length > 1 ? "/" + up : "",
+                                    l.ok() ? String.format(Locale.ROOT, "%.2f", l.lap()) : l.why()));
+                            if (l.ok() && (fastest == null || l.lap() < fastest.lap())) fastest = l;
+                        }
+                    }
+                    System.out.println(t.spec.id + " " + car + " keyboard:" + tried);
+                    assertNotNull(fastest, t.spec.id + " " + car + ": no clean keyboard lap (" + tried + ")");
+                    System.out.println(String.format(Locale.ROOT, "%s %s keyboard %.2f vs analog %.2f: %+.1f %%", t.spec.id, car, fastest.lap(), analog.lap(),
+                            100 * (fastest.lap() / analog.lap() - 1)));
+                    assertTrue(fastest.lap() <= analog.lap() * (1 + KEYS_SLOWER), t.spec.id + " " + car + ": keyboard " + fastest.lap() + " vs analog " + analog.lap());
                 }));
                 tests.add(DynamicTest.dynamicTest(car + " braking " + (int) LATE + " blocks late stays inside the barriers", () -> {
                     RaceDriver d = new RaceDriver(t, car, Double.NaN, 0.9);
