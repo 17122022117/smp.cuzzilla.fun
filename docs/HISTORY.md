@@ -39,6 +39,17 @@ showed "Custom", "the player should not be able to crash the game just by changi
   (V-Sync, chunk priority) applied under the preset guard, so the label stays (Fast became Custom on every reload).
 - e2e `qol/test_settings_safety.py`: every option at its extremes after a reload, every preset switch live + GUI scale +
   F3+X, every shader pack x preset, presets survive a reload, first run = Low, the safety net live and at boot.
+## 2026-12-23: dynamic view distance per player (branch view-distance, not deployed)
+- Owner: a slider to 32 when the server gives 10 is misleading, 10 is too low; make it dynamic, show "32 (Actual: 18)".
+- smp-polish `ViewDistance` (+ pure `core/ViewCap`, unit tests): a server-wide cap between floor 8 / normal 12 /
+  ceiling 16 from the tick time (down fast, up slow, 5 min hold), above normal only with ≤ 8 online and little new
+  terrain; per player min(asked, cap), the floor for whoever generates fresh terrain fast. Paper's per-player view
+  distance: the client is told through the vanilla radius packet, no plugin channel. LagWatch keeps only the owner alert.
+- Client: the Render Distance slider shows "Render Dist.: 16 (actual: 12)" in a world when the server sends less
+  (overlay SmpViewLabel + one Options hook in apply_smp.py); the client re-sends its setting when it changes in-world.
+- Measured (client/test/view_bench.py, protocol bots, 4 pinned CPUs): fast fliers into fresh terrain see LESS at larger
+  radii (0 chunks ahead from 12 up), known terrain is fine to 14; numbers + homelab estimate in the plan.
+- Ops: `/smppolish view`, the watchdog's `show` prints it, /stats says the recent render distance.
 
 ## 2026-12-23: deployed the same tab menu on every server (main cf58689)
 - ~16:00 (GMT+4), nobody online, backup first: build-return + build-polish, old data/smp/plugins/TAB/{config,groups}.yml

@@ -191,24 +191,11 @@ def test_an_oversized_book_is_not_saved(qol, me):
     assert "guard-text" in keys(qol, mark)
 
 
-def test_lag_watch_lowers_and_restores_the_view_distance_and_tells_the_owner(qol, me):
-    fast = {"lag-watch.alert-seconds": 5, "lag-watch.lower-seconds": 5, "lag-watch.raise-seconds": 5,
-            "lag-watch.min-view": 2}
-    with qol.override(fast):
-        base = qol.con.test("state", "lag")["worlds"][WORLD]
+def test_lag_watch_tells_the_owner_about_sustained_lag(qol, me):
+    """The alert half of the lag watch (the view distance is per player now: qol/test_view_distance.py)."""
+    with qol.override({"lag-watch.alert-seconds": 5}):
         mark = qol.con.mark
         qol.con.test("state", "lag-feed", 70)
-        deadline = time.time() + 60
-        while qol.con.test("state", "lag")["worlds"][WORLD] > 2:
-            assert time.time() < deadline, qol.con.test("state", "lag")
-            time.sleep(2)
         lag = wait_note(qol, mark, "lag")
         assert re.search(r"70 ms/tick.*busiest chunk: \d+ entities", lag[0]["text"]), lag
-        views = [l for l in qol.con.logs("SMPGUARD", mark) if l.get("kind") == "view"]
-        assert all(v["from"] - v["to"] == 1 for v in views), "one step at a time"
-        qol.con.test("state", "lag-feed", 10)
-        deadline = time.time() + 90
-        while qol.con.test("state", "lag")["worlds"][WORLD] < base:
-            assert time.time() < deadline, qol.con.test("state", "lag")
-            time.sleep(2)
         qol.con.test("state", "lag-feed", "off")

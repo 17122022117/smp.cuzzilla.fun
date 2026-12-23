@@ -173,6 +173,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         deathmatch = new Deathmatch(this);
         getServer().getPluginManager().registerEvents(deathmatch, this);
         new VoicePositions(this);
+        new ViewDistance(this);                               // dynamic view distance per player (owner 12-23)
         new StatsExport(this);
         getServer().getPluginManager().registerEvents(season0, this);
         getServer().getPluginManager().registerEvents(kitpvp, this);

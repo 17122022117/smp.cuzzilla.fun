@@ -915,6 +915,17 @@ PATCH_EDITS = [
          '   public static KeyMapping[] webExtraKeys = new KeyMapping[0]; // SmpLock: our keys (set before Options is built)\n   public final KeyMapping[] keyMappings = Stream.of('),
         ('         this.keyHotbarSlots,\n         this.debugKeys\n      )\n',
          '         this.keyHotbarSlots,\n         this.debugKeys,\n         webExtraKeys\n      )\n'),
+        # dynamic view distance (smp-polish ViewDistance): the Render Distance caption adds what the server gives now,
+        # "(actual: 12)", when that is less (overlay SmpViewLabel; vanilla already keeps the server's radius here)
+        ('   private int serverRenderDistance = 0;\n',
+         '   private int serverRenderDistance = 0;\n'
+         '   public static java.util.function.@Nullable BiFunction<Component, Integer, Component> webRenderDistanceLabel; // SmpViewLabel\n\n'
+         '   public int webServerRenderDistance() { // SmpViewLabel\n      return this.serverRenderDistance;\n   }\n'),
+        ('         (caption, value) -> genericValueLabel(caption, Component.translatable("options.chunks", value)),\n'
+         '         new DynamicRenderDistanceRange(',
+         '         (caption, value) -> webRenderDistanceLabel != null ? webRenderDistanceLabel.apply(caption, value) // SmpViewLabel\n'
+         '            : genericValueLabel(caption, Component.translatable("options.chunks", value)),\n'
+         '         new DynamicRenderDistanceRange('),
     ]),
     ("net/minecraft/client/gui/GuiGraphicsExtractor", [
         ("   public static @Nullable WebTooltipHook webTooltipHook;\n",

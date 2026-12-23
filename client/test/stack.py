@@ -46,6 +46,8 @@ milestones:
 flair:
   cooldown-seconds: 0
   blocklist: [badword]
+view-distance:
+  enabled: false   # the test worlds keep server.properties' small distance; qol/test_view_distance.py turns it on
 """
 PLAYER_ID, PLAYER_NAME = "111111111111111111", "smptester"
 

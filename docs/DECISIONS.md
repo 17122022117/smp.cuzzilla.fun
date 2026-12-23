@@ -1168,3 +1168,22 @@ structurally impossible to repeat (close releases the encoder first: an exceptio
   mouse input breaks; webcraft's chunk-update priority) are applied under vanilla's preset guard (`Options.webQuietly`)
   and again after every preset (`Options.webAfterPreset`), so no preset can turn V-Sync off either. Before, the Fast
   preset became Custom on every reload (webcraft forced chunk priority at boot).
+
+## Dynamic view distance per player (owner, 2026-12-23)
+- Owner: a slider up to 32 when the server only gives 10 is misleading, 10 is too low, find a balance, maybe dynamic by
+  server performance, and show the actual amount next to the setting ("32 (Actual: 18)"). Design, measurements and
+  defaults: docs/VIEW-DISTANCE-PLAN.md.
+- Per player, not per world: each player gets min(their render distance, cap) through Paper's per-player LOAD distance
+  only (send follows it, simulation stays 6). Nobody gets more than they asked for, so a phone on 6 costs 6.
+- The cap: floor 8, normal 12 (where it starts and settles), ceiling 16. Down fast (over 40 ms/tick for 10 s: −1, over
+  50: −2), up slow (60 s quiet; above normal a stricter 15 ms), 5 min hold after a step down, a dead band between. Above
+  normal only with at most 8 players online and while little terrain is being generated (< 20 new chunks/s server-wide).
+- Whoever generates fresh terrain fast (≥ 15 new chunks/s near them: elytra, cars past the pregen) gets the floor until
+  it calms down. Measured: at speed a bigger radius spreads the generator out and the flier sees LESS (0 chunks ahead
+  from 12 up, 2 at 8), so the floor is both cheaper and better for them. Pre-generation stays the real answer.
+- smp only (`enabled: auto`); kitpvp, the deathmatch and Season 0 keep their fixed small distance (small or static maps).
+  The old world-wide step-down in the lag watch is gone (the lag watch keeps its owner alert).
+- Client: the slider's range stays; the label fixes the misleading part. "Render Dist.: 32 (actual: 12)" (the longest
+  wording that fits the 150-px button, measured with the game font), only while in a world and only when the server
+  gives less; live (the server's own chunk-radius packet; a new setting is sent at once, not on closing the screen).
+  No new plugin channel. `/smppolish view` for ops, the watchdog's `show` and /stats show the cap.
