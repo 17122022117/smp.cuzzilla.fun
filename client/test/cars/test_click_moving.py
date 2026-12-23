@@ -278,7 +278,8 @@ def test_one_click_on_the_car_as_it_is_drawn_passing(scene, target, link, speed,
     # seat; aimed at the seat itself, the first run's 15 m/s clicks met the car at -0.65, past the midpoint)
     fwd = {"the visible rear door": rear, "the visible front door": front + (front - rear) / 2,
            "the visible tail": lo[2], "the air 0.75 ahead of the visible nose": lo[5] + 0.75,
-           "the driver's door": next(s[2] for s in seats if s[0] > 0 and s[2] == max(p[2] for p in seats if p[0] > 0))}[target]
+           "the driver's door": max(p[2] for p in seats if p[0] > 0) + (front - rear) / 2}[target]   # (as the front door: run 10 met
+                                                                                       # the driver's rear seat twice aimed at the seat)
     assert t["driven"] or "coast" in KNOWN, "the coast test did not run first"
     run = KNOWN["run"][speed] if t["driven"] else KNOWN["run"][EXIT_AT] + KNOWN["coast"][speed]
     T = oz + run + fwd                                       # where (z) the target point is when the click goes
@@ -313,6 +314,8 @@ def test_one_click_on_the_car_as_it_is_drawn_passing(scene, target, link, speed,
         kb.up("w")
         exited = round(car_of(state(a), car)["speed"], 1)
         get_out(a)
+        place(env, a, x - 30, z)                             # (out of the way: run 10's driver, out on the driver's side,
+                                                             #  stood between the watcher and the driver's door once)
     wait(lambda: b.g.js("() => window.__smpCarUsed") is not None, 20, every=0.02, why="the drawn car never passed the watcher")
     used = json.loads(b.g.js("() => window.__smpCarUsed"))
     if SHOTS:
