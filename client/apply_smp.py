@@ -414,7 +414,10 @@ EDITS += [
      "\t\t\tkept.add(0, o.createButton(Minecraft.getInstance().options));\n"
      "\t\t} else if (kept.size() % 2 == 1 && this.smpPendingWidget != null) {\n"
      "\t\t\tkept.add(0, this.smpPendingWidget);\n\t\t\tthis.smpPendingWidget = null;\n\t\t}\n"
-     "\t\tif (!kept.isEmpty()) {\n\t\t\tsmpFlush();\n\t\t\tflushHeader();\n\t\t\tsuper.addSmall(kept);\n\t\t}\n\t}\n"),
+     "\t\tAbstractWidget smpLast = null; // a hidden one made the row odd (Skin: Cape gone): the last goes full width\n"
+     "\t\tif (kept.size() % 2 == 1 && kept.size() < widgets.size()) {\n\t\t\tsmpLast = kept.remove(kept.size() - 1);\n\t\t}\n"
+     "\t\tif (!kept.isEmpty()) {\n\t\t\tsmpFlush();\n\t\t\tflushHeader();\n\t\t\tsuper.addSmall(kept);\n\t\t}\n"
+     "\t\tif (smpLast != null) {\n\t\t\taddBig(smpLast);\n\t\t}\n\t}\n"),
     # a group of options: the odd one left from the last group joins it first; this group's odd one waits for the next
     (WEB_OPTIONS, "\t\tif (!kept.isEmpty()) {\n\t\t\tflushHeader();\n\t\t\tsuper.addSmall(kept.toArray(new OptionInstance<?>[0]));\n\t\t}\n",
      "\t\tif (this.smpPendingOption != null && !kept.isEmpty()) { // SmpOptions: no half rows\n"
