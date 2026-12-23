@@ -2,7 +2,17 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
-## 2026-12-23: the same tab menu on every server (branch tab-everywhere, not deployed)
+## 2026-12-23: deployed the same tab menu on every server (main cf58689)
+- ~16:00 (GMT+4), nobody online, backup first: build-return + build-polish, old data/smp/plugins/TAB/{config,groups}.yml
+  removed (the shared mount now feeds every server), kitpvp/fps/museum recreated (TAB + PlaceholderAPI downloaded),
+  smp + velocity restarted. TAB enabled on all four, watchdog 37/37.
+- Before the deploy: the full browser run timed out at 75 % with mailbox fails; root cause was the test run, not the branch:
+  without SMP_GPU the client ran on SwiftShader, the weak-GPU pixel cap gave GUI scale 2, and test_mailbox's dialog
+  clicks only fit scale 3 (main failed the same way). Fixed in the tests (5ea96973: dialog_xy measured from the top,
+  controller cursor woken by a nudge). The unreached last quarter then passed on the GPU: 200 passed, 11 skipped.
+  Lesson: run the slow suite with SMP_GPU=1, and rerun dependent tests with their whole file.
+
+## 2026-12-23: the same tab menu on every server (branch tab-everywhere)
 Owner: the test plot's tab menu (ping etc.) on every server; own stats per server; a network line with counts per server.
 - TAB 6.2.1 + PlaceholderAPI 2.12.3 now on kitpvp, fps and museum too (same pinned Modrinth versions), all four with ONE
   config: `smp/plugins/TAB/` mounted on each (`./smp/plugins/TAB:/plugins/TAB:ro`). Shared: header (wordmark + brand

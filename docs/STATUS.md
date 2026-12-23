@@ -13,6 +13,7 @@ why things are the way they are: docs/DECISIONS.md._
   /help testplot + a hint); test phase hard + TNT + nights; an op's `/smppolish drop now` lands a test pod on the plot.
   Deploy: smp-polish on smp (+ fps/kitpvp/museum for parity), help.yml, `./ops.sh phase test` (or the 4 rcon lines in
   HISTORY 12-22). Not testable there on purpose: horse stats, natural mobs, scheduled drops/finale (ops preview them).
+- **LIVE 2026-12-23 ~16:00:** the same tab menu on every server (network counts line, own stats per server; main cf58689, watchdog 37/37).
 - **LIVE 2026-12-23 ~07:40:** wind charges throw other players x1.6 (main 4330c6e, watchdog 37/37).
 - **LIVE 2026-12-23 ~05:50 (main e124130, nobody online, backup first, watchdog 37/37):** test plot = everything testable + /gamemode, Server Links/Windows key/Ctrl sprint, wind charge self-launch, mace kit, elytra fixes (HISTORY 12-23).
 - **Before: LIVE 2026-12-22 ~16:40 (main 230b758 deployed with nobody online, backup first, watchdog 37/37):** everything from the
