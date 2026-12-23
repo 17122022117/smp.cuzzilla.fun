@@ -7,8 +7,8 @@ import org.junit.jupiter.api.Test;
 class RaceTextTest {
     @Test void theNumbers() {
         assertEquals("1:12.4", RaceText.clock(72.49));
-        assertEquals("58.0", RaceText.clock(58.0));
-        assertEquals("0.9", RaceText.clock(0.99), "the clock floors: it never shows a tenth that hasn't passed");
+        assertEquals("0:58.0", RaceText.clock(58.0), "always m:ss.s");
+        assertEquals("0:00.9", RaceText.clock(0.99), "the clock floors: it never shows a tenth that hasn't passed");
         assertEquals("-", RaceText.clock(Double.NaN));
         assertEquals("-0.31", RaceText.delta(-0.314));
         assertEquals("+1.20", RaceText.delta(1.2));

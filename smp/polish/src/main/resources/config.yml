@@ -1291,9 +1291,10 @@ messages:
   race-hud-clock-invalid: "<iron><t> · invalid</iron>"
   race-hud-ready: "<text>on the start</text> <iron>· the clock starts when you move</iron>"
   race-hud-flying: "<iron>flying lap · the clock starts at the line</iron>"
-  race-hud-race: "<text><place></text>  <clock><gaps>"
-  race-hud-ahead: "  <iron>ahead</iron> <text><g></text>"
-  race-hud-behind: "  <iron>behind</iron> <text><g></text>"
+  race-hud-race: "<clock>  <iron>·</iron>  <text><place></text><gaps>"   # lap time · place · ▲ gap ahead  ▼ gap behind
+  race-hud-sep: "  <iron>·</iron>  "
+  race-hud-ahead: "<iron>▲</iron> <text><g></text>"
+  race-hud-behind: "<iron>▼</iron> <text><g></text>"
   race-hud-forming: "<text>race forming · <s> s</text> <iron>· R: ready</iron>"
   race-hud-forming-ready: "<glow>ready</glow> <iron>· starts when everyone is, or in <s> s</iron>"
   race-hud-held: "<iron>held on the grid · it lets go when the lights go out</iron>"

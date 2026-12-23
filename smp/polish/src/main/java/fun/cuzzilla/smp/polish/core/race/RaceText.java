@@ -16,8 +16,7 @@ public final class RaceText {
         if (Double.isNaN(seconds) || seconds < 0) return "-";
         long tenths = (long) Math.floor(seconds * 10 + 1e-9);
         long m = tenths / 600, rest = tenths % 600;
-        return m > 0 ? String.format(Locale.ROOT, "%d:%02d.%d", m, rest / 10, rest % 10)
-                : String.format(Locale.ROOT, "%d.%d", rest / 10, rest % 10);
+        return String.format(Locale.ROOT, "%d:%02d.%d", m, rest / 10, rest % 10);   // always m:ss.s (fixed format)
     }
 
     /** A delta to the best ("-0.31", "+0.12", "0.00"); "" without one. */

@@ -43,6 +43,11 @@ final class RaceHud {
     }
 
     /** The sidebar: a title and up to 15 lines, top first. */
+    /**
+     * The sidebar the long-standing way (as KitPvp's shows on every client): each row is a unique invisible entry (a
+     * colour code and a reset) on a team whose prefix is the row's text, ordered by score; no score display names
+     * (the e2e of 2026-12-23: rows set with Score.customName never showed on our client, only the title).
+     */
     static void sidebar(Player p, Component title, List<Component> lines) {
         Scoreboard sb = p.getScoreboard();
         if (sb == Bukkit.getScoreboardManager().getMainScoreboard()) {
@@ -52,28 +57,53 @@ final class RaceHud {
         Objective o = sb.getObjective(OBJECTIVE);
         if (o == null) {
             o = sb.registerNewObjective(OBJECTIVE, org.bukkit.scoreboard.Criteria.DUMMY, title);
-            o.setDisplaySlot(DisplaySlot.SIDEBAR);
             o.numberFormat(NumberFormat.blank());
+            o.setDisplaySlot(DisplaySlot.SIDEBAR);
         } else {
             o.displayName(title);
         }
         int n = Math.min(15, lines.size());
         for (int i = 0; i < 15; i++) {
-            String entry = "#" + i;
+            String entry = entry(i);
+            org.bukkit.scoreboard.Team team = sb.getTeam(OBJECTIVE + i);
             if (i < n) {
-                var s = o.getScore(entry);
-                s.setScore(n - i);
-                s.customName(lines.get(i));
+                if (team == null) team = sb.registerNewTeam(OBJECTIVE + i);
+                if (!team.hasEntry(entry)) team.addEntry(entry);
+                team.prefix(lines.get(i));
+                o.getScore(entry).setScore(n - i);
             } else {
                 sb.resetScores(entry);
+                if (team != null) team.unregister();
             }
         }
+    }
+
+    /** Row {@code i}'s entry: invisible and unique (§ + a hex digit + §r). */
+    static String entry(int i) {
+        return "\u00a7" + Integer.toHexString(i) + "\u00a7r";
+    }
+
+    /** The rows as the server holds them (tests): each row's team prefix, top to bottom. */
+    static List<Component> rows(Player p) {
+        Scoreboard sb = p.getScoreboard();
+        Objective o = sb.getObjective(OBJECTIVE);
+        List<Component> out = new java.util.ArrayList<>();
+        if (o == null || o.getDisplaySlot() != DisplaySlot.SIDEBAR) return out;
+        for (int i = 0; i < 15; i++) {
+            org.bukkit.scoreboard.Team t = sb.getTeam(OBJECTIVE + i);
+            if (t != null && o.getScore(entry(i)).isScoreSet()) out.add(t.prefix());
+        }
+        return out;
     }
 
     static void clearSidebar(Player p) {
         Scoreboard sb = p.getScoreboard();
         Objective o = sb.getObjective(OBJECTIVE);
         if (o != null) o.unregister();
+        for (int i = 0; i < 15; i++) {
+            org.bukkit.scoreboard.Team t = sb.getTeam(OBJECTIVE + i);
+            if (t != null) t.unregister();
+        }
     }
 
     /** A title with no fade in or out ({@code stayTicks} on screen). */

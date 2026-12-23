@@ -957,8 +957,11 @@ final class RaceGame {
         int i = pos.indexOf(d.id);
         String ahead = i > 0 ? RaceText.gap(race.gaps.gap(pos.get(i - 1), d.id)) : "";
         String behind = i >= 0 && i + 1 < pos.size() ? RaceText.gap(race.gaps.gap(d.id, pos.get(i + 1))) : "";
+        // "1:17.5  ·  P2  ·  ▲ +1.2  ▼ +3.0": ▲ the gap to the car ahead, ▼ to the car behind, only the ones there are
         Component gaps = Component.empty();
+        if (!ahead.isEmpty() || !behind.isEmpty()) gaps = gaps.append(msg("race-hud-sep"));
         if (!ahead.isEmpty()) gaps = gaps.append(msg("race-hud-ahead", ph("g", ahead)));
+        if (!ahead.isEmpty() && !behind.isEmpty()) gaps = gaps.append(Component.text("  "));
         if (!behind.isEmpty()) gaps = gaps.append(msg("race-hud-behind", ph("g", behind)));
         return msg("race-hud-race", ph("place", RaceText.place(i + 1)), pc("clock", clock), pc("gaps", gaps));
     }
@@ -1442,14 +1445,8 @@ final class RaceGame {
             }
             m.put("resetPending", !Double.isNaN(r.resetAsked));
             m.put("held", r.body != null && mods.held(r.body));
-            var obj = r.player.getScoreboard().getObjective(RaceHud.OBJECTIVE);   // what the server shows in the sidebar
-            List<Object> side = new ArrayList<>();
-            if (obj != null && obj.getDisplaySlot() == org.bukkit.scoreboard.DisplaySlot.SIDEBAR)
-                for (int i = 0; i < 15; i++) {
-                    var sc = obj.getScore("#" + i);
-                    if (sc.isScoreSet()) side.add(sc.customName() == null ? "#" + i
-                            : PlainTextComponentSerializer.plainText().serialize(sc.customName()));
-                }
+            List<Object> side = new ArrayList<>();                 // what the server shows in the sidebar
+            for (Component row : RaceHud.rows(r.player)) side.add(PlainTextComponentSerializer.plainText().serialize(row));
             m.put("sidebar", side);
             rs.put(r.name, m);
         }
