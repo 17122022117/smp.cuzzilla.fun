@@ -2531,6 +2531,14 @@ aims a player (a first capture after aiming sometimes turned the view to the sky
 (private, never committed).
 
 ### Open
+- State at the handover (2026-12-23), in order: (1) protocol 6 on the client: rebuild once its head is on `cars`
+  (every car message already goes to `CarClient.receive`), then the 5 s dead-line and the 300 ms hiccup in the browser
+  (the dead line is red on protocol 5: the picture runs about 30 blocks from the server's car; the bar is 5); (2) the
+  client's own pick of a passing car (`C_PICK`, above); (3) written and not yet run: the touch driver's meal
+  (`cars/test_touch.py`), the determinism test's per-engine list in Firefox, `qol/test_cars_lean.py` (a car leaning on a
+  wall is righted by anyone: the course check found that a car on its side at 60 degrees is not "overturned" and frees
+  itself by no pedal), the driver's-view pictures from a profile that has played before; (4) never run: an iPhone
+  (touch was measured on a phone-sized Chromium), the visible-window hand drive.
 - Firefox is used for the car arithmetic only (`SMP_BROWSER=firefox test_car_determinism.py`: a second engine's maths
   library against the JVM's bits; the setup-only list is per engine, every core operation must be equal in each). No
   game test runs there: the project supports Chromium and Safari only (docs/DECISIONS.md), and the game does not stay
