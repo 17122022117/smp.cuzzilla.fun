@@ -1005,3 +1005,36 @@ time). Button menus cancel every click and hold no items. e2e: `test_menu_reopen
 - Supersedes the 12-09 "kitpvp + museum: vanilla tab list, VoiceTags teams / InputBadges list names" path: TAB owns the
   teams and list names everywhere now (the old code stays as the fallback for a server without TAB).
 - Racing (later): plugs in with `TabLines.source("racing", ...)` (best lap), see smp/plugins/README.md.
+
+## QoL batch 4: inventory buttons and the smp:qol channel (worker B, 2026-12-23)
+- **One channel, `smp:qol`** (server QolNet, client SmpQolNet), built like smp:gun: typed binary messages with a fixed
+  length per type, a per-player budget (burst 20, 10/s) plus a minimum gap per type, a 64-byte cap. Anything that is
+  too big, too fast, unknown or the wrong length is dropped and counted, never answered with a kick. Only helloed
+  clients get answers, and the server says which buttons are on (FEATURES), so a switched-off feature shows no button.
+- **Every item mover acts on the open view the client clicked in, as the client saw it:** the request names the window
+  id, and for the cursor and grid movers the state id. Bukkit doesn't expose either, so MenuIds reads them by
+  reflection (Mojang-mapped Paper: `containerMenu.containerId`, `getStateId()`). If that lookup ever fails, every mover
+  refuses (logged severe), never a guess. A stale state id resyncs the client (`updateInventory`).
+- **Planner plus count check:** core/ItemMoves plans rotate, spread, clear and quick-stack (property-tested: the item
+  multiset never changes). InvButtons counts every touched slot by `isSimilar` kinds before and after it writes, and
+  puts everything back if a total moved (never seen; the belt to the planner's braces).
+- **Where the buttons sit:** the right side of the inventory is the status effects' column (vanilla draws them there,
+  down the whole height), and the left is the recipe book. So the inventory buttons use the free corner inside the panel
+  right of the recipe-book button (crafting row and inventory row), and the trash slot hangs under the panel as a
+  small tab (or left of the hotbar if the screen is too short). Chests: the title row and the "Inventory" label row.
+  Crafting table: a column right of the result. Creative inventory tab: the space right of the armour.
+- **A click on a button never reaches the slot logic**, and neither does its release: AbstractContainerScreen hook.
+  A release outside the panel with an item on the cursor would otherwise throw the item.
+- **Sort button:** the same Sorting.sort and the same 250 ms gap as the right-click (one shared timer). It shows on a
+  container only when the server says (VIEW) that this window is a real container, so plugin GUIs (vault, graves) get
+  no container sort button. It works in the creative inventory, where the right-click can't (no server click).
+- **Quick-stack:** main inventory only (never the hotbar, armour or off hand), into containers within 6 blocks that
+  already hold that kind, nearest first, partial stacks before free slots. ContainerAccess.canOpen decides for
+  quick-stack and chest peek alike: chests, trapped chests, barrels and placed shulker boxes; not locked; vanilla's own
+  refusals (a solid block or a sitting cat on a chest, a blocked shulker lid); line of sight; never our special blocks
+  (signal pod, mailbox, grave, lucky block, the bench). A container someone has open is skipped, so nothing changes
+  under another player's cursor.
+- **Trash:** deletes the open inventory's cursor item, keeps it as the last deleted item in memory (lost on disconnect
+  and death; the hint says so). The client shows the item it sent, and only after the server confirms (TRASHED with a
+  result: deleted / empty / unchanged).
+- **Test ledger counts open crafting grids** (a ledgerExtra), because the grid buttons move items in and out of them.
