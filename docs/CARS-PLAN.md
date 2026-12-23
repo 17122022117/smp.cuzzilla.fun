@@ -2156,6 +2156,12 @@ before that (links not timed yet, the other driver idle or late).
     start fix the same ease came at the group's first state from the same stalled picture (0.86 then). It is the
     cubic ease's first acceleration, the class of "three cars at ping 120" (ruled: a capped ease is a later, separate
     try). Named miss.
+    *Item (2), the browser that hung 1.4 s, quad draw 1, first look (not finished):* the overlap is not in the judged
+    way: before the start fix the server's least gap was −0.103 at 2.19 s (the judged way, as the pin's comment says);
+    now it is −0.164 at 2.70 s, 0.15 s INTO the joint simulation (began 2.55 s; the hung car came in alone for 21
+    steps in both), gone by 2.75 s. So the server's group meets the two cars deeper than before, from the reports it
+    started from; what in the reports the start state changed is not yet found. Next: the two cars' base states and
+    `jFrom`/`jS0` at the start, before and after the fix.
   - *The 5 s dead line in a browser (the driving-client worker's protocol-6 build, site cars-p6, 16.5 m/s, W held)
     against the simulator's row (5.0 s, 16.7 m/s, pedal held):* during the stall the picture at most 1.4 blocks from
     the server's car (simulator 2.28 after the first second; bar 5); once back, furthest behind 1.3 (simulator 1.49 at
