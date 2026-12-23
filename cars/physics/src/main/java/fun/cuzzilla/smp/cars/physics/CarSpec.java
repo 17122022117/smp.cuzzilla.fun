@@ -156,8 +156,15 @@ public final class CarSpec {
 
     // --- brakes
     public double handbrakeNm = 4000;
-    /** The gentle brake (pedal 0..1) on a driverless car with its engine off: it coasts to a stop, then parks. */
-    public double coastBrake = 0.05;
+    /** The gentle brake on a driverless car with its engine off, as a share of its weight (0.175: with rolling and air about 3.1 m/s² in all): it coasts to a stop, then parks. */
+    public double coastBrake = 0.175;
+    /**
+     * An empty car's parking brake: along the car its locked tyres resist with this share of their grip (× μN), the same
+     * from a standstill through a slide (no static peak: a resistance that fell with speed made a marginal push knife-edge).
+     * 0.71 keeps every car's flat-out shove of a parked twin within 20 % of what it was; on a slope the rest of the grip
+     * holds what the slope pulls.
+     */
+    public double parkGrip = 0.71;
     public boolean abs = true;
     /** Traction control: drive is cut above this driven-wheel slip ratio (0 = off). Off-road and drifts still slide. */
     public double tcsSlip = 0.25;
@@ -406,7 +413,7 @@ public final class CarSpec {
         shiftUpRpm = f.d("shiftUpRpm", shiftUpRpm); shiftDownRpm = f.d("shiftDownRpm", shiftDownRpm);
         shiftTime = f.d("shiftTime", shiftTime);
         creepSpeed = f.d("creepSpeed", creepSpeed); creepGrade = f.d("creepGrade", creepGrade);
-        handbrakeNm = f.d("handbrakeNm", handbrakeNm); coastBrake = f.d("coastBrake", coastBrake); abs = f.b("abs", abs); tcsSlip = f.d("tcsSlip", tcsSlip);
+        handbrakeNm = f.d("handbrakeNm", handbrakeNm); coastBrake = f.d("coastBrake", coastBrake); parkGrip = f.d("parkGrip", parkGrip); abs = f.b("abs", abs); tcsSlip = f.d("tcsSlip", tcsSlip);
         topSpeed = f.d("topSpeed", topSpeed); reverseTopSpeed = f.d("reverseTopSpeed", reverseTopSpeed);
         offRoadTopSpeed = f.d("offRoadTopSpeed", offRoadTopSpeed); wadingTopSpeed = f.d("wadingTopSpeed", wadingTopSpeed);
         governorBand = f.d("governorBand", governorBand); drag = f.d("drag", drag);
