@@ -468,10 +468,14 @@ PATCH_EDITS = [
          "      this.shadowSections = shadowSections;\n   }\n",
          "   public void setShadowSections(final @Nullable ChunkSectionsToRender shadowSections) {\n"
          "      this.shadowSections = shadowSections;\n   }\n\n"
-         "   /** SmpLock: uploads what the draws will need, while no render pass is open (OIT, wireframe). */\n"
-         "   public void web263PrepareSectionInfos() {\n   }\n", TWIN),
+         "   /** SmpLock: uploads what the draws will need, while no render pass is open (OIT, wireframe, shader packs:\n"
+         "    *  their shadow pass draws the shadow sections). */\n"
+         "   public void web263PrepareSectionInfos() {\n"
+         "      if (this.shadowSections != null && this.shadowSections != this) {\n"
+         "         this.shadowSections.web263PrepareSectionInfos();\n      }\n   }\n", TWIN),
         ("      private GpuBufferSlice[] ensureChunkSectionInfos() {\n",
          "      @Override\n      public void web263PrepareSectionInfos() { // SmpLock\n"
+         "         super.web263PrepareSectionInfos();\n"
          "         if (this.web263SecX != null || this.web263SectionInfos != null) {\n"
          "            this.ensureChunkSectionInfos();\n         }\n      }\n\n"
          "      private GpuBufferSlice[] ensureChunkSectionInfos() {\n", TWIN),
@@ -558,7 +562,10 @@ PATCH_EDITS = [
         ("            this.prepareTranslucents();\n"
          "            this.gameRenderer.lighting().setupFor(com.mojang.blaze3d.platform.Lighting.Entry.LEVEL);\n",
          "            this.prepareTranslucents();\n"
-         "            if (useImprovedTransparency || this.levelRenderState.renderWireframeTerrain) { // SmpLock: no upload inside a pass\n"
+         # every path that can fall back to per-section draws inside an open pass: OIT, wireframe, and a shader pack
+         # whose world programs aren't multidraw-ready (a pack without its own terrain programs: same freeze)
+         "            if (useImprovedTransparency || this.levelRenderState.renderWireframeTerrain\n"
+         "               || net.minecraft.client.web.shaderpack.ShaderPacks.isActive()) { // SmpLock: no upload inside a pass\n"
          "               chunkSectionsToRender.web263PrepareSectionInfos();\n            }\n"
          "            this.gameRenderer.lighting().setupFor(com.mojang.blaze3d.platform.Lighting.Entry.LEVEL);\n", TWIN),
         ("            this.executeOutline(featureFrame);\n",

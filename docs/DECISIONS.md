@@ -1014,8 +1014,11 @@ structurally impossible to repeat (close releases the encoder first: an exceptio
 - Presets (overlay `SmpPresets`, owner pick "browser-tuned presets"): the same slider and slots, reading Low / Medium /
   High; vanilla's values were desktop ones (8/16/32 chunks, Fabulous! = OIT). Low is exactly webcraft's first-run fast
   defaults, so a new player starts on a named preset (seeded), not "Custom". No preset turns on Improved Transparency.
-  High's render distance follows the smp's per-player cap (view-distance branch: normal 12) unless the browser cost
-  says lower (measurements below). The Render Distance slider itself is unchanged.
+  High's render distance follows the smp's per-player cap (view-distance branch: normal 12). The Render Distance slider
+  itself is unchanged. Measured 12-23 in Season 0 (4 views, server sending 16, uncapped, frames per second):
+  real GPU (desktop, WebGL2): Low 1560-2190, Medium 1570-1970, High 1360-1680 (at 16: 1450-1600), nothing near a limit;
+  no GPU at all (SwiftShader, the worst case): Low 88-159, Medium 42-125, High at 10 21-71, at 12 11-34, at 16 13-21.
+  So High = 12 (an opt-in for real GPUs), Medium = 6 holds even without a GPU, and everyone starts on Low.
 - The label never flips to Custom by itself: values we force (V-Sync: with it off and the game faster than the monitor,
   mouse input breaks; webcraft's chunk-update priority) are applied under vanilla's preset guard (`Options.webQuietly`)
   and again after every preset (`Options.webAfterPreset`), so no preset can turn V-Sync off either. Before, the Fast

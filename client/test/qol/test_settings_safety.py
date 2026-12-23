@@ -42,12 +42,27 @@ MIN = {"graphicsPreset": '"custom"', "renderDistance": "2", "simulationDistance"
        "chunkSectionFadeInTime": "0.0", "vignette": "false", "guiScale": "1", "gamma": "0.0", "fov": "30",
        "fovEffectScale": "0.0", "screenEffectScale": "0.0", "glintStrength": "0.0", "glintSpeed": "0.0"}
 
-# the page-side fault: any draw into two or more colour targets at once throws (a shader pack's buffers, OIT)
-FAULT_ON = """() => { const gl = document.getElementById('game_frame').getContext('webgl2');
-  if (!gl.__smpRealDrawBuffers) { gl.__smpRealDrawBuffers = gl.drawBuffers.bind(gl); }
-  gl.drawBuffers = (b) => { if (b && b.length >= 2) { throw new Error('smp test fault'); } return gl.__smpRealDrawBuffers(b); }; }"""
-FAULT_OFF = """() => { const gl = document.getElementById('game_frame').getContext('webgl2');
-  if (gl.__smpRealDrawBuffers) { gl.drawBuffers = gl.__smpRealDrawBuffers; } }"""
+# A page-side GPU fault for the safety-net checks: while armed, every draw with a shader pack's program throws (a
+# program is a pack's when one of its shaders reads the pack's buffers, colortexN / gauxN; vanilla's never do). Hooked
+# on the WebGL2 prototypes before the engine starts (it keeps its own references to the context). Building a pack
+# while armed fails the build instead (webcraft reports it and keeps the pack off), so arm after it is active.
+FAULT_JS = """(() => { const k = Symbol.for('smp.fault'), st = self[Symbol.for('smp.faultStats')] = { pack: 0, thrown: 0 };
+  self[k] = !!self[k]; if (!self.WebGL2RenderingContext) { return; }
+  const P = WebGL2RenderingContext.prototype, packShaders = new WeakSet(), packPrograms = new WeakSet(); let current = null;
+  const src = P.shaderSource; P.shaderSource = function (sh, text) {
+    if (/\\b(colortex[0-9]+|gaux[0-9])\\b/.test(text)) { packShaders.add(sh); } return src.call(this, sh, text); };
+  const att = P.attachShader; P.attachShader = function (pr, sh) {
+    if (packShaders.has(sh)) { packPrograms.add(pr); st.pack++; } return att.call(this, pr, sh); };
+  const use = P.useProgram; P.useProgram = function (pr) { current = pr; return use.call(this, pr); };
+  for (const name of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'drawRangeElements']) {
+    const real = P[name]; P[name] = function () {
+      if (self[k] && current && packPrograms.has(current)) { st.thrown++; throw new Error('smp test fault'); }
+      return real.apply(this, arguments); }; } })();"""
+FAULT_ON = "() => { self[Symbol.for('smp.fault')] = true; }"
+FAULT_OFF = "() => { self[Symbol.for('smp.fault')] = false; }"
+# at boot: armed 3 s after the saved pack's programs exist (the pack built and drew, then every frame fails)
+FAULT_AT_BOOT = """(() => { const t = setInterval(() => { const st = self[Symbol.for('smp.faultStats')];
+  if (st && st.pack > 0) { clearInterval(t); setTimeout(() => { self[Symbol.for('smp.fault')] = true; }, 3000); } }, 200); })();"""
 
 
 def options_text(d: dict) -> str:
@@ -77,10 +92,12 @@ def clear_scene(qol):
 class Player:
     """A fresh browser profile (optionally with a saved options.txt / shader pack), in the world at SPOT."""
 
-    def __init__(self, qol, options=None, pack=None):
+    def __init__(self, qol, options=None, pack=None, fault=None):
         self.qol = qol
         self.ctx = qol.browser.new_context(viewport={"width": VIEW[0], "height": VIEW[1]})
         self.ctx.add_cookies([qol.stack.cookie(UID)])
+        if fault is not None:                            # "armed" = failing from the first frame, else armed later
+            self.ctx.add_init_script(FAULT_JS + (FAULT_AT_BOOT if fault == "armed" else ""))
         if options is not None or pack is not None:
             pre = self.ctx.new_page()
             pre.goto(qol.stack.base + "/")
@@ -268,16 +285,22 @@ def test_presets_survive_a_reload_and_a_new_player_starts_on_low(qol):
 
 
 def test_frames_that_keep_failing_under_a_shader_pack_turn_it_off(qol):
-    """The safety net (SmpRecover): with every multi-target draw made to throw (page-side), turning a shader pack on
-    makes every frame fail; after a few frames the pack is switched off (persisted), chat says so, and the game draws."""
+    """The safety net (SmpRecover): a shader pack is on, then every draw with its programs throws (page-side), so every
+    frame fails; after a few frames the pack is switched off (persisted, also after a reload) and the game draws."""
     manifest = json.loads((qol.stack.site / "smp-packs" / "manifest.json").read_text())
     pack = manifest["shaderpacks"][0]["file"]
-    p = Player(qol).join()
+    p = Player(qol, fault="disarmed").join()
     try:
         p.page.wait_for_timeout(3000)                    # long enough for a known-good snapshot (90 frames)
-        p.page.evaluate(FAULT_ON)
         n = len(p.g.console)
         p.page.evaluate("(n) => window.__shaderPack(n)", pack)
+        p.g.wait_until(lambda: "Active" in str(p.page.evaluate("() => window.__shaderPackStatus()")), "the pack active", 120000)
+        p.page.wait_for_timeout(1000)
+        p.page.evaluate(FAULT_ON)
+        p.page.wait_for_timeout(5000)
+        if not p.page.evaluate("() => self[Symbol.for('smp.faultStats')].thrown"):
+            p.page.evaluate(FAULT_OFF)
+            pytest.skip("the curated pack never draws with programs of its own (a test-packs build): nothing to fault")
         p.g.wait_until(lambda: any("[smp] recover step" in c for c in p.g.console[n:]), "the safety net acting", 180000)
         p.page.wait_for_timeout(2000)
         acted = [c for c in p.g.console[n:] if "[smp] recover" in c or "[smp] frame failed" in c]
@@ -287,29 +310,44 @@ def test_frames_that_keep_failing_under_a_shader_pack_turn_it_off(qol):
         assert not sel, f"the pack is still selected ({sel}): {acted}"
         m = len(p.g.console)
         p.assert_drawing("after the safety net", m)
-        chat = " ".join(c for c in p.g.console[n:] if "couldn't run here" in c)
-        assert "switched off" in chat or any("switched off" in c for c in acted), acted
-        # a reload doesn't bring it back, and the next boot draws
+        # step 1 (undo back to the last good state, from before the pack) or step 2 (pack off, when the pack had
+        # already drawn long enough to count as good): either way one calm line, and the pack is off
+        assert any("recover step 1" in c or "recover step 2" in c for c in acted), acted
         p.page.evaluate(FAULT_OFF)
+        p.page.reload()                                  # the choice was saved: a reload doesn't bring the pack back
+        p.g.in_world = False
+        p.g.wait_until(lambda: p.g.in_world, "back in the world", 240000)
+        m = len(p.g.console)
+        p.page.wait_for_timeout(5000)
+        assert not any("[shaderpack]" in c and "Active" in c for c in p.g.console[m:])
+        assert not p.page.evaluate("() => localStorage.getItem('minecraft.shaderpack.selected')")
+        p.assert_drawing("after the safety net and a reload", m)
     finally:
         p.close()
 
 
 def test_a_shader_pack_that_fails_at_boot_is_turned_off(qol):
+    """The saved pack fails from the next boot on (picked like a player does, then a reload with the fault armed a few
+    seconds after its programs exist): the safety net switches it off for good and the game draws."""
     manifest = json.loads((qol.stack.site / "smp-packs" / "manifest.json").read_text())
     pack = manifest["shaderpacks"][0]["file"]
-    p = Player(qol, pack=pack)
-    p.ctx.add_init_script("""(() => { const real = HTMLCanvasElement.prototype.getContext;
-      HTMLCanvasElement.prototype.getContext = function (kind, attrs) { const gl = real.call(this, kind, attrs);
-        if (gl && kind === 'webgl2' && !gl.__smpRealDrawBuffers) { gl.__smpRealDrawBuffers = gl.drawBuffers.bind(gl);
-          gl.drawBuffers = (b) => { if (b && b.length >= 2) { throw new Error('smp test fault'); } return gl.__smpRealDrawBuffers(b); }; }
-        return gl; }; })();""")
+    p = Player(qol, fault="disarmed").join()
     try:
-        p.join()
-        p.g.wait_until(lambda: any("[smp] recover step" in c for c in p.g.console), "the safety net acting at boot", 180000)
+        p.page.evaluate("(n) => window.__shaderPack(n)", pack)
+        p.g.wait_until(lambda: "Active" in str(p.page.evaluate("() => window.__shaderPackStatus()")), "the pack active", 120000)
+        p.page.wait_for_timeout(3000)
+        p.ctx.add_init_script(FAULT_AT_BOOT)
+        n = len(p.g.console)
+        p.page.reload()
+        p.g.in_world = False
+        p.g.wait_until(lambda: p.g.in_world, "back in the world", 240000)
+        p.page.wait_for_timeout(15000)                   # the pack's programs exist, armed 3 s later
+        if not p.page.evaluate("() => self[Symbol.for('smp.faultStats')].thrown"):
+            pytest.skip("the curated pack never draws with programs of its own (a test-packs build): nothing to fault")
+        p.g.wait_until(lambda: any("[smp] recover step" in c for c in p.g.console[n:]), "the safety net acting at boot", 120000)
         p.page.wait_for_timeout(2000)
-        sel = p.page.evaluate("() => localStorage.getItem('minecraft.shaderpack.selected')")
-        assert not sel, f"the pack is still selected after failing at boot ({sel})"
+        assert p.page.evaluate("() => self[Symbol.for('smp.faultStats')].thrown") > 0, "the fault never fired"
+        assert not p.page.evaluate("() => localStorage.getItem('minecraft.shaderpack.selected')"), "the pack is still selected"
         p.assert_drawing("boot pack turned off", len(p.g.console))
     finally:
         p.close()

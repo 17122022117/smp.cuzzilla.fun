@@ -3,6 +3,10 @@ _Short current state, overwritten each session (not appended). The dated history
 why things are the way they are: docs/DECISIONS.md._
 
 ## NEXT SESSION
+- **Branch `shader-switch-fix` (12-23, NOT deployed; merges via the integrator's next2):** no video setting can freeze
+  the game any more. The Fabulous!/Improved Transparency freeze (also behind "switching shader packs freezes") fixed at
+  its upstream cause, a safety net (SmpRecover: failing frames roll the change back, then pack off, then Low), browser
+  presets Low/Medium/High that never flip to Custom by themselves (DECISIONS 12-23). Deploy = push-client.
 - **Branch `tab-everywhere` (12-23, NOT deployed, waits for the owner's yes):** the same tab menu on every server (TAB +
   PAPI on kitpvp/fps/museum, one shared config, own numbers per server, network line with counts per server from
   smp-return). Deploy: smp-return rebuilt (Velocity restart), smp-polish on all four, compose up for kitpvp/fps/museum
