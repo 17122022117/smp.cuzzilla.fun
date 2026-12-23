@@ -303,6 +303,8 @@ qol4-client:
     enabled: true
   chest-peek:               # 12: looking at a chest you could open shows what's in it (look-at panel)
     enabled: true
+  pickup-feed:              # 11: "+12 Cobblestone" at the right edge for what you pick up (players can hide it)
+    enabled: true
 
 # Graves: on death, the drops + the XP vanilla would drop go into a grave (a player head) at the death spot.
 # 0..owner-only-minutes only the owner can open it, then anyone, and at lifetime-minutes it breaks open and the items
@@ -1209,6 +1211,7 @@ messages:
   hint-inv-buttons: "<glow>▚</glow> <text>the small buttons by your inventory sort, stack and tidy</text> <iron>· hover one · /help inventory</iron>"
   hint-trash: "<glow>▚</glow> <text>trashed · click the empty trash slot to get it back</text> <iron>· gone for good if you log off or die</iron>"
   hint-chest-peek: "<glow>▚</glow> <text>looking at a chest shows what's inside</text> <iron>· top left</iron>"
+  hint-pickup-feed: "<glow>▚</glow> <text>what you pick up shows on the right</text> <iron>· SMP Settings → HUD</iron>"
   hint-mouse-tweaks: "<glow>▚</glow> <text>scroll over a stack to move one item across · shift-drag to move many</text>"
   qol-quick-stack: "<glow>▚</glow> <text><stacks> stack<s> into <chests> chest<cs></text>"
   qol-quick-stack-none: "<iron>▚ no chest nearby already holds those items</iron>"

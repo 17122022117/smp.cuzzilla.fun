@@ -282,3 +282,61 @@ def test_mouse_tweaks_off_by_config(qol, me):
         wheel(me, me.container_slot_xy(3, 0), 3)
         assert kinds(chest(qol))["dirt"] == 10 and not inv(qol)
         me.close_screen()
+
+
+# ---------------------------------------------------------------------------------------------- 11. pickup feed
+
+def feed(p):
+    import json
+    raw = p.g.js("() => window.__smpHud || null")
+    return (json.loads(raw) if raw else {}).get("pickupFeed", [])
+
+
+def hud_cmd(p, cmd):
+    p.g.js("(c) => { window.__smpHudCmd = c; }", cmd)
+    p.page.wait_for_timeout(400)
+
+
+def drop_at_feet(qol, item, n):
+    qol.con.run(f'execute at {ME} run summon item ~ ~0.5 ~ {{Item:{{id:"minecraft:{item}",count:{n}}},PickupDelay:0}}')
+
+
+def wait_feed(p, pred, what, timeout=5.0):
+    deadline = time.time() + timeout
+    got = None
+    while time.time() < deadline:
+        got = feed(p)
+        if pred(got):
+            return got
+        p.page.wait_for_timeout(100)
+    raise AssertionError(f"{what}: feed {got}")
+
+
+def test_pickup_feed_shows_merges_and_fades(qol, me):
+    me.page.wait_for_timeout(4000)                                # nothing left from an earlier pickup
+    drop_at_feet(qol, "cobblestone", 12)
+    wait_feed(me, lambda f: f == ["+12 Cobblestone"], "the first pickup")
+    import shutil
+    from pathlib import Path
+    shots = Path("/tmp/claude-1000/s/962768514991/scratchpad/qol4-shots")
+    shots.mkdir(parents=True, exist_ok=True)
+    drop_at_feet(qol, "cobblestone", 5)
+    drop_at_feet(qol, "oak_log", 3)
+    wait_feed(me, lambda f: f == ["+17 Cobblestone", "+3 Oak Log"], "the merge and a second line")
+    shutil.copy(me.screenshot("qol4-pickup-feed"), shots / "pickup-feed.png")
+    assert kinds(inv(qol)) == Counter({"cobblestone": 17, "oak_log": 3})
+    wait_feed(me, lambda f: f == [], "the lines fade after 3 s", timeout=6)
+
+
+def test_pickup_feed_ignores_give_and_can_be_turned_off(qol, me):
+    me.page.wait_for_timeout(4000)
+    qol.con.run(f"give {ME} minecraft:diamond 4")                 # not a pickup from the ground
+    me.page.wait_for_timeout(1200)
+    assert feed(me) == [], feed(me)
+    hud_cmd(me, "pickups off")
+    try:
+        drop_at_feet(qol, "dirt", 2)
+        me.page.wait_for_timeout(1500)
+        assert kinds(inv(qol))["dirt"] == 2 and feed(me) == [], feed(me)
+    finally:
+        hud_cmd(me, "pickups on")

@@ -27,7 +27,7 @@ import java.util.UUID;
  *                  2 QUICK_STACK(int window) · 3 CRAFT(byte op: 0 rotate 1 spread 2 clear, int window, int state)
  *                  4 TRASH(int window, int state, int seq) · 5 LOOK (LookNet)
  * server → client: 0 FEATURES(int bits: 1 sort, 2 quick-stack, 4 crafting buttons, 8 trash, 16 faster ladders,
- *                  32 mouse tweaks, 64 chest peek) · 1 VIEW(int window,
+ *                  32 mouse tweaks, 64 chest peek, 128 pickup feed) · 1 VIEW(int window,
  *                  byte flags: 1 = the open container can be sorted) · 2 TRASHED(int seq, byte result: 1 = the trash
  *                  slot now holds what that request deleted, 0 = it is empty, 2 = nothing changed; seq -1 = emptied by
  *                  a death) · 3 LINES (LookNet)
@@ -44,7 +44,7 @@ final class QolNet implements PluginMessageListener, Listener {
     static final double PER_SECOND = 10;
 
     static final int HELLO = 0, SORT = 1, QUICK_STACK = 2, CRAFT = 3, TRASH = 4;
-    static final int F_SORT = 1, F_QUICK = 2, F_CRAFT = 4, F_TRASH = 8, F_LADDER = 16, F_MOUSE = 32, F_PEEK = 64;
+    static final int F_SORT = 1, F_QUICK = 2, F_CRAFT = 4, F_TRASH = 8, F_LADDER = 16, F_MOUSE = 32, F_PEEK = 64, F_FEED = 128;
     /** Minimum gap per message type (ms). The sort's own 250 ms gap (Sorting) applies on top. */
     private static final long[] GAP_MS = {500, 0, 400, 60, 60, 150};
 
