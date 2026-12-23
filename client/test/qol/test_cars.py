@@ -309,7 +309,8 @@ def test_only_the_owner_picks_up_and_hears_when_someone_else_drives(cars):
     p.sneak(False)
     time.sleep(1)
     assert car(q, cid)["state"] == "PLACED", "B can't pocket A's car"
-    assert msgs(q, mark, B, "hint-car-not-yours") or msgs(q, mark, B, "car-not-yours")
+    # (main's Hints take turns, 2140c36: when B's car-enter hint has just shown, this one follows it about 3 s later)
+    wait(lambda: msgs(q, mark, B, "hint-car-not-yours") or msgs(q, mark, B, "car-not-yours"), "B told whose car it is")
     mark = q.con.mark
     seat_in(q, B, cid)                                       # but B can drive it away
     wait(lambda: msgs(q, mark, A, "car-stolen"), "A told who drives it")
@@ -733,6 +734,16 @@ def test_an_owed_car_a_hopper_collects_is_no_longer_owed_and_no_mob_takes_one(ca
         q.con.run(f"tp {A} {X - 30.5} {GROUND} {Z + 0.5}")
 
 
+def _hover(p, xy):
+    """The mouse over a slot, and two of the game's own frames drawn since: a container screen takes the hovered slot
+    from the mouse position when it draws, so a key pressed at once went to the slot under the last click (hotbar 0:
+    the off-hand key swapped the box back there, a move no trunk rule sees; e2e 2026-12-23 under load)."""
+    p.g.js("() => { if (!window.__smpGf) window.__smpGf = []; }")
+    p.page.mouse.move(*xy)
+    n = p.g.js("() => window.__smpGf.length")
+    wait(lambda: p.g.js("() => window.__smpGf.length") >= n + 2, "two frames drawn with the mouse over the slot", timeout=10, step=0.02)
+
+
 def test_saves_are_one_a_tick_and_a_trunk_takes_a_megabyte_at_most(cars):
     """Audit hole 5 (2026-12-22): every trunk click and every hit wrote the whole cars.yml (a click: synchronously, with
     an fsync, on the main thread). Changes now mark, and the next tick writes once: 40 hits in one tick are one write.
@@ -768,7 +779,7 @@ def test_saves_are_one_a_tick_and_a_trunk_takes_a_megabyte_at_most(cars):
         assert q.con.inv(A)["slots"].get("0", {}).get("type") == "shulker_box", f"{how}: the box is still A's, where it was"
     p.click(box_xy, shift=True)                              # shift-click
     refused("shift-click", 1)
-    p.page.mouse.move(*trunk0)                               # the number key over a trunk slot
+    _hover(p, trunk0)                                        # the number key over a trunk slot
     p.key("1")
     refused("number key", 2)
     p.click(box_xy)                                          # picked up, put down on a trunk slot
@@ -782,7 +793,7 @@ def test_saves_are_one_a_tick_and_a_trunk_takes_a_megabyte_at_most(cars):
     q.con.run(f"item replace entity {A} weapon.offhand from entity {A} hotbar.0")
     q.con.run(f"item replace entity {A} hotbar.0 with air")
     wait(lambda: q.con.inv(A)["slots"].get("40", {}).get("type") == "shulker_box", f"the box in A's off hand ({list(q.con.inv(A)['slots'])})")
-    p.page.mouse.move(*trunk0)
+    _hover(p, trunk0)
     p.key("f")
     try:
         wait(lambda: len(hows()) >= 4, "the off-hand key is answered")
@@ -1425,8 +1436,10 @@ def test_the_click_boxes_are_placed_from_the_pose_of_the_same_tick(cars):
 
 def test_a_held_click_at_a_car_passing_at_ten_lands_on_it(cars):
     """Someone at the roadside holds right-click with the crosshair on the road, at the height of a car's middle; a car
-    passes at 10 m/s. The click lands on the car (its click boxes are where the car is on the watcher's screen, near
-    enough), the server's own ray from their eye meets the car's body too, and they ride."""
+    passes at 10 m/s. The click lands on the car: the watcher's client picks the car as it draws it and sends where on it
+    (C_PICK; docs/CARS-PLAN.md § Driving client, "Clicking a car that drives past"), the server finds that point in the
+    car's body and within reach, and they ride. (A click on a standing car's boxes, where the server's own ray decides,
+    counts the same: either event.)"""
     q = cars
     cid = build(q, model="cagouille")
     park(q)
@@ -1453,14 +1466,15 @@ def test_a_held_click_at_a_car_passing_at_ten_lands_on_it(cars):
         if held:
             p.page.mouse.up(button="right")
         bot(q, A, "drive", 0, 0, 1)
-    clicks = [e for e in events(q, mark, "entity-click") if e["player"] == C and e["car"] == net]
+    clicks = [e for e in events(q, mark) if e.get("player") == C and e.get("car") == net
+              and (e["event"] == "entity-click" or e["event"] == "pick" and e["verdict"] == "OK" and e["first"])]
     half = car(q, cid)["outline"][4]
     print(f"PASSING CLICK: {[(round(e['along'], 2), round(e['speed'], 1)) for e in clicks]} (blocks from the body's middle towards the nose, m/s; "
           f"the body is {half:.2f} either way); riders {car(q, cid)['riders']}")
     assert clicks, "the held click never landed on the passing car"
     first = clicks[0]
     assert 8 <= first["speed"] <= 12, f"it passed at about 10 m/s: {first['speed']:.1f}"
-    assert abs(first["along"]) <= half, f"the server's ray from C's eye meets the body too: {first['along']:.2f}"
+    assert abs(first["along"]) <= half, f"the click met the body: {first['along']:.2f} ({first['event']})"
     wait(lambda: C in car(q, cid)["riders"], "C rides")
     wait(lambda: car(q, cid)["speed"] < 0.3, "stopped", timeout=20)
     bot(q, A, "drive", 0, 0, 0)

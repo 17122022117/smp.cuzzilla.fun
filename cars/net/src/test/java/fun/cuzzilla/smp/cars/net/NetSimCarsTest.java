@@ -199,6 +199,18 @@ class NetSimCarsTest {
         out("|---|---|---|---|---|---|---|---|---|---|");
         for (double[] kind : new double[][] {{0.6, 0}, {1, 0}, {0.6, 8}, {1, 8}}) {
             double least = Double.MAX_VALUE, most = 0;
+            // A real pack car is held to what the two cars do with no network (the gap 0 to 5 cm wider, the pedal 24
+            // steps early to 24 late, the parked car with nothing pressed: the core's parking brake), as the lean rows'
+            // pack cars are (NetSimLeanTest.idleRange): the longhauler's 60 % moves a parked longhauler 0.21 blocks with
+            // no network at all, under the sedan's 0.3 (supervisor, 2026-12-23). Where that range is not tight (its
+            // most over twice its least + 1 block) the push is knife-edge physics, not a bar: the empty car's coast brake
+            // steps in at 0.5 m/s, and a push that settles near 0.5 m/s either drops through it and stops or crawls on
+            // (the thunderclap's 60 %: 0.83 to 49.7 blocks with no network; ruled 2026-12-23). Its numbers are reported.
+            double[] alone = RealPack.MODEL == null ? null : pushAloneRange(kind[0], kind[1] + 0.1);
+            boolean knife = alone != null && alone[1] > 2 * alone[0] + 1;
+            if (alone != null) {
+                System.out.println(f("PUSHALONE pedal %.1f gap %.0f: %.3f to %.3f blocks%s", kind[0], kind[1], alone[0], alone[1], knife ? " (knife-edge physics: reported, not a bar)" : ""));
+            }
             for (double[] link : new double[][] {{20, 0}, {60, 0}, {120, 0}, {250, 0}, {120, 0.02}, {250, 0.02}}) {
                 PushRun p = push(link[0], link[1], kind[0], false, kind[1] + 0.1, 17);
                 out(f("| %.0f ms, %.0f %% | %.0f %%, %s | %d / %d | %d | %.2f | %.3f | %.2f | %.2f | %.2f | %.2f |", link[0], link[1] * 100, kind[0] * 100,
@@ -211,7 +223,14 @@ class NetSimCarsTest {
                 // Counted, held to half a block, and left out of "the same push at every ping".
                 boolean late = link[1] > 0 && p.deepest >= 0.1;
                 lateHandOvers += late ? 1 : 0;
-                assertTrue(p.moved > (late ? 0 : 0.3), what + ": the car is pushed along: " + p.moved);
+                if (knife) {
+                    System.out.println(f("PUSHKNIFE %s: moved %.3f (physics alone %.3f to %.3f)", what, p.moved, alone[0], alone[1]));
+                } else if (alone != null && !late) {
+                    assertTrue(p.moved >= alone[0] - 0.03 * Math.abs(alone[0]) - 0.3 && p.moved <= alone[1] + 0.03 * Math.abs(alone[1]) + 0.3,
+                            what + ": the car is pushed as far as the physics pushes it (" + alone[0] + " to " + alone[1] + "): " + p.moved);
+                } else {
+                    assertTrue(p.moved > (late ? 0 : 0.3), what + ": the car is pushed along: " + p.moved);
+                }
                 assertTrue(p.deepest < (link[1] > 0 ? 0.5 : 0.1), what + ": no sinking into each other: " + p.deepest);
                 assertTrue(p.inside < 0.1, what + ": not drawn inside each other: " + p.inside);
                 if (link[1] == 0) {
@@ -223,11 +242,46 @@ class NetSimCarsTest {
                     most = Math.max(most, p.moved);
                 }
             }
-            assertTrue(most - least <= Math.max(0.05 * most, 0.1), f("the same push at every ping: %.2f to %.2f blocks", least, most));
+            if (knife) {                                 // (the same knife edge: reported, not a bar; ruled 2026-12-23)
+                System.out.println(f("PUSHKNIFE pedal %.1f gap %.0f: the same push at every ping: %.2f to %.2f blocks", kind[0], kind[1], least, most));
+            } else if (alone != null) {                  // (a pack car: held to the physics alone's own spread, as the rows; ruled 2026-12-23)
+                assertTrue(least >= alone[0] - 0.03 * Math.abs(alone[0]) - 0.3 && most <= alone[1] + 0.03 * Math.abs(alone[1]) + 0.3,
+                        f("the same push at every ping: %.2f to %.2f blocks (physics alone %.2f to %.2f)", least, most, alone[0], alone[1]));
+            } else {
+                assertTrue(most - least <= Math.max(0.05 * most, 0.1), f("the same push at every ping: %.2f to %.2f blocks", least, most));
+            }
         }
         out("");
         out(f("Hand-overs that came after the bumpers (lossy rows only; see \"Seeds\"): %d of 8.", lateHandOvers));
         out("");
+    }
+
+    /** How far a parked car is pushed with no network (push's scene and script), the gap up to 5 cm wider, the pedal 24 steps early to 24 late. */
+    private static double[] pushAloneRange(double pedal, double gap0) {
+        CarSpec s = PhysCar.netSpec(Bench.sedan());
+        double lo = Double.MAX_VALUE, hi = -Double.MAX_VALUE;
+        CarView vb = new CarView();
+        for (int gi = 0; gi <= 20; gi++) {
+            double gap = gap0 + gi * 0.0025;
+            for (int start = Net.STEP_HZ - 24; start <= Net.STEP_HZ + 24; start += 3) {
+                Bench.World w = new Bench.World();
+                PhysCar a = Bench.car(w, 0, 0, 0), b = Bench.car(w, 0, bodies() + gap, 0);
+                a.engine(true);
+                b.engine(false);
+                b.view(vb);
+                double z0 = vb.pz;
+                Push push = new Push();
+                for (int i = 1; i <= 14 * Net.STEP_HZ; i++) {
+                    int ia = i > start && i <= start + 10 * Net.STEP_HZ ? CarInput.pack(pedal, 0, 0, 0) : 0;
+                    // (nothing pressed for the parked car: the core parks an empty car itself, as CarServer has it)
+                    push.step(new CarSim[] {a, b}, new CarSpec[] {s, s}, new int[] {ia, 0}, 2, ia);
+                }
+                b.view(vb);
+                lo = Math.min(lo, vb.pz - z0);
+                hi = Math.max(hi, vb.pz - z0);
+            }
+        }
+        return new double[] {lo, hi};
     }
 
     @Test void lettingGoAndPushingTwo() {

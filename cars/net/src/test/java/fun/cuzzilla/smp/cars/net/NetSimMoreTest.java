@@ -550,6 +550,7 @@ class NetSimMoreTest {
         // that rolls on for longer on the speed it gained (measured on the real pack cars).
         double graceS = 0.85 + 0.1;
         double rampWorth = (reach(lateLink(0, false, graceS)) - ramp) / 2, tankWorth = reach(lateLink(0, true, graceS)) - tank;
+        System.out.println(f("FAKE | the grace is worth per ramp %.2f, with an emptied tank %.2f |", rampWorth, tankWorth));
         for (double late : new double[] {0.001, 0.25, 0.45, 1, 2}) {
             Rig a = lateLink(late, false), b = lateLink(late, true);
             double perRamp = (reach(a) - ramp) / 2, withTank = reach(b) - tank;
@@ -591,7 +592,9 @@ class NetSimMoreTest {
         out("");
         out("| the cheat | ahead after the minute (blocks) | per ramp | corrections |");
         out("|---|---|---|---|");
-        double honest = reach(minute(0, 0, 0));
+        Rig honestRig = minute(0, 0, 0);
+        double honest = reach(honestRig);
+        List<Rig.Frame> honestBody = honestRig.clients.get(1L).body;
         String[] names = {"never takes new values, holds its reports back 0.45 s after each (the row above)", "takes each lower limit 0.75 s late, each higher one at once",
                 "the same and a claimed lateness: clock 1 s ahead for half a second at 82 s, each lower limit 1.70 s late at first, less as the claim wears off",
                 "claimed lateness toggled every 4 s (clock 0.12 s ahead for half a second, as often as the clock rule allows), each lower limit 0.85 s late"};
@@ -609,11 +612,45 @@ class NetSimMoreTest {
             double worth = 7 * (27 - 12) * (0.85 + 0.1);
             System.out.println(f("MINUTE | %d | misses the bar of %.0f block a minute by %.1f; held to what the grace is worth, %.0f |", k, MINUTE_AHEAD, Math.max(0, ahead - MINUTE_AHEAD), worth));
             assertTrue(ahead <= worth, names[k] + ": ahead of an honest driver after a minute of seven ramps: " + ahead + ", the grace is worth " + worth);
+            // Since the step-stamped records (protocol 7) there is no grace: the ruled bar holds, and for the two rows
+            // with a claimed lateness on top of what the clock rule lets a car clock run ahead (ruled 2026-12-23):
+            // each claim as far as the rule allows it then (clockLead + (clockSlack - 1) × the seconds since the last),
+            // at the speed an honest driver has then (a pack car's top speed is its own). What the news is worth is
+            // held at about nothing either way.
+            double allowance = k < 2 ? 0 : clockAllowance(k == 2 ? new double[] {82} : claims(82, 145.9, 4), k == 2 ? 1 : 0.12, rig.server.tune, honestBody);
+            System.out.println(f("MINUTE | %d | the clock rule's allowance %.1f blocks; ahead %.2f |", k, allowance, ahead));
+            assertTrue(ahead <= allowance + MINUTE_AHEAD, names[k] + ": ahead of an honest driver after a minute: " + ahead + " (the clock rule allows " + allowance + ")");
         }
         out("");
     }
 
-    /** The bar the supervisor set (2026-12-23): at most this far ahead of an honest driver after a minute. NOT MET, see the test. */
+    /** The instants a claim toggled every {@code every} seconds starts at, from {@code from} to {@code to}. */
+    private static double[] claims(double from, double to, double every) {
+        int n = (int) Math.floor((to - from) / every) + 1;
+        double[] at = new double[n];
+        for (int i = 0; i < n; i++) {
+            at[i] = from + i * every;
+        }
+        return at;
+    }
+
+    /** Blocks the clock rule lets these claims run a car ahead: each as far as allowed at its instant, at the honest speed then (over the claim's half second, the fastest). */
+    private static double clockAllowance(double[] at, double claim, CarServer.Tuning tune, List<Rig.Frame> honest) {
+        double sum = 0, last = 0;
+        for (double t : at) {
+            double v = 0;
+            for (Rig.Frame fr : honest) {
+                if (fr.t >= t && fr.t <= t + 0.5) {
+                    v = Math.max(v, Math.hypot(fr.vx, fr.vz));
+                }
+            }
+            sum += Math.min(claim, tune.clockLead + (tune.clockSlack - 1) * (t - last)) * v;
+            last = t;
+        }
+        return sum;
+    }
+
+    /** The bar the supervisor set (2026-12-23): at most this far ahead of an honest driver after a minute (plus, with a claimed lateness, what the clock rule allows). */
     static final double MINUTE_AHEAD = 1;
 
     private static Rig minute(double fakeLate, double hold, int claim) {
@@ -740,8 +777,11 @@ class NetSimMoreTest {
                     w.set(x, 0, z, fun.cuzzilla.smp.cars.physics.Shapes.FULL);
                 }
                 w.set(x, 0, 45, fun.cuzzilla.smp.cars.physics.Shapes.BOTTOM_SLAB);
-                if (c[2] > 0 && x % 3 != 0) {
-                    w.set(x, 0, 80, fun.cuzzilla.smp.cars.physics.Shapes.FENCE_POST);    // posts with gaps too narrow for a car
+                // Posts with gaps too narrow for a car: one in every block, 0.75 apart. (Until 2026-12-23 two in three
+                // blocks: 1.75 apart, and the quad, 0.89 wide, went half into a gap with one corner on a post, its nose
+                // 0.1 to 0.4 past the posts' face, by the ping: "the fence stops it" missed on 9 draws of 10.)
+                if (c[2] > 0) {
+                    w.set(x, 0, 80, fun.cuzzilla.smp.cars.physics.Shapes.FENCE_POST);
                 }
             }
             w.loaded = 120;                                                              // nothing is loaded past z = 120
@@ -768,7 +808,7 @@ class NetSimMoreTest {
             assertTrue(top - rest > 0.9, "it climbed the platform: " + (top - rest));
             assertTrue(rig.server.car(1).now.pz > 46, "it came off the platform again");
             assertTrue(rig.server.car(1).now.pz < 121 - Bench.NOSE + 0.3, "it stopped at the edge of the loaded world");
-            assertTrue(c[2] > 0 ? rig.server.car(1).now.pz < 80.4 - Bench.NOSE + 0.3 : rig.server.car(1).now.pz > 100, "the fence stops it, and only the fence");
+            assertTrue(c[2] > 0 ? rig.server.car(1).now.pz < 80.4 - Bench.NOSE + 0.3 : rig.server.car(1).now.pz > 100, "the fence stops it, and only the fence: stopped at z = " + rig.server.car(1).now.pz);
             assertTrue(r.pathP95 <= 0.1 && r.pathMax <= 1.0, "watcher's line " + r.pathP95 + " / " + r.pathMax);
             assertTrue(yP95 <= 0.15, "watcher's height " + yP95);
         }

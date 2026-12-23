@@ -141,6 +141,13 @@ public final class RemoteCar {
             // the server put the car somewhere its line so far does not lead (a correction, a shove): playback must
             // not draw a path between the two; it runs on along the old line and blends over when it gets there
             isCut = n > 0 && (m.flags & Net.SNAP_SERVER) != 0 && (m.flags & Net.SNAP_GUESS) == 0;
+            // ... unless the picture is already past the step it came for: the old line from there on is gone (the
+            // loop above), so there is nothing to run on along and no cut ahead to cross. The news is blended over
+            // at once, as any rewrite. (Taken as a cut, the picture went from the old line to a guess from the new
+            // state in one frame: 2.0 blocks at 19 m/s, a watcher's frame after a driver's 2 s held sendings, cagouille.)
+            if (isCut && hadPose && play >= s.seq * Net.STEP) {
+                isCut = false;
+            }
             rewrites = !isCut;
         } else if (n > 0 && s.seq <= buf[n - 1].seq) {
             return;                                      // old or twice
@@ -388,6 +395,10 @@ public final class RemoteCar {
         lastArrival = now;
         play = drawn.seq * Net.STEP;
         shift = Double.NaN;
+        // (from here the playback runs at real time and falls back by the slew below: a rate left over from the
+        // playback before, often 0.9 or so, made the first frame after a hand-back lose a tenth of its way, 1.5 m/s
+        // in one frame at 20 m/s: NetSimLeanTest "idle driver pushed", the pusher's car on the pushed driver's screen)
+        rate = 1;
         lastView = now;
         shown.set(drawn);
         blend.clear();

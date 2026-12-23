@@ -194,10 +194,11 @@ class CarCodecTest {
             assertEquals(0xfffffff0L, a2.odometer);
 
             CarCodec.Mods mo = new CarCodec.Mods();
-            in = new Wire.In(CarCodec.mods(m.car, 5, new byte[] {1, 2, -3}));
+            in = new Wire.In(CarCodec.mods(m.car, 5, 123456789, new byte[] {1, 2, -3}));
             assertEquals(Net.S_MODS, in.u8());
             CarCodec.readMods(in, mo);
             assertEquals(5, mo.version);
+            assertEquals(123456789, mo.from);
             assertArrayEquals(new byte[] {1, 2, -3}, mo.blob);
         }
     }
@@ -714,7 +715,7 @@ class CarCodecTest {
             CarCodec.Joint j = new CarCodec.Joint(), k2 = new CarCodec.Joint();
             j.car = 1 + r.nextInt(100000);
             j.epoch = r.nextInt(256);
-            j.flags = new int[] {0, Net.JOINT_START, Net.JOINT_END}[i % 3];
+            j.flags = new int[] {0, Net.JOINT_START, Net.JOINT_END, Net.JOINT_FIRST}[i % 4];   // (FIRST: a state that says where each other car's holds)
             j.seq = r.nextInt();
             j.exact = new byte[1 + r.nextInt(400)];
             r.nextBytes(j.exact);
@@ -730,6 +731,7 @@ class CarCodecTest {
                     j.runSteps[o][k] = 1 + r.nextInt(255);
                     j.runInputs[o][k] = r.nextInt();
                 }
+                j.otherAt[o] = r.nextInt();
             }
             wire = CarCodec.joint(j);
             in = new Wire.In(wire);
@@ -752,6 +754,10 @@ class CarCodecTest {
                     assertEquals(j.otherSeq[o], k2.otherSeq[o]);
                     assertEquals(j.otherInput[o], k2.otherInput[o]);
                     assertEquals(j.runs[o], k2.runs[o]);
+                    // (a plain state holds every car at the same step: seq; FIRST says it for each)
+                    if (j.flags != Net.JOINT_END) {
+                        assertEquals(j.flags == Net.JOINT_FIRST ? j.otherAt[o] : j.seq, k2.otherAt[o]);
+                    }
                 } else {
                     assertEquals(null, k2.otherExact[o]);
                 }
