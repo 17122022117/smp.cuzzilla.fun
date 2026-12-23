@@ -668,6 +668,18 @@ lifting; full lock and full throttle held 6 s stays in 15-35° without a spin; h
 full throttle under 3°; the slalom, the golden scripts and the honest drives never latch. No extra key for it
 (Ctrl+W closes a browser tab; the request is implicit).
 
+**Physics items found from the netcode side (netcode worker 5, 2026-12-23; goldens untouched, bars stay):**
+
+1. *Quads wedge under each other.* Four pack quads, a wall, car 2 facing the other three at full throttle 2 s to 8 s:
+   with no network at all car 2 is lifted from 0.375 to 1.20 blocks and car 1 pressed down to 0.20 (the rig: 1.34).
+   A sedan stays at 0.0023. Whether a quad's nose should ride under another's (the lip, `PhysCar.contactBoxes`) is
+   for the physics side (§ Netcode Open, "The quad's group of four").
+2. *Two steady speeds for one pedal (UNCONFIRMED).* A pack quad pushing a parked quad at 60 % settles at 1.51 m/s
+   (rpm 2742) or, after a dip to 0.58 m/s at 2.5 s, at 1.75 (rpm 3264), both in first, for 7 s, with the same pedal,
+   height and gap on the server. Seen only through the network rig (ping 250, 2 % loss, draw 4); one no-network try in
+   a scene unlike the rig's showed one speed. Next: the rig's push scene exactly, no network, with a dip
+   (§ Netcode Open, "The quad's 'same push at every ping'").
+
 Pins added in wave 3, green on 1f7abcd, built-in specs and pack geometry (`RealCarsTest`, skipped without the
 private geometry file): `HandlingTest.rollPin` (no car rolls, lighter side's load share > 0.05; lowest: built-in
 hippo 0.07, pack quad 0.11, pack truck 0.12), `reversePin` (>= 90 % of the lock at 3 and 4 b/s in reverse),
@@ -1872,6 +1884,13 @@ before that (links not timed yet, the other driver idle or late).
 
 ### Open
 
+- **A car that joins a running group of three or four gets no start state (open, netcode worker 5, 2026-12-23).**
+  `JOINT_FIRST` goes out only when a joint begins as a pair (`CarServer.enter`, two cars). A third or fourth car that
+  joins a running group, and the drivers already in it, hear `S_JOINT` start and then nothing of the newcomer until
+  the group's first state with it, a round trip later: the defect the pair had before 287710d. Where a sweep would
+  show it: the three-cars rows at ping 120 (car 3 on driver 1's and 2's screens) and "as car 3 comes in" at ping 60;
+  read the 926d79a sweep against net4's before building it (a start state per member, each other car with its own
+  step, the same `Body.joinAt`).
 - **A driver gets out of a group of three or four: fixed 2026-12-23.** Protocol 5 hands the emptied car over only
   when two cars are left. In a larger group the emptied car left the joint simulation and the cars leaning on it met
   it again as a parked car a few steps on: the server's own cars went 0.03 to 0.058 block there and back through the
