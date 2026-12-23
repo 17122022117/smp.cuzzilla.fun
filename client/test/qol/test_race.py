@@ -106,6 +106,14 @@ def bot(race, who, *args):
     return race.test("state", "car-bot", who, *args)
 
 
+def bot_off(race, who):
+    """CarBot off for a player (it answers an error when there's none: already off)."""
+    try:
+        bot(race, who, "off")
+    except Exception as e:                                      # HarnessError "no bot for …"
+        assert "no bot" in str(e), e
+
+
 def run_of(race, who):
     return game(race)["runs"].get(who)
 
@@ -346,7 +354,7 @@ def shot(g, name):
 
 def test_a_two_player_race_counts_down_and_gives_results(race, driver, rival, built):
     since = mark(race)
-    bot(race, D, "off")                                           # D: our real client drives (keys); R: CarBot
+    bot_off(race, D)                                              # D: our real client drives (keys); R: CarBot
     bot(race, R, "on")
     act(race, D, "open", TRACK, built["tracks"][TRACK]["oneMake"], 1)
     act(race, R, "open", TRACK)
@@ -394,37 +402,46 @@ def test_a_two_player_race_counts_down_and_gives_results(race, driver, rival, bu
 
 
 def test_shift_in_a_race_is_refused_without_flicker_and_twice_retires(race, driver, rival, built):
-    """Our client, in a race car: one Shift is refused (the seat never empties on the server, the bot keeps the wheel),
-    a second Shift within the window retires. Screenshots before/after the refused Shift go to RACE_SHOTS for the eye."""
+    """OUR client, in a running race (forming lets anyone leave freely): one Shift is refused (the seat never empties on
+    the server, our client keeps the wheel), a second Shift within the window retires. Screenshots before/after the
+    refused Shift go to RACE_SHOTS for the eye."""
     wait_for(lambda: not [r for r in game(race)["races"] if r["track"] == TRACK and r["phase"] != "CLOSED"],
              "the last race on the track closed (results and the vote take 15 s)", 40)
     since = mark(race)
-    for who in (D, R):
-        bot(race, who, "on")
+    bot_off(race, D)
+    bot(race, R, "on")
     act(race, D, "open", TRACK, built["tracks"][TRACK]["oneMake"], 1)
     act(race, R, "open", TRACK)
+    driving_real(race, D)
+    seated(race, R)
     for who in (D, R):
-        seated(race, who)
+        act(race, who, "ready")
+    wait_for(lambda: events(race, since, "go"), "lights out", 60)
     driver.grab()
+    driver.page.wait_for_timeout(800)
     shot(driver, "shift-before")
+    cid = run_of(race, D)["carId"]
+
+    def wheel():
+        return any(c["car"] == cid and c["driver"] != 0 for c in race.test("state", "cars")["cars"])
+
     driver.page.keyboard.down("Shift")
     seen = []
     for _ in range(12):                                           # 1.2 s: never out of the seat, never off the wheel
         r = run_of(race, D)
-        seen.append((r["carId"], bot(race, D).get("driving")))
+        seen.append((None if r is None else r["carId"], wheel()))
         time.sleep(0.1)
     driver.page.keyboard.up("Shift")
     shot(driver, "shift-after")
-    assert all(c >= 0 and d for c, d in seen), seen
-    driver.page.keyboard.down("Shift")
-    driver.page.wait_for_timeout(150)
-    driver.page.keyboard.up("Shift")
-    driver.page.wait_for_timeout(150)
-    driver.page.keyboard.down("Shift")
-    driver.page.wait_for_timeout(150)
-    driver.page.keyboard.up("Shift")
+    assert all(c == cid and w for c, w in seen), f"one Shift in a running race: {seen}"
+    driver.page.wait_for_timeout(600)
+    for _ in range(2):
+        driver.page.keyboard.down("Shift")
+        driver.page.wait_for_timeout(150)
+        driver.page.keyboard.up("Shift")
+        driver.page.wait_for_timeout(150)
     wait_for(lambda: run_of(race, D) is None or run_of(race, D)["carId"] < 0, "retired by Shift twice", 10)
     for who in (D, R):
         if run_of(race, who):
             act(race, who, "lobby")
-        bot(race, who, "off")
+    bot_off(race, R)
