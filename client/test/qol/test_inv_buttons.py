@@ -126,6 +126,9 @@ def quiet_toasts(qol, page, name):
         page.mouse.move(300 + 80 * (i % 2), 250 + 30 * (i % 2))
         page.wait_for_timeout(500)
     page.keyboard.up("w")
+    for i in range(80):                                      # the look step wants a few seconds of turning, up and down too
+        page.mouse.move(200 + 300 * (i % 2), 200 + 120 * (i % 3), steps=6)
+        page.wait_for_timeout(150)
     page.wait_for_timeout(9000)
 
 
