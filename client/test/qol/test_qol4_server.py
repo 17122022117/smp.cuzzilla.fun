@@ -499,6 +499,7 @@ def hit_until_hurt(qol, p, tag, at, sneaking=False, tries=3):
 
 
 def test_the_owner_cannot_hurt_their_pet_but_a_sneak_attack_and_others_can(qol, pets):
+    qol.player(ALT)                                              # "someone else" must be online for /damage ... by
     summon_wolf(qol, "pet")
     qol.scene.give(ME, "iron_sword")
     before = health(qol, "pet")
@@ -822,7 +823,7 @@ def test_item_in_chat_shows_the_held_item_and_the_card_rides_to_the_bot(qol, me)
     relay = wait_logs(qol, "SMPRELAY", mark)
     assert relay[-1]["item"] == "Diamond Sword" and "Sharpness V" in relay[-1]["itemLines"], relay
     mark = qol.con.mark
-    qol.con.run('smppolish fromserveritem arena "bob" not!a!code hi [Diamond Sword]')
+    qol.con.run('smppolish fromserveritem arena "bob" AAAA hi [Diamond Sword]')            # decodes to junk
     qol.con.run('smppolish fromserveritem arena "bob" Zm9yZ2Vk hi')          # base64 of junk: no card
     relay = wait_logs(qol, "SMPRELAY", mark, n=2)
     assert len(relay) == 2 and all("item" not in r for r in relay), relay

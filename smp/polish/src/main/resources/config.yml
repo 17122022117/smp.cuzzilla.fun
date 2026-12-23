@@ -952,7 +952,7 @@ messages:
   recap-parts: "<iron>last 20 s:</iron> <text><parts></text>"
   hint-item-chat: "<glow>▚</glow> <text>everyone can hover your item now</text>"
   hint-poser: "<glow>▚</glow> <text>sneak + right-click with an empty hand to pose an armor stand</text>"
-  poser-title: "<doom>pose the armor stand</doom>"
+  poser-title: "pose the armor stand"
   poser-body: "<text>pick a pose, or a part to bend</text>"
   poser-arms: "<text>arms</text>"
   poser-small: "<text>small</text>"

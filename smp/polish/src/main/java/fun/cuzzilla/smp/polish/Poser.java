@@ -131,13 +131,19 @@ final class Poser implements Listener {
                 .base(DialogBase.builder(text("poser-title")).canCloseWithEscape(true).pause(false)
                         .afterAction(DialogBase.DialogAfterAction.WAIT_FOR_RESPONSE)
                         .body(List.of(DialogBody.plainMessage(text("poser-body"), 220)))
-                        .inputs(List.of(
-                                DialogInput.bool("arms", text("poser-arms")).initial(s.hasArms()).build(),
-                                DialogInput.bool("small", text("poser-small")).initial(s.isSmall()).build(),
-                                DialogInput.bool("base", text("poser-base")).initial(s.hasBasePlate()).build(),
-                                DialogInput.bool("name", text("poser-name")).initial(s.isCustomNameVisible()).build()))
+                        .inputs(toggleInputs(s))
                         .build())
                 .type(DialogType.multiAction(buttons, done, 2)));
+    }
+
+    /** Arms, small, base plate; "show its name" only on a stand that has a name (named with a name tag). */
+    private List<DialogInput> toggleInputs(ArmorStand s) {
+        List<DialogInput> l = new ArrayList<>(List.of(
+                DialogInput.bool("arms", text("poser-arms")).initial(s.hasArms()).build(),
+                DialogInput.bool("small", text("poser-small")).initial(s.isSmall()).build(),
+                DialogInput.bool("base", text("poser-base")).initial(s.hasBasePlate()).build()));
+        if (s.customName() != null) l.add(DialogInput.bool("name", text("poser-name")).initial(s.isCustomNameVisible()).build());
+        return l;
     }
 
     private Dialog partDialog(Player p, ArmorStand s, String part) {
