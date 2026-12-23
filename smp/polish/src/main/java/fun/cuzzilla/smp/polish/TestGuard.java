@@ -266,16 +266,32 @@ final class TestGuard implements Listener {
         return out;
     }
 
-    /** Join / world change: clear anything banned that is already in the inventory (e.g. from before the guard). */
+    /**
+     * Join / world change: clear anything banned that is already in the inventory (e.g. from before the guard).
+     * <p>
+     * Only banned items go, and an over-full stack is cut to the item's own maximum; every other item stays exactly as
+     * it is. This inventory is the server's own data (playerdata, or the world the player just left), not something a
+     * client sent: on the plot every creative-menu item already went through {@link #onCreative}, and off the plot a
+     * non-op has no creative mode (TestPlotModes takes it away), so there is nothing made-up to clean. Rebuilding these
+     * items with {@link #sanitize} (what this did until 12-23) wiped all our own items' data on every relog: an armored
+     * elytra came back as a plain chestplate, guns lost their attachments and look, the hang glider, radios, benches,
+     * mailboxes, lucky blocks, elevators and loaders their markers, shulker boxes and bundles their contents.
+     * Banned items inside containers are left alone: using, placing, picking or dispensing a banned item is refused anyway.
+     */
     private void sweep(Player p) {
         if (!guarded(p.getWorld())) return;
         PlayerInventory inv = p.getInventory();
         ItemStack[] items = inv.getContents();
         boolean any = false;
         for (int i = 0; i < items.length; i++) {
-            if (items[i] == null || items[i].getType().isAir()) continue;
-            ItemStack clean = sanitize(items[i]);
-            if (!clean.equals(items[i])) { items[i] = clean; any = true; }
+            ItemStack it = items[i];
+            if (it == null || it.getType().isAir()) continue;
+            if (banned(it)) { items[i] = ItemStack.empty(); any = true; }
+            else if (it.getAmount() > it.getMaxStackSize()) {          // the item's own max (our MAX_STACK_SIZE included)
+                items[i] = it.clone();
+                items[i].setAmount(Math.max(1, it.getMaxStackSize()));
+                any = true;
+            }
         }
         if (any) inv.setContents(items);
     }
