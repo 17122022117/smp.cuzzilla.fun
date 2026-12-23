@@ -2032,9 +2032,11 @@ before that (links not timed yet, the other driver idle or late).
     whether a step falls one way. Every rig result lies inside that range. The bar (the result to 0.1 % + 0.01
     block) was made for the sedan, whose idle is steady and whose T-bone is the same to the last digit. Re-derived
     by the written rule (the lean table's own: "held to what the physics gives for pedals up to 4 steps apart"): for a
-    real pack car, the no-jitter rows are held to the physics alone, idle ± 12 steps and pedals ± 4 steps. **Asked;
-    the bound is not moved.** The head-on at 20/250 without jitter (quad 8/10, longhauler 7/10) is the same row
-    kind, not examined.
+    real pack car, the no-jitter rows are held to the physics alone, idle ± 12 steps and pedals ± 4 steps, and the
+    network may not widen it (**ruled by the supervisor, 2026-12-23; built:** `NetSimLeanTest.idleRange`, the same
+    3 % + 0.3 block slack as the lean table's `coreRange`; the sedan keeps the last digit). The head-on at 20/250
+    without jitter (quad 8/10, longhauler 7/10) is the same assertion: quad, longhauler and thunderclap pass on draws 0
+    and 2 now.
   - *The quad's fence (9 draws of 10, stops at 79.4-79.7):* **a defect of the test scene, fixed.** The posts stood two
     in every three blocks, 1.75 apart; the quad is 0.89 wide and went half into a gap with one corner on a post, its
     nose 0.1 to 0.4 past the posts' face, by the ping. Posts now in every block (0.75 apart: narrower than every
