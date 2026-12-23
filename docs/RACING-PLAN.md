@@ -351,3 +351,10 @@ measured latency was refused by the cars supervisor because latency is client-in
 back), so a driver could fake a high ping and get an earlier, invisible jump start. No latency-based compensation of
 any kind. **The fix** is the cars team's step-stamped S_MODS (N6): a release stamped with a future server step that
 every client applies on that step. RaceMods is the single place that changes when it lands.
+
+### Track status after T5c (2026-12-23)
+Green layouts at the T5c merge: both circuits meet the corner bands by the centerline-grip classes. Known: Ridgeway T2
+(R39) is only a lift for the sport class (29.7 → 28.8 b/s), not the reviewer's high-speed braking zone. The try at R31
+with corner classes from the racing-line apex speed (branch `racing-t5c-apex-wip`, fd395432) went red: keyboard laps
++6.2 % (sport) / +5.4 % (classic) over the 5 % bar, and the apex window also caught the slow exit of the corner before.
+Next try, if wanted: measure the minimum only around the apex, and ease T2's entry for keyboard drivers.
