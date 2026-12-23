@@ -327,7 +327,7 @@ final class RaceGame {
             return;
         }
         RaceRun.Mode mode = t.proving() ? RaceRun.Mode.PROVING : RaceRun.Mode.TRIAL;
-        RaceRun r = spawn(p, t, copy.get(), car, mode, t.world(copy.get(), startPose(t)));
+        RaceRun r = spawn(p, t, copy.get(), car, mode, t.world(copy.get(), startPose(t)), null);
         if (r == null) {
             instances.release(p.getUniqueId().toString());
             racing.toLobby(p);
@@ -361,28 +361,63 @@ final class RaceGame {
             }
         }
         TrackCourse course = r.track.courses.get(r.copy);
-        r.trial = new TimeTrial(course, r.track.ref.reference(r.track.built, r.car), cfg().getDouble("trial.cut-seconds"), splits, best);
+        r.trial = new TimeTrial(course, r.track.ref.reference(r.track.built, r.car), r.track.built.spec.limits.cutSecondsTrial(), splits, best);
     }
 
     static BuiltTrack.Pose startPose(RaceWorld.Track t) {
         return t.built.grid.isEmpty() ? t.built.resets.get(0) : t.built.grid.get(0);
     }
 
-    /** Puts the player in a new race car at a world pose. Null when the car can't be made. */
-    private RaceRun spawn(Player p, RaceWorld.Track t, int copy, String car, RaceRun.Mode mode, BuiltTrack.Pose at) {
+    /**
+     * Puts the player in a new race car at a world pose, in this order: out of any vehicle, teleport, then (on a later
+     * tick) once the destination chunk is loaded and the server has the player at the target, the car is spawned and
+     * they get in; {@code ready} runs then. Never car-then-teleport: CarNet.enter's distance check would still see the
+     * old position after a long teleport (e2e 2026-12-23). Null when the model can't be made.
+     */
+    private RaceRun spawn(Player p, RaceWorld.Track t, int copy, String car, RaceRun.Mode mode, BuiltTrack.Pose at,
+                          java.util.function.Consumer<RaceRun> ready) {
+        if (cars.model(car) == null) return null;
         if (p.isInsideVehicle()) net.eject(p);
         p.getInventory().clear();
         racing.giveMenuItem(p);
         Location loc = new Location(world.world(), at.x(), at.y() + 0.1, at.z(), (float) at.yaw(), 0);
-        p.teleport(loc);
-        CarNet.Body b = cars.spawn(p, car, world.world(), at.x(), at.y(), at.z(), (float) at.yaw());
-        if (b == null) return null;
         RaceRun r = new RaceRun(p, t, copy, car, mode);
-        r.body = b;
         runs.put(p.getUniqueId(), r);
-        byCar.put(b, r);
-        if (net.ridden(p) != b) seatLater(r, loc, 1);
+        world.world().getChunkAtAsync(loc).thenAccept(c -> {
+            if (runs.get(p.getUniqueId()) != r || r.ending || !p.isOnline()) return;
+            p.teleportAsync(loc).thenAccept(ok -> arrive(r, loc, at, ready, 0));
+        });
         return r;
+    }
+
+    /** The car once the player is really there (checked each tick, up to 2 s), then the seat (retried behind, logged). */
+    private void arrive(RaceRun r, Location loc, BuiltTrack.Pose at, java.util.function.Consumer<RaceRun> ready, int ticks) {
+        Player p = r.player;
+        if (runs.get(p.getUniqueId()) != r || r.ending || !p.isOnline()) return;
+        boolean there = p.getWorld() == loc.getWorld() && p.getLocation().distanceSquared(loc) < 1
+                && loc.getWorld().isChunkLoaded(loc.getBlockX() >> 4, loc.getBlockZ() >> 4);
+        if (!there) {
+            if (ticks == 0 || ticks == 20) p.teleport(loc);
+            if (ticks >= 40) {
+                plugin.getLogger().warning("race: " + p.getName() + " never arrived at the track (" + p.getLocation() + ")");
+                plugin.messenger().send(p, "race-seat-failed", Messenger.Channel.CHAT);
+                end(r, true);
+                return;
+            }
+            Bukkit.getScheduler().runTaskLater(plugin, () -> arrive(r, loc, at, ready, ticks + 1), 1L);
+            return;
+        }
+        CarNet.Body b = cars.spawn(p, r.car, world.world(), at.x(), at.y(), at.z(), (float) at.yaw());
+        if (b == null) {
+            plugin.messenger().send(p, "race-seat-failed", Messenger.Channel.CHAT);
+            end(r, true);
+            return;
+        }
+        r.body = b;
+        byCar.put(b, r);
+        log("arrived", p, Map.of("ticks", ticks));
+        if (net.ridden(p) != b) seatLater(r, loc, 1);
+        if (ready != null) ready.accept(r);
     }
 
     /**
@@ -735,6 +770,7 @@ final class RaceGame {
      * (a reset); else held until the race lets every car go together (the grid) or not at all (a restart).
      */
     void place(RaceRun r, BuiltTrack.Pose pose, boolean hold) {
+        if (r.body == null) return;
         CarState st = CarState.spawn(r.body.spec, new Vec3(pose.x(), pose.y(), pose.z()), pose.yaw(), r.body.spec.fuelCapacity);
         net.place(r.body, st);
         if (hold) {
@@ -757,7 +793,7 @@ final class RaceGame {
 
     /** Time trial: a fresh lap, flying (from before the line, circuits) or standing (at the start). */
     void restart(RaceRun r, boolean standing) {
-        if (r.mode != RaceRun.Mode.TRIAL) return;
+        if (r.mode != RaceRun.Mode.TRIAL || r.body == null) return;
         BuiltTrack.Pose p = standing || !r.track.circuit() ? startPose(r.track)
                 : ResetPoses.flying(r.track.built, cfg().getDouble("trial.flying-back"));
         if (p == null) p = startPose(r.track);
@@ -782,6 +818,7 @@ final class RaceGame {
                 end(r, false);
                 continue;
             }
+            if (r.body == null) continue;                         // still on its way to the track (spawn → arrive)
             if (!Double.isNaN(r.resetAsked)) tryPlace(r);
             if (!Double.isNaN(r.holdUntil) && now >= r.holdUntil) {
                 r.holdUntil = Double.NaN;
@@ -1062,17 +1099,18 @@ final class RaceGame {
         handle(race, race.s.join(id, p.getName(), pb == null ? Double.NaN : pb.lap()));
         int slot = race.s.drivers().size() - 1;
         BuiltTrack.Pose pose = race.track.world(0, race.track.built.grid.get(Math.min(slot, race.track.built.grid.size() - 1)));
-        RaceRun r = spawn(p, race.track, 0, car, RaceRun.Mode.RACE, pose);
+        RaceRun r = spawn(p, race.track, 0, car, RaceRun.Mode.RACE, pose, x -> {
+            if (race.s.held() || race.s.phase() == RaceSession.Phase.FORMING) mods.hold(x.body);
+        });
         if (r == null) {
             handle(race, race.s.leave(id, now()));
             racing.toLobby(p);
             return;
         }
         r.timing = new Timing(race.track.courses.get(0), false);
-        r.limits = new Limits(race.track.courses.get(0), race.track.ref.reference(race.track.built, car), cfg().getDouble("races.cut-seconds"));
+        r.limits = new Limits(race.track.courses.get(0), race.track.ref.reference(race.track.built, car), race.track.built.spec.limits.cutSecondsRace());
         race.runs.put(id, r);
         if (!race.group.contains(id)) race.group.add(id);
-        mods.hold(r.body);
         racing.picked(p, race.track.id);
         for (RaceRun o : race.runs.values())
             plugin.messenger().send(o.player, "race-joined", Messenger.Channel.CHAT, ph("who", p.getName()),
@@ -1126,7 +1164,7 @@ final class RaceGame {
                         if (r == null) continue;
                         BuiltTrack.Pose pose = race.track.world(0, race.track.built.grid.get(Math.min(i, race.track.built.grid.size() - 1)));
                         place(r, pose, false);
-                        mods.hold(r.body);
+                        if (r.body != null) mods.hold(r.body);
                         r.holdUntil = Double.NaN;
                         plugin.messenger().send(r.player, "race-grid-slot", Messenger.Channel.CHAT, ph("place", RaceText.place(i + 1)));
                         plugin.hints().offer(r.player, "race-grid");

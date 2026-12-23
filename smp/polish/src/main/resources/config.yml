@@ -645,15 +645,13 @@ race:
     foundry: diplomat
     ridgeway: vandal
     quarry_dash: prospector
-  trial:
-    cut-seconds: 0.2          # time trial / records: all four off AND more than this gained = invalid (track files may override)
+  trial:                      # (the cut thresholds are the track file's limits: cut-seconds-trial 0.2, cut-seconds-race 0.5)
     flying-back: 40           # "restart lap · flying": the reset pose at least this many blocks before the line
   races:
     grid: reverse             # reverse (of best lap, owner 12-23) | random | qualifying
     forming-seconds: 30
     min-players: 2
     max-players: 8            # (never more than the track's grid slots)
-    cut-seconds: 0.5          # time gained off track that counts as a cut (track files may override)
     warnings: 3               # free warnings, then penalty-seconds per cut
     penalty-seconds: 5
     finish-timeout: 60

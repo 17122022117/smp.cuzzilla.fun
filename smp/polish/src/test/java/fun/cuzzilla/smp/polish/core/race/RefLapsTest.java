@@ -78,9 +78,13 @@ class RefLapsTest {
             RefLaps r = RefLaps.parse(Files.readString(f));
             assertEquals(t.hash(), r.hash, t.spec.id + ": ref.json is for another layout");
             assertNotNull(r.line, t.spec.id + ": no racing line");
-            double last = t.samples.get(t.samples.size() - 1).s();
-            assertTrue((r.line.lateral().length - 1) * r.line.step() >= last - r.line.step(),
-                    t.spec.id + ": the line stops at " + (r.line.lateral().length - 1) * r.line.step() + " of " + last);
+            double end = (r.line.lateral().length - 1) * r.line.step();
+            if (t.spec.kind == TrackSpec.Kind.CIRCUIT) {   // the sample at s = length is s = 0 again: left out, so the line wraps from its last step
+                assertTrue(t.length - end < 2 * r.line.step(), t.spec.id + ": the line stops at " + end + " of a " + t.length + " lap");
+            } else {
+                double last = t.samples.get(t.samples.size() - 1).s();
+                assertTrue(end >= last - r.line.step(), t.spec.id + ": the line stops at " + end + " of " + last);
+            }
             ResetPoses.Line line = r.line(t);
             assertNotNull(line);
             int moved = 0;
