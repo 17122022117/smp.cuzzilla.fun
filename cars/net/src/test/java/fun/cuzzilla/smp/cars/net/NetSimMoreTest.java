@@ -782,11 +782,16 @@ class NetSimMoreTest {
     // ------------------------------------------------------------------ what it costs
 
     @Test void bandwidthAndServerTime() {
-        // The time is this thread's CPU time (Rig.cpuNanos) and the least of three passes of the same 20 s: the first
-        // pass also pays for the JIT compiling the code (177 µs cold where a warm pass takes about 50), and wall time
-        // on a busy machine counted its other programs (226 µs at load 25). The bar is what it was.
+        // The time is this thread's CPU time (Rig.cpuNanos) and the least over passes of the same 20 s, run until the
+        // figure has stopped falling: the first passes also pay for the JIT (interpreted and half-compiled code: 150
+        // to 230 µs where compiled code takes 50 to 90), and how many passes that is depends on the machine. With a
+        // fixed three, a fresh JVM on a loaded machine (the seed runs of `check` beside other builds: the compiler's
+        // threads wait for a core like everyone else, so the code is compiled later) read 203.9 and 209.1 µs. Now:
+        // until four passes in a row have not improved the best by 3 %, at most 60 passes. Wall time on a busy
+        // machine counted its other programs (226 µs at load 25). The bar is what it was.
         double up = 0, wd = 0, dd = 0, perReport = Double.MAX_VALUE, messages = 0;
-        for (int pass = 0; pass < 3; pass++) {
+        StringBuilder passes = new StringBuilder();
+        for (int pass = 0, flat = 0; pass < 60 && flat < 4; pass++) {
             Rig rig = new Rig(42, NetSimTest.arena());
             Rig.Client d = rig.client(1, 60, 0.3, 0), w = rig.client(2, 60, 0.3, 0);
             d.script = NetSimTest::drive;
@@ -807,13 +812,17 @@ class NetSimMoreTest {
             wd = (w.down.bytes - wd0) / 20.0;
             dd = (d.down.bytes - dd0) / 20.0;
             messages = (d.up.packets - p0) / 20.0;
-            perReport = Math.min(perReport, rig.serverNanos / 1000.0 / Math.max(1, rig.serverCalls));
+            double took = rig.serverNanos / 1000.0 / Math.max(1, rig.serverCalls);
+            passes.append(f(" %.0f", took));
+            flat = took < perReport * 0.97 ? 0 : flat + 1;
+            perReport = Math.min(perReport, took);
         }
+        System.out.println(f("SERVERTIME %.1f µs per report; passes:%s", perReport, passes));
         out("### Cost (one car driven for 20 s; the exact state of a four-wheel car is " + fun.cuzzilla.smp.cars.physics.CarState.exactBytes(4) + " bytes)");
         out("");
         out(f("- driver → server: %.0f bytes/s in %.1f messages/s (payload; the exact state dominates)", up, messages));
         out(f("- server → each watcher: %.0f bytes/s", wd));
-        out(f("- server → driver: %.0f bytes/s (the beat: two bytes four times a second, so a silent line can be told from a quiet road; nothing else while it is not corrected)", dd));
+        out(f("- server → driver: %.0f bytes/s (the beat: three bytes four times a second, so a silent line can be told from a quiet road; nothing else while it is not corrected)", dd));
         out(f("- server time per report, re-simulation included: %.1f µs (6 physics steps per report)", perReport));
         out("");
         assertTrue(wd < 1500, "watcher bytes/s " + wd);

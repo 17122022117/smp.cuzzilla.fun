@@ -1272,12 +1272,15 @@ def test_a_driver_who_gets_out_of_a_group_of_three_leaves_the_car_in_it(cars):
     driver is out. Nothing is handed a state its own simulation refuses."""
     q = cars
     JOINT = 6                                                 # CarServer.JOINT
-    first = build(q)                                          # the quad pushes
-    park(q, at=(X, Z))
-    mid = build(q, model="cagouille")
-    park(q, at=(X + 6, Z))                                    # nose to tail, a block and a half apart
+    # Parked from the far end back: whoever parks stands 4 blocks before the spot (park), and that must not be inside
+    # the car parked just before (parked front to back, the third placer stood at X + 8 in the cagouille at X + 6 and
+    # the click met that car, not the ground: "not placed", and the test never reached its subject).
     last = build(q)
     park(q, at=(X + 12, Z))
+    mid = build(q, model="cagouille")
+    park(q, at=(X + 6, Z))                                    # nose to tail, a block and a half apart
+    first = build(q)                                          # the quad pushes
+    park(q, at=(X, Z))
     seat_in(q, C, last)
     bot(q, C, "drive", 0, 0)                                  # their drivers sit there, no pedal
     seat_in(q, B, mid)
