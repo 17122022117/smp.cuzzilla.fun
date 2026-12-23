@@ -72,7 +72,7 @@ public final class SmpPings {
 		pings.removeIf(p -> p.name.equals(name) || now - p.at > SHOW_MS);
 		pings.add(new Ping(x, y, z, name, now));
 		version++;
-		Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_BELL, 1.8f, 0.6f));
+		Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_BELL.value(), 1.8f, 0.6f));
 	}
 
 	static List<Ping> live() {
