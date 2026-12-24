@@ -150,6 +150,8 @@ final class StatsExport {
             Racing r = plugin.racing();
             root.add("tracks", GSON.toJsonTree(RaceBoards.tracks(r.records(), r.statsTracks(), r.classes())));
         }
+        ViewDistance view = ViewDistance.get();
+        if (view != null && view.on()) root.addProperty("viewCap", view.cap());   // dynamic view distance (owner 12-23)
         return root.toString();
     }
 

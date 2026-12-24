@@ -1,14 +1,17 @@
 """Hidden commands with every new feature on (hard-test phase, skeptic "sx"): a player with a modified client can type
 anything. The owner's commands (/smppolish …, /gun, /fps), the test hooks (this stack has them ON, so `smppolish test`
 exists for the console) and namespaced duplicates must answer a player exactly like a command that doesn't exist, and do
-nothing. Also the deathmatch server's command tree, the one server that had no tree test.
+nothing. Also the deathmatch server's command tree, the one server that had no tree test. Since every server runs TAB +
+PlaceholderAPI (owner 2026-12-23, the same tab menu everywhere), the same list is typed on all four servers (smp, the
+deathmatch, the KitPvP arena, Season 0) and each one's command tree is pinned: TAB's /tab and PAPI's /papi included.
 """
 import time
 
 import pytest
 
 from conftest import Game
-from qol_fixtures import FPS_PLAYERS, GROUND, VIEW, Driver, cap_frames, chat_lines
+from qol_fixtures import (FPS_PLAYERS, GROUND, KITPVP_FIXTURE, KITPVP_PLAYERS, MUSEUM_PLAYER, SEASON0_FIXTURE, VIEW,
+                          Driver, cap_frames, chat_lines)
 
 A = "smptester"
 VANILLA = {"?", "help", "me", "msg", "teammsg", "tell", "tm", "trigger", "w"}
@@ -23,6 +26,9 @@ HIDDEN = [
     "/give @s diamond", "/op " + A, "/velocity version", "/server fps", "/lp", "/squaremap", "/papi version",
     "/pl", "/ver", "/about", "/icanhasbukkit", "/bukkit:version", "/bukkit:about", "/tps", "/mspt", "/reload", "/timings", "/spark",
     "/paper version", "/callback 00000000-0000-0000-0000-000000000000",
+    # the tab list plugins, on every server now (TAB, PlaceholderAPI): hidden by smp-polish hide-commands
+    "/tab", "/tab reload", "/tab debug", "/tab:tab", "/placeholderapi", "/papi parse me %player_name%",
+    "/placeholderapi:papi", "/placeholderapi:placeholderapi reload",
 ]
 
 
@@ -88,3 +94,51 @@ def test_the_deathmatch_server_shows_only_vanilla_commands_and_hides_the_rest(gu
     d.close_any_screen()
     lines, log = run_hidden(d, fps, name)
     check(lines, log, name, fps)
+
+
+def side_player(qol, uid, name, path, con):
+    """A real browser on a side server's page (its page guard connects to that server)."""
+    qol.park_all()
+    for attempt in (1, 2):
+        ctx = cap_frames(qol.browser.new_context(viewport={"width": VIEW[0], "height": VIEW[1]}))
+        ctx.add_cookies([qol.stack.cookie(uid)])
+        g = Game(ctx.new_page(), qol.stack.base)
+        g.open(path)
+        try:
+            g.wait_until(lambda: g.in_world, f"{name} on {path}", 240000)
+            g.page.wait_for_timeout(2500)
+            return ctx, Driver(g, name, con)
+        except AssertionError:
+            ctx.close()
+            if attempt == 2:
+                raise
+
+
+@pytest.mark.skipif(not KITPVP_FIXTURE.is_dir(), reason="no KitPvP fixture (the owner's map, not in the repo)")
+def test_the_kitpvp_arena_shows_only_vanilla_commands_and_its_own_and_hides_the_rest(qol):
+    uid, name = KITPVP_PLAYERS[1]
+    con = qol.stack.kitpvp
+    ctx, d = side_player(qol, uid, name, "/kitpvp/", con)
+    try:
+        tree = set(con.test("tree", name)["commands"])
+        assert tree == VANILLA | {"kit", "spawn"}, sorted(tree ^ (VANILLA | {"kit", "spawn"}))
+        lines, log = run_hidden(d, con, name)
+        check(lines, log, name, con)
+    finally:
+        ctx.close()
+        time.sleep(1.5)
+
+
+@pytest.mark.skipif(not SEASON0_FIXTURE.is_dir(), reason="no Season 0 fixture (private, not in the repo)")
+def test_season_zero_shows_only_vanilla_commands_and_go_and_hides_the_rest(qol):
+    uid, name = MUSEUM_PLAYER
+    con = qol.stack.museum
+    ctx, d = side_player(qol, uid, name, "/season0/", con)
+    try:
+        tree = set(con.test("tree", name)["commands"])
+        assert tree == VANILLA | {"go"}, sorted(tree ^ (VANILLA | {"go"}))
+        lines, log = run_hidden(d, con, name)
+        check(lines, log, name, con)
+    finally:
+        ctx.close()
+        time.sleep(1.5)

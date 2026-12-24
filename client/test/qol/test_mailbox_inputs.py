@@ -102,6 +102,23 @@ def test_a_phone_sends_a_letter_and_items(qol, box):
         time.sleep(1.5)
 
 
+def wake_cursor(pad):
+    """The drawn cursor of a NEW screen shows once the pad is used on it (SmpGamepad: screenMode). The button that opened
+    the screen counts only while still held when the screen arrives: with a slow, software-drawn client (a weak GPU's
+    canvas) the server's answer comes after the release. A player then just moves the stick, so does this: a short nudge
+    when the cursor is hidden (steer_to puts it where it has to go afterwards)."""
+    c = pad.cursor()
+    for _ in range(3):
+        if c is not None:
+            return c
+        pad.axes(lx=0.6)
+        pad.p.page.wait_for_timeout(150)
+        pad.axes()
+        pad.p.page.wait_for_timeout(350)
+        c = pad.cursor()
+    return c
+
+
 def test_a_controller_sends_items(qol, box):
     p = qol.player(B)
     close_dialog(p)
@@ -121,14 +138,14 @@ def test_a_controller_sends_items(qol, box):
         wait_screen(p, "Dialog", n, timeout=40)
         assert events(qol, mark, "dialog")
         p.page.wait_for_timeout(500)
-        assert pad.cursor() is not None, "no controller cursor on the letter dialog"
+        assert wake_cursor(pad) is not None, "no controller cursor on the letter dialog"
         n = len(p.g.screens)
         pad.steer_to(list(dialog_xy(p, 0, "items")))
         p.screenshot("sk-sm-pad-dialog")
         pad.tap(PAD_A)
         wait_screen(p, "ContainerScreen", n)
         p.page.wait_for_timeout(600)
-        assert pad.cursor() is not None, "no controller cursor on the parcel screen"
+        assert wake_cursor(pad) is not None, "no controller cursor on the parcel screen"
         pad.steer_to(list(p.container_slot_xy(P_ROWS, P_HOT + 3)))
         pad.tap(PAD_A)
         p.page.wait_for_timeout(400)

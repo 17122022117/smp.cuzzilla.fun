@@ -3,12 +3,13 @@ _Short current state, overwritten each session (not appended). The dated history
 why things are the way they are: docs/DECISIONS.md._
 
 ## NEXT SESSION
-- **Branch `testplot-everything` (12-22, NOT deployed, waits for the owner's yes):** the test plot = everything
-  testable (DECISIONS § Pre-season test phase). Every player feature works on the plot (lucky blocks with every outcome,
-  mailboxes, vault, trade, warps, radios, graves, ...); `/gamemode survival|creative` for everyone there (own mode only,
-  /help testplot + a hint); test phase hard + TNT + nights; an op's `/smppolish drop now` lands a test pod on the plot.
-  Deploy: smp-polish on smp (+ fps/kitpvp/museum for parity), help.yml, `./ops.sh phase test` (or the 4 rcon lines in
-  HISTORY 12-22). Not testable there on purpose: horse stats, natural mobs, scheduled drops/finale (ops preview them).
+- **LIVE 2026-12-24 ~05:55 (main b635947, nobody online, backup first, watchdog 37/37):** next2 = QoL batch 4 (both stages),
+  voice/HUD in the game HUD (SmpHudKit, mic beside name tags, 18 browser settings hidden), the settings-freeze fix + safety
+  net + Low/Medium/High presets, dynamic view distance 8/12/16 (owner OK 12-24), test plot relog fix + animals + test nether.
+  Deployed: polish jar on all four, gateway rebuilt, production client pushed, TAB re-synced, `phase test` re-run.
+  Owner 12-24: pre-generate the season world (radius 5000, ~4.3 h) before launch: already a launch-automation step (LAUNCH-PLAN § 8);
+  museum stays at a fixed 8.
+- **LIVE 2026-12-23 ~16:00:** the same tab menu on every server (network counts line, own stats per server; main cf58689, watchdog 37/37).
 - **LIVE 2026-12-23 ~07:40:** wind charges throw other players x1.6 (main 4330c6e, watchdog 37/37).
 - **LIVE 2026-12-23 ~05:50 (main e124130, nobody online, backup first, watchdog 37/37):** test plot = everything testable + /gamemode, Server Links/Windows key/Ctrl sprint, wind charge self-launch, mace kit, elytra fixes (HISTORY 12-23).
 - **Before: LIVE 2026-12-22 ~16:40 (main 230b758 deployed with nobody online, backup first, watchdog 37/37):** everything from the
@@ -28,6 +29,17 @@ why things are the way they are: docs/DECISIONS.md._
   sprints and circuits. Also a proving ground for tuning the cars. Not started; idea only.
 - **Engagement features (owner 12-22, after launch):** 15 picked from a research list (advancements, records, weekly paper,
   gun kill counters, trophies + shiny mobs, Field Log, Saturday event night, radio hunts, ...): docs/ENGAGEMENT-PLAN.md.
+- **KitPvP bug (owner 12-23, to fix):** a player standing on the very edge of the spawn can get stuck between spawn
+  and arena: the arena counts them as entered (so the spawn's movement rules no longer apply the way they should), but
+  they are still on the spawn, and they can't move. Reproduce at the spawn edge; the entered-arena check and the spawn
+  boundary must agree (one shared line, no gap/overlap).
+- **Deathmatch killcam (owner 12-23, to do; judged doable without jank):** after a death, ~4 s replay from the killer's
+  eyes before the loadout menu opens (any key skips; the deploy clock starts after it). Smooth only if the SERVER sends
+  the track: it keeps the last ~6 s of every player's exact look (floats from their movement packets, not the 1.4 deg
+  entity bytes), aim-down-sights, shots, reloads and gun/attachments at 20 Hz, and sends the killer's track to the
+  victim on death (~4 KB). The client plays it with a client-side camera entity, the killer's gun drawn in first person
+  by our gun renderer (fire/reload/scope from the track), other players from its own recent entity buffer. Deathmatch
+  only (static map); the smp gets none. Check every gun/scope in it (owner rule).
 - **Chest shops (owner 12-22, to do):** players sell items from chests to each other. Implementation to be brainstormed with
   the owner first.
 - **Guns LIVE on the smp (2026-12-15 23:4x, deployed with nobody online, watchdog 37/37; `/gun dump` answers on smp +

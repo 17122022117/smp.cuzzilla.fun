@@ -50,7 +50,8 @@ cmd_perms() {
 }
 
 # Pre-season test phase vs the real season. Rewrites the world/mode keys in .env and recreates the smp container.
-#   test:   flat creative world "testworld" (hard like the season, no structures, no Nether, day+night, no mobs, small border)
+#   test:   flat creative world "testworld" (hard like the season, no structures, no real Nether (smp-polish gives the plot a
+#           small test nether), day+night, animals but no monsters, small border)
 #   season: survival world "world" (hard difficulty). Generate it fresh: ./ops.sh wipe first if one exists.
 setenv() { KEY="$1" VAL="$2" python3 - <<'PY'
 import os, re, sys
@@ -155,12 +156,13 @@ cmd_phase() {
   for _ in $(seq 1 60); do logs_have smp 3m "Done (" && break; sleep 5; done
   if [[ "$phase" == test ]]; then
     # the test plot: day and night (a thermal sight at night, sleeping, the light overlay's night marks; a bed skips it),
-    # no weather/mobs/fire spread, 512x512 border (cheap for the CPU and the disk). Hard like
+    # no weather/monsters/fire spread, 512x512 border (cheap for the CPU and the disk). Hard like
     # the season and TNT on (owner 12-22: everything testable there): /gamemode survival must feel like the season (frag
-    # damage, hunger), and a lucky block's trap mobs + TNT must work. Players still can't get TNT or mobs (TestGuard).
+    # damage, hunger), and a lucky block's trap mobs + TNT must work. Players still can't get TNT or monsters (TestGuard).
+    # Animals (owner 12-23): smp-polish sets spawn_mobs from test-guard.animals at startup, so it isn't set here.
     # 26.x gamerule names (snake_case; the old camelCase ones are gone).
     rcon "gamerule advance_time true" "time set noon" "gamerule advance_weather false" "weather clear" \
-         "gamerule spawn_mobs false" "gamerule spawn_phantoms false" "gamerule spawn_patrols false" \
+         "gamerule spawn_monsters false" "gamerule spawn_phantoms false" "gamerule spawn_patrols false" \
          "gamerule spawn_wandering_traders false" "gamerule mob_griefing false" \
          "gamerule fire_spread_radius_around_player 0" "gamerule tnt_explodes true" \
          "worldborder center 0 0" "worldborder set 512"
@@ -532,8 +534,9 @@ cmd_watchdog_schedule() {
 cmd_watchdog_unschedule() { local cur; cur="$(cron_without "$WD_TAG")" || exit 1; cron_set "$cur"; echo "watchdog unscheduled"; }
 
 # Build the smp-polish plugin in a throwaway JDK container (no Java needed on the homelab) into smp/plugins/.
+# The whole repo is mounted: the plugin compiles the cars physics + netcode from cars/ (smp/polish/build.gradle.kts).
 cmd_build_polish() {
-  docker run --rm -u "$(id -u):$(id -g)" -v "$PWD/smp/polish:/src" -w /src -e GRADLE_USER_HOME=/src/.gradle \
+  docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src/smp/polish -e GRADLE_USER_HOME=/src/smp/polish/.gradle \
     eclipse-temurin:25-jdk ./gradlew -q test jar
   cp smp/polish/build/libs/smp-polish.jar smp/plugins/smp-polish.jar
   [[ -f smp/private/polish.yml ]] || echo "note: smp/private/polish.yml missing (copy it from the build PC; public defaults are used meanwhile)"
@@ -749,7 +752,7 @@ cmd_archive() {
 
 WORLD_DIRS="world world_nether world_the_end dimensions"   # same list as tools/launch.py WORLD_DIRS (test_configs)
 # smp-polish files keyed to blocks of the world (a subset of launch.py TEST_DATA; test_configs)
-WORLD_FILES="graves.yml warps.yml drops.yml elevators.yml finale.yml loaders.yml lucky.yml"
+WORLD_FILES="graves.yml warps.yml drops.yml elevators.yml finale.yml loaders.yml lucky.yml portal-links.yml"
 cmd_wipe() {
   read -rp "Delete the world and all player data (a backup is taken first)? Type 'wipe': " ok
   [[ "$ok" == "wipe" ]] || die "aborted"

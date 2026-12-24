@@ -34,6 +34,7 @@ KNOWN_SITE_FILES = {
     "minecraft-web-auth-vault.js", "minecraft-web.css", "minecraft-web-mesh.js", "minecraft-web-mesh-worker.js",
     "minecraft-web-net.js", "minecraft-web-shell.js", "minecraft-web-simd-kernels.js", "minecraft-web-wgsl.js", "objects",
     "objects.bin", "objects_sha.json", "pipelines.json", "shard_meta.json", "smp-packs", "sounds_index.json", "sounds.json",
+    "smp-cars",    # the private car pack, loose files behind the login (post_stage.stage_cars; absent on builds without it)
     "structures.bin", "structures_index.json", "version.json", "wasm-gc", "wasm-profiles.json", "webcraft-version.json",
 }
 KNOWN_WASM_FILES = {"classes263.wasm", "classes263.wasm-runtime.js"}

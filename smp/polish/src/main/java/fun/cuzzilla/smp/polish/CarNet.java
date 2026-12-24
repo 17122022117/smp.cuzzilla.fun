@@ -390,6 +390,30 @@ final class CarNet implements Listener, PluginMessageListener {
         // "car-spawn <player>": the generic sedan 4 blocks in front of the player. "car-spawn <player> <model> [ahead]":
         // a launch car on its real pack geometry (SMP_CARS_GEOMETRY = the private cars-geometry.json), its seats the
         // pack's, [ahead] blocks in front (default 6); the driving client's tests drive these.
+        // "car-dialog <player>": a two-button server dialog (as the race server's and the mailbox's), to see that it
+        // shows at once wherever the player is, a car seat too
+        plugin.testHooks().state("car-dialog", a -> {
+            Player p = Bukkit.getPlayerExact(a.trim());
+            if (p == null) {
+                return Map.of("error", "no such player");
+            }
+            p.showDialog(io.papermc.paper.dialog.Dialog.create(f -> f.empty()
+                    .base(io.papermc.paper.registry.data.dialog.DialogBase.builder(net.kyori.adventure.text.Component.text("a test dialog"))
+                            .canCloseWithEscape(true).build())
+                    .type(io.papermc.paper.registry.data.dialog.type.DialogType.multiAction(List.of(
+                            io.papermc.paper.registry.data.dialog.ActionButton.builder(net.kyori.adventure.text.Component.text("one")).build(),
+                            io.papermc.paper.registry.data.dialog.ActionButton.builder(net.kyori.adventure.text.Component.text("two")).build())).build())));
+            return Map.of("shown", true, "vehicle", String.valueOf(p.getVehicle()));
+        });
+        // "car-chest <player>": a plain chest screen from the server (as a chest block or a mailbox opens one)
+        plugin.testHooks().state("car-chest", a -> {
+            Player p = Bukkit.getPlayerExact(a.trim());
+            if (p == null) {
+                return Map.of("error", "no such player");
+            }
+            p.openInventory(Bukkit.createInventory(null, 27, net.kyori.adventure.text.Component.text("a test chest")));
+            return Map.of("open", String.valueOf(p.getOpenInventory().getType()), "vehicle", String.valueOf(p.getVehicle()));
+        });
         plugin.testHooks().state("car-spawn", a -> {
             String[] arg = a.trim().split(" +");
             Player p = Bukkit.getPlayerExact(arg[0]);
@@ -515,7 +539,7 @@ final class CarNet implements Listener, PluginMessageListener {
             return Map.of("cars", out, "accepted", server.accepted, "corrected", server.corrected, "dropped", server.dropped,
                     "malformed", server.malformed, "saved", new HashMap<>(savedHex), "restored", new HashMap<>(restoredHex), "tracking", tracked.values().stream().mapToInt(Set::size).sum(), "hello", players.keySet().stream().filter(server::saidHello).count(),
                     "net", Map.of("outdated", outdatedCount, "tows", server.tows, "jointsBegun", server.jointsBegun, "jointsEnded", server.jointsEnded, "inputsTaken", server.inputsTaken,
-                            "jointSteps", server.jointSteps, "jointLateSteps", server.jointLateSteps, "takeovers", server.takeovers, "jointsStayed", server.jointsStayed));
+                            "jointSteps", server.jointSteps, "jointLateSteps", server.jointLateSteps, "takeovers", server.takeovers, "jointsStayed", server.jointsStayed, "touchesRefused", server.touchesRefused));
         });
         plugin.testHooks().state("car-unsound", a -> Map.of(   // states handed to a driver that fail the server's own check
                 "unsound", server.unsound,
@@ -653,10 +677,12 @@ final class CarNet implements Listener, PluginMessageListener {
     private int nextSeats = -1;
 
     Body spawn(World w, CarState s, CarSpec spec, String model, int paint, double[][] seats) {
-        ItemDisplay root = w.spawn(new Location(w, s.px, s.py, s.pz), ItemDisplay.class, d -> {
+        // a car's entities are the plugin's own, as many as the car limit allows: the test plot's per-chunk entity cap
+        // (TestGuard, display: 64) doesn't count them, or a car park there would lose cars to it
+        ItemDisplay root = TestGuard.trusted(ItemDisplay.class, () -> w.spawn(new Location(w, s.px, s.py, s.pz), ItemDisplay.class, d -> {
             dress(d);
             d.setPersistent(false);
-        });
+        }));
         return adopt(root, spec, model, paint, seats, s);
     }
 
@@ -762,21 +788,21 @@ final class CarNet implements Listener, PluginMessageListener {
         sim.view(b.at);
         Location here = root.getLocation();
         for (int i = 0; i < seats.length; i++) {
-            b.seats[i] = root.getWorld().spawn(here, ItemDisplay.class, d -> {
+            b.seats[i] = TestGuard.trusted(ItemDisplay.class, () -> root.getWorld().spawn(here, ItemDisplay.class, d -> {
                 d.setPersistent(false);
                 d.getPersistentDataContainer().set(keyPart, PersistentDataType.INTEGER, id);
-            });
+            }));
             byEntity.put(b.seats[i].getEntityId(), b);
         }
         for (int i = 0; i < b.boxes.length; i++) {
-            b.boxes[i] = root.getWorld().spawn(here, Interaction.class, e -> {
+            b.boxes[i] = TestGuard.trusted(Interaction.class, () -> root.getWorld().spawn(here, Interaction.class, e -> {
                 e.setPersistent(false);
                 e.setResponsive(true);
                 e.getPersistentDataContainer().set(keyPart, PersistentDataType.INTEGER, id);
                 // which car a box belongs to, for the driving client: it leaves a passing car's boxes to its own pick of
                 // the car as drawn (C_PICK), and must know them (an Interaction has nothing else to tell; never drawn)
                 e.customName(net.kyori.adventure.text.Component.text(BOX_NAME + id));
-            });
+            }));
             byEntity.put(b.boxes[i].getEntityId(), b);
         }
         byEntity.put(root.getEntityId(), b);
@@ -1771,6 +1797,8 @@ final class CarNet implements Listener, PluginMessageListener {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onDeath(org.bukkit.event.entity.PlayerDeathEvent e) {
         if (on && ridden(e.getPlayer()) != null) {
+            if (plugin.testHooks().active()) plugin.testHooks().log("SMPCAR", Map.of("event", "rider-death",
+                    "player", e.getPlayer().getName(), "tick", Bukkit.getCurrentTick()));
             eject(e.getPlayer());                        // (the dismount handler frees the seat and the wheel)
         }
     }

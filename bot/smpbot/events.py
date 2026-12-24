@@ -11,6 +11,7 @@ from typing import Awaitable, Callable
 from aiohttp import web
 
 from . import voice
+from .text import ITEM_CODE
 
 log = logging.getLogger("smpbot.events")
 MAX_DISCORD = 2000
@@ -100,7 +101,7 @@ def make_app(secret: str, outbox: Outbox, post: Callable[[str], Awaitable[None]]
              gallery_post: Callable[[str, str], Awaitable[str | None]] | None = None,
              gallery_delete: Callable[[str], Awaitable[None]] | None = None,
              public_url: str = "", side_secrets: dict[str, str] | None = None,
-             mirror: Callable[[str | None, str, str], Awaitable[None]] | None = None) -> web.Application:
+             mirror: Callable[..., Awaitable[None]] | None = None) -> web.Application:
     """notify: owner notes from smp-polish (season guard, lag watch) -> the owner's DMs, never the public channel.
     gallery_post(shot_id, text) -> message id: the gateway's "X posted a screenshot" post (the link embeds the picture)."""
     background: set[asyncio.Task] = set()        # kept: an unreferenced task can be garbage collected mid-run
@@ -168,7 +169,13 @@ def make_app(secret: str, outbox: Outbox, post: Callable[[str], Awaitable[None]]
                 if msg.strip():
                     outbox.add(voice.chat_line(name, msg, flair, d.get("input") if isinstance(d.get("input"), str) else None, where))
                     if mirror is not None:
-                        keep(mirror(where, name, msg))   # to every other game server (owner 2026-12-21)
+                        # an [item] card (smp-polish ItemChat, QoL batch 4 #15): an opaque code, only passed on when it
+                        # looks like one (the plugin decodes and re-checks it); anything else: the plain line
+                        item = d.get("item")
+                        if isinstance(item, str) and ITEM_CODE.fullmatch(item):
+                            keep(mirror(where, name, msg, item))
+                        else:
+                            keep(mirror(where, name, msg))   # to every other game server (owner 2026-12-21)
             elif kind == "daily":
                 raw = d.get("lines") or []
                 day, length = d["day"], d["length"]

@@ -194,6 +194,7 @@ class Peer:
     dropped: int = 0
     radio: tuple = (0, ())                       # last {"t": "radio"} sent to this client (only changes are sent)
     last_audio: float = -1e9                     # clock() of the last frame relayed from this speaker (name tag mic)
+    known: dict = field(default_factory=dict)    # speaker -> the state this client was last told (state_sync)
 
     def push_audio(self, frame: bytes) -> None:
         if len(self.audio) == self.audio.maxlen:
@@ -328,6 +329,7 @@ class Relay:
         for n in dict.fromkeys(self.index.listeners(speaker, self.peers.keys(), now) + self._hearers_of(speaker, now)):
             p = self.peers.get(n)
             if p is not None and not p.ws.closed:
+                p.known[speaker] = state
                 p.push_control(msg)
 
     async def set_state_gone(self, peer: Peer) -> None:
@@ -337,6 +339,27 @@ class Relay:
             p = self.peers.get(n)
             if p is not None and not p.ws.closed:
                 p.push_control(msg)
+        for p in self.peers.values():
+            p.known.pop(peer.name, None)
+
+    def state_sync(self, names) -> None:
+        """The mic beside name tags (client SmpVoiceTags) needs everyone's state, but set_state only reaches who is near
+        at the moment it changes: someone walking up to a player who muted earlier learns it here, with each positions
+        post. Only news is sent (Peer.known); a pair that drifts apart is forgotten (a shown mark is cleared with "off"),
+        so meeting again sends it anew."""
+        now = self.clock()
+        for s in names:
+            sp = self.peers.get(s)
+            if sp is None or sp.ws.closed:
+                continue
+            near = dict.fromkeys(self.index.listeners(s, self.peers.keys(), now) + self._hearers_of(s, now))
+            for n, p in self.peers.items():
+                if n not in near or p.ws.closed:
+                    if p.known.pop(s, "off") not in ("off", "idle") and not p.ws.closed:   # no stale mic out of range
+                        p.push_control(json.dumps({"t": "state", "name": s, "s": "off"}))
+                elif p.known.get(s, "off") != sp.state:
+                    p.known[s] = sp.state
+                    p.push_control(json.dumps({"t": "state", "name": s, "s": sp.state}))
 
     def set_signal(self, v) -> bool:
         """The finale's signal strength from smp-polish (positions post). Pushed to every voice client when it moved by
@@ -510,6 +533,7 @@ async def handle_positions(request: web.Request) -> web.Response:
     # the air with this post, not when their last row turns STALE seconds later
     relay.index.forget(here - {p.get("name") for p in mine})
     relay.radio_sync(here)
+    relay.state_sync(here)                          # voice states for the mic beside name tags
     if source == "smp":
         relay.smp_players(here)
         if "signal" in d:                            # season finale (only the season server speaks for it)

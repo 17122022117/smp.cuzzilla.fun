@@ -45,3 +45,20 @@ This file is public: no player names, inside jokes or dates here (those live in 
 - Web pages (login, errors, gallery, schematics, stats): sentence case with full stops ("We couldn't reach Discord.").
 - The login button says **Enter with Discord**; docs say "log in with Discord" for the action. Ellipses: "…" (one character).
 
+## HUD (in-game overlays; owner 2026-12-23)
+Every overlay of one of our features is drawn by the game, never by the page: overlay `SmpHudKit` (client/overlay/…/smp/).
+- **Where:** in the HUD pass (SmpHud.draw = `Hud.webHudExtra`; `Hud.webHudLate` after chat is for the voice badge and
+  the finale's static only). So F1 hides it, the GUI scale applies (design in GUI pixels) and screens cover it like the
+  hotbar. Hide it while the chat screen is open if it sits in the chat's corner.
+- **Slots** (`SmpHudKit.slot`): LOOK_AT + RACE top left, MAP top right, VOICE bottom left (left of the hotbar and its
+  offhand slot, under the chat's lowest line), CAR / AMMO bottom right, FEED on the right edge between the map and the
+  car. Stay inside your rect; stack inside it, never on top of a neighbour.
+- **Panel:** `SmpHudKit.panel` = vanilla's tooltip shape in brand colours (void fill, glow-to-doom border); an accent bar
+  (`panel(..., accent)`) for state: glow = ready/active, blood = live/danger, iron = idle, ember = reward.
+- **Icons:** pixel grids (`SmpHudKit.grid` + `drawGrid`): one character = one GUI pixel, ~16x16, white/grey shapes,
+  the black outline is computed (reads on snow and in caves). Our own art, never traced from a mod.
+- **Text:** the game font with vanilla's shadow (`SmpHudKit.text`), brand text `#e9ecef`, dim `#b4babe`; lowercase,
+  "·"-separated like chat. Short; cut with "…" (`fit`) rather than overflow a slot.
+- **One-time hints:** a tutorial-style toast (SmpVoiceHud.HintToast is the model), not text in a slot.
+- **Phones:** touch controls stay page elements (they need input); nothing of the HUD sits under the thumbs.
+

@@ -187,6 +187,7 @@ final class CarWorkshop implements Listener {
         mark(b, true);
         look(b);
         plugin.hints().offer(e.getPlayer(), "car-workshop");
+        plugin.cars().learn(e.getPlayer());                    // (a workshop from a friend or a chest: the book knows its parts too)
         plugin.testHooks().log("SMPCAR", Map.of("event", "workshop-placed", "player", e.getPlayer().getName(),
                 "x", b.getX(), "y", b.getY(), "z", b.getZ()));
     }

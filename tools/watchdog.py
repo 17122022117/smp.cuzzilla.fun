@@ -16,7 +16,7 @@ sent when Discord accepted it (otherwise it's retried next run). A check that cr
 State: $SMP_DATA_DIR/watchdog/state.json.
 
   watchdog.py check   run the checks, alert on changes
-  watchdog.py show    run the checks, print them, change nothing (no DMs)
+  watchdog.py show    run the checks, print them (+ the smp's view-distance cap), change nothing (no DMs)
 """
 from __future__ import annotations
 
@@ -248,6 +248,19 @@ def check_mount(c: Ctx, out: dict) -> None:
                         else f"the smp world is missing ({c.data}/smp/{level}/level.dat)")
 
 
+def info(c: Ctx) -> list[str]:
+    """Not checks (never alert): what `show` prints after them. The smp's dynamic view distance (smp-polish
+    ViewDistance, docs/VIEW-DISTANCE-PLAN.md): the cap and the tick time behind it."""
+    try:
+        rc, out = c.run(["docker", "compose", "exec", "-T", "smp", "rcon-cli", "smppolish view"])
+    except Exception:  # noqa: BLE001 - info only
+        return []
+    if rc != 0:
+        return []
+    clean = re.sub(r"\x1b\[[0-9;]*m|\u00a7.", "", out)
+    return ["smp " + l.strip().removeprefix("[SMP]").strip() for l in clean.splitlines()
+            if "view distance" in l or "ms/tick" in l]
+
 CHECKS = [check_mount, check_services, check_site, check_rcon, check_cert, check_backups, check_drill, check_disk]
 
 
@@ -433,6 +446,8 @@ def main(argv: list[str]) -> int:
         c.verified = dict(load(c).get("_verified", {}))
         for name, reason in checks(c).items():
             print(f"{'ok ' if reason is None else '!! '} {name}" + (f"  {reason}" if reason else ""))
+        for line in info(c):
+            print("   ", line)
         return 0
     if cmd == "check":
         for m in step(c):

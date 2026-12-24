@@ -28,7 +28,8 @@ def test_join_shows_no_toast_and_clouds_keep_rendering(qol):
     ctx.add_cookies([qol.stack.cookie(MUSEUM_PLAYER[0])])
     probe = ctx.new_page()
     probe.goto(qol.stack.base + "/")                     # same origin, no game: a player who turned clouds on
-    probe.evaluate("([k, t]) => localStorage.setItem(k, t)", [OPTIONS_KEY, "renderClouds:\"true\"\n"])
+    # (a player who changed clouds is on the Custom preset: a named preset re-applies its own values at boot, SmpPresets)
+    probe.evaluate("([k, t]) => localStorage.setItem(k, t)", [OPTIONS_KEY, "renderClouds:\"true\"\ngraphicsPreset:\"custom\"\n"])
     # they have played before: webcraft's one-time starting defaults (clouds off on weak GPUs since 7852f0e) are done
     probe.evaluate("() => localStorage.setItem('minecraft_web:defaults', '3')")
     probe.close()
@@ -62,6 +63,7 @@ def test_built_tree_has_the_client_patches():
     port = TREE / "port263" / "java" / "net" / "minecraft" / "client"
     video = (port / "gui" / "screens" / "options" / "VideoSettingsScreen.java").read_text()
     assert "options.enableVsync()" not in video, "the V-Sync button is back"
+    assert "this.list.addBig(exclusiveFullscreenModeOption);" not in video, "the Exclusive Fullscreen Mode slider is back"
     cpl = (port / "multiplayer" / "ClientPacketListener.java").read_text()
     assert "if (false && this.serverData != null && !this.seenInsecureChatWarning" in cpl
     gl = (TREE / "game263-teavm/src/main/java/com/mojang/renderpearl/backend/opengl/GlApi.java").read_text()

@@ -95,12 +95,22 @@ def wait_screen(p, part, n, timeout=20):
     raise AssertionError(f"{p.name}: no {part} screen; screens {p.g.screens[-6:]}")
 
 
+DIALOG_HEADER, DIALOG_FOOTER, DIALOG_CONTENT = 33, 33, 143   # GUI px: vanilla's header/footer, the letter column's height
+
+
 def dialog_xy(p, _, what):
-    """Page position of a part of the letter dialog, measured on the test view (1280x720): a centred column, title +
-    body at the top, the letter box, then the two buttons and "cancel" in the footer."""
+    """Page position of a part of the letter dialog, in the live GUI scale. Vanilla's HeaderAndFooterLayout puts the
+    title in a 33 px header and "cancel" (the exit action) in a 33 px footer at the bottom; the column in between (body,
+    letter box, then the two buttons) starts 30 px under the header, or higher when the screen is too short for that:
+    y = min(header + 30, h - footer - content). So the buttons hang from the TOP, not from the footer: at GUI scale 3
+    (240 px tall, a full 1280x720 canvas) both happen to be the same place, but webcraft draws a weak GPU's canvas
+    (SwiftShader without SMP_GPU=1) at 1182x665, GUI scale 2, 333 px tall, and the buttons stay at y 187-206.
+    Measured on both scales: box 112-176, buttons 187-206, with the column at y 63."""
     _, _, w, h = p.gui()
     cx = w / 2
-    pos = {"box": (cx, h * 0.6), "items": (cx - 64, h - 49), "letter": (cx + 64, h - 49), "cancel": (cx, h - 22)}[what]
+    top = min(DIALOG_HEADER + 30, h - DIALOG_FOOTER - DIALOG_CONTENT)
+    pos = {"box": (cx, top + 81), "items": (cx - 64, top + 133), "letter": (cx + 64, top + 133),
+           "cancel": (cx, h - 22)}[what]
     return p.gui_xy(*pos)
 
 

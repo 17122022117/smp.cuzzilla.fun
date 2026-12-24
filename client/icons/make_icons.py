@@ -35,7 +35,7 @@ PHONE = [
     "..####..",
 ]
 
-MIC = [                     # talking (smp-polish VoiceTags, in the name tag)
+MIC = [                     # was the name tag mic (until 2026-12-23; now SmpVoiceTags + make_voice_tags.py), unused
     "..####..",
     "..####..",
     "..####..",

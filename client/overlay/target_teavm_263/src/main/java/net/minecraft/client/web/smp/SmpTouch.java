@@ -301,6 +301,7 @@ public final class SmpTouch {
 			case "chat" -> SmpKeys.click(o.keyChat);
 			case "pause" -> { if (playing) mc.pauseGame(false); }
 			case "persp" -> SmpKeys.click(o.keyTogglePerspective);
+			case "ping" -> SmpPings.request();                          // QoL batch 4 #14
 			case "pick" -> SmpKeys.click(o.keyPickItem);
 			case "offhand" -> SmpKeys.click(o.keySwapOffhand);
 			// the capture itself (owner 2026-12-14: a synthetic F2 press did nothing on iPhones, Safari and home-screen app)

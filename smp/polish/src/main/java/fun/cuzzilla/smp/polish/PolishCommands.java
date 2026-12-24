@@ -14,6 +14,7 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -197,6 +198,12 @@ final class PolishCommands {
                     say(c.getSource().getSender(), plugin.mailboxes().remove(key) ? "forgot " + key + " (mail kept)." : "no mailbox at " + key + ".");
                     return SINGLE_SUCCESS;
                 }))))
+                // dynamic view distance: the cap, why, every player's given/asked
+                .then(Commands.literal("view").executes(c -> {
+                    ViewDistance v = ViewDistance.get();
+                    for (String line : v == null ? List.of("dynamic view distance: not started.") : v.report()) say(c.getSource().getSender(), line);
+                    return SINGLE_SUCCESS;
+                }))
                 .then(Commands.literal("reload").executes(c -> {
                     plugin.reload();
                     say(c.getSource().getSender(), "reloaded.");
@@ -240,6 +247,24 @@ final class PolishCommands {
                                             plugin.relay().showFromServer(where, name, msg);
                                             return SINGLE_SUCCESS;
                                         })))))
+                // the same with an [item] card (QoL batch 4 #15): smppolish fromserveritem <tag> "<name>" <code> <message>
+                .then(Commands.literal("fromserveritem")
+                        .then(Commands.argument("where", StringArgumentType.word())
+                                .then(Commands.argument("name", StringArgumentType.string())
+                                        .then(Commands.argument("item", StringArgumentType.word())
+                                                .then(Commands.argument("message", StringArgumentType.greedyString()).executes(c -> {
+                                                    String where = StringArgumentType.getString(c, "where");
+                                                    String name = StringArgumentType.getString(c, "name").strip();
+                                                    String msg = StringArgumentType.getString(c, "message").strip();
+                                                    if (!DiscordRelay.SERVER_TAG.matcher(where).matches() || name.isEmpty() || msg.isEmpty()
+                                                            || name.length() > 32 || msg.length() > 256) {
+                                                        say(c.getSource().getSender(), "refused: unknown server, empty or too long.");
+                                                        return 0;
+                                                    }
+                                                    var card = fun.cuzzilla.smp.polish.core.ItemCard.decode(StringArgumentType.getString(c, "item"));
+                                                    plugin.relay().showFromServer(where, name, msg, card);   // a bad card: the plain line
+                                                    return SINGLE_SUCCESS;
+                                                }))))))
                 .build();
     }
 }

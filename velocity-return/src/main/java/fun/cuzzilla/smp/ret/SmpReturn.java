@@ -3,17 +3,21 @@ package fun.cuzzilla.smp.ret;
 import com.google.inject.Inject;
 import com.velocitypowered.api.event.EventTask;
 import com.velocitypowered.api.event.Subscribe;
+import com.velocitypowered.api.event.connection.DisconnectEvent;
+import com.velocitypowered.api.event.connection.PluginMessageEvent;
 import com.velocitypowered.api.event.connection.PostLoginEvent;
 import com.velocitypowered.api.event.connection.PreLoginEvent;
 import com.velocitypowered.api.event.permission.PermissionsSetupEvent;
 import com.velocitypowered.api.event.player.KickedFromServerEvent;
 import com.velocitypowered.api.event.player.ServerConnectedEvent;
+import com.velocitypowered.api.event.player.ServerPostConnectEvent;
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
 import com.velocitypowered.api.permission.PermissionFunction;
 import com.velocitypowered.api.permission.Tristate;
 import com.velocitypowered.api.plugin.Plugin;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ProxyServer;
+import com.velocitypowered.api.proxy.messages.MinecraftChannelIdentifier;
 import com.velocitypowered.api.proxy.server.RegisteredServer;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.TranslatableComponent;
@@ -30,6 +34,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -41,6 +46,8 @@ import java.util.concurrent.atomic.AtomicLong;
  * permissions plugin Velocity lets everyone run /server (lists the servers, jumps to the limbo) and /velocity (version).
  * Newest tab wins: a second connection with the same name (Season 0 opened from the smp's Server Links, a refresh)
  * replaces the old session; Velocity's kick-existing-players only works in online mode, and we are offline.
+ * Network counts (owner 2026-12-23): every backend with someone on it gets the player count per server over plugin
+ * messaging (channel smp:network, NetworkCounts) for the tab list's network line; clients can neither send nor see it.
  */
 @Plugin(id = "smp-return", name = "smp-return", version = "1.0.0",
         description = "smp.cuzzilla.fun: return players from the waiting room when the server is back",
@@ -50,6 +57,11 @@ public final class SmpReturn {
             TEXT = TextColor.color(0xe9ecef), EMBER = TextColor.color(0xc8a24a);
     static final long TICK_MS = 3000, RETRY_MS = 15_000, STAGGER_MS = 300;
     static final Duration PING_TIMEOUT = Duration.ofSeconds(2);
+    /** The tab list's network line: pushed right after anyone joins, hops or leaves, and every 5 s regardless (a
+     *  restarted backend, a message lost in a server switch: the next push puts it right). */
+    static final long COUNTS_EVERY_MS = 5000, COUNTS_SETTLE_MS = 300;
+    static final MinecraftChannelIdentifier NETWORK = MinecraftChannelIdentifier.create(NetworkCounts.NAMESPACE, NetworkCounts.NAME);
+    private final AtomicBoolean countsPending = new AtomicBoolean();
 
     private final ProxyServer proxy;
     private final Logger log;
@@ -76,6 +88,8 @@ public final class SmpReturn {
 
     @Subscribe
     public void onInit(ProxyInitializeEvent e) {
+        proxy.getChannelRegistrar().register(NETWORK);
+        proxy.getScheduler().buildTask(this, this::publishCounts).repeat(COUNTS_EVERY_MS, TimeUnit.MILLISECONDS).schedule();
         if (proxy.getServer(smpName).isEmpty() || proxy.getServer(limboName).isEmpty()) {
             log.warn("smp-return: servers '{}' and/or '{}' not in velocity.toml, doing nothing", smpName, limboName);
             return;
@@ -206,6 +220,47 @@ public final class SmpReturn {
             lastFail.remove(p.getUniqueId());
             p.showTitle(Title.title(Component.text("▚ SIGNAL RESTORED ▚", GLOW), Component.text("smp.cuzzilla.fun", IRON),
                     Title.Times.times(Duration.ofMillis(200), Duration.ofSeconds(2), Duration.ofMillis(600))));
+        }
+    }
+
+    // ------------------------------------------------------------------ network counts (tab list)
+
+    @Subscribe
+    public void onPostConnect(ServerPostConnectEvent e) {
+        countsSoon();
+    }
+
+    @Subscribe
+    public void onDisconnect(DisconnectEvent e) {
+        countsSoon();
+    }
+
+    /**
+     * The counts channel is ours alone: a client's message on it (a modified client forging the counts) is never passed
+     * to a backend, and nothing a backend might send on it reaches a client.
+     */
+    @Subscribe
+    public void onPluginMessage(PluginMessageEvent e) {
+        if (NETWORK.equals(e.getIdentifier())) e.setResult(PluginMessageEvent.ForwardResult.handled());
+    }
+
+    /** One push a moment after a burst of joins/hops (Velocity has moved the player by then), however many came. */
+    private void countsSoon() {
+        if (!countsPending.compareAndSet(false, true)) return;
+        proxy.getScheduler().buildTask(this, () -> {
+            countsPending.set(false);
+            publishCounts();
+        }).delay(COUNTS_SETTLE_MS, TimeUnit.MILLISECONDS).schedule();
+    }
+
+    /** Counts per server, sent to every server someone is on (a message needs a player's connection to travel). The
+     *  waiting room is counted (shown as "reconnecting") but never sent anything: NanoLimbo has no use for it. */
+    private void publishCounts() {
+        Map<String, Integer> counts = new java.util.LinkedHashMap<>();
+        for (RegisteredServer s : proxy.getAllServers()) counts.put(s.getServerInfo().getName(), s.getPlayersConnected().size());
+        byte[] data = NetworkCounts.encode(counts);
+        for (RegisteredServer s : proxy.getAllServers()) {
+            if (!s.getPlayersConnected().isEmpty() && !s.getServerInfo().getName().equals(limboName)) s.sendPluginMessage(NETWORK, data);
         }
     }
 

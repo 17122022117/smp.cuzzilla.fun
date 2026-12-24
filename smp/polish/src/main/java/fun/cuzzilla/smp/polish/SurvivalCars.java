@@ -216,6 +216,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("event", event);
         for (int i = 0; i < kv.length; i += 2) m.put(String.valueOf(kv[i]), kv[i + 1]);
+        m.put("tick", Bukkit.getCurrentTick());                  // (tests: server-side timing, no RCON round trips)
         plugin.testHooks().log("SMPCAR", m);
     }
 
@@ -360,9 +361,9 @@ final class SurvivalCars implements Listener, CarNet.Rules {
             if (wait != null && tick < wait) continue;           // (its entities were refused: not every 10 ticks)
             World w = Bukkit.getWorld(e.world);
             CarModels.Model m = models.all.get(e.model);
-            if (w == null || m == null || !plugin.settings().qol(w)) {
+            if (w == null || m == null || !plugin.settings().play(w)) {
                 if (noted.add(e.id)) plugin.getLogger().warning("car " + e.id + " (" + e.model + " of " + e.ownerName + ") waits: "
-                        + (m == null ? "its model isn't here" : "its world " + e.world + " isn't a season world here"));
+                        + (m == null ? "its model isn't here" : "its world " + e.world + " isn't a season world or the test plot here"));
                 continue;
             }
             double reach = reach(m);
@@ -456,7 +457,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
 
     private boolean worldThere(String name) {
         World w = Bukkit.getWorld(name);
-        return w != null && plugin.settings().qol(w);
+        return w != null && plugin.settings().play(w);
     }
 
     int limit() {
@@ -486,7 +487,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         if (e.getAction() == Action.RIGHT_CLICK_BLOCK && e.getClickedBlock() != null && e.getClickedBlock().getType().isInteractable() && !p.isSneaking()) return;
         e.setCancelled(true);
         if (e.getAction() != Action.RIGHT_CLICK_BLOCK || e.useInteractedBlock() == Event.Result.DENY && p.isInsideVehicle()) return;
-        if (!on || !plugin.settings().qol(p.getWorld())) {
+        if (!on || !plugin.settings().play(p.getWorld())) {
             say(p, plugin.settings().on("race.server") ? "race-car-item" : "car-not-here");   // racing: race cars only
             return;
         }
@@ -769,7 +770,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         if (!on) return;
         ItemStack it = e.getItem().getItemStack();
         if (e.getEntity() instanceof Player p) taken(it, p);
-        if (e.getEntity() instanceof Player p && it.getType() == Material.IRON_BLOCK && plugin.settings().qol(p.getWorld())) plugin.hints().offer(p, "cars");
+        if (e.getEntity() instanceof Player p && it.getType() == Material.IRON_BLOCK && plugin.settings().play(p.getWorld())) plugin.hints().offer(p, "cars");
     }
 
     /** A hopper (or a hopper minecart) collects a car item: settled as when a player takes it up (audit 2026-12-22). */
@@ -822,7 +823,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
             return;
         }
         Player p = Bukkit.getPlayer(e.owner);
-        if (p != null && !p.isDead() && plugin.settings().qol(p.getWorld())) giveOwed(p);
+        if (p != null && !p.isDead() && plugin.settings().play(p.getWorld())) giveOwed(p);
     }
 
     /** What this player is still owed, one generation on: a copy that did make it before a crash is worth nothing now. */
@@ -847,7 +848,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         if (!on) return;
         Player p = e.getPlayer();
         Bukkit.getScheduler().runTask(plugin, () -> {
-            if (p.isOnline() && !p.isDead() && plugin.settings().qol(p.getWorld())) giveOwed(p);
+            if (p.isOnline() && !p.isDead() && plugin.settings().play(p.getWorld())) giveOwed(p);
         });
     }
 
@@ -855,7 +856,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
     @EventHandler
     void onChangedWorld(org.bukkit.event.player.PlayerChangedWorldEvent e) {
         Player p = e.getPlayer();
-        if (on && !p.isDead() && plugin.settings().qol(p.getWorld())) giveOwed(p);
+        if (on && !p.isDead() && plugin.settings().play(p.getWorld())) giveOwed(p);
     }
 
     @EventHandler
@@ -865,7 +866,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         for (Entry x : reg.all()) if (x.owner.equals(p.getUniqueId())) x.ownerName = p.getName();
         if (plugin.hints().seen(p, "car-workshop")) learn(p);
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
-            if (p.isOnline() && !p.isDead() && plugin.settings().qol(p.getWorld())) giveOwed(p);
+            if (p.isOnline() && !p.isDead() && plugin.settings().play(p.getWorld())) giveOwed(p);
         }, 40);
     }
 
@@ -1295,7 +1296,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
     private void pushing() {
         Map<Live, double[]> now = new HashMap<>();
         for (Player p : Bukkit.getOnlinePlayers()) {
-            if (p.isInsideVehicle() || p.getGameMode() == GameMode.SPECTATOR || p.isFlying() || !plugin.settings().qol(p.getWorld())) continue;
+            if (p.isInsideVehicle() || p.getGameMode() == GameMode.SPECTATOR || p.isFlying() || !plugin.settings().play(p.getWorld())) continue;
             var in = p.getCurrentInput();
             double f = (in.isForward() ? 1 : 0) - (in.isBackward() ? 1 : 0), s = (in.isLeft() ? 1 : 0) - (in.isRight() ? 1 : 0);
             if (f == 0 && s == 0) continue;
@@ -1332,7 +1333,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
     /** The first car someone walks up to, and the first iron they own. */
     private void nearby() {
         for (Player p : Bukkit.getOnlinePlayers()) {
-            if (p.isInsideVehicle() || !plugin.settings().qol(p.getWorld()) || plugin.hints().seen(p, "car-enter")) continue;
+            if (p.isInsideVehicle() || !plugin.settings().play(p.getWorld()) || plugin.hints().seen(p, "car-enter")) continue;
             for (Live l : live.values())
                 if (l.b.world == p.getWorld() && l.at().distanceSquared(p.getLocation()) < 64) {
                     plugin.hints().offer(p, "car-enter");
@@ -1343,7 +1344,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     void onCraft(CraftItemEvent e) {
-        if (!on || !(e.getWhoClicked() instanceof Player p) || !plugin.settings().qol(p.getWorld())) return;
+        if (!on || !(e.getWhoClicked() instanceof Player p) || !plugin.settings().play(p.getWorld())) return;
         Material m = e.getRecipe().getResult().getType();
         if (m == Material.IRON_BLOCK || m == Material.BLAST_FURNACE) plugin.hints().offerAfterScreen(p, "cars");
     }
@@ -2058,6 +2059,21 @@ final class SurvivalCars implements Listener, CarNet.Rules {
             if (p != null && it != null) p.getInventory().addItem(it);
             return Map.of("given", p != null && it != null);
         });
+        t.state("garage-kit", a -> {                               // `state garage-kit <player> <model>`: what the workshop takes for it
+            String[] v = a.trim().split("\\s+");
+            Player p = Bukkit.getPlayerExact(v[0]);
+            CarModels.Model m = models.all.get(v[1]);
+            if (p == null || m == null) return Map.of("error", "no");
+            Map<String, Integer> cost = parts.cost(m);
+            for (var c : cost.entrySet()) {
+                ItemStack it = parts.part(c.getKey(), c.getValue());
+                if (it == null) it = new ItemStack(java.util.Objects.requireNonNullElse(Material.matchMaterial(c.getKey()), Material.BARRIER), c.getValue());
+                p.getInventory().addItem(it);
+            }
+            java.util.List<String> order = new java.util.ArrayList<>();
+            for (CarModels.Model o : models.all.values()) if (o.tier() == m.tier()) order.add(o.id());
+            return Map.of("cost", cost, "slot", 9 * (1 + (m.tier() - 1) * 2) + order.indexOf(m.id()));
+        });
         t.state("garage-build", a -> {                             // `state garage-build <player> <model>`: free, as the workshop does it
             String[] v = a.trim().split("\\s+");
             Player p = Bukkit.getPlayerExact(v[0]);
@@ -2065,7 +2081,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
             Entry e = !on || p == null || m == null ? null : build(p, m);
             return e == null ? Map.of("error", "no") : show(e);
         });
-        t.state("garage-set", a -> {                               // `state garage-set <id> health|fuel|wear|speed|paint|trunk <v>`
+        t.state("garage-set", a -> {                               // `state garage-set <id> health|fuel|wear|speed|paint|radio|trunk <v>`
             String[] v = a.trim().split("\\s+");
             Live l = live.get(Integer.parseInt(v[0]));
             if (l == null) return Map.of("error", "not standing");
@@ -2075,6 +2091,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
                 case "fuel" -> { l.fuelOnItsWay = x; push(l, true, 0); }
                 case "wear" -> { Arrays.fill(l.wearOnItsWay, x); push(l, false, (1 << l.e.wear.length) - 1); }
                 case "paint" -> paint(l, (int) x);
+                case "radio" -> tune(l, (int) x);
                 case "trunk" -> {                                   // (x diamonds in its first slot; the menu reads it when opened)
                     menus.closeTrunk(l);
                     l.e.trunk[0] = new ItemStack(Material.DIAMOND, (int) x).serializeAsBytes();

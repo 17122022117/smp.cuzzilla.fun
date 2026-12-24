@@ -21,6 +21,104 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
   C_HELLO version refusal; e2e for guns in a car (passengers only), a gentle push in both modes (no damage, no fuel
   burnt, odometer once), a given-away car, side-server refusal (skips without those servers). e2e 23 passed, 2 skipped;
   the kill -9 test passed 3 of 3 with the fixed smp-return; gradle check 425 tests, 0 failed.
+## 2026-12-24: next2 LIVE (qol4 + voice-hud + shader-switch-fix + view-distance + testguard-relog)
+- Deployed ~05:55 with the owner's yes, nobody online: backup, pull, build-polish, gateway rebuilt, smp/kitpvp/fps/museum
+  restarted (TAB copies re-synced: tagsuffix "", no voice refresh), production client pushed, `./ops.sh phase test` (spawn_mobs
+  true, spawn_monsters false), view cap 12, watchdog 37/37.
+- Merged in order: qol4 stage 1 (8d27e2b7), voice-hud (ce61de7d), shader-switch-fix (13294f7f), view-distance (d2a91625),
+  qol4 stage 2 (qol4-b 410ea291, built on the HUD kit + name marks), testguard-relog (2433cb6c). Glue: SmpLock.forced runs
+  SmpOptions.video (framerate Unlimited, Improved Transparency off) instead of the framerate<60 rule, and SmpOptions'
+  pins run inside Options.webQuietly (a pin never turns the preset into Custom).
+- Tests adjusted at merge: the preset clicks find the Preset slider through __smpHud.widgets (the Video list is repacked);
+  the clouds test seeds a Custom-preset player (a named preset re-applies its values at boot); the safety-net tests skip
+  on the test pack when its own render guard catches the fault (no frame fails); the key test checks F3+X stays unbound.
+- Green: tools/test-all.sh (gateway 188, bot 55, tools 111, teaser 9 + 4 skipped, heartbeat 5, polish 321, return 19);
+  browser suites with a GPU on a test-packs build 290 passed / 6 skipped (26 files), and settings_safety + shader_glint
+  on a real-packs build 10 passed.
+
+## 2026-12-23: voice badge drawn in the game's HUD, pixel-art icons; no exclusive-fullscreen slider (branch voice-hud, not live)
+- Owner: the bottom-left voice icon "doesn't draw in the in-game HUD, it's like an overlay on top of the game", and should
+  look Minecraft-themed (a popular voice mod's pixel mic as the style reference; our own icons, drawn from grids).
+- SmpVoiceHud (overlay) draws your own badge (16x16 GUI px: talking mic with the voice level lit in the capsule, muted =
+  red strike, deafened = struck headset, no mic = grey strike) and the hand radio's label in the HUD through a new Hud
+  hook `webHudLate`; it scales with the GUI scale, hides with F1, sits under screens, hides while the chat is open, and
+  keeps clear of the hotbar/offhand slot (the label wraps to two lines at " | " when the strip is narrow). The first-time
+  "hold V to talk" hint and the mic-blocked notice became a tutorial-style toast with the same mic. smp-voice.js no
+  longer adds a canvas or the desktop radio pill: what to show comes back from every frame's pose() call. Phones unchanged
+  (talk button shows the state, radio pill at the top).
+- Video Settings: the "Exclusive Fullscreen Mode" slider is gone (a browser can't set the monitor's mode; it showed
+  1920x1080@60 on a 240 Hz screen). Fullscreen ON/OFF stays.
+- The owner's ticked settings are hidden and pinned (DECISIONS "Hidden settings"; overlay SmpOptions + WebOptionsList
+  edits; rows still pair up).
+- HUD kit (overlay SmpHudKit: pixel grids, brand panel, text, layout slots; docs/BRANDING.md "HUD"): every overlay of our
+  features in the game's HUD. The finale's static is drawn by the game now (SmpSignal; smp-signal.js is a state shim),
+  the look-at panel uses the kit frame, the gun ammo panel sits in the AMMO slot (above the car HUD for a seated passenger).
+- Other players' voice mic is drawn beside their name tag in the game's name-tag pass (SmpVoiceTags), no longer a glyph in
+  the name (it showed in chat); follows every vanilla tag rule. Gateway: late-comers learn a speaker's state
+  (state_sync). DECISIONS "Voice mic beside the name tag".
+## 2026-12-23: settings can't freeze the game (branch shader-switch-fix)
+Owner: switching shader packs in game froze the picture (clicks + sounds alive), Fabulous! alone froze it, reloading
+showed "Custom", "the player should not be able to crash the game just by changing their settings".
+- Root cause (upstream webcraft 7852f0e, client/UPSTREAM.md § Settings safety): with Improved Transparency (Fabulous!,
+  F3+X) and translucent terrain in view, ChunkSectionsToRender.DrawSeparate uploaded its section infos lazily from inside
+  the open OIT render pass; the encoder threw, the exception skipped popDebugGroup, and FrontendRenderPass.close() threw
+  before releasing the encoder, so every later frame failed ("frame attempt N failed"), for good, and after a reload too
+  (saved). Shader packs hide OIT, so switching a pack off under Fabulous! hit it; a pack without multidraw-ready
+  world programs (the test pack) took the same per-section path. Fixed: section infos (and a pack's shadow sections)
+  uploaded before the pass; close() releases the encoder before it reports.
+- Safety net `SmpRecover` (WebMain's frame loop): 3 failed frames in a row roll back the video options + shader pack to
+  the last state that drew 90 frames, then pack off, then Low; persisted; one calm chat line; first cause logged.
+- Browser presets `SmpPresets` (owner pick): Low / Medium / High (4 / 6 / 12 chunks; High follows the smp's per-player
+  normal cap from the view-distance branch), never Improved Transparency; new players start on Low; forced values
+  (V-Sync, chunk priority) applied under the preset guard, so the label stays (Fast became Custom on every reload).
+- e2e `qol/test_settings_safety.py`: every option at its extremes after a reload, every preset switch live + GUI scale +
+  F3+X, every shader pack x preset, presets survive a reload, first run = Low, the safety net live and at boot.
+## 2026-12-23: dynamic view distance per player (branch view-distance, not deployed)
+- Owner: a slider to 32 when the server gives 10 is misleading, 10 is too low; make it dynamic, show "32 (Actual: 18)".
+- smp-polish `ViewDistance` (+ pure `core/ViewCap`, unit tests): a server-wide cap between floor 8 / normal 12 /
+  ceiling 16 from the tick time (down fast, up slow, 5 min hold), above normal only with ≤ 8 online and little new
+  terrain; per player min(asked, cap), the floor for whoever generates fresh terrain fast. Paper's per-player view
+  distance: the client is told through the vanilla radius packet, no plugin channel. LagWatch keeps only the owner alert.
+- Client: the Render Distance slider shows "Render Dist.: 16 (actual: 12)" in a world when the server sends less
+  (overlay SmpViewLabel + one Options hook in apply_smp.py); the client re-sends its setting when it changes in-world.
+- Measured (client/test/view_bench.py, protocol bots, 4 pinned CPUs): fast fliers into fresh terrain see LESS at larger
+  radii (0 chunks ahead from 12 up), known terrain is fine to 14; numbers + homelab estimate in the plan.
+- Ops: `/smppolish view`, the watchdog's `show` prints it, /stats says the recent render distance.
+
+## 2026-12-23: deployed the same tab menu on every server (main cf58689)
+- ~16:00 (GMT+4), nobody online, backup first: build-return + build-polish, old data/smp/plugins/TAB/{config,groups}.yml
+  removed (the shared mount now feeds every server), kitpvp/fps/museum recreated (TAB + PlaceholderAPI downloaded),
+  smp + velocity restarted. TAB enabled on all four, watchdog 37/37.
+- Before the deploy: the full browser run timed out at 75 % with mailbox fails; root cause was the test run, not the branch:
+  without SMP_GPU the client ran on SwiftShader, the weak-GPU pixel cap gave GUI scale 2, and test_mailbox's dialog
+  clicks only fit scale 3 (main failed the same way). Fixed in the tests (5ea96973: dialog_xy measured from the top,
+  controller cursor woken by a nudge). The unreached last quarter then passed on the GPU: 200 passed, 11 skipped.
+  Lesson: run the slow suite with SMP_GPU=1, and rerun dependent tests with their whole file.
+
+## 2026-12-23: the same tab menu on every server (branch tab-everywhere)
+Owner: the test plot's tab menu (ping etc.) on every server; own stats per server; a network line with counts per server.
+- TAB 6.2.1 + PlaceholderAPI 2.12.3 now on kitpvp, fps and museum too (same pinned Modrinth versions), all four with ONE
+  config: `smp/plugins/TAB/` mounted on each (`./smp/plugins/TAB:/plugins/TAB:ro`). Shared: header (wordmark + brand
+  line), ping column, input badge, voice mic tag, AFK mark. Per server through smp-polish placeholders (`TabLines`,
+  `core/TabText`): footer `%smppolish_tab_info%` (smp: DAY n / 14; kitpvp: ⚔ kitpvp · kills · K/D · best streak; deathmatch:
+  m:ss left · you n · leader / you lead / nobody yet, between rounds "round over, next in"; Season 0: last year's world ·
+  n visitors so far, a new count in `season0/visitors.txt`), after names `%smppolish_tab_suffix%` (smp ☠ ⏱, arenas ⚔ ☠),
+  under name tags `%smppolish_below%` (smp deaths, arenas kills, off on Season 0 by `%smppolish_server%=museum`).
+- Network line `%smppolish_network%` on every server ("5 online: 3 smp · 1 kitpvp · 1 deathmatch", own server in glow,
+  waiting room = "reconnecting"): smp-return (Velocity) pushes the counts per server over plugin messaging (channel
+  `smp:network`, `NetworkCounts`) after every join/hop/leave (300 ms settle) and every 5 s; it swallows the channel from
+  clients (no forged counts). smp-polish decodes + renders (`core/NetworkLine`, config `tab.network`); no counts for 20 s =
+  "N online" (this server).
+- TAB refresh: default 1000 ms (was 500), ours 1000 ms (voice 100 ms, day 10 s, server 60 s); TabLines works the numbers
+  out on the main thread twice a second and TAB's threads read a cache. belowname title "" (1.20.3+ clients drew the
+  title after the fancy value).
+- Test-only `TabTap` (`smppolish test tab <id> <player>`): a Netty handler records the tab-list packets each client is sent
+  (header/footer, names, scores, teams). The QoL stack runs TAB/PAPI + the shared config on every side server.
+- Tests: `qol/test_tab_everywhere.py` (each server's header/footer/names/below-name, network counts across servers and
+  following a hop, screenshots `client/test/<stack>/shots/tab-*.png`); `qol/test_hidden_commands.py` now types the hidden
+  list (TAB/PAPI commands added) on all four servers and pins kitpvp's and Season 0's trees; `test_kitpvp` badge + mic tests
+  read TAB's output. JUnit: NetworkLineTest, TabTextTest, NetworkCountsTest. /help servers: "hold Tab on any server: how many are on each one" (its "way back" line shortened to fit closed chat).
+
 ## 2026-12-23: wind charge push on others live (main 4330c6e, owner yes, nobody online)
 - Backup first; smp-polish rebuilt; smp, kitpvp, fps, museum restarted; watchdog 37 ok. `wind-charge.push-others: 1.6`.
 

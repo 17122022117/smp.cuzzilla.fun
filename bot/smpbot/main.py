@@ -287,7 +287,7 @@ class SmpBot(discord.Client):
             del out["racing"]          # racing isn't open yet (RACE_LIVE) or has no RCON: nothing to send to
         return out
 
-    async def mirror(self, where: str | None, name: str, msg: str) -> None:
+    async def mirror(self, where: str | None, name: str, msg: str, item: str | None = None) -> None:
         """Game chat reaches every other game server (owner 2026-12-21: cross chat everywhere, incl. the deathmatch,
         Season 0 and any future side server; was smp <-> arena only since 12-14). The line is shown with
         Bukkit.broadcast, which raises no chat event, so it never comes back."""
@@ -295,7 +295,7 @@ class SmpBot(discord.Client):
         if where not in servers:
             return
         tag = servers[where][0]
-        await asyncio.gather(*(self.relay(r, name, msg, text.server_command(tag, name, msg))
+        await asyncio.gather(*(self.relay(r, name, msg, text.server_command(tag, name, msg, item))
                                for w, (_t, r) in servers.items() if w != where))
 
     async def relay(self, r: Rcon, who: str, msg: str, command: str | None = None) -> None:

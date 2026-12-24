@@ -60,6 +60,7 @@ import static com.mojang.brigadier.Command.SINGLE_SUCCESS;
  * smppolish test count &lt;id&gt; &lt;world&gt; x1 y1 z1 x2 y2 z2 &lt;match&gt; count blocks: key, *suffix, prefix*, *
  * smppolish test reset &lt;id&gt; &lt;name&gt;                           a feature forgets its state (test isolation)
  * smppolish test tree  &lt;id&gt; &lt;player&gt;                         the command names the server sends that player
+ * smppolish test tab   &lt;id&gt; &lt;player&gt;                         that client's tab list as sent (TabTap: header, footer, names, scores)
  * smppolish test suggest &lt;id&gt; &lt;player&gt; &lt;text&gt;                tab completions for text ("|" = trailing space)
  * smppolish test fish  &lt;id&gt; &lt;player&gt; &lt;n&gt; &lt;luck&gt;              n rolls through the non-open-water path
  * smppolish test msg   &lt;id&gt; &lt;player&gt; &lt;key&gt;                   send a message key (brand checker smoke test)
@@ -96,9 +97,12 @@ final class TestHooks implements org.bukkit.event.Listener {
         if (active) lastTree.put(e.getPlayer().getName(), new java.util.TreeSet<>(e.getCommands()));
     }
 
+    private final TabTap tabTap;
+
     TestHooks(SmpPolish plugin, boolean active) {
         this.plugin = plugin;
         this.active = active;
+        this.tabTap = active ? new TabTap(plugin) : null;
         if (active) plugin.getLogger().warning("TEST HOOKS ACTIVE (" + ENV + "=1). Never in production.");
     }
 
@@ -108,6 +112,11 @@ final class TestHooks implements org.bukkit.event.Listener {
 
     boolean active() {
         return active;
+    }
+
+    /** Test mode only: start reading every client's tab-list packets (TabTap). */
+    void startTabTap() {
+        if (tabTap != null) tabTap.start();
     }
 
     void log(String kind, Object data) {
@@ -292,6 +301,12 @@ final class TestHooks implements org.bukkit.event.Listener {
                             if (r == null) return answer(c, Map.of("error", "no reset " + StringArgumentType.getString(c, "name")));
                             r.run();
                             return answer(c, Map.of("reset", true));
+                        }))))
+                .then(Commands.literal("tab").then(id().then(Commands.argument("player", StringArgumentType.word())
+                        .executes(c -> {
+                            Player p = Bukkit.getPlayerExact(StringArgumentType.getString(c, "player"));
+                            if (p == null) return answer(c, Map.of("error", "no such player"));
+                            return answer(c, tabTap.dump(p));
                         }))))
                 .then(Commands.literal("tree").then(id().then(Commands.argument("player", StringArgumentType.word())
                         .executes(c -> {

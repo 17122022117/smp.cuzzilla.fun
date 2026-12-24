@@ -67,8 +67,10 @@ final class DiscordRelay implements Listener {
     void onChat(AsyncChatEvent e) {
         if (!enabled()) return;
         String msg = PLAIN.serialize(e.message()).strip();
+        // [item] (QoL batch 4 #15): the card's code rides along, so the other servers can show the same hover
+        var card = plugin.itemChat() == null ? null : plugin.itemChat().take(e.getPlayer().getUniqueId());
         if (!msg.isEmpty()) post(chatPayload(e.getPlayer().getName(), plugin.store().flairs.get(e.getPlayer().getUniqueId()),
-                plugin.inputs().mode(e.getPlayer()), msg));
+                plugin.inputs().mode(e.getPlayer()), msg, card == null ? null : fun.cuzzilla.smp.polish.core.ItemCard.encode(card)));
     }
 
     /** End-of-day recap (season only; called from the daily title tick). */
@@ -157,12 +159,18 @@ final class DiscordRelay implements Listener {
 
     /** input: the input badge mode (kbm / pad / touch) or null; the bot shows it as an emoji (InputBadges). */
     static String chatPayload(String name, String flair, String input, String msg) {
+        return chatPayload(name, flair, input, msg, null);
+    }
+
+    /** item: an [item] card's code (core/ItemCard.encode) or null. */
+    static String chatPayload(String name, String flair, String input, String msg, String item) {
         JsonObject o = new JsonObject();
         o.addProperty("type", "chat");
         o.addProperty("name", name);
         if (flair != null && !flair.isBlank()) o.addProperty("flair", flair);
         if (InputBadges.glyph(input) != null) o.addProperty("input", input);
         o.addProperty("msg", msg);
+        if (item != null) o.addProperty("item", item);
         return o.toString();
     }
 
@@ -223,7 +231,15 @@ final class DiscordRelay implements Listener {
     }
 
     void showFromServer(String where, String name, String msg) {
-        Bukkit.broadcast(serverLine(serverLine, where.replace('_', ' '), name, msg));
-        plugin.testHooks().log("SMPRELAY", java.util.Map.of("from", where, "name", name, "msg", msg));
+        showFromServer(where, name, msg, null);
+    }
+
+    /** card: an [item] card that came with the line (re-sanitised by ItemCard.decode), or null. */
+    void showFromServer(String where, String name, String msg, fun.cuzzilla.smp.polish.core.ItemCard.Card card) {
+        Component line = serverLine(serverLine, where.replace('_', ' '), name, msg);
+        if (card != null) line = ItemChat.withCard(line, card);
+        Bukkit.broadcast(line);
+        plugin.testHooks().log("SMPRELAY", card == null ? java.util.Map.of("from", where, "name", name, "msg", msg)
+                : java.util.Map.of("from", where, "name", name, "msg", msg, "item", card.name(), "itemLines", card.lines()));
     }
 }

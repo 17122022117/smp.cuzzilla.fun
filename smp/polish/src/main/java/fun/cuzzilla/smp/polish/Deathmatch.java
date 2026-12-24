@@ -850,6 +850,26 @@ final class Deathmatch implements Listener {
         return streaks == null ? Map.of() : streaks.all();
     }
 
+    /** The tab list's view of the round (TabLines, main thread): leader = most kills (null: nobody has one yet). */
+    record TabState(boolean resting, long leftMs, String leader, int leaderKills) {}
+
+    TabState tabState() {
+        long now = plugin.clock().millis();
+        if (resting()) return new TabState(true, restUntil - now, null, 0);
+        List<String> rank = DeathmatchRules.ranking(roundKills, roundDeaths);
+        String leader = rank.isEmpty() || roundKills.getOrDefault(rank.get(0), 0) <= 0 ? null : rank.get(0);
+        return new TabState(false, cfg().getLong("round-minutes", 10) * 60_000L - (now - roundStart), leader,
+                leader == null ? 0 : roundKills.get(leader));
+    }
+
+    int roundKills(String name) {
+        return roundKills.getOrDefault(name, 0);
+    }
+
+    int roundDeaths(String name) {
+        return roundDeaths.getOrDefault(name, 0);
+    }
+
     // ------------------------------------------------------------------ house rules
 
     @EventHandler(priority = EventPriority.MONITOR)

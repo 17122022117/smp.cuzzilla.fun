@@ -398,7 +398,8 @@ def test_logging_out_mid_fight_is_a_death(arena, fighters):
 
 
 def test_the_input_badge_shows_in_the_arena_tab_list(qol, arena, fighters):
-    """No TAB plugin on the arena: smp-polish puts the badge in the vanilla player-list name (U+E101 = controller)."""
+    """TAB on the arena too (owner 2026-12-23, the same tab menu everywhere): the badge is TAB's tab prefix
+    (%smppolish_input%, U+E101 = controller), read off what the fighter's client is sent (TabTap)."""
     g = fighters[FIGHTER].g
     g.js("""() => {
       window.__pad = {axes: [0, 0, 0, 0], buttons: new Array(17).fill(0)};
@@ -409,30 +410,35 @@ def test_the_input_badge_shows_in_the_arena_tab_list(qol, arena, fighters):
     time.sleep(0.5)                                    # the pad is seen at rest first: a stick that starts off-centre is drift
     g.js("() => { window.__pad.axes = [0, 0, 0.8, 0]; }")
     try:
-        wait_for(lambda: arena.player(FIGHTER).get("listName", "").startswith("\ue101 "), "the controller badge", 30)
-        assert arena.player(FIGHTER)["listName"] == "\ue101 " + FIGHTER
+        def row():
+            return arena.test("tab", FIGHTER)["list"].get(FIGHTER, "")
+        wait_for(lambda: row().startswith("\ue101 "), "the controller badge", 30)
+        assert row().startswith("\ue101 " + FIGHTER + "  ⚔ "), row()
     finally:
         g.js("() => { window.__pad.axes = [0, 0, 0, 0]; }")
 
 
 
-def test_muting_puts_the_struck_mic_in_the_name_tag(arena, fighters):
-    """No TAB on the arena: smp-polish VoiceTags keeps a team per player whose suffix is the voice mark (U+E104 = muted).
-    Muting needs no microphone: the voice socket says "muted" and the gateway hands it back with the positions post."""
+def test_muting_in_the_arena_puts_nothing_in_the_name(arena, fighters):
+    """The mic is drawn beside name tags by each client since 2026-12-23 (SmpVoiceTags); it used to be TAB's tag suffix
+    (U+E104 = muted), which showed in chat too. The arena's server still learns the state (gateway → VoicePositions),
+    but no name carries a glyph: TabTap reads what the fighter's client is sent."""
     d = fighters[FIGHTER]
     d.close_any_screen()
     d.g.js("() => window.__smpVoice.set('on', 'true')")
     import json
     wait_for(lambda: json.loads(d.g.js("() => window.__smpVoice.debug()"))["ws"], "voice socket open", 20)
 
-    def team():
-        return arena.test("state", "voice-tags").get(FIGHTER, {}).get("team")
+    def mark():
+        return arena.test("state", "voice-tags").get(FIGHTER, {}).get("mark")
     d.page.keyboard.press("m")
     try:
-        wait_for(lambda: team() == " \ue104", f"struck mic in the name tag: {arena.test('state', 'voice-tags')}", 10)
+        wait_for(lambda: mark() == "muted", f"the arena knows: {arena.test('state', 'voice-tags')}", 10)
+        t = json.dumps(arena.test("tab", FIGHTER), ensure_ascii=False)
+        assert "\ue103" not in t and "\ue104" not in t, t
     finally:
         d.page.keyboard.press("m")
-    wait_for(lambda: team() == "", "unmuted: the mark is gone", 10)
+    wait_for(lambda: mark() == "", "unmuted", 10)
 
 
 def test_a_phone_hops_from_the_smp_to_the_arena_cleanly(qol, arena):

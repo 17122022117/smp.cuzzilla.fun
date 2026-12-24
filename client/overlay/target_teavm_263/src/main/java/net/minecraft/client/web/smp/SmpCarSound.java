@@ -110,7 +110,15 @@ final class SmpCarSound {
 	private static final Map<String, Set> SETS = new HashMap<>();          // by car model; a null value = on its way
 	private static int nextHandle = 1;
 	/** For the tests: loops playing now, one-shots started so far, files asked for, and the loudest engine loop. */
-	static int loops, shots, asked, shifts;
+	static int loops, shots, asked;
+
+	/** For the tests: the pack's gear-lever sounds started so far, a late file's too (shot counts both). */
+	@JSBody(script = "var A = window.__smpCarAudio; return A && A.shifts || 0;")
+	static native int shifts();
+
+	/** The file decoded ahead (nothing when it is here or on its way). */
+	@JSBody(params = "url", script = A + " A.get(url, null);")
+	private static native void fetch(String url);
 	static String loudest = "";
 	static double loudestGain, loudestRate;
 
@@ -295,6 +303,16 @@ final class SmpCarSound {
 				}
 			}
 			p.voices = voices.toArray(new Voice[0]);
+			// its one-shots fetched now, while it comes into hearing: a one-shot whose file is late by more than half
+			// a second is dropped (shot), and the first lever click or door of a session was (e2e 2026-12-23: the shift
+			// into reverse gave no sound, the one back into first did)
+			for (Voice v : p.voices) {
+				if (!v.def.looping) {
+					for (String f : v.def.files) {
+						fetch(ROOT + "sounds/" + f + ".ogg");
+					}
+				}
+			}
 		}
 		float volume = mc.options.getFinalSoundSourceVolume(SoundSource.NEUTRAL);
 		Vector3fc left = cam.leftVector();
@@ -353,9 +371,6 @@ final class SmpCarSound {
 					asked++;
 				} else {
 					shots++;
-					if (file.contains("gearshift")) {
-						shifts++;                        // (for the tests: the pack's gear-change sound)
-					}
 					v.until = now + seconds * 1000 / rate;
 				}
 			}
@@ -517,8 +532,10 @@ final class SmpCarSound {
 	/** Plays a file once. Its length in seconds, or -1 when the file isn't here yet (asked for now) or can't be played. */
 	@JSBody(params = {"url", "gain", "rate", "pan"}, script = A
 		// (a file that arrives within half a second still plays: the first door slam of a session is late, not missing)
+		+ " var s = url.indexOf('gearshift') >= 0;"
 		+ " var t0 = performance.now(); var b = A.get(url, function (ab) { if (performance.now() - t0 < 500) {"
-		+ "  var m = A.node(ab, gain, rate, pan, false); m.src.start(); A.started++; } });"
-		+ " if (!b) { return -1; } var n = A.node(b, gain, rate, pan, false); n.src.start(); A.started++; return b.duration;")
+		+ "  var m = A.node(ab, gain, rate, pan, false); m.src.start(); A.started++; if (s) { A.shifts = (A.shifts || 0) + 1; } } });"
+		+ " if (!b) { return -1; } var n = A.node(b, gain, rate, pan, false); n.src.start(); A.started++;"
+		+ " if (s) { A.shifts = (A.shifts || 0) + 1; } return b.duration;")
 	private static native double shot(String url, double gain, double rate, double pan);
 }

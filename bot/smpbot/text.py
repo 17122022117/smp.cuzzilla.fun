@@ -103,8 +103,15 @@ def relay_safe(s: str) -> str:
     return _clean(s)
 
 
-def server_command(where: str, name: str, msg: str) -> str:
-    """`smppolish fromserver <smp|arena> "<name>" <message>`: the other server's game chat (one line, plugin caps 256)."""
+# An [item] card's code from smp-polish (core/ItemCard.encode: base64url, at most 1200 characters).
+ITEM_CODE = re.compile(r"[A-Za-z0-9_-]{1,1200}")
+
+
+def server_command(where: str, name: str, msg: str, item: str | None = None) -> str:
+    """`smppolish fromserver <smp|arena> "<name>" <message>`: the other server's game chat (one line, plugin caps 256).
+    With an [item] card: `smppolish fromserveritem <where> "<name>" <code> <message>` (the plugin re-checks the code)."""
     q = relay_safe(name).replace("\\", "\\\\").replace('"', '\\"')
     flat = relay_safe(msg)[:256]
+    if item is not None and ITEM_CODE.fullmatch(item):
+        return f'smppolish fromserveritem {where} "{q}" {item} {flat}'
     return f'smppolish fromserver {where} "{q}" {flat}'

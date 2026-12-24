@@ -750,6 +750,49 @@ def test_racing_stays_out_of_cross_chat_and_online_until_race_live(monkeypatch):
     assert race.got == ['smppolish fromserver smp "bob" hi']
 
 
+def test_an_item_card_crosses_with_the_chat_line_and_odd_codes_are_dropped():
+    """QoL batch 4 #15: "[item]" in chat. smp-polish sends the held item's sanitised card as an opaque base64url code;
+    the bot passes it on to every other server (`smppolish fromserveritem`, which re-checks it) and Discord gets the
+    line as text ("[Diamond Sword]"). A code that doesn't look like one (spaces, quotes, too long, not a string) is never
+    put into an RCON command: that line crosses without a card."""
+    from types import SimpleNamespace
+    from smpbot.main import SmpBot
+
+    class Fake:
+        def __init__(self, host):
+            self.host, self.got = host, []
+
+        async def command(self, cmd):
+            self.got.append(cmd)
+            return ""
+
+    smp, kit, museum, fps = Fake("smp"), Fake("kitpvp"), Fake("museum"), Fake("fps")
+    bot = SimpleNamespace(rcon=smp, kitpvp_rcon=kit, museum_rcon=museum, fps_rcon=fps)
+    bot.servers = lambda: SmpBot.servers(bot)
+    bot.relay = lambda r, who, msg, command=None: SmpBot.relay(bot, r, who, msg, command)
+    posted = []
+    code = "cmFyZR9EaWFtb25kIFN3b3JkH1NoYXJwbmVzcyBW"
+
+    async def go():
+        async def send(m): posted.append(m)
+        async def post(_m, everyone=False): pass
+        app = make_app(SECRET, Outbox(send), post, mirror=lambda *a: SmpBot.mirror(bot, *a))
+        async with TestClient(TestServer(app)) as c:
+            chat = {"type": "chat", "name": "bob", "msg": "look [Diamond Sword]", "item": code}
+            assert (await c.post("/event", json=chat, headers={"X-SMP-Secret": SECRET})).status == 204
+            for bad in ("a b", 'x" ; op bob', "y" * 1201, 42, ["z"], None):
+                assert (await c.post("/event", json={**chat, "item": bad, "msg": "odd"},
+                                     headers={"X-SMP-Secret": SECRET})).status == 204
+            for _ in range(20):
+                await asyncio.sleep(0.01)
+    run(go())
+    assert kit.got[0] == f'smppolish fromserveritem smp "bob" {code} look [Diamond Sword]', kit.got
+    assert kit.got[1:] == ['smppolish fromserver smp "bob" odd'] * 6, kit.got
+    assert museum.got[0] == kit.got[0] and fps.got[0] == kit.got[0] and smp.got == []
+    assert text.server_command("arena", "bob", "hi", "bad code") == 'smppolish fromserver arena "bob" hi'
+    assert text.server_command("arena", "bob", "hi", None) == 'smppolish fromserver arena "bob" hi'
+
+
 def test_a_relayed_line_echoed_back_is_not_logged_as_refused(caplog):
     """The bot logged every Discord line as "refused" by every server (live log 12-21): RCON also returns what the
     broadcast printed. Only the plugin's "refused: ..." answer is a refusal."""

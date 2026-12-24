@@ -9,66 +9,31 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class GuardCoreTest {
     private static LagPolicy policy() {
-        // alert >40 for 30 s (cooldown 900 s); lower >45 for 20 s; raise <30 for 120 s; view 10 → min 6
-        return new LagPolicy(new LagPolicy.Limits(40, 30, 900, 45, 20, 30, 120, 6, 10));
+        // alert >40 for 30 s (cooldown 900 s); the view distance is ViewCap's (ViewCapTest)
+        return new LagPolicy(new LagPolicy.Limits(40, 30, 900));
     }
 
     @Test void healthyServerDoesNothing() {
         var p = policy();
-        for (long t = 0; t < 3_600_000; t += 5000) {
-            var d = p.sample(12, t);
-            assertFalse(d.alert());
-            assertEquals(10, d.view());
-        }
+        for (long t = 0; t < 3_600_000; t += 5000) assertFalse(p.sample(12, t));
     }
 
     @Test void sustainedLagAlertsOnceThenCoolsDown() {
         var p = policy();
         int alerts = 0;
-        for (long t = 0; t <= 600_000; t += 5000) if (p.sample(50, t).alert()) alerts++;
+        for (long t = 0; t <= 600_000; t += 5000) if (p.sample(50, t)) alerts++;
         assertEquals(1, alerts, "one alert per cooldown");
         int later = 0;
-        for (long t = 905_000; t <= 1_000_000; t += 5000) if (p.sample(50, t).alert()) later++;
+        for (long t = 905_000; t <= 1_000_000; t += 5000) if (p.sample(50, t)) later++;
         assertEquals(1, later, "alerts again after the cooldown");
     }
 
-    @Test void shortSpikesNeverAlertOrLower() {
+    @Test void shortSpikesNeverAlert() {
         var p = policy();
         for (long t = 0; t < 600_000; t += 5000) {
             double ms = (t / 5000) % 4 == 0 ? 200 : 15;   // 1 in 4 samples spikes
-            var d = p.sample(ms, t);
-            assertFalse(d.alert());
-            assertEquals(10, d.view());
+            assertFalse(p.sample(ms, t));
         }
-    }
-
-    @Test void viewStepsDownToTheMinimumAndBackUp() {
-        var p = policy();
-        long t = 0;
-        for (; t <= 300_000; t += 5000) p.sample(60, t);
-        assertEquals(6, p.view(), "never below the minimum");
-        // between raise and lower thresholds: hold
-        for (long u = t; u < t + 600_000; u += 5000) assertEquals(6, p.sample(35, u).view());
-        t += 600_000;
-        int prev = p.view();
-        long firstRaise = -1;
-        for (long u = t; u <= t + 1_200_000; u += 5000) {
-            int v = p.sample(10, u).view();
-            if (v > prev && firstRaise < 0) firstRaise = u - t;
-            assertTrue(v - prev <= 1, "one step at a time");
-            prev = v;
-        }
-        assertEquals(10, p.view(), "back to the base view");
-        assertTrue(firstRaise >= 120_000, "only after a quiet window: " + firstRaise);
-    }
-
-    @Test void oneStepPerWindow() {
-        var p = policy();
-        p.sample(60, 0);
-        assertEquals(10, p.sample(60, 15_000).view());
-        assertEquals(9, p.sample(60, 20_000).view());
-        assertEquals(9, p.sample(60, 35_000).view());
-        assertEquals(8, p.sample(60, 40_000).view());
     }
 
     @Test void signsAndBooks() {

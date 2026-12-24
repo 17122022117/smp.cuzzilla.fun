@@ -1,0 +1,13 @@
+{
+  "providers": [
+    {
+      "type": "bitmap",
+      "file": "smp:font/qol.png",
+      "ascent": 7,
+      "height": 8,
+      "chars": [
+        "\ue110\ue111\ue112\ue113\ue114\ue115"
+      ]
+    }
+  ]
+}

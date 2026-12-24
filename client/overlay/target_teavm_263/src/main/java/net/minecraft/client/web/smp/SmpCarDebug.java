@@ -27,6 +27,20 @@ final class SmpCarDebug {
 			return;
 		}
 		gameFrame(SmpCars.now());                      // (a test's frame record of the game's own frames: window.__smpGf)
+		if (!screenHooked) {                           // every screen change, same-frame ones too: window.__smpScreens
+			screenHooked = true;
+			net.minecraft.client.renderer.entity.EntityRenderer.webNameShown = e ->   // names drawn: window.__smpNames
+				nameRow(SmpCars.now(), e.getType().toShortString(), e.getCustomName() == null ? "" : e.getCustomName().getString());
+			java.util.function.Consumer<net.minecraft.client.gui.screens.Screen> before = net.minecraft.client.gui.Gui.webScreenChangeHook;
+			net.minecraft.client.gui.Gui.webScreenChangeHook = s -> {
+				Minecraft mc = Minecraft.getInstance();
+				screenRow(SmpCars.now(), s == null ? "-" : s.getClass().getSimpleName(),
+					mc.mouseHandler.isMouseGrabbed(), mc.player != null && mc.player.isPassenger());
+				if (before != null) {
+					before.accept(s);
+				}
+			};
+		}
 		String ask = asked();                          // a test's request: "enter <car> <seat>", "exit", "menu", "pitch <degrees>"
 		if (ask != null) {
 			String[] a = ask.trim().split(" ");
@@ -88,7 +102,8 @@ final class SmpCarDebug {
 		sb.append(",\"hud\":{\"speed\":").append(SmpCarHud.shownSpeed).append(",\"gear\":\"").append(SmpCarHud.shownGear)
 			.append("\",\"revs\":").append(num(SmpCarHud.shownRevs)).append(",\"fuel\":").append(num(SmpCarHud.shownFuel))
 			.append(",\"health\":").append(num(SmpCarHud.shownHealth)).append(",\"tyres\":\"").append(SmpCarHud.shownTyres)
-			.append("\",\"radio\":").append(SmpCarHud.shownRadio).append(",\"note\":\"").append(SmpCarHud.shownNote).append("\"}");
+			.append("\",\"radio\":").append(SmpCarHud.shownRadio).append(",\"note\":\"").append(SmpCarHud.shownNote).append("\",\"rects\":").append(SmpCarHud.shownRects)
+			.append(",\"slots\":").append(slots()).append("}");
 		sb.append(",\"fx\":{\"capRumbles\":").append(SmpCarInput.capRumbles).append(",\"crash\":").append(SmpCarNet.fxCrash).append(",\"horn\":").append(SmpCarNet.fxHorn).append(",\"ram\":").append(SmpCarNet.fxRam)
 			.append(",\"armedClicks\":").append(SmpCarNet.armedClicks).append(",\"ownCrashes\":").append(SmpCarNet.ownCrashes).append(",\"rumbles\":").append(SmpCarInput.rumbles)
 			.append(",\"statuses\":").append(SmpCarNet.statuses).append("}");
@@ -97,7 +112,7 @@ final class SmpCarDebug {
 			.append(",\"refusedLate\":").append(SmpCarPick.refusedLate)
 			.append(",\"last\":").append(SmpCarPick.lastSent.isEmpty() ? "null" : SmpCarPick.lastSent).append('}');
 		sb.append(",\"menus\":").append(SmpCarNet.menus).append(",\"mine\":").append(SmpCarOwn.state()).append(",\"unloaded\":").append(SmpCarWorld.unloaded);
-		sb.append(",\"sound\":{\"loops\":").append(SmpCarSound.loops).append(",\"shifts\":").append(SmpCarSound.shifts).append(",\"shots\":").append(SmpCarSound.shots)
+		sb.append(",\"sound\":{\"loops\":").append(SmpCarSound.loops).append(",\"shifts\":").append(SmpCarSound.shifts()).append(",\"shots\":").append(SmpCarSound.shots)
 			.append(",\"asked\":").append(SmpCarSound.asked).append(",\"crashes\":").append(SmpCarSound.crashes)
 			.append(",\"lastCrash\":\"").append(SmpCarSound.lastCrash).append("\",\"engine\":\"").append(SmpCarSound.loudest)
 			.append("\",\"gain\":").append(num(SmpCarSound.loudestGain)).append(",\"rate\":").append(num(SmpCarSound.loudestRate)).append("}");
@@ -306,6 +321,33 @@ final class SmpCarDebug {
 	/** The game's frame times (performance.now) for a test that asked for them by setting window.__smpGf = []. */
 	@JSBody(params = "t", script = "var r = window.__smpGf; if (r) { r.push(t); if (r.length > 20000) r.splice(0, 10000); }")
 	private static native void gameFrame(double t);
+
+	private static boolean screenHooked;
+
+	/** The HUD kit's slots now (GUI pixels), for the car HUD's overlap checks. */
+	private static String slots() {
+		Minecraft mc = Minecraft.getInstance();
+		int w = mc.getWindow().getGuiScaledWidth(), h = mc.getWindow().getGuiScaledHeight();
+		StringBuilder b = new StringBuilder("{\"gui\":[" + w + "," + h + "]");
+		for (SmpHudKit.Slot s : SmpHudKit.Slot.values()) {
+			SmpHudKit.Rect r = SmpHudKit.slot(s, w, h);
+			b.append(",\"").append(s.name()).append("\":[").append(r.x0()).append(',').append(r.y0()).append(',')
+				.append(r.x1()).append(',').append(r.y1()).append(']');
+		}
+		return b.append(",\"stacked\":").append(SmpHudKit.stacked(mc)).append('}').toString();
+	}
+
+	/** A name tag drawn this frame [ms, entity type, custom name], at most one row per type and name each second. */
+	@JSBody(params = {"t", "type", "name"},
+		script = "var r = (window.__smpNames = window.__smpNames || []), k = type + '|' + name, l = (window.__smpNamesLast = window.__smpNamesLast || {});"
+			+ " if ((l[k] || -1e9) < t - 1000 && r.length < 2000) { l[k] = t; r.push([t, type, name]); }")
+	private static native void nameRow(double t, String type, String name);
+
+	/** One row per screen change [ms, screen (- none), mouse grabbed before, riding], with the JS stack (local pages only). */
+	@JSBody(params = {"t", "s", "grabbed", "riding"},
+		script = "var r = (window.__smpScreens = window.__smpScreens || []); if (r.length < 2000) "
+			+ "r.push([t, s, grabbed, riding, (new Error().stack || '').split('\\n').slice(2, 14).join(' | ')]);")
+	private static native void screenRow(double t, String s, boolean grabbed, boolean riding);
 
 	@JSBody(params = "s", script = "window.__smpCarUsed = s;")
 	private static native void used(String s);

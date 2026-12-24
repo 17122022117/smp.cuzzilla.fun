@@ -4,7 +4,7 @@
 // No UDP/WebRTC (the owner's ISP is strict about voice): one WebSocket on our own TLS origin (/voice). The gateway
 // decides who hears whom from server-side positions; this side does capture (getUserMedia → Opus via WebCodecs, µ-law
 // fallback), playback (per-speaker jitter buffer → HRTF panner at the speaker's head → volume), the talk modes, keys,
-// and your own talk badge (a transparent canvas above the game). Other players' marks: their name tags (smp-polish VoiceTags).
+// and what your own badge shows (the game's HUD draws it: SmpVoiceHud). Other players' marks: their name tags (smp-polish VoiceTags).
 // Hand radios (owner 2026-12-21, smp-polish Radios): the gateway sends radio frames (0x02) for channels the server says
 // you carry; they play through a walkie-talkie filter with squelch clicks, at a volume that ignores distance. The
 // channel shows in a small HUD pill. Who hears what is decided by the server and the gateway, never here.
@@ -262,6 +262,7 @@
 	function noOpus() {
 		if (toldNoOpus) { return; }
 		toldNoOpus = true;
+		if (!phoneNow()) { noteUntil = performance.now() + 10000; return; }   // desktop: the game says it (a toast, SmpVoiceHud)
 		var t = document.createElement("div");
 		t.id = "smp-voice-note";
 		t.textContent = "voice: this browser can't play some players' voices. updating iOS / Safari fixes it.";
@@ -489,9 +490,9 @@
 
 	// ---------------------------------------------------------------- radio HUD pill
 	// Shows the channel while you carry a radio, brighter while you hold one ("hold V to talk"), "TX" while your voice
-	// goes out, and who is talking on it. Desktop: bottom left beside your voice badge; phones: top middle (the thumbs
-	// and the touch buttons own the bottom and the top corners).
-	var pill = null, pillText = "";
+	// goes out, and who is talking on it. Desktop: in the game's HUD, bottom left beside your voice badge (SmpVoiceHud);
+	// phones: a page element at the top middle (the thumbs and the touch buttons own the bottom and the top corners).
+	var pill = null, pillText = "", pillShown = "";
 	/** What a radio in the hand needs from you right now. Never "hold a key" when the mic is voice-activated or always
 	 *  on: with those, every sound you make already goes out on the channel. */
 	function howToTalk() {
@@ -500,7 +501,8 @@
 		if (S.mode !== "ptt") { return "on air when you speak"; }
 		return touchOnly() ? "hold talk" : "hold " + (S.pttKey || "KeyV").replace(/^Key/, "") + " to talk";
 	}
-	function radioHud() {
+	/** What the radio label says now: {want: text ("" = nothing), cls: tx | rx | held | carried}. */
+	function radioState() {
 		var now = performance.now(), want = "", cls = "";
 		if (pose && !pose.hidden && !pose.dead && S.on && (radio.tx || radio.rx.length)) {
 			var heard = lastCall && now - lastCall.at < 1500 ? lastCall : null;
@@ -510,6 +512,13 @@
 			else if (radio.tx) { want = "radio CH " + radio.tx + " | " + howToTalk(); cls = "held"; }
 			else { want = "radio CH " + radio.rx.join(", "); cls = "carried"; }
 		}
+		return { want: want, cls: cls };
+	}
+	/** Phones only: the radio pill, a page element at the top middle (the thumbs and touch buttons own the bottom). */
+	function radioHud() {
+		var r = radioState(), want = r.want, cls = r.cls;
+		pillShown = want;
+		if (!phoneNow()) { if (pill) { pill.remove(); pill = null; pillText = ""; } return; }
 		var key = want + "|" + cls;
 		if (key === pillText) { return; }
 		pillText = key;
@@ -519,11 +528,10 @@
 			pill.setAttribute("aria-live", "polite");
 			document.body.appendChild(pill);
 		}
-		var phone = touchOnly();
 		pill.style.cssText = "position:fixed;z-index:51;pointer-events:none;white-space:nowrap;padding:3px 9px;" +
 			"font:12px/1.5 system-ui,sans-serif;background:rgba(5,6,7,.62);color:" + TEXT + ";border-left:3px solid " +
-			(cls === "tx" ? BLOOD : cls === "carried" ? IRON : GLOW) + ";" + (phone ? "left:50%;top:max(54px,calc(env(safe-area-inset-top) + 48px));transform:translateX(-50%)"
-			: "left:42px;bottom:11px") + (want ? "" : ";display:none") + (cls === "carried" ? ";opacity:.75" : "");
+			(cls === "tx" ? BLOOD : cls === "carried" ? IRON : GLOW) + ";left:50%;top:max(54px,calc(env(safe-area-inset-top) + 48px));transform:translateX(-50%)"
+			+ (want ? "" : ";display:none") + (cls === "carried" ? ";opacity:.75" : "");
 		pill.textContent = want;
 		pill.setAttribute("data-kind", cls);
 	}
@@ -555,86 +563,48 @@
 		}
 	}
 
-	// ---------------------------------------------------------------- own badge + hint
-	var canvas = null, g = null, hintUntil = 0;
-	function overlay() {
-		if (canvas) { return; }
-		canvas = document.createElement("canvas");
-		canvas.id = "smp-voice-icons";
-		canvas.setAttribute("aria-hidden", "true");
-		canvas.style.cssText = "position:fixed;left:0;top:0;width:100vw;height:100vh;pointer-events:none;z-index:50";
-		document.body.appendChild(canvas);
-		g = canvas.getContext("2d");
+	// ---------------------------------------------------------------- own badge + hint (drawn by the game's HUD)
+	// Desktop: SmpVoiceHud.java draws your badge, the radio label and these hints in the HUD (bottom left; owner
+	// 2026-12-23: the old canvas floated over the game). It gets them back from every frame's pose() call as one string.
+	// Phones: nothing (no badge under the thumb; the talk button shows the state, the radio pill stays at the top).
+	var hintUntil = 0, noteUntil = 0, hudSeen = "{}", tagsSeen = "{}", phone = false, phoneAt = -1e9;
+	/** touchOnly(), looked up at most once a second (it runs every frame here) */
+	function phoneNow() {
+		var now = performance.now();
+		if (now - phoneAt > 1000) { phoneAt = now; phone = touchOnly(); }
+		return phone;
 	}
-
-	function glyph(ctx2, kind, x, y, size, pulse) {
-		var s = size / 24;
-		ctx2.save();
-		ctx2.translate(x - size / 2, y - size / 2);
-		ctx2.scale(s, s);
-		ctx2.lineWidth = 2.2; ctx2.lineCap = "round"; ctx2.lineJoin = "round";
-		ctx2.fillStyle = "rgba(5,6,7,0.55)";
-		ctx2.beginPath(); ctx2.arc(12, 12, 12, 0, Math.PI * 2); ctx2.fill();
-		var col = kind === "talking" ? GLOW : (kind === "muted" || kind === "deafened") ? BLOOD : IRON;
-		ctx2.strokeStyle = col; ctx2.fillStyle = col;
-		if (kind === "deafened") {                                  // headset
-			ctx2.beginPath(); ctx2.arc(12, 13, 6.5, Math.PI, 0); ctx2.stroke();
-			ctx2.fillRect(4.6, 12.5, 3, 5.5); ctx2.fillRect(16.4, 12.5, 3, 5.5);
-		} else if (kind === "talking") {                            // speaker + waves (pulse with the voice level)
-			ctx2.beginPath(); ctx2.moveTo(5, 10); ctx2.lineTo(8, 10); ctx2.lineTo(12, 6.5); ctx2.lineTo(12, 17.5);
-			ctx2.lineTo(8, 14); ctx2.lineTo(5, 14); ctx2.closePath(); ctx2.fill();
-			var waves = 1 + Math.min(2, Math.round(pulse * 30));
-			for (var w = 0; w < waves; w++) {
-				ctx2.globalAlpha = 1 - w * 0.25;
-				ctx2.beginPath(); ctx2.arc(12, 12, 3.5 + w * 3, -Math.PI / 3.2, Math.PI / 3.2); ctx2.stroke();
-			}
-			ctx2.globalAlpha = 1;
-		} else {                                                    // microphone (muted / no mic / voice off)
-			ctx2.beginPath(); ctx2.moveTo(10, 6); ctx2.lineTo(14, 6); ctx2.lineTo(14, 13); ctx2.arc(12, 13, 2, 0, Math.PI);
-			ctx2.lineTo(10, 6); ctx2.fill();
-			ctx2.beginPath(); ctx2.arc(12, 12.5, 5, 0.15 * Math.PI, 0.85 * Math.PI); ctx2.stroke();
-			ctx2.beginPath(); ctx2.moveTo(12, 17.5); ctx2.lineTo(12, 19.5); ctx2.stroke();
-		}
-		if (kind !== "talking") {                                   // the strike
-			ctx2.strokeStyle = kind === "off" || kind === "nomic" ? IRON : BLOOD;
-			ctx2.lineWidth = 2.4;
-			ctx2.beginPath(); ctx2.moveTo(5.5, 5.5); ctx2.lineTo(18.5, 18.5); ctx2.stroke();
-		}
-		ctx2.restore();
-	}
-
-	var drawn = "";
-	function draw() {
-		if (!canvas) { return; }
+	function hudString() {
+		if (!pose || phoneNow()) { return ""; }
 		var now = performance.now(), mine = myState();
-		// only when what it shows changes (it used to clear a full-screen canvas every frame)
-		var key = (!pose || pose.hidden ? "-" : mine + ":" + (mine === "talking" ? Math.min(2, Math.round(level * 30)) : 0))
-			+ (now < hintUntil ? ":h" : "") + (now < deniedUntil ? ":d" : "") + ":" + window.innerWidth + "x" + window.innerHeight;
-		if (key === drawn) { return; }
-		drawn = key;
-		var dpr = window.devicePixelRatio || 1, W = window.innerWidth, H = window.innerHeight;
-		if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
-			canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+		var kind = mine !== "idle" && mine !== "off" ? mine : "";
+		var lvl = mine === "talking" ? Math.min(6, Math.floor(level * 60)) : 0;
+		var hint = "";
+		if (now < noteUntil) { hint = "voice: this browser can't play some players' voices\u0001updating the browser fixes it"; }
+		else if (now < deniedUntil) { hint = "your browser blocked the microphone\u0001allow it for this site (the icon in the address bar)"; }
+		else if (now < hintUntil) {
+			hint = (S.mode === "ptt" ? "hold " + (S.pttKey || "KeyV").replace(/^Key/, "") + " to talk" : "voice chat on")
+				+ "\u0001Options \u2192 SMP Settings to change";
 		}
-		g.setTransform(dpr, 0, 0, dpr, 0, 0);
-		g.clearRect(0, 0, W, H);
-		stats.icons = [];
-		stats.draws = (stats.draws || 0) + 1;
-		if (!pose || pose.hidden) { return; }
-		// other players' marks are in their name tags now (smp-polish VoiceTags, drawn by the game itself, so they
-		// never lag behind the player; owner 2026-12-09). This canvas keeps only your own badge and the first hint.
-		// own badge, bottom left, only when it says something (talking / muted / deafened / no mic)
-		if (mine !== "idle" && mine !== "off") { glyph(g, mine, 22, H - 22, 26, level); }
-		if (now < hintUntil || now < deniedUntil) {
-			g.font = "13px system-ui, sans-serif"; g.fillStyle = "rgba(5,6,7,0.6)";
-			var key = (S.pttKey || "KeyV").replace(/^Key/, "");
-			var msg = now < deniedUntil ? "your browser blocked the microphone  ·  allow it for this site (the icon in the address bar)"
-				: S.mode === "ptt" ? (touchOnly() ? "hold the mic button to talk" : "hold " + key + " to talk") + "  ·  Options → SMP Settings to change"
-				: "voice chat on" + (touchOnly() ? ": the mic button mutes" : "") + "  ·  Options → SMP Settings to change";
-			var w = g.measureText(msg).width + 24;
-			g.fillRect(12, H - 62, w, 26);
-			g.fillStyle = TEXT; g.fillText(msg, 24, H - 44);
+		var r = radioState();
+		return [kind, lvl, r.cls, r.want, hint].join("\u0001");
+	}
+
+	/** Other players' marks for the mic beside their name tag (SmpVoiceTags.java draws it in the name-tag pass, on
+	 * phones too): "name:t3,name:m,name:d" = talking (level 1..6) / muted / deafened. Talking = audio in the last 350 ms,
+	 * their own voice or over a radio (the gateway's states alone lag and a silent held key is no talking). */
+	function marksString() {
+		var now = performance.now(), out = [];
+		for (var n in speakers) {
+			var s = speakers[n];
+			if (s.radio) { continue; }
+			var r = speakers["\u0001r" + n], heard = now - s.lastAudio < 350, viaRadio = r && now - r.lastAudio < 350;
+			if ((heard || viaRadio) && s.state !== "muted" && s.state !== "deafened") {
+				var lv = heard ? s.level : r.level;
+				out.push(n + ":t" + Math.max(1, Math.min(6, Math.floor(lv * 60))));
+			} else if (s.state === "muted" || s.state === "deafened") { out.push(n + ":" + s.state.charAt(0)); }
 		}
+		return out.join(",");
 	}
 
 	// ---------------------------------------------------------------- keys
@@ -661,8 +631,6 @@
 		if (pose && pose.typing) { pttDown = false; }
 		if (pose && !wasIn) {
 			wasIn = true;
-			// phones: no canvas badge under the left thumb; the talk button shows the state (smp-touch syncTalk)
-			if (!touchOnly()) { overlay(); }
 			connect();
 			if (!chosen) { chooser(); }
 			else if (S.on && S.mode !== "ptt") { askMic(); }
@@ -670,8 +638,8 @@
 			if (!hinted && !touchOnly()) { hintUntil = performance.now() + 9000; try { localStorage.setItem(HINT, "1"); } catch (e) {} }
 		} else if (!pose && wasIn) { wasIn = false; transmitting = false; setTimeout(function () { if (!pose) { disconnect(); } }, 10000); }
 		updateListener();
-		draw();
 		radioHud();
+		return hudString() + "\u0002" + marksString();
 	}
 
 	/** Phones, once: how should voice work? A tap on a choice is the gesture the mic prompt (and iOS audio) needs. */
@@ -769,9 +737,12 @@
 		},
 		state: myState,
 		askMic: askMic,
+		hud: function (j) { if (typeof j === "string" && j.length < 4000) { hudSeen = j; } },   // SmpVoiceHud: what the HUD shows
+		tags: function (j) { if (typeof j === "string" && j.length < 8000) { tagsSeen = j; } }, // SmpVoiceTags: marks drawn by tags
+
 		debug: function () {                                          // e2e tests
 			return JSON.stringify({ state: myState(), mic: micState, notice: performance.now() < deniedUntil ? "mic-blocked" : "", codec: codec, ws: !!(ws && ws.readyState === 1),
-				me: me, sent: stats.sent, recv: stats.recv, icons: stats.icons, ptt: pttLog.slice(),
+				me: me, sent: stats.sent, recv: stats.recv, icons: stats.icons, ptt: pttLog.slice(), hud: JSON.parse(hudSeen), tags: JSON.parse(tagsSeen), marks: marksString(),
 				speakers: Object.keys(speakers).filter(function (n) { return !speakers[n].radio; }).map(function (n) {
 					var a = speakers[n].ac || {};
 					return { name: n, state: speakers[n].state, level: speakers[n].level,
@@ -779,7 +750,7 @@
 						lowpass: a.lowpass, wet: a.wet, noise: a.noise, los: a.los };
 				}), env: pose ? { water: !!pose.lw, cave: !!pose.lc } : null, signal: signal, reverb: !!reverb,
 				radio: { tx: radio.tx, rx: radio.rx, recv: stats.radio, calls: stats.radioCalls || 0, squelch: stats.squelch || 0,
-					selfClicks: stats.selfClicks || 0, pill: pill && pill.style.display !== "none" ? pill.textContent : "",
+					selfClicks: stats.selfClicks || 0, pill: pillShown,
 					speakers: Object.keys(speakers).filter(function (k) { return speakers[k].radio; }).map(function (k) {
 						var r = speakers[k]; return { who: r.who, ch: r.ch, level: r.level, gain: r.gain ? r.gain.gain.value : null }; }) } });
 		}

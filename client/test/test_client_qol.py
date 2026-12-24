@@ -109,6 +109,21 @@ def test_vsync_comes_back_but_a_chosen_sprint_key_is_respected(shared_context):
     assert o2.get("key_key.sprint") == "key.keyboard.left.control", "a player's own sprint key was overwritten"
 
 
+def test_hidden_settings_keep_their_pinned_values(shared_context):
+    """Hidden settings (owner 2026-12-23, overlay SmpOptions): a stale or hand-edited options.txt can't bring a bad value
+    back. Each is put back at boot and saved."""
+    ctx, base = shared_context
+    bad = {"maxFps": "30", "inactivityFpsLimit": '"minimized"', "improvedTransparency": "true", "soundCategory_voice": "0.2",
+           "narrator": "2", "onlyShowSecureChat": "true", "highContrast": "true",
+           "key_key.debug.improvedTransparency": "key.keyboard.x"}
+    g = with_options(ctx, base, boot(ctx, base), bad, {})
+    want = {"maxFps": "260", "inactivityFpsLimit": '"afk"', "improvedTransparency": "false", "soundCategory_voice": "1.0",
+            "narrator": "0", "onlyShowSecureChat": "false", "highContrast": "false",
+            "key_key.debug.improvedTransparency": "key.keyboard.unknown"}
+    g.wait_until(lambda: all(options(g).get(k) == v for k, v in want.items()),
+                 f"pinned values back: { {k: options(g).get(k) for k in want} }", 30000)
+
+
 def test_no_leave_warning_outside_the_world(game):
     game.open()
     game.wait_booted()

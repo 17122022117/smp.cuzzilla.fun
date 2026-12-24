@@ -76,6 +76,9 @@ public final class SmpHudScreen extends Screen {
 			.bounds(sx(0), y, sw(0, 152), 20).build());
 		this.addRenderableWidget(Button.builder(Component.literal(onOff("Food bar extras", SmpHud.food)), b -> { SmpHud.food = !SmpHud.food; done(); })
 			.bounds(sx(158), y, sw(158, 152), 20).build());
+		y += 22;
+		this.addRenderableWidget(Button.builder(Component.literal(onOff("Pickup feed", SmpHud.pickups)), b -> { SmpHud.pickups = !SmpHud.pickups; done(); })
+			.bounds(sx(0), y, sw(0, 152), 20).build());
 		y += 30;
 		this.listTop = y;
 		// nearest first (review CMAP-20); the order is taken when the screen is built, so rows don't jump while you type
