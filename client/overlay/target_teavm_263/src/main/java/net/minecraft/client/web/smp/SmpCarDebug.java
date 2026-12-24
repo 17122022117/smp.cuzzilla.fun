@@ -17,7 +17,7 @@ import org.teavm.jso.JSBody;
  * to change seats without the server's menu). Only on a page served from this machine, like the car lab.
  */
 final class SmpCarDebug {
-	private static final boolean HERE = local();
+	static final boolean HERE = local();
 
 	private SmpCarDebug() {
 	}
@@ -237,13 +237,14 @@ final class SmpCarDebug {
 	private static net.minecraft.client.renderer.entity.player.AvatarRenderer.WebRide listening;
 	/** Player models posed this frame and last (entity id → only the arms shown), for the tests (window.__smpCar.posed). */
 	private static final java.util.Map<Integer, Boolean> POSED = new java.util.HashMap<>(), POSED_LAST = new java.util.HashMap<>();
-	private static int posedFrame = -1;
+	private static int posedFrame = -9, posedLastFrame = -9;
 
 	static void posed(final int id, final boolean armsOnly) {
 		if (!HERE) {
 			return;
 		}
 		if (posedFrame != SmpCarNet.frames) {
+			posedLastFrame = posedFrame;
 			posedFrame = SmpCarNet.frames;
 			POSED_LAST.clear();
 			POSED_LAST.putAll(POSED);
@@ -253,8 +254,12 @@ final class SmpCarDebug {
 	}
 
 	private static String posedJson() {
-		java.util.Map<Integer, Boolean> m = new java.util.HashMap<>(POSED_LAST);
-		if (posedFrame == SmpCarNet.frames) {
+		// (only what was posed in this frame or the one before: a model no longer drawn is no longer listed)
+		java.util.Map<Integer, Boolean> m = new java.util.HashMap<>();
+		if (posedLastFrame >= SmpCarNet.frames - 1) {
+			m.putAll(POSED_LAST);
+		}
+		if (posedFrame >= SmpCarNet.frames - 1) {
 			POSED.forEach((k, v) -> m.merge(k, v, (a, b) -> a || b));
 		}
 		StringBuilder sb = new StringBuilder("{");
