@@ -934,9 +934,12 @@ PATCH_EDITS = [
          "      if (webCarDriver != null && webCarDriver.getAsBoolean()) { // SmpCarNet: both hands on the wheel\n"
          "         boolean smpClicked = false;\n"
          "         while (this.options.keyAttack.consumeClick()) {\n            smpClicked = true;\n         }\n"
-         "         while (this.options.keyUse.consumeClick()) {\n            smpClicked = true;\n         }\n"
+         "         int smpUses = 0;\n"
+         "         while (this.options.keyUse.consumeClick()) {\n            smpClicked = true;\n            smpUses++;\n         }\n"
          "         while (this.options.keyPickItem.consumeClick()) {\n         }\n"
          "         if (this.player.isUsingItem()) {\n            this.gameMode.releaseUsingItem(this.player);\n         }\n"
+         "         if (smpUses > 0 && webCarWheelUse != null && webCarWheelUse.getAsBoolean()) { // SmpCarNet: an item for the wheel (race menu)\n"
+         "            this.gameMode.useItem(this.player, net.minecraft.world.InteractionHand.MAIN_HAND);\n         }\n"
          "         if (smpClicked && webCarArmedClick != null && webGunHeld != null && webGunHeld.getAsBoolean()) {\n"
          "            webCarArmedClick.run(); // the server says why nothing fired\n         }\n"
          "         return;\n      }\n\n"
@@ -952,7 +955,8 @@ PATCH_EDITS = [
          "   public static java.util.function.@Nullable BooleanSupplier webGunHeld; // SmpGuns: a gun owns attack/use\n"
          "   public static java.util.function.@Nullable BiConsumer<Integer, Integer> webGunClicks; // SmpGuns\n"
          "   public static java.util.function.@Nullable BooleanSupplier webCarDriver; // SmpCarNet: the driver uses nothing\n"
-         "   public static @Nullable Runnable webCarArmedClick; // SmpCarNet: a driver's click with a weapon in hand, swallowed\n\n"
+         "   public static @Nullable Runnable webCarArmedClick; // SmpCarNet: a driver's click with a weapon in hand, swallowed\n"
+         "   public static java.util.function.@Nullable BooleanSupplier webCarWheelUse; // SmpCarNet: the held item may be used at the wheel\n\n"
          "   private void handleKeybinds() {\n"),
     ]),
     ("net/minecraft/client/gui/Hud", [

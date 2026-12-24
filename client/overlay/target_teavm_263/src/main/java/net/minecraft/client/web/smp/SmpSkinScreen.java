@@ -24,6 +24,9 @@ public final class SmpSkinScreen extends Screen {
 	private String status = "";
 	private boolean statusError;
 	private boolean busy;
+	/** The library entry this player wears (found or brought back from the server on open), or null. */
+	private String worn;
+	private boolean askedWorn;
 
 	public SmpSkinScreen(final Screen parent) {
 		super(Component.literal("Skins"));
@@ -32,6 +35,16 @@ public final class SmpSkinScreen extends Screen {
 
 	@Override
 	protected void init() {
+		if (!this.askedWorn) {                         // once per opening: the worn skin back into the library if it's gone
+			this.askedWorn = true;
+			SmpSkins.recoverWorn(file -> {
+				this.worn = file;
+				SmpSkins.probe(file);
+				if (this.minecraft != null && this.minecraft.gui.screen() == this) {
+					this.rebuildWidgets();
+				}
+			});
+		}
 		List<SmpSkins.Entry> skins = SmpSkins.list();
 		if (this.selected != null && skins.stream().noneMatch(e -> e.file().equals(this.selected))) {
 			this.selected = null;
@@ -43,7 +56,7 @@ public final class SmpSkinScreen extends Screen {
 		for (int i = this.page * ROWS; i < Math.min(skins.size(), (this.page + 1) * ROWS); i++) {
 			SmpSkins.Entry e = skins.get(i);
 			String label = (e.file().equals(this.selected) ? "> " : "") + e.file().replace(".png", "")
-				+ " (" + e.model() + ")" + (e.file().equals(this.selected) ? " <" : "");
+				+ " (" + e.model() + ")" + (e.file().equals(this.worn) ? " · worn" : "") + (e.file().equals(this.selected) ? " <" : "");
 			this.addRenderableWidget(Button.builder(Component.literal(label), b -> {
 				this.selected = e.file();
 				this.rebuildWidgets();
@@ -116,6 +129,7 @@ public final class SmpSkinScreen extends Screen {
 			this.busy = false;
 			if (code == 200) {
 				WebRemoteSkins.clear();
+				this.worn = chosen;
 				this.setStatus("You're now wearing " + chosen.replace(".png", "") + ". Everyone sees it.", false);
 			} else {
 				this.setStatus("Upload failed" + (code == 0 ? " (offline?)" : " (" + code + ")") + ": " + errorOf(text), true);
@@ -130,6 +144,7 @@ public final class SmpSkinScreen extends Screen {
 			this.busy = false;
 			if (code == 200) {
 				WebRemoteSkins.clear();
+				this.worn = null;
 			}
 			this.setStatus(code == 200 ? "Back to the default skin." : "Couldn't reset (" + code + ")", code != 200);
 			this.rebuildWidgets();

@@ -130,11 +130,91 @@ public final class SmpSkins {
 		return null;
 	}
 
+	/**
+	 * Owner 12-24: the library lives only in this browser (IndexedDB), so a cookie / site-data reset or a new device lost
+	 * it while the skin they wear stayed on the server. The skin this player wears, from /skins/&lt;own uuid&gt;.png (and
+	 * its model), when no entry of the library has the same pixels (the gateway re-encodes every upload: the bytes differ,
+	 * the picture doesn't): added as an entry. {@code done} gets the worn entry's file (found or added), or null when they
+	 * wear none (the default skin: no entry) or it can't be read.
+	 */
+	static void recoverWorn(final java.util.function.Consumer<String> done) {
+		var player = Minecraft.getInstance().player;
+		if (player == null) {
+			done.accept(null);
+			return;
+		}
+		String uuid = player.getUUID().toString().replace("-", "");
+		fetchWorn("/skins/" + uuid + ".png", "/skins/" + uuid + ".json", (bytes, json) -> {
+			try {
+				done.accept(bytes == null ? null : adopt(bytes.copyToJavaArray(), json != null && json.contains("\"slim\"") ? "slim" : "classic"));
+			} catch (Throwable e) {
+				System.out.println("[smp] skins: the worn skin couldn't be added to the library: " + e);
+				done.accept(null);
+			}
+		});
+	}
+
+	/** The library entry with the same picture as {@code png}, else a new entry "worn skin" holding it. */
+	static String adopt(final byte[] png, final String model) {
+		if (validate(png) != null) {
+			return null;
+		}
+		int[] want = pixels(png);
+		if (want == null) {
+			return null;
+		}
+		for (Entry e : list()) {
+			int[] have = pixels(read(e.file()));
+			if (have != null && java.util.Arrays.equals(have, want)) {
+				return e.file();
+			}
+		}
+		String name = "worn_skin.png";
+		for (int n = 2; new File(DIR + "/" + name).exists(); n++) {
+			name = "worn_skin_" + n + ".png";
+		}
+		if (add(name, png) != null) {
+			return null;
+		}
+		setModel(name, model);
+		return name;
+	}
+
+	/** A skin's pixels (width, height, then ARGB per pixel), or null when it doesn't decode. */
+	private static int[] pixels(final byte[] png) {
+		if (png == null) {
+			return null;
+		}
+		try (com.mojang.blaze3d.platform.NativeImage im = com.mojang.blaze3d.platform.NativeImage.read(png)) {
+			int w = im.getWidth(), h = im.getHeight();
+			int[] out = new int[2 + w * h];
+			out[0] = w;
+			out[1] = h;
+			for (int y = 0; y < h; y++) {
+				for (int x = 0; x < w; x++) {
+					int c = im.getPixel(x, y);
+					out[2 + y * w + x] = (c >>> 24) == 0 ? 0 : c;   // fully transparent pixels compare equal whatever their colour
+				}
+			}
+			return out;
+		} catch (Throwable e) {
+			return null;
+		}
+	}
+
 	static void remove(final String file) {
 		SmpLock.deleteTree(new File(DIR + "/" + file));
 		Map<String, String> models = readIndex();
 		models.remove(file);
 		writeIndex(models);
+	}
+
+	/** Every library change is written through at once (as SmpCrashRecover does): never left to the 2 s save timer. */
+	private static void durable() {
+		try {
+			WebSaves.flush();
+		} catch (Throwable ignored) {
+		}
 	}
 
 	static void setModel(final String file, final String model) {
@@ -206,6 +286,7 @@ public final class SmpSkins {
 			WebSaves.writeFile(INDEX, sb.toString().getBytes(StandardCharsets.UTF_8));
 		} catch (Throwable ignored) {
 		}
+		durable();                                  // (the index is the last write of every change: add, remove, model)
 	}
 
 	// ------------------------------------------------------------------ JS bridges
@@ -242,6 +323,36 @@ public final class SmpSkins {
 	@JSBody(params = "cb", script = "fetch('/skin', { method: 'DELETE', credentials: 'same-origin' })"
 		+ ".then(function (r) { cb(r.status, ''); }, function () { cb(0, ''); });")
 	static native void removeRemote(StatusCallback cb);
+
+	/** For the tests (local pages only, like SmpCarDebug): window.__smpSkins = {"worn": file|null, "files": [...]}. */
+	static void probe(final String worn) {
+		if (!SmpCarDebug.HERE) {
+			return;
+		}
+		StringBuilder sb = new StringBuilder("{\"worn\":").append(worn == null ? "null" : "\"" + worn + "\"").append(",\"files\":[");
+		List<Entry> l = list();
+		for (int i = 0; i < l.size(); i++) {
+			sb.append(i > 0 ? "," : "").append('"').append(l.get(i).file()).append('"');
+		}
+		setProbe(sb.append("]}").toString());
+	}
+
+	@JSBody(params = "s", script = "window.__smpSkins = s;")
+	private static native void setProbe(String s);
+
+	@JSFunctor
+	interface WornCallback extends JSObject {
+		void done(Int8Array png, String json);
+	}
+
+	/** The worn skin's PNG (null: none, 404) and its model json, fetched fresh (no cache). */
+	@JSBody(params = {"png", "json", "cb"}, script = "fetch(png, { cache: 'no-store', credentials: 'same-origin' })"
+		+ ".then(function (r) { return r.ok ? r.arrayBuffer() : null; })"
+		+ ".then(function (ab) { if (!ab) { cb(null, null); return; }"
+		+ "   fetch(json, { cache: 'no-store', credentials: 'same-origin' }).then(function (r) { return r.ok ? r.text() : null; })"
+		+ "   .then(function (t) { cb(new Int8Array(ab), t); }, function () { cb(new Int8Array(ab), null); }); },"
+		+ " function () { cb(null, null); });")
+	private static native void fetchWorn(String png, String json, WornCallback cb);
 
 	@JSBody(params = "cb", script = "var tick = function () { fetch('/skins/index.json', { cache: 'no-store' })"
 		+ ".then(function (r) { return r.ok ? r.text() : null; }).then(function (t) { cb(t); }, function () {}); };"

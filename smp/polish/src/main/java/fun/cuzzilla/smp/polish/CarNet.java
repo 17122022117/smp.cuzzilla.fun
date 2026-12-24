@@ -568,8 +568,29 @@ final class CarNet implements Listener, PluginMessageListener {
             return world.isChunkLoaded(x >> 4, z >> 4) ? world.getBlockAt(x, y, z) : null;
         }
 
+        private int borderTick = Integer.MIN_VALUE;
+        private double bMinX, bMinZ, bMaxX, bMaxZ;
+
+        /** The block's boxes and, past the world border, the border's wall (cars.physics.Border; the client does the same). */
         @Override
         public int shape(int x, int y, int z, double[] out) {
+            int n = blockShape(x, y, z, out);
+            if (y < world.getMinHeight() || y >= world.getMaxHeight()) return n;
+            int tick = Bukkit.getCurrentTick();
+            if (tick != borderTick) {                      // (read once a tick: a shrinking border moves between ticks)
+                borderTick = tick;
+                org.bukkit.WorldBorder wb = world.getWorldBorder();
+                Location c = wb.getCenter();
+                double half = wb.getSize() / 2;
+                bMinX = c.getX() - half;
+                bMaxX = c.getX() + half;
+                bMinZ = c.getZ() - half;
+                bMaxZ = c.getZ() + half;
+            }
+            return fun.cuzzilla.smp.cars.physics.Border.clip(bMinX, bMinZ, bMaxX, bMaxZ, x, z, n, out);
+        }
+
+        private int blockShape(int x, int y, int z, double[] out) {
             if (y < world.getMinHeight() || y >= world.getMaxHeight()) {
                 return 0;
             }

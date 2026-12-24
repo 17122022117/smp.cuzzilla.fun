@@ -143,6 +143,16 @@ final class SmpCarWorld implements World {
 
 	@Override
 	public int shape(final int x, final int y, final int z, final double[] out) {
+		int n = blockShape(x, y, z, out);
+		if (level == null || y < minY || y > maxY) {
+			return n;
+		}
+		// past the world border: its wall, as the server's PaperWorld adds it (cars.physics.Border; vanilla syncs the border)
+		net.minecraft.world.level.border.WorldBorder wb = level.getWorldBorder();
+		return fun.cuzzilla.smp.cars.physics.Border.clip(wb.getMinX(), wb.getMinZ(), wb.getMaxX(), wb.getMaxZ(), x, z, n, out);
+	}
+
+	private int blockShape(final int x, final int y, final int z, final double[] out) {
 		asked++;
 		if (y < minY || y > maxY) {
 			return 0;
