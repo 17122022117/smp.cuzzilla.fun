@@ -479,15 +479,15 @@ closed (#15), the per-tick cap (#16), byte caps (#17), deny in every mode (#18),
 correct: `saveData` is synchronous and its file falls back to `.dat_old`; `OfflinePlayer#getPersistentDataContainer`
 reads through the join loader; dialog callbacks run on the main thread with uses/lifetime; the facade holds.
 
-## 9. Owner decisions
-1. **Hopper feed-in and crashes (H-12b)**: (a) "arriving" items become stock after the world has saved, ~5-10 min
-   (recommended: a crash can lose arriving items but never double them); (b) instant restock (a crash, which a lag
-   machine could provoke, can double what fed in since the last save); (c) no hopper feed.
-2. **Breaking a shop that holds items**: the agreed rule was "breaking drops stock + till". The plan refuses the break
-   until the shop is closed from its menu (everything comes back into your inventory, exact). Drops would be world items
-   (anyone nearby can grab them, lava eats them, and a crash can lose or double them). Recommended: refuse + Close shop.
-3. **The chest's own screen goes away**: the shop owner manages stock through the shop menu (the body is empty, § 2).
-4. **The move event on** (§ 3.4): costs some CPU on every hopper; measured first.
-5. **Backup freeze** (H-16): a small change to the backup container (pre/post scripts).
-6. Still open from the brainstorm: recipe (sign + gold ingot?), limit (10?), barrels too (yes in this plan), Buy 1 /
-   Buy max (yes in this plan), coordinates in /shops (owner's choice per shop?), only chests you placed yourself.
+## 9. Owner decisions (answered 2026-12-24)
+1. Hopper feed: "arriving" items become stock after the world save; never doubled (a crash can only lose arriving items).
+2. A shop that holds anything can't be broken; "Close shop" returns everything exactly. A full owner inventory: what
+   doesn't fit stays in the shop (no partial loss), "make room and close again".
+3. Stock is managed through the shop menu (the body is empty).
+4. The hopper move event: measured on the bench first; the number goes with the hand-in; the owner decides at deploy.
+5. Backup freeze/thaw scripts: part of the feature's deploy; tests show a freeze failure aborts the backup and the thaw
+   always runs.
+6. Location in /shops and Discord: the owner picks per shop ("show location" toggle in setup and Settings). Hidden
+   shops are listed by item and price only, with no map marker (web map or client map).
+7. Defaults approved: Shop Sign = sign + gold ingot, 10 shops per player, barrels yes, only a chest/barrel you placed
+   yourself, Buy 1 / Buy max.
