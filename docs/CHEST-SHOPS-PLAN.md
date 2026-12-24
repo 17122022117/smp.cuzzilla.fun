@@ -53,9 +53,11 @@ shop's own data file.** This is the one decision everything else rests on:
 - Nothing can drain the body: there's nothing in it. Explosions, fire, pistons, /fill, a hopper below, a hopper
   minecart, a copper golem: none of them can reach the stock. If the block is destroyed anyway (an op's /setblock),
   the stock is still in the file (§ 3.8, "lost shop").
-- Anything that still lands in the body's own inventory by a path we don't intercept (a Crafter's output, a golem, an
-  op's /item) stays a plain world item: the owner's menu shows "N items got into the chest itself · take them". It is
-  never counted as stock, so it can't be sold twice or vanish.
+- Inserters are refused at the source (hoppers/droppers/the Crafter by the move event, golems by their target event,
+  every interact path denied). Anything that still lands in the body's own inventory (an op's /item) stays a plain
+  world item: the owner's menu shows "N items got into the chest itself · pop them out", which spills them as item
+  entities at the body (same chunk as the body, saved together: exact; red team #8). Never through `txn`, never counted
+  as stock.
 
 What the owner sees: right-clicking your own shop opens the shop's menu (Stock / Till / Settings / Close shop), not the
 chest's own screen. The chest lid still opens (Lidded API) so it feels like a chest.
@@ -98,13 +100,25 @@ Every dialog answer is a server-side callback bound to the player, the shop and 
 - Settings: change price/amount (bumps the shop's **terms revision**, § 5.6), list in directory on/off, pause.
 - Close shop: everything (stock, till, the sign) comes back into your inventory as far as it fits; what doesn't fit stays
   in the shop ("make room and close again"). The shop only ends when it's empty.
-- Stray items (things that got into the body itself): "take them" button, a plain chest take.
+- Stray items (things that got into the body itself): "pop them out" button (spilled at the body, § 2).
 
 ### 3.4 Hopper feed-in
-- Hoppers, droppers and hopper minecarts **pushing into** a shop: only the shop's exact item (sell shop) is accepted,
-  moved by us from the source inventory into the stock (stock full or wrong item → refused, the item stays in the hopper).
-  Buy shops and showcases accept nothing from hoppers.
+- **Nothing is ever changed inside the event** (red team #6, verified in Paper 26.3: the hopper's event item mirrors the
+  live slot and its count is restored after a cancel; the dropper overwrites its slot from a copy taken before the
+  event; the Crafter's event source is its ingredient grid and a cancelled result drops on the ground). The listener
+  only **cancels** every move into or out of a shop body, and for a Hopper or Dropper block source pushing the shop's
+  exact item into a sell shop it records "(shop, source position)".
+- A task at the end of the tick re-reads each recorded source's REAL inventory, removes an exact counted amount of the
+  shop's item (up to the stock room), and credits it to the shop's **arriving** list in ONE shop-file write per shop per
+  tick (batched; never one fsync per item). Crafter, hopper-minecart and every unknown source: cancelled, nothing taken.
+- **Arriving items become stock only after the world has saved the source** (red team #7, recommended, owner decision
+  § 9.1): they turn into stock at the second world save (WorldSaveEvent) after they arrived, typically 5-10 min, and the
+  display says "+12 arriving". Recovery after a crash **drops** the arriving list: if the hopper's chunk wasn't saved the
+  items are back in the hopper (exact); if it was, those items are lost (never doubled). Plus a cap per shop per window
+  (default 256 items / 5 min). Alternative: instant credit (a crash can double what fed in since the last save).
+- Buy shops and showcases accept nothing from hoppers. Hopper minecarts never push (they only pull).
 - **Pulling out** of a shop (hopper below, hopper minecart below): always cancelled (and there is nothing to pull).
+- Copper golems: `ItemTransportingEntityValidateTargetEvent` denies a shop body as a target (no strays from golems).
 - Needs `InventoryMoveItemEvent`, which `paper-world-defaults.yml` disables today (`hoppers.disable-move-event: true`,
   "no plugin of ours listens"). Turning it on costs an event per hopper move server-wide; our listener is one hash
   lookup by block position. Measured before it ships (§ 7.4). Owner decision if it costs too much (§ 9).
@@ -136,10 +150,10 @@ Every dialog answer is a server-side callback bound to the player, the shop and 
   names, no exact coordinates); the bot formats it, ephemeral like the other slash commands.
 
 ### 3.8 Protection
-- Only the owner can break the body, and only when the shop is empty (else: "close the shop from its menu first:
+- Only the owner can break the body (decided at HIGHEST, so a failed sign return can still cancel the break), and only when the shop is empty (else: "close the shop from its menu first:
   everything comes back to you"). Breaking an empty shop returns the sign (stamped transaction) and the block drops as
   normal.
-- Explosions (entity + block), fire/burn (barrels), pistons (barrels; chests are immovable anyway), endermen/withers/
+- Explosions (entity + block), fire/burn (barrels), pistons (block entities are immovable anyway), endermen/withers/
   ravagers (EntityChangeBlockEvent), the dragon: the body is removed from every block list (Graves/Mailboxes guards).
 - A chest placed next to a shop never joins it: a placement that would form a double chest with a shop is cancelled
   with "sneak to place a chest beside a shop" (vanilla sneak-placing keeps chests single).
@@ -162,40 +176,81 @@ promise of terms and is re-checked).
 
 ```
 txn(player P, shop S, request R):                       // main thread, one call, no scheduling inside
-  0. settle    P online, not dead, in S's world, within reach (6), survival/adventure, no other plugin screen open
-               (a non-shop view is closed first so its own close logic settles: trade, parcel, vault), cursor empty,
-               S exists, body is still S's block, not frozen (§ 5.12), R's nonce unused, R's terms revision == S's
+  0. settle    shops not frozen; S's last journal entry CONFIRMED (else refuse, § 4.2); P online, not dead, in S's
+               world, within reach (6), survival/adventure; if any other screen is open (trade, parcel, vault,
+               grave, crafting grid, a chest) it is closed and the request REFUSED ("tap again"): never settle-and-go
+               on, because those features save on their own later timers (red team #14); P has no pending
+               Vault/Mailbox/Grave write (each exposes `pendingFor(P)`; refuse while true); cursor empty; S exists,
+               its body is still S's block (position + body PDC shop id); R's nonce unused; R's terms revision (and,
+               for a showcase, the listing id + price + listing revision) == S's; global cap of transactions per
+               tick not reached; P under 8/s
   1. read      the REAL current contents: P's 36 storage slots, S's stock + till (never a cached count)
-  2. plan      n = min(requested, what each side can give and take) on COPIES (temp inventories, real stack sizes);
-               n == 0 → explain which limit, change nothing
+  2. plan      n = min(requested, what each side can give and take) on COPIES (temp inventories, real stack sizes,
+               all quantity math in long, terms re-validated: finite, ≥ 1, within caps); n == 0 → explain, change nothing
   3. check     conservation on the copies: for every item kind (isSimilar), before(P)+before(S) == after(P)+after(S);
-               every moved stack is a stack that was read in step 1 (showcase: the listing's fingerprint == the stored
-               item's sha-256 of serializeAsBytes); a mismatch aborts (SEVERE log, test counter), nothing written
-  4. journal   txn id N = ++S.seq (global counter). Write S's file atomically (temp, fsync, rename) with the NEW
-               stock/till AND a journal entry {N, P, the shop's state BEFORE N}
-  5. apply     P's storage = the planned copy; P's PDC `smp:shop-txn` = N
-  6. save      P.saveData()  (synchronous; the player's file is replaced atomically, PDC included)
+               every moved stack is a stack that was read in step 1 (showcase: listing fingerprint == sha-256 of the
+               stored item re-serialized now); a mismatch aborts (SEVERE log, test counter), nothing changed
+  4. apply     IN MEMORY, stamp first: P's PDC `smp:shop-pseq` = k+1 (P's own counter, k = current), THEN only the
+               changed storage slots; re-count P's real inventory against the plan (InvButtons.apply pattern).
+               Any exception or mismatch here → put P's slots and stamp back, refuse; nothing durable happened yet
+  5. journal   write S's file atomically (unique temp name, fsync, rename, fsync the directory) with the NEW stock/
+               till AND the journal entry {realm, P, k+1, the shop's state BEFORE}, marked UNCONFIRMED.
+               IOException → put P back as in 4, refuse, freeze shops, alert
+  6. save      P.saveData(), then READ IT BACK: `Bukkit.getOfflinePlayer(P).getPersistentDataContainer()` (the same
+               loader a join uses) must show pseq k+1. Only then the entry is CONFIRMED (in memory; written with the
+               next write of S). If the read-back fails (Paper's save swallows IO errors and logs only): rewrite S to
+               `before` synchronously, take the change back out of P (memory), freeze all shops, alert the ops
   7. after     displays, notifications, stats, ledger line (shops-ledger.log, append-only)
 ```
 
-**Recovery** (onEnable, before anyone can join; also `smppolish shops recover` for tests): for each shop file with a
-journal entry {N, P, before}: read P's saved stamp (`OfflinePlayer#getPersistentDataContainer`, present in
-paper-api 26.3). Stamp ≥ N → the player's file has the transaction: drop the journal. Stamp < N → the player's file
-doesn't have it (the server died between 4 and 6): **restore the shop to `before`**. Both stores then agree.
+Why stamp before slots (red team #4): if anything saves P between the two writes, P's file may hold the stamp without
+the items (harmless: the shop file has the transaction and recovery keeps it… see below) but never the items without
+the stamp. Dialog callbacks already run on the main thread (verified in Paper 26.3), so the transaction runs directly
+in the callback: no extra tick.
 
-Why only one entry per shop: step 6 finishes before the call returns, so when transaction N+1 on the same shop starts,
-N is already in the player's file. The only transaction that can be in doubt is the last one of each shop. (Gate: the
-worker confirms in the Paper 26.3 server source that `saveData` writes synchronously and replaces the file atomically;
-the kill -9 e2e of § 7.3 proves it.)
+### 4.1 Recovery
+onEnable, before anyone can join (asserted in the kill -9 e2e), and `smppolish shops recover` (tests; refused unless
+shops are frozen and nobody is online). For each shop file whose newest journal entry is UNCONFIRMED:
+- **Realm check first** (red team #9): the entry carries a realm id (level name + a random id stored beside the
+  playerdata). Recovery acts only if the realm matches, S's world is loaded and the playerdata directory exists;
+  otherwise it keeps the journal and freezes the shop (a phase switch or a half-mounted restore must never "restore"
+  every shop).
+- Read P's saved pseq (`OfflinePlayer#getPersistentDataContainer`: the same `.dat` → `.dat_old` fallback as a join).
+  pseq ≥ k+1 → the player's file has it: confirm. pseq < k+1 (or the file is missing in the right realm) → **restore S
+  to `before`**.
+- Only the **newest** entry may ever be restored automatically. Older entries are confirmed by construction (step 6
+  refuses to go on otherwise); an older unconfirmed entry is an anomaly: freeze + alert, never auto-restore (#10).
+- Idempotent (running it twice changes nothing; property-tested).
+
+Per-player counter, not a global or per-shop one (red team #1): P's PDC and the journal hold P's own sequence, so
+nothing depends on other shop files surviving, on a counter file, on deleted shops or on the launch wipe (a wiped
+season starts a new realm).
+
+### 4.2 Confirmation and freezing
+- A shop whose newest entry isn't confirmed refuses transactions; step 6's read-back confirms it in the same call, so
+  in normal running nothing ever waits.
+- `freeze` (all shops): any failed write or read-back, a backup in progress (H-16), a corrupt or missing shop file
+  (H-33), `disablePlayerDataSaving` set at enable (then shops never run). Players see "the shopkeeper is counting, try
+  again in a moment"; ops get a SEVERE log + a LagWatch-style Discord ops alert (no player names).
+
+### 4.3 Ending a shop never deletes its journal (red team #5)
+Close shop, break-empty and lost-shop collect leave a **tombstone** file (empty stock/till + the journal). It is deleted
+only once its last entry is confirmed and at least one recovery has run since (next start), never before.
+
+### 4.4 One writer (red team #12)
+Every shop-file write is a full, current, main-thread write carrying the shop's write counter; a write with a lower
+counter is refused. No async writer ever touches shop files. Sales counters, flags, owner summaries: in the shop
+file through the same writer, or in `shops-owners.yml` (separate file, can't clobber stock).
 
 Crash points and their outcome (each one has a test, § 7):
 | Dies… | Shop file | Player file | Recovery | Result |
 |---|---|---|---|---|
-| before 4 | old | old | nothing | both old: no change |
-| during 4 (temp written, not renamed) | old | old | temp ignored | no change |
-| between 4 and 6 | new + journal N | old (stamp < N) | restore `before` | no change |
-| during 6 (temp written) | new + journal N | old | restore `before` | no change |
-| after 6 | new + journal N | new (stamp N) | drop journal | the transaction happened |
+| in 0-4 | old | old | nothing | both old: no change |
+| during 5 (temp written, not renamed) | old | old | temp ignored | no change |
+| between 5 and 6 | new + unconfirmed k+1 | old (pseq k) | restore `before` | no change |
+| during 6 (player temp written) | new + unconfirmed | old (`.dat` or `.dat_old`) | restore `before` | no change |
+| after 6's save, before read-back | new + unconfirmed | new (pseq k+1) | confirm | the transaction happened |
+| after 6 | new | new | nothing | the transaction happened |
 
 The same `txn` runs every movement: buy, sell to a buy shop, owner stock in/out, till in/out, setup (sign in), close
 (everything out), lost-shop collect, break-empty (sign out). There is no second code path that moves shop items.
@@ -213,16 +268,18 @@ dialog actions with any payload, any slot/state id, at any rate). Every row: the
   the agreed terms (revision) and the current contents.
 - **H-3 The owner changes price/amount while a buyer's dialog is open.** → Terms revision: the offer carries the
   revision it showed; a mismatch refuses and shows the new dialog ("the price changed").
-- **H-4 Lag, two ticks, a click arriving late.** → Nothing spans ticks. Dialog callbacks (they may run off the main
-  thread) only enqueue; the transaction runs on the main thread and re-validates everything.
+- **H-4 Lag, two ticks, a click arriving late.** → Nothing spans ticks. Dialog callbacks run on the main thread
+  (verified) and run the transaction directly, re-validating everything. A global cap of transactions per tick (the
+  rest: "one moment") keeps the main thread short (red team #16).
 
 ### 5.2 The body and its neighbours
 - **H-5 Hopper/dropper/minecart pulls out.** → Nothing to pull (body empty) and every pull from a shop body is
   cancelled (InventoryMoveItemEvent; § 3.4).
 - **H-6 Hopper pushes the wrong item / into a buy shop.** → Cancelled; the item stays in the hopper.
-- **H-7 Copper golem / Crafter / other inserters without an event.** → The item lands in the body's own inventory: a
-  plain world item, shown to the owner as stray, never counted as stock. Copper chests aren't allowed as bodies (golems
-  take from them). Not a dupe, not a loss.
+- **H-7 Copper golem / Crafter / droppers with the wrong item.** → All refused at the source: the move event (fired by
+  droppers and the Crafter even with `disable-move-event`, verified) and the golem target event. Copper chests aren't
+  bodies. Whatever still gets in (op commands) is popped out as item entities at the body: same chunk, exact. Never
+  taken through `txn` (that would put the player file ahead of the chunk: red team #8).
 - **H-8 Double chests forming or splitting.** → Shops are single only; a placement that would join a shop is cancelled;
   a double chest can't become a shop. Nothing to split.
 - **H-9 Pistons, explosions, fire, endermen, withers, the dragon.** → Removed from every block list / cancelled. Even
@@ -236,37 +293,55 @@ dialog actions with any payload, any slot/state id, at any rate). Every row: the
 - **H-12 kill -9 / crash mid-transaction.** → § 4: journal + player stamp + recovery; every crash point restores both
   sides to the same state.
 - **H-12b Hopper feed-in and a crash.** → The single world→file crossing: the item leaves the hopper (world, saved later)
-  and enters the stock (file, saved now). A crash before the hopper's chunk is saved brings the item back in the hopper
-  while the stock keeps it. This is exactly the crash behaviour of a vanilla hopper feeding a chest across a chunk
-  border (and of vanilla in general: chunks and players are never saved together); it needs a server crash, can't be
-  triggered by a click, and is bounded by the world autosave. It can't be closed without a synchronous chunk save, which
-  Paper doesn't offer. **Owner decision (§ 9.1)**: accept (recommended) or no hopper feed. Everything else in the shop
-  is exact.
+  and enters the shop (file, saved now). With instant credit, a crash before the hopper's chunk is saved would double
+  everything fed since the last save, and a lag machine that trips the watchdog's kill makes that player-triggerable
+  (red team #7). **Design: "arriving" items** (§ 3.4): not stock until the second world save after they arrived;
+  recovery drops the arriving list. Worst case after a crash: arriving items lost, never doubled. Plus a feed cap per
+  shop per window. Owner decision § 9.1.
+- **H-12c The hopper event itself** (red team #6). → Nothing is changed inside the event (cancel + record only); a
+  later task re-reads the real source inventory and removes an exact count. Only Hopper and Dropper block sources.
 - **H-13 Chunk unload mid-transaction.** → No transaction spans a tick and no shop state is in the chunk.
 - **H-14 Save order chest vs till vs player.** → There is no chest store. Shop file (stock + till together) first,
   player second, recovery for the gap (§ 4).
 - **H-15 Plugin reload / server stop.** → onDisable: close every shop menu and dialog offer (nothing is held in them),
-  files are already current. onEnable runs recovery. A `/reload` is unsupported anyway; the files make it harmless.
+  files are already current (arriving items stay arriving). onEnable runs recovery. `/reload` is unsupported anyway.
+- **H-15b A failed player save that looks fine** (red team #2, verified: Paper's player save swallows IO errors and
+  only logs). → Step 6 reads the stamp back through the join loader; no read-back = undo + freeze all + alert. A shop
+  with an unconfirmed newest entry takes no transactions. `disablePlayerDataSaving` → shops never start.
+- **H-15c An exception between the writes** (red team #3). → Memory first (stamp, then slots, re-counted), shop file
+  second, player save third: a failure before the file write leaves nothing durable and is reverted; after it, the
+  shop is rewritten to `before` and frozen.
+- **H-15d Ending a shop** (red team #5). → Tombstone keeps the journal until confirmed + one recovery (§ 4.3).
+- **H-15e The wrong player data at recovery** (phase switch, half-mounted restore; red team #9). → Realm id in every
+  journal entry; mismatch or missing playerdata dir → keep the journal, freeze, never restore.
+- **H-15f The counter** (red team #1). → Per-player sequence in the player's own PDC (§ 4.1): no global or per-shop
+  counter that a deleted shop, a wipe or a restore could move backwards.
 - **H-16 Backups and restore.** → The backup (itzg mc-backup: save-off, tar) copies the shop files and player files at
   slightly different moments. If a shop file is newer than the player file, recovery fixes it; if the player file is
   newer, it couldn't. So the backup **freezes shop transactions** while it copies: `PRE_BACKUP_SCRIPT` runs
-  `smppolish shops freeze` over RCON, `POST_BACKUP_SCRIPT` `thaw`, with an automatic thaw after 15 min. Frozen shops say
-  "the shopkeeper is counting, try again in a moment". A restore runs recovery on start. Restore drill (DEPLOY § 7)
-  gets a shop step. (Needs a docker-compose/backup change: owner-visible ops change, § 9.)
-- **H-17 Power loss** (not kill -9). → Our file is fsynced; Minecraft's player file is renamed without fsync. The
-  journal keeps the last 8 entries per shop with the player of each, and recovery checks them all, but a reordered
-  power-loss write can still disagree. Same class as vanilla's own files on power loss; noted, not claimed exact.
+  `smppolish shops freeze` over RCON and must see the "frozen" acknowledgement, else it aborts the backup (fail closed,
+  red team #15); `POST_BACKUP_SCRIPT` thaws. No fixed-timer thaw: the plugin thaws on its own only if the backup
+  container stops answering a liveness check (the worker confirms how mc-backup's hooks behave on failure). Frozen shops
+  say "the shopkeeper is counting, try again in a moment". `plugins/SmpPolish/shops/` is inside the tar (EXCLUDES only
+  drops `*.tmp`). A restore runs recovery on start. Restore drill (DEPLOY § 7) gets a shop step. (A docker-compose/backup
+  change: owner-visible ops change, § 9.)
+- **H-17 Power loss** (not kill -9). → Our file and directory are fsynced; Minecraft's player file is renamed without
+  fsync (it falls back to `.dat_old`). The journal keeps the last 8 entries for the audit, but only the newest may ever
+  be restored automatically; an older unconfirmed one freezes the shop for an op (red team #10). Same class as
+  vanilla's own files on power loss; noted, not claimed exact.
 
 ### 5.4 Sessions and dialogs
 - **H-18 Disconnect or relog mid-dialog / mid-menu.** → Offers and menu views live in memory per session and are
   dropped on quit; a callback from an old session finds no offer and does nothing.
 - **H-19 Replayed or double clicks.** → Each offer has a one-time nonce consumed at step 0 (Buy 1, Buy max and Cancel of
   one dialog share it: the first wins); Paper callbacks are also `uses(1)` with a lifetime.
-- **H-20 A callback id passed to another client** (two modified clients colluding). → The callback is bound to the
-  player it was made for and checks that the clicking audience is that player; anything else is ignored and counted.
-- **H-21 Forged dialog payloads** (made-up custom-click keys, huge numbers, negative numbers). → Only registered
-  callbacks are used, never static `customClick(Key)` actions; slider values are clamped and re-derived from the shop's
-  terms; quantities are computed by the server (Buy 1 / Buy max), never taken from the client.
+- **H-20 A callback id passed to another client** (two modified clients colluding). → Paper's callback map is global
+  and not bound to a player (verified): our callback checks that the clicking audience is the player it was made for,
+  and the offer lives in that player's per-session map; anything else is ignored and counted.
+- **H-21 Forged dialog payloads** (made-up keys, NaN, Infinity, wrong types, huge or negative numbers; Paper hands the
+  plugin unvalidated responses, verified). → Only registered callbacks, never static `customClick(Key)` actions; slider
+  values rejected unless finite, then clamped; all quantity math in `long`; terms re-validated at commit and on load
+  (amount and price ≥ 1); quantities are computed by the server (Buy 1 / Buy max), never taken from the client.
 - **H-22 Forged menu clicks** (slot, window id, state id, action, a click in a stale view). → Every shop menu cancels
   every click and drag (top and bottom) and interprets it itself; the view remembers what each slot showed (listing
   fingerprint); a click on a slot whose fingerprint no longer matches the stock buys nothing. Window id must be the open
@@ -278,8 +353,9 @@ dialog actions with any payload, any slot/state id, at any rate). Every row: the
 ### 5.5 Inventories
 - **H-24 Inventory full / partial delivery.** → Never partial: the plan fits on copies with real stack sizes after
   taking the payment; buy max is the largest n that fits; nothing is ever dropped on the ground.
-- **H-25 Payment from the cursor, off hand, armour, a bundle.** → Only the 36 storage slots are read and written; the
-  cursor must be empty (refused otherwise); bundle contents don't count as payment (the bundle is an item).
+- **H-25 Payment from the cursor, off hand, armour, a bundle, the crafting grid.** → Only the 36 storage slots are read
+  and written; the cursor must be empty; any open screen (crafting grid included, whose items would come back later
+  and maybe drop) is closed and the request refused: the next tap starts from a settled inventory.
 - **H-26 Shulker boxes inside shops, items with components (guns, armored elytra).** → Matching is `isSimilar` on the
   full item (every component). Stored as `serializeAsBytes` (data-version upgrades apply to stock and templates
   alike). Showcase listings are fingerprinted. Shulker box blocks can't be bodies.
@@ -291,8 +367,10 @@ dialog actions with any payload, any slot/state id, at any rate). Every row: the
   or setup; a gamemode change closes their shop views and offers. (Creative clients can write any slot of their own
   inventory, so nothing they do can be counted.)
 - **H-29 /vault, ender chests, mailboxes, /trade, graves.** → The transaction only touches the player's storage slots
-  in one call; any other open plugin screen is closed first so its own close logic settles (trade offers back, parcel
-  back, vault written) before step 1 reads. Shop menus are plugin GUIs: no sorting, no inventory buttons, no
+  in one call. Those features save on their own timers (Vault async after a few ticks, Graves next tick, the mailbox
+  owner view after 40 ticks: verified), and a shop's `saveData` would put the player file ahead of theirs (red team
+  #14). So: another open screen → closed and refused ("tap again"); a pending Vault/Mailbox/Grave write for that player
+  → refused until it lands (each feature exposes `pendingFor(player)`). Shop menus are plugin GUIs: no sorting, no inventory buttons, no
   quick-stack, no trash (InvButtons only acts on real containers; tests check each).
 - **H-30 Death mid-dialog.** → Dead players are refused; a respawned player is out of reach.
 - **H-31 Owner and buyer the same player / a shop at its own limit.** → Own-shop buying is refused; limits are checked
@@ -300,9 +378,22 @@ dialog actions with any payload, any slot/state id, at any rate). Every row: the
 - **H-32 Rate.** → 8 transactions per second per player (each writes a small file and saves the player); beyond that
   refused quietly.
 
+- **H-29b The body's own screen** (red team #18: spectators open containers after the interact event unless denied).
+  → Every interact with a body is DENIED for both hands in every game mode before anything else; pick-block and
+  pick-entity on bodies and displays are cancelled; a body is identified by position + PDC shop id, never PDC alone.
+- **H-29c Showcase listing swapped under a click** (two identical items, different prices; red team #19). → The offer
+  carries listing id + price + listing revision; fingerprints are taken over the item re-serialized now.
+
 ### 5.7 Other
-- **H-33 Shop file corrupt.** → `SafeYaml.load`: copied aside, the shop is frozen ("closed for repairs") and never saved
-  over; ops see it in `smppolish shops audit`.
+- **H-33 Shop file corrupt, missing, or a stack that won't decode** (red team #11). → The body's PDC holds the shop id
+  and an index file lists every shop: a body or index entry without a readable file freezes that shop ("closed for
+  repairs") + alert; a corrupt file is copied aside (SafeYaml); any stack that fails to decode (e.g. after a version
+  bump) freezes the shop and the file is never saved over (Vault's "unreadable" pattern).
+- **H-35 Huge items** (a showcase of shulkers full of max-size books; red team #17). → Byte caps per stack (setup and
+  stocking refuse bigger ones) and per shop file; menu icons and the confirm dialog use the full item only under a
+  size threshold, else the look-only copy + a tooltip summary + a "contents" page listing the inside items one by one.
+- **H-36 Sweeps that delete.** → The display-marker sweep logs loudly with the full item and counts it (a test asserts
+  zero), so a real item that got the marker by mistake is traceable.
 - **H-34 Audit.** → `smppolish shops audit` totals every item kind over all shops; the append-only ledger lets an op
   trace any shop; e2e compares the ledger with the item counts.
 
@@ -328,6 +419,11 @@ dialog actions with any payload, any slot/state id, at any rate). Every row: the
   after every step.
 - **Crash property test**: random operation sequences with a crash injected at a random step (0-7) of a random
   transaction, then recovery: the invariant against the last durable state, and recovery is idempotent (run twice).
+  Fault injection on the fake disk too: the player save silently not writing (step 6 read-back must catch it), the shop
+  write throwing, an exception inside step 4, shop files deleted (closed shops), a realm mismatch, an undecodable stack.
+- Hopper path on a fake: the source re-read removes exactly what is credited; a source emptied or changed between the
+  record and the task credits nothing extra; arriving items only turn into stock after two world saves; recovery drops
+  them.
 - Mutation check (QOL convention): switch off each guard (nonce, revision, fit check, journal, recovery) → a test fails.
 
 ### 7.2 e2e (real clients, `client/test/qol/test_shops*.py`, `SMP_GPU=1`)
@@ -343,6 +439,11 @@ item fingerprint, not just material).
   state id, wrong window, every InventoryAction); disconnect with the dialog open, then reuse; breaking during a buy;
   creative switch with the menu open; a full inventory; shulkers, a gun with attachments and an armored elytra in a
   showcase (the buyer gets the exact bytes).
+- **Hopper e2e**: a 64-stack in a hopper feeds one by one without the stack being lost or doubled (red team #6); a
+  dropper and a Crafter facing a shop (refused, nothing taken, nothing on the ground); a copper golem ignores shops;
+  arriving → stock after the saves.
+- **Faults e2e**: the player-save read-back failing (test hook) freezes shops and changes nothing; a phase switch with an
+  unconfirmed journal restores nothing (realm); a backup run (freeze ack, thaw) with a buyer clicking during it.
 - **kill -9**: a test hook (`smppolish test shopcrash <point>`, TestHooks, SMP_POLISH_TEST=1) stops the main thread at
   a chosen step of the next transaction; the harness kills the server (`restart_server(hard=True)`), restarts, players
   rejoin, recovery runs, the ledger must equal the before (or the after, for "after 6") exactly, for every point of § 4's
@@ -366,7 +467,9 @@ a fresh red-team pass on the BUILT code.
 - A lands ShopTxn first (interface agreed on day one: `ShopTxn.Result run(Player, Shop, Request)`), B builds against it.
 
 ## 9. Owner decisions
-1. **Hopper feed-in and crashes (H-12b)**: accept the vanilla-equivalent crash behaviour (recommended), or no hopper feed.
+1. **Hopper feed-in and crashes (H-12b)**: (a) "arriving" items become stock after the world has saved, ~5-10 min
+   (recommended: a crash can lose arriving items but never double them); (b) instant restock (a crash, which a lag
+   machine could provoke, can double what fed in since the last save); (c) no hopper feed.
 2. **Breaking a shop that holds items**: the agreed rule was "breaking drops stock + till". The plan refuses the break
    until the shop is closed from its menu (everything comes back into your inventory, exact). Drops would be world items
    (anyone nearby can grab them, lava eats them, and a crash can lose or double them). Recommended: refuse + Close shop.
