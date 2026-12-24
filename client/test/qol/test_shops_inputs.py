@@ -23,7 +23,7 @@ def widget_xy(p, label, exact=True):
 def face_shop(qol, p):
     import math
     x, y, z = SHOP
-    fx, fy, fz = x + 2.5, y, z + 0.5
+    fx, fy, fz = (x - 1.5 if p.name == A else x + 2.5), y, z + 0.5          # owner west, others east (never one spot)
     dx, dy, dz = x + 0.5 - fx, y + 0.5 - (fy + 1.62), z + 0.5 - fz
     yaw = -math.degrees(math.atan2(dx, dz))
     pitch = -math.degrees(math.atan2(dy, math.hypot(dx, dz)))

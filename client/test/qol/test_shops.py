@@ -196,8 +196,11 @@ def place_chest(qol, p, at=SHOP, block="chest"):
     assert qol.con.block(x, y, z)["type"].endswith(block), qol.con.block(x, y, z)
 
 
-def right_click(qol, p, at=SHOP, from_east=True):
+def right_click(qol, p, at=SHOP, from_east=None):
+    """The owner comes from the west, everyone else from the east: two players on one spot block each other's aim."""
     x, y, z = at
+    if from_east is None:
+        from_east = p.name != A
     p.aim(x + 2 if from_east else x - 2, y, z, at=at, dy=0.5)
     p.use()
 
@@ -461,12 +464,12 @@ def test_closing_with_a_full_inventory_moves_nothing_then_closes_exactly(qol, sh
     pa.close_any_screen()
     qol.scene.clear_inv(A)
     before = fp(qol)
+    n = len(pa.g.screens)
     right_click(qol, pa)
+    wait_screen(pa, "ContainerScreen", n)
     n = len(pa.g.screens)
-    wait_screen(pa, "ContainerScreen", n - 1)
     pa.click(pa.container_slot_xy(ROWS, B_CLOSE))
-    n = len(pa.g.screens)
-    wait_screen(pa, "Dialog", n - 1)
+    wait_screen(pa, "Dialog", n)
     mark = qol.con.mark
     press(pa, "close shop", exact=True)
     wait(lambda: msgs(qol, mark, A, "shops-ux-closed"), "closed")
