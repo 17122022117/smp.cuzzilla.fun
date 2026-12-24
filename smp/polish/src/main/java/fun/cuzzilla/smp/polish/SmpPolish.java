@@ -61,7 +61,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private Grenades grenades;
     private LookInfo lookInfo;
     private ItemChat itemChat;                             // QoL batch 4 (worker A): look-at lines for QolNet
-    private Shops shops;                                   // chest shops (docs/CHEST-SHOPS-PLAN.md)
+    private Shops shops;
+    private Combat combat;                                 // 1.8 combat (its item patch is a per-holder view: shops see through it)                                   // chest shops (docs/CHEST-SHOPS-PLAN.md)
 
     @Override
     public void onEnable() {
@@ -89,7 +90,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(new Twerk(this), this);
         getServer().getPluginManager().registerEvents(new GalleryHint(this), this);
         getServer().getPluginManager().registerEvents(new Anvil(this), this);
-        getServer().getPluginManager().registerEvents(new Combat(this), this);
+        combat = new Combat(this);
+        getServer().getPluginManager().registerEvents(combat, this);
         guns = new Guns(this);                                 // guns (docs/GUNS-PLAN.md): on where guns.enabled
         getServer().getPluginManager().registerEvents(guns, this);
         grenades = new Grenades(this);                         // frag / flash / smoke (no block damage)
@@ -405,6 +407,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     /** Chest shops: the core API (worker A). B builds on this only. */
     ShopsApi shops() { return shops; }
     Shops shopsCore() { return shops; }
+    Combat combat() { return combat; }
 
     /** Chest shops: what players see and touch (worker B). Null until the core is up (or on a side server). */
     ShopUx shopUx() { return shopUx; }

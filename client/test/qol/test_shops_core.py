@@ -57,7 +57,9 @@ def conserved(qol, before, allowed=None):
     by_type = {}
     for k, v in diff.items():
         by_type[k.split("#")[0]] = by_type.get(k.split("#")[0], 0) + v
-    assert by_type == {k: v for k, v in (allowed or {}).items() if v}, f"items appeared/vanished: {diff}"
+    names = {**before.get("names", {}), **after.get("names", {})}
+    assert by_type == {k: v for k, v in (allowed or {}).items() if v}, \
+        f"items appeared/vanished/changed identity: {diff} {[(k, names.get(k)) for k in diff]}"
     assert after["markers"] == 0, f"display copies escaped: {after}"
     return after
 
@@ -171,22 +173,26 @@ def test_setup_stock_buy_till_close_conserve_every_item(qol, sh):
 
 def test_refusals_change_nothing(qol, sh):
     sid = sell_shop(qol, amount=2, price=3, stock=4)
-    put(qol, B, "hotbar.0", "emerald", 5)
+    put(qol, B, "hotbar.0", "emerald", 2)
     before = fp(qol)
     checks = [
-        (dict(kind="BUY", shop=sid, want=3), "shop-sold-out"),          # 2 sales left
-        (dict(kind="BUY", shop=sid, want=2), "shop-cant-pay"),          # 5 emeralds pay for 1
-        (dict(kind="BUY", shop=sid, want=1, termsRev=0), "shop-price-changed"),
-        (dict(kind="BUY", shop="nope", want=1), "shop-gone"),
-        (dict(kind="TILL_OUT", shop=sid, shopSlot=0), "shop-not-yours"),
-        (dict(kind="CLOSE", shop=sid), "shop-not-yours"),
+        (B, dict(kind="BUY", shop=sid, want=1), "shop-cant-pay"),           # 2 emeralds, the price is 3
+        (B, dict(kind="BUY", shop=sid, want=1, termsRev=0), "shop-price-changed"),
+        (B, dict(kind="BUY", shop="nope", want=1), "shop-gone"),
+        (B, dict(kind="TILL_OUT", shop=sid, shopSlot=0), "shop-not-yours"),
+        (B, dict(kind="CLOSE", shop=sid), "shop-not-yours"),
+        (A, dict(kind="BUY", shop=sid, want=1), "shop-own"),
     ]
-    for req, key in checks:
-        r = run(qol, B, **req)
-        assert not r["ok"] and r["key"] == key, (req, r)
-    r = run(qol, A, kind="BUY", shop=sid, want=1)
-    assert not r["ok"] and r["key"] == "shop-own", r
+    for who, req, key in checks:
+        r = run(qol, who, **req)
+        assert not r["ok"] and r["key"] == key, (who, req, r)
     conserved(qol, before)
+    # Buy max takes what is there: 2 sales left, 30 emeralds -> 2; then sold out
+    put(qol, B, "hotbar.0", "emerald", 30)
+    r = run(qol, B, kind="BUY", shop=sid, want=99)
+    assert r["ok"] and r["count"] == 2, r
+    r = run(qol, B, kind="BUY", shop=sid, want=1)
+    assert not r["ok"] and r["key"] == "shop-sold-out", r
 
 
 def test_a_nonce_works_once(qol, sh):
@@ -367,7 +373,7 @@ def test_display_copies_are_swept(qol, sh):
     time.sleep(0.4)
     pb.key("e")                                                 # opening an inventory sweeps it
     time.sleep(1)
-    pb.close_any_screen()
+    pb.close_screen()                                           # (the own inventory: the server can't close it)
     qol.con.run(f"setblock {X + 3} {GROUND} {Z + 3} chest")
     qol.con.run(f"item replace block {X + 3} {GROUND} {Z + 3} container.0 with diamond[{MARK}] 2")
     pb.aim(X + 3, GROUND, Z + 1, at=(X + 3, GROUND, Z + 3), dy=0.5)

@@ -123,11 +123,13 @@ final class Shops implements ShopsApi, Listener {
     Shops(SmpPolish plugin) {
         this.plugin = plugin;
         this.files = new ShopFiles(new File(plugin.getDataFolder(), "shops"), plugin.getLogger());
+        // the same item is the same item whoever holds it: 1.8 combat's per-holder sword patch is not part of identity
+        ShopFiles.canonical = it -> plugin.combat() == null ? it : plugin.combat().canonical(it);
         ShopTxn.Config cfg = new ShopTxn.Config(
                 Math.max(1, Math.min(ShopFiles.STACKS_CAP, cfgInt("stacks-cap", 9))), cfgInt("per-tick", 20), cfgInt("per-second", 8),
                 cfgInt("feed-cap", 256), cfgInt("feed-window-seconds", 300) * 1000L, cfgInt("max-stack-kb", 256) * 1024,
                 cfgInt("max-shop-mb", 8) * 1024L * 1024L, cfgInt("per-player", 10));
-        levelFolder = Bukkit.getWorlds().isEmpty() ? plugin.getDataFolder() : Bukkit.getWorlds().get(0).getWorldFolder();
+        levelFolder = Bukkit.getWorlds().isEmpty() ? plugin.getDataFolder() : levelOf(Bukkit.getWorlds().get(0).getWorldFolder());
         String realm;
         try {
             realm = ShopFiles.realm(levelFolder);
@@ -158,6 +160,17 @@ final class Shops implements ShopsApi, Listener {
         Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 1, 1);
         Bukkit.getScheduler().runTaskTimer(plugin, this::verifyBodies, 1200, 1200);
         hooks();
+    }
+
+    /** The level folder (level.dat, players/data): 26.x keeps each dimension under <level>/dimensions/<ns>/<name>, so
+     *  the main world's own folder is a few levels below it. */
+    static File levelOf(File worldFolder) {
+        File abs = worldFolder.getAbsoluteFile();
+        for (File f = abs; f != null; f = f.getParentFile())          // (a fresh world has no level.dat yet at enable)
+            if (f.getName().equals("dimensions") && f.getParentFile() != null) return f.getParentFile();
+        for (File f = abs; f != null; f = f.getParentFile())
+            if (new File(f, "level.dat").isFile()) return f;
+        return abs;
     }
 
     private int cfgInt(String k, int def) {
@@ -354,6 +367,7 @@ final class Shops implements ShopsApi, Listener {
         @Override public void set(int slot, Stack s) {
             if (slot < 0 || slot >= 36) throw new IllegalArgumentException("slot " + slot);
             p.getInventory().setItem(slot, s == null ? null : ShopFiles.item(s));
+            if (s != null && plugin.combat() != null) plugin.combat().rescan(p);   // its per-holder patch, next tick
         }
         @Override public long pseq() {
             Long v = p.getPersistentDataContainer().get(PSEQ, PersistentDataType.LONG);
@@ -1149,7 +1163,7 @@ final class Shops implements ShopsApi, Listener {
             ShopTxn.Point pt = ShopTxn.Point.valueOf(a.trim().toUpperCase(java.util.Locale.ROOT).replace('-', '_'));
             txn.crashAt(pt, () -> {
                 if (pt == ShopTxn.Point.PLAYER_TEMP) fakePlayerTemp();
-                plugin.getLogger().warning("SMPSHOPCRASH " + pt + " reached: the main thread stops here (kill -9 me)");
+                plugin.getLogger().warning("TEST: shop crash point " + pt + " reached, the main thread stops here (kill -9 me)");
                 t.log("SMPSHOPCRASH", Map.of("point", pt.name()));
                 while (true) {
                     try { Thread.sleep(60_000); } catch (InterruptedException ignored) { /* stay stopped */ }
@@ -1202,7 +1216,7 @@ final class Shops implements ShopsApi, Listener {
     private static byte[] slotBytes(Player p, com.google.gson.JsonObject j, String k) {
         if (!j.has(k)) return null;
         ItemStack it = p.getInventory().getItem(j.get(k).getAsInt());
-        return it == null || it.isEmpty() ? null : it.asOne().serializeAsBytes();
+        return it == null || it.isEmpty() ? null : ShopFiles.stack(it).one();   // (canonical, like B's templates after decode)
     }
 
     private void fakePlayerTemp() {
@@ -1280,6 +1294,7 @@ final class Shops implements ShopsApi, Listener {
         out.put("bodies", bodies);
         out.put("markers", markers);
         out.put("swept", sweptMarkers);
+        out.put("names", fpNames);
         return out;
     }
 
@@ -1287,9 +1302,12 @@ final class Shops implements ShopsApi, Listener {
         return it != null && !it.isEmpty() && it.hasItemMeta() && it.getPersistentDataContainer().has(DISPLAY_MARKER);
     }
 
-    private static void fp(Map<String, Long> into, ItemStack it) {
+    private final Map<String, String> fpNames = new TreeMap<>();   // fp -> the item's components (diagnosis)
+
+    private void fp(Map<String, Long> into, ItemStack it) {
         if (it == null || it.isEmpty()) return;
-        String k = it.getType().getKey().getKey() + "#" + ShopFiles.kind(it.asOne().serializeAsBytes()).substring(0, 12);
+        String k = it.getType().getKey().getKey() + "#" + ShopFiles.stack(it).kind().substring(0, 12);   // (canonical, like the shops)
         into.merge(k, (long) it.getAmount(), Long::sum);
+        if (fpNames.size() < 500) fpNames.putIfAbsent(k, it.hasItemMeta() ? it.getItemMeta().getAsComponentString() : "");
     }
 }

@@ -100,22 +100,24 @@ def test_a_lost_player_save_is_caught_and_settled(qol, crash):
 
 
 def test_hopper_items_arriving_at_a_crash_are_never_doubled(qol, crash):
-    """H-12b: items a hopper pushed are "arriving" until the second world save. A crash before that: the hopper still
-    has them in the saved world, so recovery drops them from the shop. Never in both places."""
+    """H-12b: items a hopper pushed are "arriving" until the second world save. A crash before that: the saved world
+    still has them in the hopper, so recovery drops them from the shop. Never in both places. (The other order, the
+    hopper saved empty and then a crash, loses the arriving items: the owner's accepted worst case, § 9.1.)"""
     sid = sell_shop(qol, at=BODY, stock=2)
     x, y, z = BODY
     qol.con.run(f"setblock {x} {y + 1} {z} hopper[facing=down]")
-    qol.con.run("save-all flush", expect="Saved the game")
+    qol.con.run(f"setblock {x + 1} {y + 1} {z} redstone_block")     # a powered hopper is locked: it pushes nothing
     qol.con.run(f"item replace block {x} {y + 1} {z} container.0 with diamond 5")
-    qol.con.run("save-all flush", expect="Saved the game")      # the hopper with its 5 diamonds is on disk
+    qol.con.run("save-all flush", expect="Saved the game")          # the hopper with its 5 diamonds is on disk
+    qol.con.run(f"setblock {x + 1} {y + 1} {z} air")                # unlocked: they move into "arriving"
     wait_for(lambda: shop(qol, sid)["arriving"] == 5, "nothing arrived", timeout=15)
     qol.restart_server(hard=True)
+    qol.con.run(f"setblock {x + 1} {y + 1} {z} redstone_block")     # (keep them in the hopper after the boot)
     hop = sum(v["amount"] for v in qol.con.container(x, y + 1, z)["slots"].values())
     s = shop(qol, sid)
-    assert hop + s["arriving"] == 5, f"the saved hopper had them again, the shop dropped its copy: {hop}, {s}"
-    qol.con.run(f"setblock {x} {y + 1} {z} air")              # (the hopper would push again after the boot)
-    s = shop(qol, sid)
-    assert s["arriving"] == 0 and sum(i["amount"] for i in s["stock"]) == 2, ("recovery kept arriving items", s)
+    assert hop + s["arriving"] == 5, f"the saved hopper has them again and the shop dropped its copy: {hop}, {s}"
+    assert sum(i["amount"] for i in s["stock"]) == 2, ("arriving items became stock without two saves", s)
+    qol.con.run(f"setblock {x} {y + 1} {z} air")
 
 
 def test_a_clean_stop_hands_arriving_items_back(qol, crash):

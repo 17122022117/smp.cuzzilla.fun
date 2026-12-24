@@ -253,3 +253,74 @@ def test_the_shop_files_and_the_audit(qol, hard):
     assert any("diamond" in l and "x 20" in l for l in lines), lines
     assert any("x 1" in l and "sign" in l for l in lines), lines
     assert "running" in shops(qol)["status"]
+
+
+@pytest.mark.parametrize("n", range(20))
+def test_a_sword_comes_out_of_a_showcase_as_the_same_item(qol, hard, n):
+    """Exact item (supervisor 12-24, after one run saw a diamond_sword change fingerprint between stocking and buying):
+    1.8 combat patches swords per holder (attribute modifiers + a sword-block variant that follows the off hand) on a
+    10-tick scan. Shops identify and store items without that patch (Combat.canonical), so the same sword is the same
+    item whoever held it last, and the fingerprint ledger (canonical too) must balance. Repeated 20 times: the scan
+    timing differs each run. The stored stack carries no combat tag."""
+    chest(qol, A, BODY)
+    qol.con.test("state", "shop-sign", A)
+    put(qol, A, "hotbar.2", "emerald", 1)
+    x, y, z = BODY
+    r = run(qol, A, kind="SETUP", x=x, y=y, z=z, type="SHOWCASE", paySlot=2, amount=1, price=1)
+    assert r["ok"], r
+    sid = r["shop"]
+    put(qol, A, "hotbar.3", "diamond_sword", 1)
+    if n % 2:
+        qol.con.run(f"item replace entity {A} weapon.offhand with torch 1")   # the other sword-block variant
+    time.sleep(0.05 * (n % 12))                                               # stock before / after the scan
+    assert run(qol, A, kind="STOCK_IN", shop=sid, playerSlot=3)["ok"]
+    stored = shop(qol, sid)["stock"][0]
+    comp = stored.get("components", "")
+    assert "combat" not in comp and "attribute_modifiers" not in comp and "blocks_attacks" not in comp, stored
+    put(qol, B, "hotbar.0", "emerald", 5)
+    if n % 3 == 0:
+        qol.con.run(f"item replace entity {B} weapon.offhand with shield 1")
+    before = fp(qol)
+    lst = shop(qol, sid)["listings"][0]
+    r = run(qol, B, kind="BUY", shop=sid, listingId=lst["id"], listingRev=lst["rev"], listingPrice=lst["price"])
+    assert r["ok"], r
+    time.sleep(1.0)                                                           # B's scan patches it now
+    got = [v for v in qol.con.inv(B)["slots"].values() if v["type"] == "diamond_sword"]
+    assert len(got) == 1 and "combat" in got[0]["components"], ("the buyer's 1.8 patch is back", got)
+    conserved(qol, before)
+    qol.con.run(f"clear {A} torch")
+    qol.con.run(f"clear {B} shield")
+
+
+@pytest.mark.parametrize("owner_off,seller_off", [(None, None), (None, "shield"), ("torch", None), ("torch", "shield")])
+def test_a_buy_shop_for_swords_takes_them_whatever_the_off_hands(qol, hard, owner_off, seller_off):
+    """A BUY shop's template is a sword the owner held (1.8 combat patched it for the owner's off hand); the seller's
+    swords are patched for the seller's off hand. Same item: accepted regardless (Combat.canonical), fingerprints balance."""
+    if owner_off:
+        qol.con.run(f"item replace entity {A} weapon.offhand with {owner_off} 1")
+    if seller_off:
+        qol.con.run(f"item replace entity {B} weapon.offhand with {seller_off} 1")
+    chest(qol, A, BODY)
+    qol.con.test("state", "shop-sign", A)
+    put(qol, A, "hotbar.1", "diamond_sword", 1)
+    put(qol, A, "hotbar.2", "emerald", 1)
+    put(qol, B, "hotbar.0", "diamond_sword", 1)
+    put(qol, B, "hotbar.1", "diamond_sword", 1)
+    time.sleep(1.0)                                             # both scans have patched their swords
+    swords = [v for v in qol.con.inv(B)["slots"].values() if v["type"] == "diamond_sword"]
+    assert swords and all("combat" in v["components"] for v in swords), ("1.8 combat is meant to patch them", swords)
+    x, y, z = BODY
+    r = run(qol, A, kind="SETUP", x=x, y=y, z=z, type="BUY", sellSlot=1, paySlot=2, amount=1, price=2)
+    assert r["ok"], r
+    sid = r["shop"]
+    put(qol, A, "hotbar.3", "emerald", 10)
+    assert run(qol, A, kind="TILL_IN", shop=sid, playerSlot=3)["ok"]
+    before = fp(qol)
+    r = run(qol, B, kind="SELL_TO_SHOP", shop=sid, want=99)
+    assert r["ok"] and r["count"] == 2, r
+    assert held(qol, B, "diamond_sword") == 0 and held(qol, B, "emerald") == 4
+    comps = [i.get("components", "") for i in shop(qol, sid)["stock"]]
+    assert all("combat" not in c and "attribute_modifiers" not in c for c in comps), comps
+    conserved(qol, before)
+    qol.con.run(f"clear {A} torch")
+    qol.con.run(f"clear {B} shield")
