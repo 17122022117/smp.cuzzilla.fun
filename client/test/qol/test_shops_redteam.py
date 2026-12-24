@@ -65,8 +65,12 @@ def feed_until_stock(qol):
     assert hopper_diamonds(qol) == 5, "the frozen shop took something"
     ch = qol.con.test("state", "shop-chunk", "qolworld", HOP[0], HOP[2])
     assert ch["unsaved"] is False, f"the chunk isn't quiet (something else marks it): {ch}"
+    mark = qol.con.mark
     qol.con.run("smppolish shops thaw op", expect="shops thawed")
     wait_for(lambda: shop(qol, sid)["arriving"] == 5, f"nothing arrived: {shop(qol, sid)}", timeout=20)
+    fed = [l for l in qol.con.logs("SMPSHOP", mark) if l.get("event") == "fed" and l.get("shop") == sid]
+    # the source's chunk is marked to be written in the same tick the feed took its items (nothing else had a chance)
+    assert fed and all(l["unsaved"] == "true" for l in fed), fed
     ch = qol.con.test("state", "shop-chunk", "qolworld", HOP[0], HOP[2])
     assert ch["unsaved"] is True, f"the drained hopper's chunk isn't marked to be written: {ch}"
     assert hopper_diamonds(qol) == 0

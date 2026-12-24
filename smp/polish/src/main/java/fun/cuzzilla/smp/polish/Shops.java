@@ -1076,12 +1076,31 @@ final class Shops implements ShopsApi, Listener {
             }
             if (taken.isEmpty()) continue;
             if (!txn.credit(s.id, s.sellTemplate, taken)) continue;      // nothing applied: the sources still hold them
-            for (BlockEdit ed : edits)
-                if (!ed.commit()) {                                      // (can't happen in one tick; never a dupe if it does)
+            for (BlockEdit ed : edits) {
+                boolean ok = ed.commit();
+                if (plugin.testHooks().active()) {         // the e2e checks the source's chunk is marked to be written, at once
+                    Block b = ed.state.getBlock();
+                    plugin.testHooks().log("SMPSHOP", Map.of("event", "fed", "shop", s.id, "x", b.getX(), "z", b.getZ(),
+                            "unsaved", String.valueOf(chunkUnsaved(b.getWorld(), b.getX() >> 4, b.getZ() >> 4))));
+                }
+                if (!ok) {                                      // (can't happen in one tick; never a dupe if it does)
                     txn.freezeShop(s.id, "a hopper feeding it changed under the feed: its arriving items are dropped by the next recovery");
                     fire(new ShopChange(s.id, ChangeType.FROZEN, view(txn.get(s.id)), null, null, 0));
                 }
+            }
             fire(new ShopChange(s.id, ChangeType.ARRIVED, view(txn.get(s.id)), null, null, taken.values().stream().mapToLong(Long::longValue).sum()));
+        }
+    }
+
+    /** Tests only: the server's own "this chunk must be written" flag (mojmap names at runtime). */
+    private static Object chunkUnsaved(World w, int cx, int cz) {
+        try {
+            Object level = w.getClass().getMethod("getHandle").invoke(w);
+            Object src = level.getClass().getMethod("getChunkSource").invoke(level);
+            Object ch = src.getClass().getMethod("getChunkNow", int.class, int.class).invoke(src, cx, cz);
+            return ch == null ? "?" : ch.getClass().getMethod("isUnsaved").invoke(ch);
+        } catch (ReflectiveOperationException | RuntimeException ex) {
+            return "? " + ex;
         }
     }
 
@@ -1338,18 +1357,7 @@ final class Shops implements ShopsApi, Listener {
             World w = Bukkit.getWorld(v[0]);
             int cx = Integer.parseInt(v[1]) >> 4, cz = Integer.parseInt(v[2]) >> 4;
             boolean loaded = w != null && w.isChunkLoaded(cx, cz);
-            Object unsaved = "?";
-            if (loaded) {
-                try {                                     // the server's own "must be written" flag (mojmap names at runtime)
-                    Object level = w.getClass().getMethod("getHandle").invoke(w);
-                    Object src = level.getClass().getMethod("getChunkSource").invoke(level);
-                    Object ch = src.getClass().getMethod("getChunkNow", int.class, int.class).invoke(src, cx, cz);
-                    unsaved = ch == null ? "?" : ch.getClass().getMethod("isUnsaved").invoke(ch);
-                } catch (ReflectiveOperationException | RuntimeException ex) {
-                    unsaved = "? " + ex;
-                }
-            }
-            return Map.of("loaded", loaded, "unsaved", unsaved);
+            return Map.of("loaded", loaded, "unsaved", loaded ? chunkUnsaved(w, cx, cz) : "?");
         });
         state(t, "shop-live-edit", a -> {               // `shop-live-edit <world> x y z <slot>`: Bukkit's live inventory edit
             String[] v = a.trim().split("\\s+");              // (red team #1 evidence: does it mark the chunk?)
