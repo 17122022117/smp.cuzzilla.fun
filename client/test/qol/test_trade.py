@@ -79,6 +79,27 @@ def test_a_full_trade_across_the_map(qol, two):
     qol.brand.assert_ok([m for m in qol.con.logs("SMPMSG", mark) if m["key"].startswith("trade")])
 
 
+def test_a_finished_trade_is_on_disk_for_both(qol, two):
+    """Red team 12-24 #8: both players' files are saved when the trade executes. Before, neither was: a crash could find
+    one side saved (a quit, a chest shop's own save of that player) and the other not, and the items existed twice."""
+    pa, pb = two
+    qol.con.run(f"item replace entity {A} hotbar.0 with diamond 5")
+    qol.con.run(f"item replace entity {B} hotbar.0 with emerald 3")
+    qol.con.run("save-all flush", expect="Saved the game")
+    mark = qol.con.mark
+    start(qol, pa, pb)
+    offer_from_hotbar(pa)
+    offer_from_hotbar(pb)
+    time.sleep(0.5)
+    ready(pa)
+    ready(pb)
+    time.sleep(4)
+    assert done_since(qol, mark), qol.con.logs("SMPTRADE", mark)
+    qol.restart_server(hard=True)                       # kill -9: only what was saved survives
+    assert inv_types(qol, A) == [("emerald", 3)] and inv_types(qol, B) == [("diamond", 5)], \
+        (inv_types(qol, A), inv_types(qol, B))
+
+
 def test_a_change_during_the_countdown_resets_it(qol, two):
     pa, pb = two
     qol.con.run(f"item replace entity {A} hotbar.0 with diamond 5")

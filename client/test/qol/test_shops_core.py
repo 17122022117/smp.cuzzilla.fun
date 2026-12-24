@@ -341,7 +341,7 @@ def test_setblock_makes_it_lost_and_the_owner_collects_from_anywhere(qol, sh):
 
 def test_hoppers_feed_a_sell_shop_and_nothing_comes_out(qol, sh):
     """H-5, H-6, H-12b: a hopper pushing the shop's item is moved into "arriving"; it only becomes stock after the
-    second world save. A hopper under the shop takes nothing; the wrong item stays in its hopper; a buy shop takes
+    third world save and 10 minutes. A hopper under the shop takes nothing; the wrong item stays in its hopper; a buy shop takes
     nothing from hoppers."""
     sid = sell_shop(qol, stock=2)
     x, y, z = BODY
@@ -359,7 +359,13 @@ def test_hoppers_feed_a_sell_shop_and_nothing_comes_out(qol, sh):
     qol.con.run("save-all")
     time.sleep(1.5)
     qol.con.run("save-all")
-    wait_for(lambda: shop(qol, sid)["arriving"] == 0, f"still arriving after two saves: {shop(qol, sid)}")
+    time.sleep(1.5)
+    qol.con.run("save-all")
+    time.sleep(1.5)
+    assert shop(qol, sid)["arriving"] == 5, "three saves but not the time yet (2x the autosave interval, red team #3)"
+    qol.con.clock(601)
+    qol.con.run("save-all")
+    wait_for(lambda: shop(qol, sid)["arriving"] == 0, f"still arriving after three saves and the time: {shop(qol, sid)}")
     assert sum(i["amount"] for i in shop(qol, sid)["stock"]) == 7
     # fp-ledger counts players + shops + bodies: the hopper's diamonds moved into the shop (out of the ledger's sight)
     conserved(qol, before, allowed={"diamond": 5})

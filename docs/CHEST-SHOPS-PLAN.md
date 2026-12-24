@@ -196,10 +196,14 @@ txn(player P, shop S, request R):                       // main thread, one call
   5. journal   write S's file atomically (unique temp name, fsync, rename, fsync the directory) with the NEW stock/
                till AND the journal entry {realm, P, k+1, the shop's state BEFORE}, marked UNCONFIRMED.
                IOException → put P back as in 4, refuse, freeze shops, alert
-  6. save      P.saveData(), then READ IT BACK: `Bukkit.getOfflinePlayer(P).getPersistentDataContainer()` (the same
-               loader a join uses) must show pseq k+1. Only then the entry is CONFIRMED (in memory; written with the
-               next write of S). If the read-back fails (Paper's save swallows IO errors and logs only): rewrite S to
-               `before` synchronously, take the change back out of P (memory), freeze all shops, alert the ops
+  6. save      P.saveData(), then READ IT BACK from P's file (players/data/<uuid>.dat, then .dat_old: what a join
+               loads; our NbtLite reads the PDC stamp) must show pseq k+1. Only then the entry is CONFIRMED (in
+               memory; written with the next write of S, or at the next world save / clean stop at the latest). If the
+               read-back fails (Paper's save swallows IO errors and logs only): take the change back out of P (memory,
+               best-effort save), leave S's file as written (entry UNCONFIRMED), freeze all shops ("needs-recovery",
+               a hard freeze no thaw lifts) and alert; recovery (restart, or `smppolish shops recover` with nobody
+               online) decides from P's saved stamp. (As built 12-24: the plan first said "rewrite S to before";
+               leaving the unconfirmed entry for recovery is the same outcome with one write fewer that can fail.)
   7. after     displays, notifications, stats, ledger line (shops-ledger.log, append-only)
 ```
 
@@ -218,6 +222,10 @@ shops are frozen and nobody is online). For each shop file whose newest journal 
 - Read P's saved pseq (`OfflinePlayer#getPersistentDataContainer`: the same `.dat` → `.dat_old` fallback as a join).
   pseq ≥ k+1 → the player's file has it: confirm. pseq < k+1 (or the file is missing in the right realm) → **restore S
   to `before`**.
+- A shop recovery can't decide (its world isn't loaded yet, a realm mismatch, an unreadable player file) stays frozen,
+  and **every player named in an undecided entry is refused every shop transaction** until it is decided (red team
+  12-24 #2: otherwise their stamp would pass the entry's and a later recovery would confirm a buy that never reached
+  their file). A world that loads later (testnether) re-runs recovery for its shops (WorldLoadEvent).
 - Only the **newest** entry may ever be restored automatically. Older entries are confirmed by construction (step 6
   refuses to go on otherwise); an older unconfirmed entry is an anomaly: freeze + alert, never auto-restore (#10).
 - Idempotent (running it twice changes nothing; property-tested).

@@ -933,7 +933,9 @@ final class Shops implements ShopsApi, Listener {
         }
     }
 
-    /** POP_STRAYS: items in the body's own inventory are spilled at the body (same chunk, saved together). */
+    /** POP_STRAYS: items in the body's own inventory (only an op command can put any there) are spilled at the body.
+     *  Not strictly exact across a crash: item entities live in separate entity region files, saved apart from the
+     *  block (red team 12-24 #9: documented, op-only, left as it is). */
     private Result popStrays(Player p, Request r) {
         ShopState s = txn.get(r.shopId());
         if (s == null || s.ended || s.owner == null) return Result.refused(ShopTxn.GONE);
@@ -1355,6 +1357,8 @@ final class Shops implements ShopsApi, Listener {
             txn.clear();
             byBody.clear();
             feedQueue.clear();
+            viewCache.clear();
+            opens.clear();
             txn.thaw("backup");
             txn.thaw("op");
             txn.clearRecovery();
