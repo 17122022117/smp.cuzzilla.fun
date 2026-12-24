@@ -875,13 +875,13 @@ kitpvp:
 # smp:network channel, no names). Keys are Velocity's server names (velocity/velocity.toml).
 tab:
   network:
-    order: [smp, kitpvp, fps, museum, racing, limbo]   # servers not listed come after these, alphabetically
+    order: [smp, kitpvp, fps, museum, race, limbo]   # servers not listed come after these, alphabetically
     labels:
       smp: smp
       kitpvp: kitpvp
       fps: deathmatch
       museum: season 0
-      racing: racing
+      race: racing             # (left out of the line until RACE_LIVE)
       limbo: reconnecting      # the waiting room while the smp restarts
     hidden: []                 # servers never shown (their players are left out of the total too)
     stale-seconds: 20          # smp-return pushes every 5 s; older counts fall back to "N online" (this server)

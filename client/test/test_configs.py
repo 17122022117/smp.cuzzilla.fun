@@ -1114,6 +1114,19 @@ def test_racing_stays_hidden_until_race_live():
     assert "RACE_LIVE" in readme and "Order:" in readme, "the switch and the go-live order are written down"
 
 
+def test_the_tab_lists_network_line_uses_velocitys_server_names():
+    """The tab list's network line (TabLines) keys its order and labels by Velocity's server names: the racing server is
+    "race" there (labelled "racing"), and TabLines leaves it out of the line until RACE_LIVE."""
+    import re
+    servers = re.search(r"(?ms)^\[servers\]\n(.*?)^\[", (SMP / "velocity" / "velocity.toml").read_text()).group(1)
+    names = set(re.findall(r'(?m)^(\w+) = "', servers))
+    net = yaml.safe_load((SMP / "smp" / "polish" / "src" / "main" / "resources" / "config.yml").read_text())["tab"]["network"]
+    assert set(net["order"]) <= names and set(net["labels"]) <= names, (net, names)
+    assert net["labels"]["race"] == "racing"
+    tab = (SMP / "smp" / "polish" / "src" / "main" / "java" / "fun" / "cuzzilla" / "smp" / "polish" / "TabLines.java").read_text()
+    assert 'if (s.on("race.server")) return "race";' in tab
+    assert 'if (!plugin.raceLive()) hidden.add("race");' in tab
+
 def test_the_racing_welcome_is_three_lines_and_points_to_real_pages():
     """Racing (docs/RACING-PLAN.md § Lobby): the first-join welcome is 3 lines on screen (pick a track, a car, R to
     reset), every later join one line; the /help pages they name exist on the race server."""
