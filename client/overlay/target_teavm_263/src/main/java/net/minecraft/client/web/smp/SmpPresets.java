@@ -23,6 +23,7 @@ public final class SmpPresets {
 
 	public static void install() {
 		Options.webAfterPreset = SmpPresets::apply;
+		SmpHeavy.install();   // a phone asks before High or a shader pack (owner 12-24)
 	}
 
 	static void apply(final Options o) {
@@ -61,7 +62,7 @@ public final class SmpPresets {
 	/** Like vanilla's GraphicsPreset.set: the open Video Settings screen's widget shows the new value too (else its
 	 *  slider keeps vanilla's value and writes it back when the screen closes: Custom, 32 chunks). */
 	static <T> void put(final net.minecraft.client.OptionInstance<T> option, final T value) {
-		option.set(value);
+		SmpHeavy.quietly(() -> option.set(value));   // ours, never the player's: never asks (SmpHeavy)
 		net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
 		if (mc != null && mc.gui != null && mc.gui.screen() instanceof net.minecraft.client.gui.screens.options.OptionsSubScreen screen) {
 			screen.resetOption(option);

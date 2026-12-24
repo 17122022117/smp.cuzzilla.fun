@@ -65,6 +65,9 @@ matches**, and the build stops with `apply_smp: anchor found 0x ...` (or `fix_te
      a pass costs one frame instead of every later one), `WebMain` (frame loop → overlay `SmpRecover`, which rolls back
      what broke rendering; chunk priority forced quietly; first run seeded on the Low preset) and `Options`
      (`webQuietly`, `webVisitVideo`, `webAfterPreset` = overlay `SmpPresets`, the preset slider reads Low/Medium/High).
+     A memory kill (owner 12-24, no failed frames): overlay `SmpCrashRecover` (from `SmpRecover.frameOk`) undoes a heavy
+     change at the next boot from `smp-crash.js`'s verdict; `Options.webPresetGate`, `ShaderPacks.webSelectGate` and
+     `ShaderPackScreen.onApplyAndReload` let overlay `SmpHeavy` ask a phone before High or a shader pack.
    - Branding touch points (docs/BRANDING.md): `index.html` (title, meta, wordmark instead of the Mojang boot logo,
      inlined `client/smp-brand.css`), `vendor/lwjgl/.../sdl/SDLBrowser.setDocumentTitle` (made a no-op so the tab keeps
      its title), `wasm-gc/minecraft-web-shell.js` (splash stays up until the vanilla loading overlay is gone), and

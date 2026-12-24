@@ -1260,7 +1260,8 @@ def test_the_collision_check_catches_a_clash():
     ours = _our_default_keys()
     assert ("key.smp.ping", "key.loadToolbarActivator", "X") in _key_collisions({**ours, "key.smp.ping": "X"})
     assert any(c[2] == "B" and "key.smp.ping" in c for c in _key_collisions({**ours, "key.smp.ping": "B"}))
-    assert ("key.smp.ping", "cars.H", "H") in _key_collisions({**ours, "key.smp.ping": "H"})
+    # H is the car horn now (a real key of ours since the cars merge; before it, a reserved "cars.H")
+    assert any(c[2] == "H" and "key.smp.ping" in c for c in _key_collisions({**ours, "key.smp.ping": "H"}))
     assert not any(c[1] == "key.friends" for c in _key_collisions({**ours, "key.smp.ping": "O"})), "O is unbound on boot"
 
 
