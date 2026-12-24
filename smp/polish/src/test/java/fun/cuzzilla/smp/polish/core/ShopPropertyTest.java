@@ -228,6 +228,9 @@ class ShopPropertyTest {
         /** The process dies; the server comes back from the files only; recovery runs. */
         ShopTxn.Report restart() {
             txn = engine(r.nextLong());
+            // a fault armed in the old process (a write that was going to fail) doesn't outlive it
+            disk.failNext = false;
+            disk.landThenFail = false;
             for (ShopState s : disk.files.values()) txn.load(s.copy());
             players.forEach(Player::reload);
             hopper = ShopItems.copy(hopperSaved);

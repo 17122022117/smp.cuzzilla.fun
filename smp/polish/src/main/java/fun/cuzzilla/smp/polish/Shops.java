@@ -118,6 +118,7 @@ final class Shops implements ShopsApi, Listener {
     private BufferedWriter ledgerOut;
     private final Map<UUID, Long> justPlaced = new HashMap<>();
     private final Map<String, Material> templateMaterials = new HashMap<>();
+    private final Set<String> orphansSeen = new HashSet<>();            // bodies without a shop, alerted once each
 
     Shops(SmpPolish plugin) {
         this.plugin = plugin;
@@ -145,7 +146,7 @@ final class Shops implements ShopsApi, Listener {
             @Override public void ledger(String line) { Shops.this.ledger(line); }
             @Override public void changed(ShopState after) { reindex(after); }
         });
-        txn.groups(w -> plugin.settings().testPlot(Bukkit.getWorld(w)) ? "plot" : "season");
+        txn.groups(w -> { World bw = Bukkit.getWorld(w); return bw != null && plugin.settings().testPlot(bw) ? "plot" : "season"; });
         if (!on()) txn.freeze("disabled");
         if (Bukkit.spigot().getSpigotConfig().getBoolean("players.disable-saving")) {
             txn.freeze("player-data-saving-off");
@@ -660,6 +661,17 @@ final class Shops implements ShopsApi, Listener {
             opener.open(p, view(s));
             return;
         }
+        String orphan = bodyId(b);
+        if (orphan != null && (b.getType() == Material.CHEST || b.getType() == Material.BARREL) && txn.get(orphan) == null
+                && plugin.settings().play(b.getWorld())) {
+            // H-33: a body whose shop file AND index entry are gone: never an ordinary chest again by accident
+            e.setUseInteractedBlock(Event.Result.DENY);
+            e.setUseItemInHand(Event.Result.DENY);
+            if (e.getHand() == EquipmentSlot.HAND && orphansSeen.add(key(b)))
+                alert("a shop body at " + key(b) + " names shop " + orphan + " but no file or index entry has it (closed for repairs)");
+            if (e.getHand() == EquipmentSlot.HAND) plugin.messenger().send(p, ShopTxn.FROZEN, Messenger.Channel.ACTIONBAR);
+            return;
+        }
         if (e.getAction() != Action.RIGHT_CLICK_BLOCK || !isShopSign(e.getItem())) return;
         Material m = b.getType();
         if (m != Material.CHEST && m != Material.BARREL) return;
@@ -726,8 +738,15 @@ final class Shops implements ShopsApi, Listener {
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     void onBreak(BlockBreakEvent e) {
         ShopState s = registered(e.getBlock());
-        if (s == null) return;
         Player p = e.getPlayer();
+        if (s == null) {
+            String orphan = bodyId(e.getBlock());
+            if (orphan != null && txn.get(orphan) == null && plugin.settings().play(e.getBlock().getWorld())) {
+                e.setCancelled(true);                             // H-33: closed for repairs, not a chest to take
+                plugin.messenger().send(p, ShopTxn.FROZEN, Messenger.Channel.ACTIONBAR);
+            }
+            return;
+        }
         if (txn.shopFrozen(s.id) != null || s.owner == null) {
             e.setCancelled(true);
             plugin.messenger().send(p, ShopTxn.FROZEN, Messenger.Channel.ACTIONBAR);
@@ -942,6 +961,8 @@ final class Shops implements ShopsApi, Listener {
     /** Clean stop: arriving items go back to their sources (or drop at them) before the final world save; the shop
      *  files are written without them. A crash instead lets recovery drop them (never doubled). */
     void shutdown() {
+        for (Player p : Bukkit.getOnlinePlayers())                 // H-15: shop views hold nothing; close them anyway
+            if (p.getOpenInventory().getTopInventory().getHolder(false) instanceof ShopScreen) p.closeInventory();
         for (ShopState s : List.copyOf(txn.shops())) {
             if (s.arriving.isEmpty()) continue;
             for (ShopState.Arriving a : txn.takeArrivingForShutdown(s.id)) {

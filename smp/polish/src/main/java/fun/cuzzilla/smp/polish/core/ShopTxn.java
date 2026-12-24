@@ -146,6 +146,8 @@ public final class ShopTxn {
     private Runnable crashAction;
     /** Test counter: conservation mismatches caught at step 3 (must stay 0). */
     public long checkFailures;
+    /** Tests only: rewrites a plan before step 3, to prove the conservation check catches a planner bug. */
+    java.util.function.UnaryOperator<Plan> planTamper;
 
     public ShopTxn(Config cfg, Disk disk, String realm, LongSupplier clock, Random rnd, Events events) {
         this.cfg = cfg;
@@ -301,6 +303,7 @@ public final class ShopTxn {
             };
         }
         if (!plan.ok()) return Outcome.no(plan.refusal(), s);
+        if (planTamper != null) plan = planTamper.apply(plan);      // tests only: a buggy planner
         hook(Point.PLANNED);
         // ---- 3 check: conservation per kind on the copies, and the player only touched what the plan says
         Stack[] arrivingBefore = arriving(base);
@@ -746,7 +749,7 @@ public final class ShopTxn {
             if (change) {
                 boolean was = needsRecovery;
                 needsRecovery = false;            // recovery's own writes go through
-                if (!write(n, s)) { fro++; needsRecovery = true; continue; }
+                if (!write(n, s)) { fro++; needsRecovery = true; continue; }   // write() froze everything (failHard): the next recovery retries
                 needsRecovery = was;
             }
         }

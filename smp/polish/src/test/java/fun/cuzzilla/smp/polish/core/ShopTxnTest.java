@@ -787,4 +787,51 @@ class ShopTxnTest {
         assertEquals(start, ShopFakes.tally(players, false, txn.shops()));
     }
 
+    @Test
+    void aRecoveryWriteThatFailsKeepsTheHardFreezeUntilTheNextRecovery() {
+        String id = setup(owner, ShopState.Kind.SELL, NETHERITE, DIAMOND, 1, 1);
+        assertTrue(txn.credit(id, NETHERITE, 5, "world:1:65:0"));
+        disk.failNext = true;                                   // recovery's own write (dropping arriving) fails
+        ShopTxn.Report r = restart();
+        assertEquals(1, r.frozen());
+        assertTrue(txn.frozen(id), "a shop recovery couldn't write stays shut");
+        assertEquals(ShopTxn.FROZEN, txn.run(buyer, ShopTxn.Facts.ok(), ShopTxn.Req.of(ShopTxn.Op.BUY, id, txn.issueNonce(buyer.id, id))).key());
+        r = restart();                                          // the next recovery (disk fine again) settles it
+        assertEquals(5, r.arrivingDropped());
+        assertEquals(0, txn.get(id).arrivingCount());
+        assertFalse(txn.frozen(id));
+    }
+
+    @Test
+    void aPlannerBugIsCaughtByTheConservationCheck() {
+        String id = sellShop();
+        int writes = disk.writes;
+        // a plan that hands the buyer one netherite too many (the stock isn't charged for it)
+        txn.planTamper = p -> {
+            Stack[] pl = ShopItems.copy(p.player());
+            ShopItems.put(pl, NETHERITE, 1);
+            return new ShopRules.Plan(p.n(), pl, p.stock(), p.till(), p.sign(), p.listings(), null);
+        };
+        now += 200;
+        Outcome o = txn.run(buyer, Facts.ok(), buy(buyer, id, 1));     // (go() asserts zero check failures)
+        assertFalse(o.ok());
+        assertEquals(ShopTxn.ERROR, o.key());
+        assertEquals(1, txn.checkFailures);
+        assertEquals(start, ShopFakes.tally(players, false, txn.shops()), "nothing moved");
+        assertEquals(writes, disk.writes, "nothing written");
+        assertFalse(alerts.isEmpty());
+        txn.planTamper = null;
+        txn.checkFailures = 0;
+        assertTrue(go(buyer, buy(buyer, id, 1)).ok());
+    }
+
+    @Test
+    void aShopWithAnUnconfirmedNewestEntryTakesNoTransactions() {
+        String id = sellShop();
+        ShopState s = txn.get(id).copy();
+        s.append(new ShopState.Entry(REALM, buyer.id, 99, s.snapshot(), false, "BUY", now));
+        txn.load(s);                                     // (loaded without a recovery: the adapter never does this)
+        assertEquals(ShopTxn.FROZEN, go(buyer, buy(buyer, id, 1)).key());
+    }
+
 }
