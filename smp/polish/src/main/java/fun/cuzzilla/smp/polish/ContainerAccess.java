@@ -76,7 +76,8 @@ final class ContainerAccess {
                 || (plugin.graves() != null && plugin.graves().isGrave(b))
                 || (plugin.lucky() != null && plugin.lucky().isLucky(b))
                 || (plugin.gunBench() != null && plugin.gunBench().isBench(b))
-                || (plugin.shops() != null && plugin.shops().isBody(b));        // chest shops: quick-stack + peek skip bodies
+                || (plugin.shops() != null && plugin.shops().isBody(b))
+                || (plugin.shopsCore() != null && plugin.shopsCore().isOrphanBody(b));   // a body nobody knows: closed for repairs        // chest shops: quick-stack + peek skip bodies
     }
 
     /** Vanilla's own refusals: a chest (either half of a double) under a solid block or a sitting cat; a shulker box

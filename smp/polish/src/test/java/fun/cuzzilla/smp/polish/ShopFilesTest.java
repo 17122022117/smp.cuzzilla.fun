@@ -85,4 +85,33 @@ class ShopFilesTest {
         s.journal.add(new ShopState.Entry("r", UUID.randomUUID(), 2, null, false, "BUY", 0));
         assertThrows(IllegalArgumentException.class, () -> ShopFiles.checkLoaded(s));
     }
+
+    /** #4: what one whole-shop write (YAML + temp + fsync + rename + dir fsync) costs at the per-shop byte cap.
+     *  Prints the numbers (run with -Dshops.measure=true); the cap in config.yml (max-shop-kb) comes from them. */
+    @Test
+    void measureAWholeShopWriteAtTheCap() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeTrue(Boolean.getBoolean("shops.measure"), "measurement: -Dshops.measure=true");
+        java.io.File dir = java.nio.file.Files.createTempDirectory("shopwrite").toFile();
+        ShopFiles f = new ShopFiles(dir, java.util.logging.Logger.getLogger("t"));
+        java.util.Random r = new java.util.Random(1);
+        for (int kb : new int[]{64, 256, 1024, 2048, 8192}) {
+            ShopState s = shop(ShopState.Kind.SHOWCASE, null, DIAMOND, 1, 1);
+            s.id = "m" + kb;
+            int per = kb * 1024 / 54;
+            for (int i = 0; i < 54; i++) {
+                byte[] b = new byte[per];
+                r.nextBytes(b);
+                s.stock[i] = new Stack("k" + i, b, 1, 1);
+            }
+            long[] t = new long[11];
+            for (int i = 0; i < t.length; i++) {
+                s.writeCounter = i + 1;
+                long t0 = System.nanoTime();
+                f.write(s, () -> {});
+                t[i] = System.nanoTime() - t0;
+            }
+            java.util.Arrays.sort(t);
+            System.out.printf("SHOP WRITE %5d KB: median %.1f ms, max %.1f ms%n", kb, t[5] / 1e6, t[10] / 1e6);
+        }
+    }
 }

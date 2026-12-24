@@ -41,6 +41,7 @@ sourceSets {
 
 tasks.test {
     useJUnitPlatform()
+    systemProperty("shops.measure", System.getProperty("shops.measure") ?: "false")   // ShopFilesTest's write timing
     finalizedBy(tasks.jacocoTestReport)
 }
 

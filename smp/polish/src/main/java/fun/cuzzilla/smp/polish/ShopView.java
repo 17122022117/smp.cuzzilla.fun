@@ -28,7 +28,11 @@ record ShopView(String id, UUID owner, String ownerName, ShopsApi.ShopKind kind,
                 ShopState state) {
 
     /** One showcase listing: the stock slot it sells, its price (item + count), revision and fingerprint. */
-    record Listing(String id, int slot, ItemStack item, ItemStack payItem, long price, int rev, String fingerprint) {}
+    record Listing(String id, int slot, ItemStack item, ItemStack payItem, long price, int rev, String fingerprint) {
+        // views are cached (red team 12-24 #4): every ItemStack handed out is a fresh copy, so no caller can change one
+        @Override public ItemStack item() { return item == null ? null : item.clone(); }
+        @Override public ItemStack payItem() { return payItem == null ? null : payItem.clone(); }
+    }
 
     /** Builds a view. {@code item} turns a core stack into a fresh ItemStack (count included). */
     static ShopView of(ShopState s, Function<ShopItems.Stack, ItemStack> item, boolean frozen, int strays) {

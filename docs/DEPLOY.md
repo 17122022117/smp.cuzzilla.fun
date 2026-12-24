@@ -78,7 +78,7 @@ Check: `curl -sI -b '__Host-smp_session=…' https://play.smp.cuzzilla.fun:8443/
   backup and that every mirrored schematic parses. Chest shops: backups are taken with the shops frozen
   (`tools/backup-hooks`, wired in docker-compose.yml), so the boot's shop recovery must report nothing to repair; any
   `[shops]` line in the drill's log fails it. After a REAL restore, the first boot's recovery settles every shop
-  against the restored player files on its own; `smppolish shops audit` on the console lists every item the shops hold. Expect ~10 log lines
+  against the restored player files on its own; `smppolish shops audit` on the console lists every item the shops hold. **Always restore the world AND `plugins/` (SmpPolish/shops/) from the same backup**: a world restored without the shop files (or shop files without their world) can't be detected by the shops (the realm id lives in the world, the shops in plugins/), so items could exist twice or vanish. The backup service copies all of /data, which holds both. Expect ~10 log lines
   about unreachable Mojang/Paper hosts: that's the missing network, not damage.
 - Real restore of the smp: `./ops.sh restore <world-*.tar.gz>`. It checks the archive (gzip -t, level.dat), shows
   who's online, asks, stops `backup` + `smp`, moves `$SMP_DATA_DIR/smp` aside to `smp.before-restore-<stamp>`, unpacks,
