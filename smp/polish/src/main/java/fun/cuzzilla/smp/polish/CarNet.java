@@ -1750,6 +1750,8 @@ final class CarNet implements Listener, PluginMessageListener {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onDeath(org.bukkit.event.entity.PlayerDeathEvent e) {
         if (on && ridden(e.getPlayer()) != null) {
+            if (plugin.testHooks().active()) plugin.testHooks().log("SMPCAR", Map.of("event", "rider-death",
+                    "player", e.getPlayer().getName(), "tick", Bukkit.getCurrentTick()));
             e.getPlayer().leaveVehicle();                // (the dismount handler frees the seat and the wheel)
         }
     }

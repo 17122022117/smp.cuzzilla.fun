@@ -3214,6 +3214,10 @@ aims a player (a first capture after aiming sometimes turned the view to the sky
   determinism test and the first drive must be run on a real iPhone before go-live.
 
 ### Leftovers checked (worker D4, 2026-12-23)
+- Test note (12-24, supervisor ruling): the dead driver's "out of the seat within 0.5 s" bar in
+  `test_a_driver_who_dies_at_speed…` is measured on the server: the SMPCAR `rider-death` tick to the `seat` (in false)
+  tick, at most 10 ticks. The RCON-polled time is printed as information only (each poll is a round trip; build 11
+  read 0.51 s once on a loaded machine). SMPCAR lines carry `tick` for this.
 - **Gear-lever sound order (both readings, ours kept).** The diplomat's pack plays its lever sound while
   `engine_clutch_upshift` is 1 with `engine_gear` in -1..1 (and `_downshift` with -1..0). The public variable list
   (IV wiki, "Pack Making JSON Animation Variables") says the clutch variables hold for the engine's `clutchTime` but not

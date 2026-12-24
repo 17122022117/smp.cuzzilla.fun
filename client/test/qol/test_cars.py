@@ -1351,6 +1351,7 @@ def test_a_driver_who_dies_at_speed_leaves_a_car_that_brakes_and_keeps_their_thi
     mark = q.con.mark
     seat_in(q, C, cid)
     _flat_out(q, C, cid)
+    mark = q.con.mark
     q.con.run(f"kill {C}")
     t0 = time.time()
     at = None
@@ -1362,7 +1363,14 @@ def test_a_driver_who_dies_at_speed_leaves_a_car_that_brakes_and_keeps_their_thi
         time.sleep(0.03)
     assert at, "the dead driver still sits at the wheel"
     noticed = time.time() - t0
-    assert noticed < 0.5, f"the dead driver held the wheel for {noticed:.2f} s (vanilla keeps the dead seated for a second)"
+    # the bar is the server's: its death tick to the tick that took them out of the seat (supervisor 12-24: the RCON
+    # poll above adds a round trip per look, 0.51 s once on a loaded machine, so it is information only)
+    died = [l for l in events(q, mark, "rider-death") if l["player"] == C]
+    out = [l for l in events(q, mark, "seat") if l["player"] == C and not l["in"]]
+    assert died and out, f"the server's death and out-of-seat lines: {died} {out}"
+    gap = out[0]["tick"] - died[0]["tick"]
+    print(f"DEAD DRIVER: out of the seat {gap} ticks after the death tick (RCON-polled: {noticed:.2f} s, information only)")
+    assert 0 <= gap <= 10, f"the dead driver held the wheel for {gap} ticks (bar 10 = 0.5 s; vanilla keeps the dead seated for a second)"
     end, way, trace = _stop(q, cid, at, time.time())
     print(f"DRIVER DIED AT SPEED: seat empty {noticed:.2f} s after the kill, at {at['speed']:.2f} m/s; "
           f"stopped {way:.2f} blocks on, {trace[-1][0]:.2f} s later (the driver's foot: {foot:.2f}); mode {end['mode']}; trace {trace[::4]}")

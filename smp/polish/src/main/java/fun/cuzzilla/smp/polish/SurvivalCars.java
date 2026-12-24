@@ -215,6 +215,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("event", event);
         for (int i = 0; i < kv.length; i += 2) m.put(String.valueOf(kv[i]), kv[i + 1]);
+        m.put("tick", Bukkit.getCurrentTick());                  // (tests: server-side timing, no RCON round trips)
         plugin.testHooks().log("SMPCAR", m);
     }
 

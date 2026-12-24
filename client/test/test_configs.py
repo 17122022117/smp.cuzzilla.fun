@@ -1050,8 +1050,8 @@ VANILLA_KEYS = {
     **{f"key.hotbar.{i}": str(i) for i in range(1, 10)},
     "key.saveToolbarActivator": "C", "key.loadToolbarActivator": "X",
 }
-# keys other branches take that aren't merged here yet (cars: H, K)
-RESERVED_KEYS = {"cars.H": "H", "cars.K": "K"}
+# keys other branches take that aren't merged here yet (cars' H and K are merged now: their KeyMappings are checked)
+RESERVED_KEYS: dict[str, str] = {}
 # vanilla keys our client unbinds once on boot (SmpLock.UNBIND_VANILLA, owner 12-23): they are free for ours
 def _unbound_vanilla() -> dict[str, str]:
     import re
