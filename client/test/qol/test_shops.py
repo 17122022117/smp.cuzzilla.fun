@@ -46,6 +46,7 @@ def shops(qol):
         qol.con.food(n, 20)
         qol.con.run(f"gamemode survival {n}")
     qol.con.run(f"tp {C} {X - 60.5} {GROUND} {Z + 0.5}")
+    qol.con.run(f"tp {B} {X + 0.5} {GROUND} {Z + 8.5}")         # parked: never where A places or aims
     yield qol.player(A), qol.player(B)
     for n in (A, B):
         close_dialog(qol.player(n))
