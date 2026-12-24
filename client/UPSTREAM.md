@@ -14,12 +14,12 @@ Nothing is a pre-patched copy of webcraft, so an upstream change can only break 
 matches**, and the build stops with `apply_smp: anchor found 0x ...` (or `fix_teavm: anchor not found`).
 
 ## Bumping to a newer upstream commit
-1. Read what changed upstream: `cd ~/webcraft-build && git fetch origin && git log --oneline <old>..origin/main`.
+1. Read what changed upstream: `cd <workdir>/webcraft-build && git fetch origin && git log --oneline <old>..origin/main`.
    Look especially for new features that add screens, URL parameters, globals, file inputs or network access.
 2. Set `WEBCRAFT_COMMIT` in `client/build.sh` to the new commit.
 3. If upstream changed `patches/manifest.json` → `compiler`, the TeaVM compiler is rebuilt; `fix_teavm.py` may need
    new anchors (or may no longer be needed: check whether upstream fixed the annotations/reflection crash).
-4. Run `PACKS_DIR=~/smp/client/test/packs client/build.sh`.
+4. Run `PACKS_DIR=$PWD/client/test/packs client/build.sh` (from the repo root).
    - Anchor failure: open the named file at the new commit, find the equivalent code, update the anchor (and the
      replacement) in `apply_smp.py`. Keep each edit a few lines; put logic in `overlay/` instead.
    - `SDLBrowser.smpInput` (controller: a public way into upstream's touch-input path, + kind 5 = wheel; overlay
@@ -82,7 +82,7 @@ matches**, and the build stops with `apply_smp: anchor found 0x ...` (or `fix_te
 6. Re-check the curated shader packs in webcraft's shader engine: `cd client/test && .venv/bin/python check_packs.py`
    (Photon was dropped for failing; re-test it if upstream improves the GLSL translator).
 7. Do the manual checklist in `docs/CLIENT-LOCKDOWN-PLAN.md` (Verification → Manual checklist).
-8. Rebuild without `PACKS_DIR` (real curated packs) and deploy: `./ops.sh push-client ~/webcraft-build/site <user@homelab>`.
+8. Rebuild without `PACKS_DIR` (real curated packs) and deploy: `./ops.sh push-client <workdir>/webcraft-build/site <user@homelab>`.
 
 ## Checking a new screen against the gate
 `SmpLock.filter` allowlists screens while not in a world and blocklists escape screens in-world. A new upstream

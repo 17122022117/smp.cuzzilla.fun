@@ -33,7 +33,7 @@ run heartbeat heartbeat   npm test --silent
 run polish   smp/polish   env JAVA_HOME=/usr/lib/jvm/java-25-openjdk ./gradlew "${gradle_args[@]}" check; junit smp/polish
 run return   velocity-return env JAVA_HOME=/usr/lib/jvm/java-25-openjdk ./gradlew "${gradle_args[@]}" test; junit velocity-return
 if [[ $slow == 1 ]]; then
-  W="$HOME/webcraft-build"; T="$HOME/webcraft-sites/test"
+  WD="$(tools/workdir.sh)"; W="$WD/webcraft-build"; T="$WD/webcraft-sites/test"
   if [[ ! -f $T/smp-packs/manifest.json || ! -f $W/site/smp-packs/manifest.json ]]; then
     echo "!! --slow needs both client builds: tools/build-sites.sh"; exit 1
   fi

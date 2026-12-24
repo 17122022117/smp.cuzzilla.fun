@@ -15,7 +15,10 @@ from PIL import Image
 
 HERE = Path(__file__).parent
 OUT = HERE / "assets/smp/textures/gui/sprites/hud"
-JAR = Path.home() / "webcraft-build/mc-official/versions/26.3/26.3.jar"
+sys.path.insert(0, str(HERE.resolve().parents[1] / "client/test"))
+from workdir import WEBCRAFT_BUILD  # noqa: E402
+
+JAR = WEBCRAFT_BUILD / "mc-official/versions/26.3/26.3.jar"
 GOLD = (232, 192, 48, 255)
 
 

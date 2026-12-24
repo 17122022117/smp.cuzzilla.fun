@@ -10,9 +10,12 @@ import pytest
 from playwright.sync_api import sync_playwright
 
 HERE = Path(__file__).resolve().parent
-SITE = Path(os.environ.get("SMP_SITE", str(Path.home() / "webcraft-build" / "site")))
+sys.path.insert(0, str(HERE))
+from workdir import WEBCRAFT_BUILD  # noqa: E402  (beside the repo, see workdir.py)
+
+SITE = Path(os.environ.get("SMP_SITE", str(WEBCRAFT_BUILD / "site")))
 # the webcraft checkout (patched sources): the test site lives outside it (tools/build-sites.sh, build.sh runs git clean)
-TREE = Path(os.environ.get("SMP_WEBCRAFT_TREE", str(Path.home() / "webcraft-build")))
+TREE = Path(os.environ.get("SMP_WEBCRAFT_TREE", str(WEBCRAFT_BUILD)))
 BOOT_TIMEOUT_MS = int(os.environ.get("SMP_BOOT_TIMEOUT_MS", "180000"))
 SCREEN_RE = re.compile(r" screen=(\S+)")
 

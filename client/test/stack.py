@@ -318,7 +318,9 @@ class Stack:
 
 if __name__ == "__main__":
     # Manual testing: python stack.py  → open the printed /dev-login URL in Chromium. Ctrl+C stops everything.
-    site = Path(os.environ.get("SMP_SITE", str(Path.home() / "webcraft-build" / "site")))
+    sys.path.insert(0, str(HERE))
+    from workdir import WEBCRAFT_BUILD
+    site = Path(os.environ.get("SMP_SITE", str(WEBCRAFT_BUILD / "site")))
     if "SMP_MANIFEST" not in os.environ:  # show the real curated packs (client/packs.json, from Modrinth)
         pins = json.loads((SMP / "client" / "packs.json").read_text())
         STACK.mkdir(exist_ok=True)

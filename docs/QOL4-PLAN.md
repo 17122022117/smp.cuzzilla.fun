@@ -300,7 +300,7 @@ or assets, and player-facing text never names them. Branch `qol4`. Nothing gets 
   - Worker A: the server group, then 15, 19, 16 polish, and the e2e for each.
   - Worker B: the client channel + inventory UI, then 6, 7, 3, 4, 11, 12, 9, 14, 1.
 - Heavy runs go through `heavy.sh`. Browser e2e runs with SMP_GPU=1. Rerun a failing test with its whole file.
-- Notes and handovers: `~/webcraft-sites/qol4-notes/`.
+- Notes and handovers: `<workdir>/webcraft-sites/qol4-notes/`.
 
 ## Owner answers (12-23)
 - Ladders: climbing is faster when *not* sneaking; sneaking still holds you like vanilla (owner chose (a)).

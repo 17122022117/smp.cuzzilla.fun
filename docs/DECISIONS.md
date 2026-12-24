@@ -1144,6 +1144,12 @@ time). Button menus cancel every click and hold no items. e2e: `test_menu_reopen
 - Phones keep the page-element radio pill at the top and no badge (the talk button shows the state).
 - No "Exclusive Fullscreen Mode" slider in Video Settings: browsers can't change the monitor's video mode.
 
+## One local work folder, found from git (owner, 2026-12-24)
+- The owner wants `~` clean. All local project folders live in one work folder (the main checkout's parent), and
+  scripts derive it from `git rev-parse --git-common-dir` (`tools/workdir.sh`, `client/test/workdir.py`, override
+  `SMP_WORKDIR`) instead of hardcoding `$HOME/...`: it works from every worktree (sibling or `.claude/worktrees/`) and
+  survives another move. The concrete path is machine-specific, so it stays in CLAUDE.local.md.
+
 ## Hidden settings (owner, 2026-12-23)
 Settings that do nothing in a browser, lie, or break our mods are hidden from every options screen and pinned (overlay
 SmpOptions, asked by webcraft's WebOptionsList; enforced at every screen change, Improved Transparency + Only Show Secure

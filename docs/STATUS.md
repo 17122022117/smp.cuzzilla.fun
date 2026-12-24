@@ -3,6 +3,8 @@ _Short current state, overwritten each session (not appended). The dated history
 why things are the way they are: docs/DECISIONS.md._
 
 ## NEXT SESSION
+- **Local files moved 2026-12-24:** the repo, every smp-* worktree and all webcraft-* folders now live in one work folder
+  (CLAUDE.md § Work folder; path in CLAUDE.local.md), no longer in `~`. Start Claude Code there.
 - **Paused 2026-12-24 evening (usage limit) until the week of 12-28.** Live: main 15ba349 = cars + racing + the
   owner's race fixes (grid creep, finished car leaves the track, driver arms, own body after leaving a car). Next, in
   order: race-fixes leftovers (seat-change e2e, gradle check, skin library keeps the worn skin), chest shops (branches
@@ -150,8 +152,8 @@ why things are the way they are: docs/DECISIONS.md._
 - [ ] Optional: inside-joke lines in `smp/private/polish.yml`; NanoLimbo waiting-room text in the brand voice
 
 ## Gotchas
-- `~/webcraft-build/site` holds whichever build ran last. The production build is `client/build.sh` WITHOUT PACKS_DIR;
-  the lockdown/QoL e2e need `PACKS_DIR=~/smp/client/test/packs client/build.sh`. Rebuild production before `push-client`.
+- `<workdir>/webcraft-build/site` (workdir = the main checkout's parent, `tools/workdir.sh`) holds whichever build ran last. The production build is `client/build.sh` WITHOUT PACKS_DIR;
+  the lockdown/QoL e2e need `PACKS_DIR=$PWD/client/test/packs client/build.sh`. Rebuild production before `push-client`.
 - 26.x gamerules are snake_case (`advance_time`, `spawn_mobs`, …). `rcon()` in ops.sh sends one command per argument.
 - Restarting `smp` kicks everyone for ~30 s; restarting `velocity` kicks everyone. Check `rcon-cli list` first.
 - The homelab's `/` is small (Docker images live there): world + backups go on the data disk.

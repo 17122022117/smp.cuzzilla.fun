@@ -2,6 +2,13 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-24 (night): local files moved into one work folder
+- Owner asked to declutter `~`: the main checkout, its 25 smp-* worktrees (+ agent worktrees), 29 webcraft clones,
+  webcraft-sites and two loose files (misc/) moved into one work folder (path: CLAUDE.local.md). `git worktree repair`,
+  227 absolute symlinks (worktree venvs/node_modules) and the venv shebangs rewritten. Scripts and tests no longer
+  assume `$HOME/webcraft-build`: `tools/workdir.sh` / `client/test/workdir.py` find the folder from git. Older entries
+  below that say `~/webcraft-build`, `~/webcraft-sites` or `~/smp-*` mean the same folders, now in the work folder.
+
 ## 2026-12-24 (evening): owner-found race fixes LIVE, session paused
 - Grid countdown creep: the automatic's idle creep bypassed the race-hold governor (client and server run the same
   CarSim); the governor now scales the creep. e2e: 0.000 blocks at ping 20 and 250.

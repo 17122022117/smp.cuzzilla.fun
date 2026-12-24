@@ -2,7 +2,7 @@
 joins, holds every gun, fits attachments, aims every optic kind, turns a shader pack on and off, then plays ~10 minutes.
 For numbers, not asserts, so it only runs when asked:
 
-    SMP_MEMORY=1 [SMP_GPU=1] SMP_SITE=~/webcraft-sites/glassreal .venv/bin/python -m pytest -q -s qol/test_zz_memory.py
+    SMP_MEMORY=1 [SMP_GPU=1] SMP_SITE=<workdir>/webcraft-sites/glassreal .venv/bin/python -m pytest -q -s qol/test_zz_memory.py
 
 Samples (every phase + every 10 s of play, after a forced GC): renderer + GPU process RSS/PSS, JS heap (incl. the wasm GC
 heap), wasm linear memories, and what the page asked the GPU to hold (qol/memhook.js counts every allocation call).
