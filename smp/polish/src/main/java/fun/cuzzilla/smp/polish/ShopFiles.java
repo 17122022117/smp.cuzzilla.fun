@@ -64,10 +64,22 @@ final class ShopFiles implements ShopTxn.Disk {
     File file(String id) { return new File(dir, id + ".yml"); }
 
     // ------------------------------------------------------------------ the codec
-    /** A non-empty ItemStack as a core stack (kind from the 1-count item serialized now). */
-    /** Strips per-holder patches before an item is identified or stored (1.8 combat's attribute patch: Combat.canonical). */
+    /**
+     * THE shop canonicalizer: every identity (sell/buy matching, payment, templates, stored stock, the fingerprint
+     * ledger) goes through {@link #stack}, which applies this first. It strips only patches the server re-applies per
+     * holder; real item state stays part of the identity (audit 12-24, every item writer in smp-polish):
+     * <ul>
+     *   <li>STRIPPED: 1.8 combat's attribute / blocks-attacks patch + its smppolish:combat tag (Combat.scan re-applies it
+     *       every 10 ticks, and the sword-block variant follows the holder's off hand).</li>
+     *   <li>KEPT (real state, a different item): gun magazine (PDC), gun wear (DAMAGE), attachments; armored-elytra wings
+     *       (PDC bytes, wear, GLIDER, lore %); hang glider wear; radio channel; enchantments, names, repair cost.</li>
+     *   <li>Not per-holder (made once, never rewritten by holding): gun / grenade / glider / radio / block items, the
+     *       shop sign. TestGuard's sanitizer only acts in the test plot (a separate shop group) and is one-way.</li>
+     * </ul>
+     */
     static java.util.function.UnaryOperator<ItemStack> canonical = java.util.function.UnaryOperator.identity();
 
+    /** A non-empty ItemStack as a core stack (kind from the canonical 1-count item serialized now). */
     static Stack stack(ItemStack it) {
         if (it == null || it.isEmpty()) return null;
         byte[] one = canonical.apply(it).asOne().serializeAsBytes();

@@ -367,6 +367,7 @@ final class Shops implements ShopsApi, Listener {
         @Override public void set(int slot, Stack s) {
             if (slot < 0 || slot >= 36) throw new IllegalArgumentException("slot " + slot);
             p.getInventory().setItem(slot, s == null ? null : ShopFiles.item(s));
+            if (s != null && plugin.combat() != null) plugin.combat().rescan(p);   // its per-holder patch, next tick
         }
         @Override public long pseq() {
             Long v = p.getPersistentDataContainer().get(PSEQ, PersistentDataType.LONG);
@@ -1215,7 +1216,7 @@ final class Shops implements ShopsApi, Listener {
     private static byte[] slotBytes(Player p, com.google.gson.JsonObject j, String k) {
         if (!j.has(k)) return null;
         ItemStack it = p.getInventory().getItem(j.get(k).getAsInt());
-        return it == null || it.isEmpty() ? null : it.asOne().serializeAsBytes();
+        return it == null || it.isEmpty() ? null : ShopFiles.stack(it).one();   // (canonical, like B's templates after decode)
     }
 
     private void fakePlayerTemp() {

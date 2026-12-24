@@ -374,6 +374,11 @@ final class Combat implements Listener {
         return RegistryAccess.registryAccess().getRegistry(RegistryKey.DAMAGE_TYPE).getTag(key);
     }
 
+    /** Re-patch this player's items on the next tick (a chest shop just handed them canonical items). */
+    void rescan(Player p) {
+        rescan.add(p.getUniqueId());
+    }
+
     @EventHandler
     void onJoin(PlayerJoinEvent e) {
         rescan.add(e.getPlayer().getUniqueId());
