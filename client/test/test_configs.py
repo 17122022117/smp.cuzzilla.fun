@@ -1109,7 +1109,9 @@ def test_racing_stays_hidden_until_race_live():
     page = page[:page.index("location /race/objects/")]
     assert "auth_request /_auth_race;" in page and "error_page 403 = @race_closed;" in page
     closed = nginx[nginx.index("location @race_closed {"):]
-    assert closed[:closed.index("}")].count("proxy_pass http://smp_gateway/race-closed;") == 1
+    block = closed[:closed.index("}")]
+    # a named location can't proxy_pass with a URI part (nginx -t refuses it): rewrite, then a bare proxy_pass
+    assert block.count("rewrite ^ /race-closed break;") == 1 and block.count("proxy_pass http://smp_gateway;") == 1
     readme = (SMP / "race" / "README.md").read_text()
     assert "RACE_LIVE" in readme and "Order:" in readme, "the switch and the go-live order are written down"
 
