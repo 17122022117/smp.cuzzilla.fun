@@ -3,6 +3,11 @@ _Short current state, overwritten each session (not appended). The dated history
 why things are the way they are: docs/DECISIONS.md._
 
 ## NEXT SESSION
+- **LIVE 2026-12-24 ~15:15 (main ad58ee1 + nginx fix, nobody online): RACING** (RACE_LIVE=1). Race server up, 4 tracks
+  x 4 copies built; Server Link "racing" on every server -> /race/; velocity-return rebuilt; watchdog 40/40.
+  test_race 9/10 (corner-cut e2e known open). Race HUD on vanilla bars (SmpHudKit RACE slot = phase 2).
+  Note: the homelab build-polish runs the plugin tests single-threaded (~1 h); NetSimGroupTest's 4-car pile budget
+  (5 ms) measured 7.1 ms on the homelab CPU -> jars were built with `gradlew jar` after the local gate; perf follow-up open.
 - **LIVE 2026-12-24 (afternoon, main 70cf487, nobody online, backup first):** CARS on the creative test plot and the
   season world (owner 12-24: merge as soon as ready, test now). Car Workshop from the recipe book -> parts -> car; HUD on
   SmpHudKit; netcode protocol 7 + push-through/pile-gap fixes; gate 802/0/0. Plus phone memory-crash recovery
