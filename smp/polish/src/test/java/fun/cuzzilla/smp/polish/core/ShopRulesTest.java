@@ -89,10 +89,10 @@ class ShopRulesTest {
         assertEquals(16, a[0].count());
         assertEquals(4, a[1].count());
         assertEquals(10, ShopItems.put(a, SWORD, 12));          // two empty slots, 1 per slot
-        assertEquals(0, ShopItems.take(a, PEARL, 5, ShopItems.natural(4)));
+        assertEquals(0, ShopItems.take(a, PEARL.kind(), 5, ShopItems.natural(4)));
         assertNull(a[1], "the smaller stack goes first");
         assertEquals(15, a[0].count());
-        assertEquals(1, ShopItems.take(a, SWORD, 3, ShopItems.natural(4)));
+        assertEquals(1, ShopItems.take(a, SWORD.kind(), 3, ShopItems.natural(4)));
         assertTrue(ShopItems.sameSlots(a, ShopItems.copy(a)));
         assertFalse(ShopItems.sameSlots(a, new Stack[3]));
         assertEquals(15, ShopItems.total(a));

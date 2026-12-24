@@ -129,3 +129,38 @@ def test_a_clean_stop_hands_arriving_items_back(qol, crash):
     s = shop(qol, sid)
     hop = sum(v["amount"] for v in qol.con.container(x, y + 1, z)["slots"].values())
     assert hop + s["arriving"] + sum(i["amount"] for i in s["stock"]) == 7, (hop, s)
+
+
+def test_a_corrupt_shop_file_closes_that_shop_only(qol, crash):
+    """H-33: a shop file that can't be read: copied aside, that shop frozen ("closed for repairs"), its body still
+    protected, never written over; the other shops keep trading."""
+    import stack as stack_mod
+    sid = sell_shop(qol, at=BODY, stock=8)
+    other = sell_shop(qol, at=(CX, GROUND, CZ + 4), stock=8)
+    qol.con.run("save-all flush", expect="Saved the game")
+    f = stack_mod.STACK / "paper" / "plugins" / "SmpPolish" / "shops" / f"{sid}.yml"
+    broken = {}
+    start = qol.stack.start_paper
+
+    def corrupt_then_start():                       # between the stop and the boot
+        text = f.read_text()
+        broken["text"] = text[: len(text) // 2] + "\n  - {n: [broken\n"
+        f.write_text(broken["text"])
+        start()
+
+    qol.stack.start_paper = corrupt_then_start
+    try:
+        qol.restart_server()
+    finally:
+        qol.stack.start_paper = start
+    s = shop(qol, sid)
+    assert s["frozen"].startswith("closed for repairs"), s
+    assert list(f.parent.glob(f"{sid}.yml.corrupt-*")), "no copy aside"
+    r = qol.con.test("break", A, *BODY)
+    assert not r["broke"], "a closed shop's body can be broken"
+    put(qol, B, "hotbar.0", "emerald", 10)
+    assert run(qol, B, kind="BUY", shop=other, want=1)["ok"], "the other shop stopped too"
+    assert f.read_text() == broken["text"], "the broken file was written over"
+    f.unlink()                                       # (cleanup: the reset can't delete an unwritable shop)
+    for c in f.parent.glob(f"{sid}.yml.corrupt-*"):
+        c.unlink()

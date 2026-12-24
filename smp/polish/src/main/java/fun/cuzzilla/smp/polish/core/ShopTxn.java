@@ -746,7 +746,7 @@ public final class ShopTxn {
             if (change) {
                 boolean was = needsRecovery;
                 needsRecovery = false;            // recovery's own writes go through
-                if (!write(n, s)) { fro++; needsRecovery = true; continue; }
+                if (!write(n, s)) { fro++; needsRecovery = true; continue; }   // write() froze everything (failHard): the next recovery retries
                 needsRecovery = was;
             }
         }

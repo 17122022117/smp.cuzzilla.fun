@@ -787,4 +787,19 @@ class ShopTxnTest {
         assertEquals(start, ShopFakes.tally(players, false, txn.shops()));
     }
 
+    @Test
+    void aRecoveryWriteThatFailsKeepsTheHardFreezeUntilTheNextRecovery() {
+        String id = setup(owner, ShopState.Kind.SELL, NETHERITE, DIAMOND, 1, 1);
+        assertTrue(txn.credit(id, NETHERITE, 5, "world:1:65:0"));
+        disk.failNext = true;                                   // recovery's own write (dropping arriving) fails
+        ShopTxn.Report r = restart();
+        assertEquals(1, r.frozen());
+        assertTrue(txn.frozen(id), "a shop recovery couldn't write stays shut");
+        assertEquals(ShopTxn.FROZEN, txn.run(buyer, ShopTxn.Facts.ok(), ShopTxn.Req.of(ShopTxn.Op.BUY, id, txn.issueNonce(buyer.id, id))).key());
+        r = restart();                                          // the next recovery (disk fine again) settles it
+        assertEquals(5, r.arrivingDropped());
+        assertEquals(0, txn.get(id).arrivingCount());
+        assertFalse(txn.frozen(id));
+    }
+
 }
