@@ -197,6 +197,42 @@ public final class ShopTxn {
         return true;
     }
 
+    /**
+     * A player named in an unconfirmed journal entry anywhere (a shop recovery couldn't decide yet: its world isn't
+     * loaded, a realm mismatch, an unreadable file). Their saved stamp decides that entry, so it must not move until it
+     * is decided: any later transaction would push it past the entry's and a later recovery would wrongly confirm.
+     */
+    public boolean unresolvedFor(UUID player) {
+        for (ShopState s : shops.values()) {
+            Entry e = s.newest();
+            if (e != null && !e.confirmed() && player.equals(e.player())) return true;
+        }
+        return false;
+    }
+
+    /** Confirmations live in memory until the shop's next write; these shops have one not yet on disk. */
+    private final Set<String> confirmUnwritten = new java.util.LinkedHashSet<>();
+
+    /** Writes every confirmation that only lives in memory (each world save, clean shutdown): after a clean restart
+     *  no shop carries a stale "unconfirmed" entry. Returns how many shops were written. */
+    public int flushConfirmations() {
+        int n = 0;
+        for (String id : List.copyOf(confirmUnwritten)) {
+            ShopState s = shops.get(id);
+            Entry e = s == null ? null : s.newest();
+            if (e == null || !e.confirmed()) { confirmUnwritten.remove(id); continue; }
+            if (write(s.copy(), s)) n++;                      // (write() drops it from the set; a refused write keeps it)
+        }
+        return n;
+    }
+
+    /** Arriving items need this much time as well as the saves (the adapter sets 2x the autosave interval). */
+    private long arrivingMinMs = 0;
+    public void arrivingMinMs(long ms) { arrivingMinMs = Math.max(0, ms); }
+
+    /** The freeze reason of a shop whose world wasn't loaded when recovery ran (re-tried when it loads). */
+    public static final String WORLD_NOT_LOADED = "its world isn't loaded: ";
+
     private void failHard(String why) {
         needsRecovery = true;
         freeze("needs-recovery");
@@ -371,7 +407,8 @@ public final class ShopTxn {
         }
         List<Entry> j = next.journal;
         j.set(j.size() - 1, j.get(j.size() - 1).confirm());   // confirmed in memory; written with the next write
-        shops.put(next.id, next);
+        shops.put(next.id, next);                              // (or the next world save / clean stop: flushConfirmations)
+        confirmUnwritten.add(next.id);
         hook(Point.CONFIRMED);
         // ---- 7 after
         events.ledger(ledgerLine(r.op(), p, base, next, plan.n(), k + 1));
@@ -493,6 +530,7 @@ public final class ShopTxn {
             Entry e = s.newest();
             if (e != null && !e.confirmed()) return FROZEN;
         }
+        if (unresolvedFor(p.id())) return FROZEN;     // red team 12-24 #2: their stamp must not move until it's decided
         if (!f.online() || !f.alive()) return NOT_NOW;
         if (!f.modeOk()) return MODE;
         if (op == Op.COLLECT_LOST) {
@@ -538,6 +576,7 @@ public final class ShopTxn {
             return false;
         }
         shops.put(next.id, next);
+        confirmUnwritten.remove(next.id);
         return true;
     }
 
@@ -621,7 +660,7 @@ public final class ShopTxn {
             long left = e.getValue();
             while (left > 0) {
                 int c = (int) Math.min(left, ShopItems.cap(item));
-                next.arriving.add(new ShopState.Arriving(item.withCount(c), mark, e.getKey()));
+                next.arriving.add(new ShopState.Arriving(item.withCount(c), mark, e.getKey(), clock.getAsLong()));
                 left -= c;
             }
         }
@@ -632,10 +671,13 @@ public final class ShopTxn {
         return true;
     }
 
-    /** A world save happened (WorldSaveEvent): arriving items from two saves ago become stock (what fits). */
+    /** A world save happened (WorldSaveEvent, counted only while the world auto-saves): arriving items become stock
+     *  (what fits) once 3 saves happened since they arrived AND {@link #arrivingMinMs} passed (red team 12-24 #3: a
+     *  save event doesn't mean every chunk was written; chunk writes are async and spread out). */
     public void worldSaved(String world) {
         long count = worldSaves.merge(world, 1L, Long::sum);
         if (frozen()) return;
+        long now = clock.getAsLong();
         for (ShopState s : List.copyOf(shops.values())) {
             if (!s.world.equals(world) || s.arriving.isEmpty() || frozen(s.id)) continue;
             Entry e = s.newest();
@@ -644,10 +686,10 @@ public final class ShopTxn {
             long moved = 0;
             List<ShopState.Arriving> keep = new ArrayList<>();
             for (ShopState.Arriving a : n.arriving) {
-                if (count - a.saveMark() < 2) { keep.add(a); continue; }
+                if (count - a.saveMark() < 3 || now - a.at() < arrivingMinMs) { keep.add(a); continue; }
                 long notIn = ShopItems.put(n.stock, a.item(), a.item().count());
                 moved += a.item().count() - notIn;
-                if (notIn > 0) keep.add(new ShopState.Arriving(a.item().withCount((int) notIn), a.saveMark(), a.source()));
+                if (notIn > 0) keep.add(new ShopState.Arriving(a.item().withCount((int) notIn), a.saveMark(), a.source(), a.at()));
             }
             if (moved == 0) continue;
             n.arriving = keep;
@@ -662,7 +704,7 @@ public final class ShopTxn {
      *  the shops are written without them. Returns what was taken off. */
     public List<ShopState.Arriving> takeArrivingForShutdown(String id) {
         ShopState s = shops.get(id);
-        if (s == null || s.arriving.isEmpty() || shopFrozen.containsKey(id)) return List.of();
+        if (s == null || s.arriving.isEmpty()) return List.of();       // (frozen shops too: red team 12-24 #9)
         List<ShopState.Arriving> out = List.copyOf(s.arriving);
         ShopState n = s.copy();
         n.arriving = new ArrayList<>();
@@ -679,6 +721,8 @@ public final class ShopTxn {
         long savedPseq(UUID player);
         boolean playerDataExists();
         boolean worldLoaded(String world);
+        /** A tombstone is about to be deleted: the index must stop listing it first (false = keep the file). */
+        default boolean beforeDelete(String id) { return true; }
     }
 
     public record Report(int confirmed, int restored, int frozen, int tombstonesDeleted, long arrivingDropped) {}
@@ -690,9 +734,26 @@ public final class ShopTxn {
      * Idempotent.
      */
     public Report recover(Recovery env) {
+        return recover(env, s -> true);
+    }
+
+    /** A world loaded after recovery ran: the shops frozen only because it wasn't loaded are decided now. Safe with
+     *  players online: everyone named in their entries couldn't trade since ({@link #unresolvedFor}). */
+    public Report recoverWorld(String world, Recovery env) {
+        java.util.Set<String> ids = new java.util.HashSet<>();
+        for (var e : Map.copyOf(shopFrozen).entrySet()) {
+            ShopState s = shops.get(e.getKey());
+            if (s != null && world.equals(s.world) && e.getValue().startsWith(WORLD_NOT_LOADED)) { shopFrozen.remove(e.getKey()); ids.add(e.getKey()); }
+        }
+        if (ids.isEmpty()) return new Report(0, 0, 0, 0, 0);
+        return recover(env, s -> ids.contains(s.id));
+    }
+
+    private Report recover(Recovery env, java.util.function.Predicate<ShopState> which) {
         int conf = 0, rest = 0, fro = 0, del = 0;
         long dropped = 0;
         for (ShopState s : List.copyOf(shops.values())) {
+            if (!which.test(s)) continue;
             if (shopFrozen.containsKey(s.id)) { fro++; continue; }
             Entry e = s.newest();
             boolean anomaly = false;
@@ -701,8 +762,13 @@ public final class ShopTxn {
             ShopState n = s.copy();
             boolean change = false;
             if (e != null && !e.confirmed()) {
-                if (!realm.equals(e.realm()) || !env.playerDataExists() || !env.worldLoaded(s.world)) {
-                    freezeShop(s.id, "realm mismatch or player data/world missing (entry realm " + e.realm() + ", now " + realm + ")");
+                if (!realm.equals(e.realm()) || !env.playerDataExists()) {
+                    freezeShop(s.id, "realm mismatch or player data missing (entry realm " + e.realm() + ", now " + realm + ")");
+                    fro++;
+                    continue;
+                }
+                if (!env.worldLoaded(s.world)) {
+                    freezeShop(s.id, WORLD_NOT_LOADED + s.world + " (decided when it loads)");
                     fro++;
                     continue;
                 }
@@ -736,6 +802,7 @@ public final class ShopTxn {
             if (n.ended && !n.holdsAnything()) {
                 if (s.tombstoneSeen && !change) {
                     try {
+                        if (!env.beforeDelete(s.id)) continue;    // red team 12-24 #7: the index first
                         disk.delete(s.id);
                         shops.remove(s.id);
                         del++;

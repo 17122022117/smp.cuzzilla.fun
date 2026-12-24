@@ -686,7 +686,8 @@ class ShopTxnTest {
 
     // ------------------------------------------------------------------ the hopper feed
     @Test
-    void feedArrivesThenBecomesStockAfterTwoSaves() {
+    void feedArrivesThenBecomesStockAfterThreeSavesAndTwoAutosaveIntervals() {
+        txn.arrivingMinMs(600_000);
         String id = setup(owner, ShopState.Kind.SELL, NETHERITE, DIAMOND, 1, 1);
         assertEquals(0, txn.feedRoom(id, DIAMOND), "only the shop's own item");
         assertEquals(256, txn.feedRoom(id, NETHERITE), "the window cap");
@@ -697,6 +698,11 @@ class ShopTxnTest {
         txn.worldSaved("world");
         assertEquals(0, ShopItems.count(txn.get(id).stock, NETHERITE.kind()), "one save is not enough");
         txn.worldSaved("nether");
+        txn.worldSaved("world");
+        assertEquals(0, ShopItems.count(txn.get(id).stock, NETHERITE.kind()), "two saves are not enough (red team 12-24 #3)");
+        txn.worldSaved("world");
+        assertEquals(0, ShopItems.count(txn.get(id).stock, NETHERITE.kind()), "three saves, but not the time yet");
+        now += 600_000;
         txn.worldSaved("world");
         assertEquals(70, ShopItems.count(txn.get(id).stock, NETHERITE.kind()));
         assertEquals(0, txn.get(id).arrivingCount());
@@ -726,6 +732,8 @@ class ShopTxnTest {
         for (int i = 0; i < 54; i++) s.stock[i] = NETHERITE.withCount(64);
         s.stock[0] = NETHERITE.withCount(60);
         txn.worldSaved("world");
+        txn.worldSaved("world");
+        assertEquals(64, txn.get(id).arrivingCount(), "two saves are never enough (no time rule here)");
         txn.worldSaved("world");
         assertEquals(60, txn.get(id).arrivingCount(), "4 fitted, 60 wait");
         List<ShopState.Arriving> back = txn.takeArrivingForShutdown(id);
@@ -838,4 +846,117 @@ class ShopTxnTest {
         assertEquals(ShopTxn.FROZEN, go(buyer, buy(buyer, id, 1)).key());
     }
 
+
+    // ------------------------------------------------------------------ red team 12-24
+    ShopTxn.Recovery env(boolean worldLoaded, List<String> order) {
+        return new ShopTxn.Recovery() {
+            @Override public long savedPseq(UUID player) {
+                for (Player p : players) if (p.id.equals(player)) return p.filePseq;
+                return -1;
+            }
+            @Override public boolean playerDataExists() { return true; }
+            @Override public boolean worldLoaded(String world) { return worldLoaded; }
+            @Override public boolean beforeDelete(String id) {
+                order.add("index-without " + id + (disk.files.containsKey(id) ? " (file still there)" : " (file gone!)"));
+                return true;
+            }
+        };
+    }
+
+    @Test
+    void aPlayerNamedInAnUndecidedEntryCantTradeUntilItIsDecided() {
+        // #2: the buy's entry can't be decided (its world isn't loaded at enable). If the buyer could trade elsewhere
+        // meanwhile, their saved stamp would pass the entry's and the later recovery would confirm a buy that never
+        // reached their file: a dupe. They are blocked until it's decided; the world's load decides it.
+        String id = sellShop();
+        other.give(SIGN, 1);
+        other.save();
+        start = ShopFakes.tally(players, false, txn.shops());
+        String id2 = setup(other, ShopState.Kind.SELL, NETHERITE, DIAMOND, 1, 1);
+        assertTrue(go(other, tap(other, Op.STOCK_IN, id2, slotOf(other.inv, NETHERITE), -1, false)).ok());
+        assertTrue(txn.flushConfirmations() >= 1, "a world save writes the confirmations");
+        Map<String, Long> durable = ShopFakes.tally(players, true, disk.files.values());
+        txn.crashAt(Point.FILE_WRITTEN, () -> { throw new ShopTxn.Crash("x"); });
+        assertThrows(ShopTxn.Crash.class, () -> txn.run(buyer, Facts.ok(), buy(buyer, id, 1)));
+        txn = engine(REALM);
+        for (ShopState st : disk.files.values()) txn.load(st.copy());
+        players.forEach(Player::reload);
+        ShopTxn.Report r = txn.recover(env(false, new ArrayList<>()));
+        assertEquals(1, r.frozen(), "only the undecided shop: the other one's confirmation reached its file");
+        assertTrue(txn.shopFrozen(id).startsWith(ShopTxn.WORLD_NOT_LOADED), txn.shopFrozen(id));
+        assertNull(txn.shopFrozen(id2));
+        assertTrue(txn.unresolvedFor(buyer.id));
+        assertFalse(txn.unresolvedFor(other.id));
+        // (txn.run, not go(): until it's decided the undecided shop's file and the buyer's file don't add up, by design)
+        now += 200;
+        txn.tick();
+        assertEquals(ShopTxn.FROZEN, txn.run(buyer, Facts.ok(), buy(buyer, id2, 1)).key(), "blocked everywhere until decided");
+        assertEquals(ShopTxn.OWN, txn.run(other, Facts.ok(), buy(other, id2, 1)).key(), "everyone else trades as usual");
+        // the world loads: decided now (the buyer's file never got the buy: restored)
+        ShopTxn.Report w = txn.recoverWorld("world", env(true, new ArrayList<>()));
+        assertEquals(1, w.restored());
+        assertFalse(txn.unresolvedFor(buyer.id));
+        assertEquals(durable, ShopFakes.tally(players, false, txn.shops()));
+        assertTrue(go(buyer, buy(buyer, id2, 1)).ok());
+        assertTrue(go(buyer, buy(buyer, id, 1)).ok());
+        assertEquals(0, txn.recoverWorld("world", env(true, new ArrayList<>())).restored(), "nothing left to decide");
+    }
+
+    @Test
+    void confirmationsReachTheFileAtAWorldSaveSoACleanRestartHasNothingToDecide() {
+        String id = sellShop();
+        go(buyer, buy(buyer, id, 1));
+        assertFalse(disk.files.get(id).newest().confirmed(), "lazy until something writes");
+        int writes = disk.writes;
+        assertEquals(1, txn.flushConfirmations());
+        assertEquals(writes + 1, disk.writes);
+        assertTrue(disk.files.get(id).newest().confirmed());
+        assertEquals(0, txn.flushConfirmations(), "nothing twice");
+        ShopTxn.Report r = restart();
+        assertEquals(0, r.confirmed() + r.restored(), "a clean restart decides nothing");
+        // a failed flush (hard freeze) keeps it for the next one
+        go(buyer, buy(buyer, id, 1));
+        disk.failNext = true;
+        assertEquals(0, txn.flushConfirmations());
+        assertTrue(txn.needsRecovery());
+    }
+
+    @Test
+    void theIndexDropsATombstoneBeforeItsFileIsDeleted() {
+        String id = sellShop();
+        assertTrue(go(owner, req(owner, Op.CLOSE, id)).ok());
+        List<String> order = new ArrayList<>();
+        txn = engine(REALM);
+        for (ShopState st : disk.files.values()) txn.load(st.copy());
+        txn.recover(env(true, order));                         // first recovery: seen, kept
+        assertTrue(order.isEmpty());
+        txn = engine(REALM);
+        for (ShopState st : disk.files.values()) txn.load(st.copy());
+        assertEquals(1, txn.recover(env(true, order)).tombstonesDeleted());
+        assertEquals(List.of("index-without " + id + " (file still there)"), order);
+        assertFalse(disk.files.containsKey(id));
+        // an index write that fails keeps the file
+        String id2 = sellShop2();
+        assertTrue(go(owner, req(owner, Op.CLOSE, id2)).ok());
+        restart();
+        txn = engine(REALM);
+        for (ShopState st : disk.files.values()) txn.load(st.copy());
+        txn.recover(new ShopTxn.Recovery() {
+            @Override public long savedPseq(UUID p) { return 99; }
+            @Override public boolean playerDataExists() { return true; }
+            @Override public boolean worldLoaded(String w) { return true; }
+            @Override public boolean beforeDelete(String i) { return false; }
+        });
+        assertTrue(disk.files.containsKey(id2));
+    }
+
+    @Test
+    void aFrozenShopsArrivingItemsGoBackAtACleanStopToo() {
+        String id = setup(owner, ShopState.Kind.SELL, NETHERITE, DIAMOND, 1, 1);
+        assertTrue(txn.credit(id, NETHERITE, 7, "world:1:65:0"));
+        txn.freezeShop(id, "an op is looking");
+        List<ShopState.Arriving> back = txn.takeArrivingForShutdown(id);
+        assertEquals(7, back.stream().mapToLong(a -> a.item().count()).sum(), "#9: back to the source, not dropped later");
+        assertEquals(0, disk.files.get(id).arrivingCount());
+    }
 }

@@ -1468,8 +1468,11 @@ shops:
   per-second: 8              # transactions per player per second
   feed-cap: 256              # hopper feed: items per shop per window
   feed-window-seconds: 300
-  max-stack-kb: 256          # one stack's serialized size (setup, stocking)
-  max-shop-mb: 8             # stock + till of one shop
+  # every transaction writes the whole shop file (YAML + fsync). Measured 12-24 (ShopFilesTest, -Dshops.measure=true):
+  # 256 KB 5 ms, 1 MB 21 ms, 2 MB 42 ms, 8 MB 167 ms per write. 512 KB keeps a write near 10 ms (a fifth of a tick).
+  max-stack-kb: 64           # one stack's serialized size (setup, stocking; a shulker of gear is a few KB)
+  max-shop-kb: 512           # stock + till of one shop
+  arriving-min-seconds: 600  # hopper items: stock after 3 world saves AND this long (2x the 5 min autosave)
   # --- experience (worker B) ---
   hint-after-minutes: 30       # the "craft a Shop Sign" hint, for players without a shop
 

@@ -19,12 +19,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -86,19 +83,31 @@ final class ShopFiles implements ShopTxn.Disk {
         return new Stack(kind(one), one, it.getAmount(), Math.max(1, it.getMaxStackSize()));
     }
 
+    /** An item's identity: the hash of its canonical NBT (key order doesn't matter; red team 12-24 #9). */
     static String kind(byte[] one) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(one));
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
+        return fun.cuzzilla.smp.polish.core.NbtCanon.hash(one);
     }
 
     /** A fresh ItemStack for a core stack (count included). */
     static ItemStack item(Stack s) {
         if (s == null) return null;
-        return ItemStack.deserializeBytes(s.one()).asQuantity(s.count());
+        ItemStack proto = PROTOS.get(s.kind());
+        if (proto == null || !java.util.Arrays.equals(protoBytes.get(s.kind()), s.one())) {
+            proto = ItemStack.deserializeBytes(s.one());
+            PROTOS.put(s.kind(), proto);
+            protoBytes.put(s.kind(), s.one());
+        }
+        return proto.asQuantity(s.count());                     // (a copy: the prototype never leaves)
     }
+
+    /** Decoded items by kind (red team 12-24 #4: views decoded all 108 stacks on every call). Main thread only. */
+    private static final Map<String, ItemStack> PROTOS = new java.util.LinkedHashMap<>(256, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, ItemStack> e) {
+            if (size() > 2048) { protoBytes.remove(e.getKey()); return true; }
+            return false;
+        }
+    };
+    private static final Map<String, byte[]> protoBytes = new java.util.HashMap<>();
 
     /** Decodes stored bytes (any data version) into a core stack re-serialized now. Throws if it won't decode. */
     static Stack decode(String b64, int count) {
@@ -220,6 +229,7 @@ final class ShopFiles implements ShopTxn.Disk {
             Map<String, Object> m = enc(a.item());
             m.put("mark", a.saveMark());
             m.put("from", a.source());
+            m.put("at", a.at());
             arr.add(m);
         }
         y.set("arriving", arr);
@@ -279,7 +289,9 @@ final class ShopFiles implements ShopTxn.Disk {
         List<?> arr = y.getList("arriving");
         if (arr != null) for (Object o : arr) {
             Map<?, ?> m = (Map<?, ?>) o;
-            s.arriving.add(new ShopState.Arriving(dec(m), ((Number) m.get("mark")).longValue(), String.valueOf(m.get("from"))));
+            Object at = m.get("at");
+            s.arriving.add(new ShopState.Arriving(dec(m), ((Number) m.get("mark")).longValue(), String.valueOf(m.get("from")),
+                    at instanceof Number n ? n.longValue() : 0));
         }
         s.writeCounter = y.getLong("write-counter");
         List<?> j = y.getList("journal");
@@ -331,7 +343,7 @@ final class ShopFiles implements ShopTxn.Disk {
 
     // ------------------------------------------------------------------ files
     /** What loading the folder found. */
-    record Loaded(List<ShopState> shops, Map<String, String> broken, Map<String, String> index) {}
+    record Loaded(List<ShopState> shops, Map<String, String> broken, Map<String, String> index, java.util.Set<String> retired) {}
 
     Loaded loadAll() {
         List<ShopState> out = new ArrayList<>();
@@ -364,7 +376,7 @@ final class ShopFiles implements ShopTxn.Disk {
                 log.severe("shop " + id + " is in index.yml but " + id + ".yml is missing: frozen (closed for repairs)");
             }
         }
-        return new Loaded(out, broken, index);
+        return new Loaded(out, broken, index, readRetired());
     }
 
     private Map<String, String> readIndex() {
@@ -383,9 +395,29 @@ final class ShopFiles implements ShopTxn.Disk {
         return m;
     }
 
+    /** Ids of deleted tombstones (a body still carrying one is stripped, never treated as an orphan). */
+    private java.util.Set<String> readRetired() {
+        java.util.Set<String> r = new java.util.HashSet<>();
+        File f = new File(dir, "index.yml");
+        if (!f.isFile()) return r;
+        YamlConfiguration y = new YamlConfiguration();
+        try {
+            y.load(f);
+        } catch (IOException | InvalidConfigurationException e) {
+            return r;
+        }
+        r.addAll(y.getStringList("retired"));
+        return r;
+    }
+
     void writeIndex(Map<String, String> idToBody) throws IOException {
+        writeIndex(idToBody, java.util.Set.of());
+    }
+
+    void writeIndex(Map<String, String> idToBody, java.util.Collection<String> retired) throws IOException {
         YamlConfiguration y = new YamlConfiguration();
         idToBody.forEach((k, v) -> y.set("shops." + k, v));
+        if (!retired.isEmpty()) y.set("retired", List.copyOf(retired));
         durable(y.saveToString().getBytes(StandardCharsets.UTF_8), new File(dir, "index.yml"), () -> {});
     }
 

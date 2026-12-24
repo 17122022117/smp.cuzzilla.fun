@@ -8,6 +8,7 @@ import fun.cuzzilla.smp.polish.core.ShopItems.Stack;
 import fun.cuzzilla.smp.polish.core.ShopRules;
 import fun.cuzzilla.smp.polish.core.ShopState;
 import fun.cuzzilla.smp.polish.core.ShopTxn;
+import fun.cuzzilla.smp.polish.core.TestPlotRules;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.command.brigadier.Commands;
 import io.papermc.paper.event.entity.ItemTransportingEntityValidateTargetEvent;
@@ -81,6 +82,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.logging.Level;
@@ -119,6 +121,9 @@ final class Shops implements ShopsApi, Listener {
     private final Map<UUID, Long> justPlaced = new HashMap<>();
     private final Map<String, Material> templateMaterials = new HashMap<>();
     private final Set<String> orphansSeen = new HashSet<>();            // bodies without a shop, alerted once each
+    private final Set<String> retired = new HashSet<>();                // ids of deleted tombstones (index.yml "retired")
+    private final Map<String, Object[]> viewCache = new HashMap<>();    // id -> {state, frozen, strays, view} (#4)
+    private final Map<UUID, long[]> opens = new HashMap<>();            // per-player shop opens: {window start ms, n} (#4)
 
     Shops(SmpPolish plugin) {
         this.plugin = plugin;
@@ -127,8 +132,8 @@ final class Shops implements ShopsApi, Listener {
         ShopFiles.canonical = it -> plugin.combat() == null ? it : plugin.combat().canonical(it);
         ShopTxn.Config cfg = new ShopTxn.Config(
                 Math.max(1, Math.min(ShopFiles.STACKS_CAP, cfgInt("stacks-cap", 9))), cfgInt("per-tick", 20), cfgInt("per-second", 8),
-                cfgInt("feed-cap", 256), cfgInt("feed-window-seconds", 300) * 1000L, cfgInt("max-stack-kb", 256) * 1024,
-                cfgInt("max-shop-mb", 8) * 1024L * 1024L, cfgInt("per-player", 10));
+                cfgInt("feed-cap", 256), cfgInt("feed-window-seconds", 300) * 1000L, cfgInt("max-stack-kb", 64) * 1024,
+                cfgInt("max-shop-kb", 512) * 1024L, cfgInt("per-player", 10));
         levelFolder = Bukkit.getWorlds().isEmpty() ? plugin.getDataFolder() : levelOf(Bukkit.getWorlds().get(0).getWorldFolder());
         String realm;
         try {
@@ -148,13 +153,16 @@ final class Shops implements ShopsApi, Listener {
             @Override public void ledger(String line) { Shops.this.ledger(line); }
             @Override public void changed(ShopState after) { reindex(after); }
         });
-        txn.groups(w -> { World bw = Bukkit.getWorld(w); return bw != null && plugin.settings().testPlot(bw) ? "plot" : "season"; });
+        // (by name: a test plot world that isn't loaded, e.g. testnether before it is created, is still the plot)
+        txn.groups(w -> plugin.settings().testPlotWorlds().contains(w) || TestPlotRules.NETHER.equals(w) ? "plot" : "season");
         if (!on()) txn.freeze("disabled");
         if (Bukkit.spigot().getSpigotConfig().getBoolean("players.disable-saving")) {
             txn.freeze("player-data-saving-off");
             alert("shops never run: spigot.yml players.disable-saving is on (the save read-back can't work)");
         }
         if (realm.equals("unknown")) txn.freeze("no-realm");
+        // arriving items: also 2x the autosave interval of time (red team 12-24 #3; 5 min autosave -> 10 min)
+        txn.arrivingMinMs(cfgInt("arriving-min-seconds", 600) * 1000L);
         loadAndRecover();
         recipe();
         Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 1, 1);
@@ -197,12 +205,8 @@ final class Shops implements ShopsApi, Listener {
             if (ph != null) txn.load(ph);
             txn.freezeShop(e.getKey(), "closed for repairs: " + e.getValue());
         }
-        File pd = ShopFiles.playerData(levelFolder);
-        ShopTxn.Report r = txn.recover(new ShopTxn.Recovery() {
-            @Override public long savedPseq(UUID player) { return ShopFiles.savedPseq(pd, player); }
-            @Override public boolean playerDataExists() { return pd.isDirectory(); }
-            @Override public boolean worldLoaded(String world) { return Bukkit.getWorld(world) != null; }
-        });
+        retired.addAll(l.retired());
+        ShopTxn.Report r = txn.recover(recoveryEnv());
         for (ShopState s : txn.shops()) reindex(s);
         writeIndex();
         plugin.getLogger().info("shops: " + txn.shops().size() + " file(s), recovery " + r + (temps > 0 ? ", " + temps + " temp file(s) dropped" : "")
@@ -210,6 +214,35 @@ final class Shops implements ShopsApi, Listener {
         plugin.testHooks().log("SMPSHOP", Map.of("event", "recovered", "confirmed", r.confirmed(), "restored", r.restored(),
                 "frozen", r.frozen(), "tombstones", r.tombstonesDeleted(), "arrivingDropped", r.arrivingDropped(),
                 "online", Bukkit.getOnlinePlayers().size()));
+    }
+
+    private ShopTxn.Recovery recoveryEnv() {
+        File pd = ShopFiles.playerData(levelFolder);
+        return new ShopTxn.Recovery() {
+            @Override public long savedPseq(UUID player) { return ShopFiles.savedPseq(pd, player); }
+            @Override public boolean playerDataExists() { return pd.isDirectory(); }
+            @Override public boolean worldLoaded(String world) { return Bukkit.getWorld(world) != null; }
+            @Override public boolean beforeDelete(String id) {         // red team 12-24 #7: off the index (retired) first
+                retired.add(id);
+                return writeIndex(id);
+            }
+        };
+    }
+
+    /** A world loaded after enable (testnether): the shops frozen only because it wasn't loaded are decided now. */
+    @EventHandler
+    void onWorldLoad(org.bukkit.event.world.WorldLoadEvent e) {
+        ShopTxn.Report r = txn.recoverWorld(e.getWorld().getName(), recoveryEnv());
+        if (r.equals(new ShopTxn.Report(0, 0, 0, 0, 0))) return;
+        plugin.getLogger().info("shops: world " + e.getWorld().getName() + " loaded, recovery " + r);
+        plugin.testHooks().log("SMPSHOP", Map.of("event", "recovered-world", "world", e.getWorld().getName(), "confirmed", r.confirmed(),
+                "restored", r.restored(), "frozen", r.frozen(), "arrivingDropped", r.arrivingDropped()));
+        for (ShopState s : List.copyOf(txn.shops())) {
+            if (!e.getWorld().getName().equals(s.world)) continue;
+            reindex(s);
+            if (!s.ended && s.owner != null) fire(new ShopChange(s.id, ChangeType.COMMITTED, view(s), null, null, 0));
+        }
+        writeIndex();
     }
 
     /** A shop whose file can't be read: only what the index says (so its body stays protected and says "closed"). */
@@ -233,16 +266,28 @@ final class Shops implements ShopsApi, Listener {
     private void reindex(ShopState s) {
         byBody.values().remove(s.id);
         // a lost shop's position is no body any more (whatever stands there now is an ordinary block)
-        if (!s.ended && !s.lost && s.world != null) byBody.put(s.key(), s.id);
+        if (s.ended || s.lost || s.world == null) return;
+        String had = byBody.get(s.key());
+        ShopState other = had == null ? null : txn.get(had);
+        // red team 12-24 #7: a placeholder (unreadable file, owner unknown) never takes a live shop's position
+        if (s.owner == null && other != null && other.owner != null && !other.ended && !other.lost) return;
+        byBody.put(s.key(), s.id);
     }
 
     private void writeIndex() {
+        writeIndex(null);
+    }
+
+    /** index.yml: every shop file's id -> body (minus {@code without}, about to be deleted), plus the retired ids. */
+    private boolean writeIndex(String without) {
         Map<String, String> m = new TreeMap<>();
-        for (ShopState s : txn.shops()) if (s.world != null) m.put(s.id, s.key());
+        for (ShopState s : txn.shops()) if (s.world != null && !s.id.equals(without)) m.put(s.id, s.key());
         try {
-            files.writeIndex(m);
+            files.writeIndex(m, new TreeSet<>(retired));
+            return true;
         } catch (IOException e) {
             plugin.getLogger().log(Level.WARNING, "could not write shops/index.yml", e);
+            return false;
         }
     }
 
@@ -266,6 +311,7 @@ final class Shops implements ShopsApi, Listener {
     }
 
     private void fire(ShopChange c) {
+        plugin.testHooks().log("SMPSHOPCHANGE", Map.of("type", c.type().name(), "shop", c.shopId()));
         for (Consumer<ShopChange> l : listeners) {
             try {
                 l.accept(c);
@@ -276,8 +322,15 @@ final class Shops implements ShopsApi, Listener {
     }
 
     // ------------------------------------------------------------------ views
+    /** Views are cached per committed state (a write replaces the ShopState object), freeze flag and strays (#4). */
     private ShopView view(ShopState s) {
-        return ShopView.of(s, ShopFiles::item, txn.frozen(s.id), strays(s));
+        boolean fz = txn.frozen(s.id);
+        int st = strays(s);
+        Object[] c = viewCache.get(s.id);
+        if (c != null && c[0] == s && (Boolean) c[1] == fz && (Integer) c[2] == st) return (ShopView) c[3];
+        ShopView v = ShopView.of(s, ShopFiles::item, fz, st);
+        viewCache.put(s.id, new Object[]{s, fz, st, v});
+        return v;
     }
 
     /** Items that got into the body's own inventory (op commands): shown to the owner, popped out at the body. */
@@ -476,6 +529,10 @@ final class Shops implements ShopsApi, Listener {
         ShopTxn.Outcome o = txn.run(new Port(p), f, q);
         if (!o.ok() && o.key().equals(ShopTxn.TAP_AGAIN)) p.closeInventory();
         if (o.ok() && setupBody != null) stampBody(setupBody, o.after().id);
+        if (o.ok() && r.kind() == Kind.SETTINGS) {      // red team 12-24 #5: markers, maps, displays, menus (privacy: at once)
+            reindex(o.after());
+            fire(new ShopChange(o.after().id, ChangeType.SETTINGS, view(o.after()), p.getUniqueId(), Kind.SETTINGS, 0));
+        }
         plugin.testHooks().log("SMPSHOP", Map.of("event", o.ok() ? "ok" : "refused", "player", p.getName(), "kind", r.kind().name(),
                 "shop", o.after() == null ? String.valueOf(r.shopId()) : o.after().id, "key", o.key(), "n", o.n()));
         ShopView after = o.after() == null || o.after().ended ? null : view(o.after());
@@ -493,7 +550,7 @@ final class Shops implements ShopsApi, Listener {
 
     /** A client-chosen template: decoded, never an item, 1-count, size-capped (H-21, H-27, H-35). */
     private Stack template(byte[] b) {
-        if (b.length > cfgInt("max-stack-kb", 256) * 1024) throw new IllegalArgumentException("too big");
+        if (b.length > cfgInt("max-stack-kb", 64) * 1024) throw new IllegalArgumentException("too big");
         ItemStack it = ItemStack.deserializeBytes(b);
         if (it.isEmpty() || it.getPersistentDataContainer().has(DISPLAY_MARKER)) throw new IllegalArgumentException("bad template");
         return ShopFiles.stack(it.asOne());
@@ -585,6 +642,15 @@ final class Shops implements ShopsApi, Listener {
     // ------------------------------------------------------------------ ticking: caps, hopper feed, the backup lease
     private void tick() {
         txn.tick();
+        // #3: save-off (backup, ops archive, anything): frozen while the main world doesn't save
+        if (!Bukkit.getWorlds().isEmpty()) {
+            boolean off = !Bukkit.getWorlds().get(0).isAutoSave();
+            if (off && !txn.frozenReasons().contains("saves-off")) txn.freeze("saves-off");
+            else if (!off && txn.frozenReasons().contains("saves-off")) {
+                txn.thaw("saves-off");
+                fire(new ShopChange("*", ChangeType.THAWED, null, null, null, 0));
+            }
+        }
         if (!feedQueue.isEmpty()) processFeed();
         if (freezeLeaseUntil > 0 && plugin.clock().millis() > freezeLeaseUntil) {
             freezeLeaseUntil = 0;
@@ -605,6 +671,7 @@ final class Shops implements ShopsApi, Listener {
     void onQuit(PlayerQuitEvent e) {
         txn.endSession(e.getPlayer().getUniqueId());
         justPlaced.remove(e.getPlayer().getUniqueId());
+        opens.remove(e.getPlayer().getUniqueId());
         saveFails.remove(e.getPlayer().getName());
     }
 
@@ -652,6 +719,14 @@ final class Shops implements ShopsApi, Listener {
         }
     }
 
+    /** At most 4 shop opens per player per second (plenty for a person; a macro gets nothing). */
+    private boolean openAllowed(Player p) {
+        long now = plugin.clock().millis();
+        long[] w = opens.computeIfAbsent(p.getUniqueId(), k -> new long[]{now, 0});
+        if (now - w[0] >= 1000) { w[0] = now; w[1] = 0; }
+        return ++w[1] <= 4;
+    }
+
     // ------------------------------------------------------------------ interact: deny every body screen, then B
     @EventHandler(priority = EventPriority.LOWEST)
     void onInteract(PlayerInteractEvent e) {
@@ -672,6 +747,7 @@ final class Shops implements ShopsApi, Listener {
                 return;
             }
             if (s.lost || !bodyOk(s)) return;
+            if (!openAllowed(p)) return;                     // #4: a click macro can't make the server build views
             opener.open(p, view(s));
             return;
         }
@@ -808,11 +884,34 @@ final class Shops implements ShopsApi, Listener {
 
     @EventHandler
     void onChunkStale(ChunkLoadEvent e) {
+        stripRetired(e.getChunk());
         String w = e.getWorld().getName();
         int cx = e.getChunk().getX(), cz = e.getChunk().getZ();
         List<String> here = new ArrayList<>();
         for (ShopState s : txn.shops()) if (!s.ended && !s.lost && w.equals(s.world) && s.x >> 4 == cx && s.z >> 4 == cz) here.add(s.id);
         if (!here.isEmpty()) Bukkit.getScheduler().runTask(plugin, () -> here.forEach(this::staleCheck));
+    }
+
+    /** #6: a chest/barrel still carrying the id of an ended or deleted shop (a crash between the close and the body's
+     *  update) is an ordinary container again: the stale id is removed so it never looks like a body. */
+    private void stripRetired(org.bukkit.Chunk c) {
+        for (BlockState st : c.getTileEntities(b -> b.getType() == Material.CHEST || b.getType() == Material.BARREL, false)) {
+            if (!(st instanceof TileState t)) continue;
+            String id = t.getPersistentDataContainer().get(BODY, PersistentDataType.STRING);
+            if (id == null) continue;
+            ShopState s = txn.get(id);
+            boolean stale = retired.contains(id) || (s != null && (s.ended || s.lost))
+                    || (s != null && !s.key().equals(key(st.getBlock())));
+            if (!stale) continue;
+            Block b = st.getBlock();
+            Bukkit.getScheduler().runTask(plugin, () -> {
+                if (b.getState() instanceof TileState live && id.equals(live.getPersistentDataContainer().get(BODY, PersistentDataType.STRING))) {
+                    live.getPersistentDataContainer().remove(BODY);
+                    live.update(true, false);
+                    plugin.testHooks().log("SMPSHOP", Map.of("event", "stale-id-stripped", "shop", id));
+                }
+            });
+        }
     }
 
     private void verifyBodies() {
@@ -845,17 +944,18 @@ final class Shops implements ShopsApi, Listener {
         if (!f.modeOk()) return Result.refused(ShopTxn.MODE);
         World w = Bukkit.getWorld(s.world);
         Block b = w.getBlockAt(s.x, s.y, s.z);
-        Inventory inv = ContainerAccess.inventory(b);
+        BlockEdit ed = BlockEdit.of(b);                  // #1: the emptied body is marked changed (no copy left on disk)
         long n = 0;
-        if (inv != null) {
+        if (ed != null) {
             Location at = b.getLocation().add(0.5, 1.1, 0.5);
-            for (int i = 0; i < inv.getSize(); i++) {
-                ItemStack it = inv.getItem(i);
+            List<ItemStack> out = new ArrayList<>();
+            for (int i = 0; i < ed.inv.getSize(); i++) {
+                ItemStack it = ed.inv.getItem(i);
                 if (it == null || it.isEmpty()) continue;
-                inv.setItem(i, null);
-                w.dropItem(at, it);
-                n += it.getAmount();
+                ed.inv.setItem(i, null);
+                out.add(it);
             }
+            if (!out.isEmpty() && ed.commit()) for (ItemStack it : out) { w.dropItem(at, it); n += it.getAmount(); }
         }
         ledger(plugin.clock().millis() + " POP_STRAYS shop=" + s.id + " n=" + n);
         fire(new ShopChange(s.id, ChangeType.STRAYS, view(s), p.getUniqueId(), Kind.POP_STRAYS, n));
@@ -869,9 +969,11 @@ final class Shops implements ShopsApi, Listener {
      */
     @EventHandler(priority = EventPriority.LOWEST)
     void onMove(InventoryMoveItemEvent e) {
-        if (byBody.isEmpty()) return;
-        ShopState src = shopOf(e.getSource()), dst = shopOf(e.getDestination());
-        if (src == null && dst == null) return;
+        ShopState src = byBody.isEmpty() ? null : shopOf(e.getSource()), dst = byBody.isEmpty() ? null : shopOf(e.getDestination());
+        if (src == null && dst == null) {
+            if (orphan(e.getSource()) || orphan(e.getDestination())) e.setCancelled(true);   // #6: closed for repairs
+            return;
+        }
         e.setCancelled(true);
         if (dst == null || src != null || dst.kind != ShopState.Kind.SELL || dst.sellTemplate == null || txn.frozen(dst.id)) return;
         InventoryHolder h = e.getSource().getHolder(false);
@@ -879,8 +981,26 @@ final class Shops implements ShopsApi, Listener {
         Material want = templateMaterial(dst);
         if (want == null || e.getItem().getType() != want) return;
         BlockState bs = (BlockState) h;
+        if (!bs.getWorld().isAutoSave()) return;      // #3: saves are off (backup, archive): nothing may arrive now
         String source = bs.getWorld().getName() + ":" + bs.getX() + ":" + bs.getY() + ":" + bs.getZ();
         feedQueue.computeIfAbsent(dst.id, k -> new LinkedHashMap<>()).merge(source, 1L, Long::sum);
+    }
+
+    /** A chest/barrel carrying a shop id that no shop file, tombstone or retired id knows (H-33, #6). */
+    private boolean orphan(Inventory inv) {
+        if (inv == null) return false;
+        InventoryHolder h = inv.getHolder(false);
+        if (h instanceof org.bukkit.block.DoubleChest dc) {
+            return dc.getLeftSide(false) instanceof Container l && isOrphanBody(l.getBlock())
+                    || dc.getRightSide(false) instanceof Container r && isOrphanBody(r.getBlock());
+        }
+        return h instanceof Container c && (c instanceof org.bukkit.block.Chest || c instanceof org.bukkit.block.Barrel) && isOrphanBody(c.getBlock());
+    }
+
+    /** A body whose shop nobody knows any more: guarded like a frozen shop (ContainerAccess.special, hoppers, breaking). */
+    boolean isOrphanBody(Block b) {
+        String id = bodyId(b);
+        return id != null && txn.get(id) == null && !retired.contains(id);
     }
 
     private Material templateMaterial(ShopState s) {
@@ -898,8 +1018,25 @@ final class Shops implements ShopsApi, Listener {
         return null;
     }
 
-    /** End of tick: per shop, re-read each recorded source and move an exact count (one item per recorded push, as a
-     *  hopper would), then ONE shop write. A refused or failed credit puts the items back in the same slots. */
+    /**
+     * A container block edited so the change reaches disk (red team 12-24 #1). Bukkit's live inventory of a block entity
+     * changes items WITHOUT setChanged(), and a chunk nothing else marks unsaved unloads without being written: the
+     * hopper came back full from disk while the shop kept its items. A snapshot edited and applied with
+     * update(true, false) runs setChanged(). Nothing reaches the world until commit(); an edit never committed is void.
+     */
+    static final class BlockEdit {
+        final Container state;
+        final Inventory inv;
+        private BlockEdit(Container state) { this.state = state; this.inv = state.getSnapshotInventory(); }
+        static BlockEdit of(Block b) {
+            return b != null && b.getState(true) instanceof Container c ? new BlockEdit(c) : null;
+        }
+        boolean commit() { return state.update(true, false); }
+    }
+
+    /** End of tick: per shop, re-read each recorded source and take an exact count (one item per recorded push, as a
+     *  hopper would) from a snapshot of it, credit them in ONE shop write, and only then apply the snapshots (marked
+     *  changed). A refused or failed credit applies nothing: the sources keep their items. */
     private void processFeed() {
         Map<String, Map<String, Long>> q = new LinkedHashMap<>(feedQueue);
         feedQueue.clear();
@@ -909,58 +1046,57 @@ final class Shops implements ShopsApi, Listener {
             long room = txn.feedRoom(s.id, s.sellTemplate);
             if (room <= 0) continue;
             Map<String, Long> taken = new LinkedHashMap<>();
-            Map<String, List<int[]>> takenSlots = new HashMap<>();
+            List<BlockEdit> edits = new ArrayList<>();
             for (var src : e.getValue().entrySet()) {
                 if (room <= 0) break;
-                Inventory inv = sourceInventory(src.getKey());
-                if (inv == null) continue;
+                BlockEdit ed = sourceEdit(src.getKey());
+                if (ed == null) continue;
                 long want = Math.min(room, src.getValue());
-                List<int[]> slots = new ArrayList<>();
                 long got = 0;
-                for (int i = 0; i < inv.getSize() && got < want; i++) {
-                    ItemStack it = inv.getItem(i);
+                for (int i = 0; i < ed.inv.getSize() && got < want; i++) {
+                    ItemStack it = ed.inv.getItem(i);
                     if (it == null || it.isEmpty() || it.getType() != templateMaterial(s)) continue;
                     if (!ShopFiles.stack(it).same(s.sellTemplate)) continue;
                     int t = (int) Math.min(want - got, it.getAmount());
-                    if (t == it.getAmount()) inv.setItem(i, null);
-                    else it.setAmount(it.getAmount() - t);
-                    slots.add(new int[]{i, t});
+                    if (t == it.getAmount()) ed.inv.setItem(i, null);
+                    else {
+                        ItemStack less = it.clone();
+                        less.setAmount(it.getAmount() - t);
+                        ed.inv.setItem(i, less);
+                    }
                     got += t;
                 }
                 if (got > 0) {
                     taken.put(src.getKey(), got);
-                    takenSlots.put(src.getKey(), slots);
+                    edits.add(ed);
                     room -= got;
                 }
             }
             if (taken.isEmpty()) continue;
-            if (!txn.credit(s.id, s.sellTemplate, taken)) {
-                for (var t : takenSlots.entrySet()) {                    // put back exactly where they were
-                    Inventory inv = sourceInventory(t.getKey());
-                    for (int[] sl : t.getValue()) {
-                        ItemStack cur = inv.getItem(sl[0]);
-                        if (cur == null || cur.isEmpty()) inv.setItem(sl[0], ShopFiles.item(s.sellTemplate.withCount(sl[1])));
-                        else cur.setAmount(cur.getAmount() + sl[1]);
-                    }
+            if (!txn.credit(s.id, s.sellTemplate, taken)) continue;      // nothing applied: the sources still hold them
+            for (BlockEdit ed : edits)
+                if (!ed.commit()) {                                      // (can't happen in one tick; never a dupe if it does)
+                    txn.freezeShop(s.id, "a hopper feeding it changed under the feed: its arriving items are dropped by the next recovery");
+                    fire(new ShopChange(s.id, ChangeType.FROZEN, view(txn.get(s.id)), null, null, 0));
                 }
-                continue;
-            }
             fire(new ShopChange(s.id, ChangeType.ARRIVED, view(txn.get(s.id)), null, null, taken.values().stream().mapToLong(Long::longValue).sum()));
         }
     }
 
-    private static Inventory sourceInventory(String key) {
+    private static BlockEdit sourceEdit(String key) {
         String[] p = key.split(":");
         World w = Bukkit.getWorld(p[0]);
         if (w == null) return null;
         int x = Integer.parseInt(p[1]), y = Integer.parseInt(p[2]), z = Integer.parseInt(p[3]);
         if (!w.isChunkLoaded(x >> 4, z >> 4)) return null;
-        BlockState st = w.getBlockAt(x, y, z).getState(false);
-        return st instanceof Hopper || st instanceof Dropper ? ((Container) st).getInventory() : null;
+        Block b = w.getBlockAt(x, y, z);
+        return b.getType() == Material.HOPPER || b.getType() == Material.DROPPER ? BlockEdit.of(b) : null;
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
     void onWorldSave(WorldSaveEvent e) {
+        txn.flushConfirmations();                          // #2: confirmations reach disk at every save
+        if (!e.getWorld().isAutoSave()) return;           // #3: a save event while saves are off (save-off) counts nothing
         Map<String, Long> before = new HashMap<>();
         for (ShopState s : txn.shops()) if (!s.arriving.isEmpty() && e.getWorld().getName().equals(s.world)) before.put(s.id, s.arrivingCount());
         txn.worldSaved(e.getWorld().getName());
@@ -979,16 +1115,25 @@ final class Shops implements ShopsApi, Listener {
             if (p.getOpenInventory().getTopInventory().getHolder(false) instanceof ShopScreen) p.closeInventory();
         for (ShopState s : List.copyOf(txn.shops())) {
             if (s.arriving.isEmpty()) continue;
+            // every source must be in a loaded world, or the file keeps them all (dropped by the recovery that decides it)
+            boolean all = true;
+            for (ShopState.Arriving a : s.arriving) {
+                String[] p = a.source().split(":");
+                if (p.length != 4 || Bukkit.getWorld(p[0]) == null) all = false;
+            }
+            if (!all) continue;
             for (ShopState.Arriving a : txn.takeArrivingForShutdown(s.id)) {
                 ItemStack it = ShopFiles.item(a.item());
                 String[] p = a.source().split(":");
-                World w = p.length == 4 ? Bukkit.getWorld(p[0]) : null;
-                if (w == null) continue;
+                World w = Bukkit.getWorld(p[0]);
                 Block b = w.getBlockAt(Integer.parseInt(p[1]), Integer.parseInt(p[2]), Integer.parseInt(p[3]));
-                Map<Integer, ItemStack> left = b.getState(false) instanceof Container c ? c.getInventory().addItem(it) : Map.of(0, it);
+                BlockEdit ed = BlockEdit.of(b);                      // #1: marked changed, so the final save writes it
+                Map<Integer, ItemStack> left = ed == null ? Map.of(0, it) : ed.inv.addItem(it);
+                if (ed != null && !ed.commit()) left = Map.of(0, it);
                 for (ItemStack rest : left.values()) w.dropItem(b.getLocation().add(0.5, 1.1, 0.5), rest);
             }
         }
+        txn.flushConfirmations();                              // #2: no stale "unconfirmed" entries after a clean stop
         try {
             if (ledgerOut != null) ledgerOut.close();
         } catch (IOException ignored) {
@@ -1186,6 +1331,20 @@ final class Shops implements ShopsApi, Listener {
             return Map.of("marked", true);
         });
         state(t, "shop-stale", a -> { verifyBodies(); return Map.of("ok", true); });
+        state(t, "shop-chunk", a -> {                   // `shop-chunk <world> x z`: is the chunk loaded (unload tests)
+            String[] v = a.trim().split("\\s+");
+            World w = Bukkit.getWorld(v[0]);
+            return Map.of("loaded", w != null && w.isChunkLoaded(Integer.parseInt(v[1]) >> 4, Integer.parseInt(v[2]) >> 4));
+        });
+        state(t, "shop-body-id", a -> {                 // `shop-body-id <world> x y z <id>`: a stale/foreign body id (#6)
+            String[] v = a.trim().split("\\s+");
+            Block b = Bukkit.getWorld(v[0]).getBlockAt(Integer.parseInt(v[1]), Integer.parseInt(v[2]), Integer.parseInt(v[3]));
+            if (!(b.getState() instanceof TileState ts)) return Map.of("error", "not a block entity");
+            ts.getPersistentDataContainer().set(BODY, PersistentDataType.STRING, v[4]);
+            ts.update(true, false);
+            Player near = Bukkit.getOnlinePlayers().stream().findFirst().orElse(null);
+            return Map.of("ok", true, "orphan", isOrphanBody(b), "why", near == null ? "" : plugin.containerAccess().why(near, b));
+        });
         state(t, "shop-fp-ledger", a -> fpLedger());
         state(t, "shop-audit", a -> Map.of("lines", audit()));
         t.reset("shops", () -> {

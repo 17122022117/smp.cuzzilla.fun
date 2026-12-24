@@ -25,7 +25,11 @@ public final class ShopState {
     /** Items fed in by a hopper/dropper that aren't stock yet: they become stock at the second world save after
      *  {@code saveMark} (the world's save counter when they arrived). Recovery drops them (plan § 3.4); a clean stop
      *  gives them back to {@code source} ("world:x:y:z", the hopper/dropper they came from). */
-    public record Arriving(Stack item, long saveMark, String source) {}
+    /** Items a hopper pushed: not stock until enough world saves AND enough time passed (red team 12-24 #3). {@code at}
+     *  = arrival time (ms; 0 = unknown, old files). */
+    public record Arriving(Stack item, long saveMark, String source, long at) {
+        public Arriving(Stack item, long saveMark, String source) { this(item, saveMark, source, 0); }
+    }
 
     /** What a transaction changed, as it was before: restored by recovery when the player's file doesn't have it. */
     public record Snapshot(boolean ended, Stack[] stock, Stack[] till, Stack sign, Map<Integer, Listing> listings) {

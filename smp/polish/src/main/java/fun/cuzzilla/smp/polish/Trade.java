@@ -359,6 +359,10 @@ final class Trade implements Listener {
         }
         give(pb, fromA);
         give(pa, fromB);
+        // both files at once (red team 12-24 #8): a crash must never find one side saved and the other not; a chest
+        // shop's own save of one of them would otherwise make exactly that likely
+        pa.saveData();
+        pb.saveData();
         for (Player p : List.of(pa, pb)) {
             p.playSound(p.getLocation(), Sound.ENTITY_VILLAGER_YES, 0.6f, 1.2f);
             say(p, "trade-done", "name", p.equals(pa) ? pb.getName() : pa.getName());
