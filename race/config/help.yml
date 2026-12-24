@@ -9,6 +9,7 @@ index-topics:
     preamble: "racing: pick a track, a mode and a car from the race menu. Commands you have:"
     commands:
       - Racing
+      - Rules
       - Modes
       - Driving
       - /msg
@@ -17,28 +18,38 @@ general-topics:
     shortText: how it works
     permission: bukkit.command.help
     fullText: |
-      the race menu in your hotbar: quick race or time trial on top, one tap
+      the race menu in your hotbar: quick race or time trial on top
       in a time trial the clock in your hotbar restarts the lap
-      the server times every lap: pass every checkpoint in order
-      all four wheels off and time gained: time trial, the lap doesn't count; race, 3 warnings then +5 s
-      in the car, R (or the car button): restart lap, reset to checkpoint, ready, retire
-      in a race Shift twice leaves it; ⚠ on the board = a track-limits warning
-      stuck for 3 s? you're put back at the last checkpoint (in a race, when there's a gap)
+      in the car, R (or the car button): the car menu
+      /help rules: laps, track limits, resets, leaving a race
       /help modes: time trial, races, the proving ground
       /help driving: the keys
+      your best laps and the track records: the stats page
       back to the smp: pause menu, Server Links, smp.cuzzilla.fun
+  Rules:
+    shortText: laps, track limits, resets
+    permission: bukkit.command.help
+    fullText: |
+      the server times every lap: pass every checkpoint in order
+      all four wheels off and time gained: a cut
+      time trial: a lap with a cut doesn't count
+      race: 3 warnings, then +5 s a cut; ⚠ on the board = a warning
+      car menu (R): restart lap, reset to checkpoint, ready, retire
+      stuck for 3 s? you're put back at the last checkpoint
+      (in a race: when there's a gap)
+      in a race Shift twice leaves it
   Modes:
     shortText: time trial, races, proving ground
     permission: bukkit.command.help
     fullText: |
-      time trial: your own copy of the track, laps until you stop; medals: bronze, silver, gold
-      race: join while it forms (30 s, sooner when everyone is ready), lights out, go
-      the grid is reverse order of best laps; on the grid your car is held, it lets go at lights out
+      time trial: your own copy of the track, laps until you stop
+      medals per track and car: bronze, silver, gold
+      race: join while it forms (30 s, less when all are ready)
+      grid: reverse order of best laps; held until lights out
       sprint: from A to B, one run
-      one-make: everyone in the same car · class races: Sport, Road, Off-road, Heavy
+      races: one-make or a class (Sport, Road, Off-road, Heavy)
       after a race: race again, same track or the next
-      proving ground: drag strip, braking box, slalom; your numbers in chat
-      your best laps and the track records: the stats page
+      proving ground: drag strip, braking, slalom; numbers in chat
   Driving:
     shortText: the keys
     permission: bukkit.command.help

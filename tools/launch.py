@@ -175,7 +175,7 @@ def step_backup_stop(c: Ctx, t0: float) -> None:
 TEST_DATA = ["vaults.yml", "graves.yml", "warps.yml", "images", "images.yml",
               "drops.yml", "elevators.yml", "finale.yml", "loaders.yml", "lucky.yml", "mailboxes.yml", "portal-links.yml",
               "cars-testworld.yml", "cars.yml"]                   # (cars: one registry per level; cars.yml = before that)
-KEPT_DATA = ["data.yml", "season0"]
+KEPT_DATA = ["data.yml", "season0", "tracks"]   # tracks: the race server's track files (never on the smp)
 
 
 def step_wipe_test_data(c: Ctx, t0: float) -> None:

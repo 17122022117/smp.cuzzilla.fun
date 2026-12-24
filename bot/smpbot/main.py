@@ -281,10 +281,10 @@ class SmpBot(discord.Client):
     # short tag its chat shows under on the others. A new side server: its RCON + event secret, then one line here.
     def servers(self) -> dict:
         out = {None: ("smp", self.rcon), "kitpvp": ("arena", self.kitpvp_rcon),
-               "deathmatch": ("deathmatch", self.fps_rcon), "racing": ("race", self.race_rcon),
-               "season 0": ("season_0", self.museum_rcon)}
-        if not getattr(self, "race_live", False):
-            del out["racing"]          # racing isn't open yet (RACE_LIVE) or has no RCON: nothing to send to
+               "deathmatch": ("deathmatch", self.fps_rcon)}
+        if getattr(self, "race_live", False):   # racing isn't open yet (RACE_LIVE): nothing to send to, never asked
+            out["racing"] = ("race", self.race_rcon)
+        out["season 0"] = ("season_0", self.museum_rcon)
         return out
 
     async def mirror(self, where: str | None, name: str, msg: str, item: str | None = None) -> None:
