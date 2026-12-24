@@ -2636,10 +2636,13 @@ driven cars meet, the two become **one simulation on the server**, and each clie
    coasts after `holdInputMs` 500. After every tick's steps each driver gets `S_JOINT`: both cars' exact states at one
    step, and the other's inputs known beyond it; watchers and riders get ordinary snapshots of both cars. Two cars
    standing pressed together with nothing changing are sent four times a second, the states once a second; the step
-   that brings them to rest is said at once, like every moving one (until 2026-12-24 a pair that stopped in one step,
-   as the joint contact solve stops a heavy pair at a wall, went quiet with a moving frame as its last word: everybody
-   drew the cars driving on for 250 ms and then snapping back; longhauler rider 0.50-0.55 m/s against 0.5 and, at
-   20 / 250, 0.48-0.50 against `CREEP_END` 0.16, now 0.03-0.16; P3, `CarServer.shoving`, `Joint.saidQuiet / toldQuiet`).
+   that brings them to rest goes to the watchers at once, like every moving one (until 2026-12-24 a pair that stopped
+   in one step, as the joint contact solve stops a heavy pair at a wall, went quiet with a moving frame as its last
+   word: every watcher drew the cars driving on for 250 ms and then snapping back; longhauler rider 0.50-0.55 m/s
+   against 0.5 and, at 20 / 250, 0.48-0.50 against `CREEP_END` 0.16, now 0.003-0.154 on seed 2; P3,
+   `CarServer.shoving`, `Joint.saidQuiet`). The drivers' states keep their once a second: they predict the stop
+   themselves, and an extra state there restarted their replays (tried: a longhauler's own car 1.88 m/s at ping 250
+   as a third car came in, seed 0).
 4. **Each client keeps driving in the present.** Its `Predictor` simulates both cars, its own inputs at once and
    the other's last known. For every `S_JOINT` it compares the server's two states with what it had predicted for
    that step (a hash of the exact bytes, kept per step): equal, and the other's inputs as assumed, means nothing to

@@ -330,8 +330,8 @@ public final class CarServer {
         long partnerMs;
         /** Group steps in a row after which two of its cars stood deeper than DEEP into each other. */
         int deepRun;
-        /** The last snapshots (to the watchers) and states (to the drivers) that went out were of cars standing quiet. */
-        boolean saidQuiet, toldQuiet;
+        /** The last snapshots that went out to the watchers were of cars standing quiet. */
+        boolean saidQuiet;
 
         double time() {
             return tau + n * STEP_MS;
@@ -2474,10 +2474,13 @@ public final class CarServer {
                     jCars[k++] = c;
                 }
             }
-            // (the step that stops them is said at once, like every moving one: until 2026-12-24 a pair that came to rest
-            // in one step, as the joint contact solve stops a pair at a wall, went quiet with its last word a moving
-            // frame, and everybody drew the cars driving on for 250 ms, then snapping back; a rider saw 0.50 m/s jolts)
-            boolean snaps = !quiet || !g.saidQuiet || nowMs - g.snapMs >= 250, states = !quiet || !g.toldQuiet || nowMs - g.stateMs >= tune.shoveQuietMs;
+            // (the step that stops them is shown to the watchers at once, like every moving one: until 2026-12-24 a pair
+            // that came to rest in one step, as the joint contact solve stops a pair at a wall, went quiet with its last
+            // word a moving frame, and every watcher drew the cars driving on for 250 ms, then snapping back; a rider saw
+            // 0.50 m/s jolts. The drivers predict the stop themselves: their states stay as they were, once a second;
+            // an extra state at the stop restarted their replays and cost a longhauler's own car 1.88 m/s at ping 250
+            // as a third car came in)
+            boolean snaps = !quiet || !g.saidQuiet || nowMs - g.snapMs >= 250, states = !quiet || nowMs - g.stateMs >= tune.shoveQuietMs;
             if (stepped && snaps) {
                 g.snapMs = nowMs;
                 g.saidQuiet = quiet;
@@ -2509,7 +2512,6 @@ public final class CarServer {
                     jCars[i].jTold = jCars[i].jUsed;
                 }
                 g.stateMs = nowMs;
-                g.toldQuiet = quiet;
             }
             if (stepped && push.closing > tune.judgeMin && hitA != null) {
                 if (nowMs - g.hitMs > 400) {
