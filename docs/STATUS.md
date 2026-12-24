@@ -3,6 +3,12 @@ _Short current state, overwritten each session (not appended). The dated history
 why things are the way they are: docs/DECISIONS.md._
 
 ## NEXT SESSION
+- **Paused 2026-12-24 evening (usage limit) until the week of 12-28.** Live: main 15ba349 = cars + racing + the
+  owner's race fixes (grid creep, finished car leaves the track, driver arms, own body after leaving a car). Next, in
+  order: race-fixes leftovers (seat-change e2e, gradle check, skin library keeps the worn skin), chest shops (branches
+  chest-shops / shops-core / shops-ux: merge main, merge both, full gate, owner review), 4-car pile perf on the homelab
+  CPU, touch controls (one touch at a time), racing phase 2. Deploys: `up -d --build gateway bot` when they change;
+  homelab plugin jar via `gradlew jar` after the local gate (homelab test run takes ~1 h).
 - **LIVE 2026-12-24 ~15:15 (main ad58ee1 + nginx fix, nobody online): RACING** (RACE_LIVE=1). Race server up, 4 tracks
   x 4 copies built; Server Link "racing" on every server -> /race/; velocity-return rebuilt; watchdog 40/40.
   test_race 9/10 (corner-cut e2e known open). Race HUD on vanilla bars (SmpHudKit RACE slot = phase 2).
