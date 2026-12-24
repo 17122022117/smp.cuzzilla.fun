@@ -28,6 +28,9 @@ IPHONE_UA = ("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit
 PROVEN_MS = 20000                      # tests: "proven" after 20 s in a world (the game: 10 min)
 PRESET_NOTCH = {"fast": 0, "fancy": 1, "fabulous": 2}
 PRESET_NOTCHES = 4
+# the player dismisses the crash card at once (in the same task it appears in: before the game can write into it)
+HIDE_CARD = """new MutationObserver((ms, o) => { if (document.getElementById('smp-crash') && window.__smpCrash) {
+  window.__smpCrash.hide(); window.__smpCardHidden = true; o.disconnect(); } }).observe(document, { childList: true, subtree: true });"""
 
 
 def first_pack(qol) -> str:
@@ -57,18 +60,19 @@ def _renderers() -> dict:
 
 
 def kill_renderer(page) -> int:
-    """SIGKILL the renderer of `page`: found as the one whose memory grows by the 256 MB this page touches now (other
-    players' pages live in other renderers)."""
-    before = _renderers()
-    page.evaluate("() => { const a = new Uint8Array(256 << 20); for (let i = 0; i < a.length; i += 4096) { a[i] = 1; }"
-                  " window.__smpKillMark = a; }")
-    time.sleep(0.3)
-    after = _renderers()
-    grown = [p for p in after if p in before and after[p] - before[p] > 200 << 20]
-    assert len(grown) == 1, f"can't tell this page's renderer: {before} -> {after}"
-    os.kill(grown[0], signal.SIGKILL)
-    return grown[0]
-
+    """SIGKILL the renderer of `page`: found as the one whose memory grows when this page touches 256 MB right now (other
+    players' pages live in other renderers and don't grow by 100 MB within the same half second). Asked twice at most."""
+    for attempt in range(3):
+        before = _renderers()
+        page.evaluate("() => { const a = new Uint8Array(256 << 20); for (let i = 0; i < a.length; i += 4096) { a[i] = 1; }"
+                      " (window.__smpKillMark = window.__smpKillMark || []).push(a); }")
+        time.sleep(0.3)
+        after = _renderers()
+        grown = [p for p in after if p in before and after[p] - before[p] > 100 << 20]
+        if len(grown) == 1:
+            os.kill(grown[0], signal.SIGKILL)
+            return grown[0]
+    raise AssertionError(f"can't tell this page's renderer: {before} -> {after}")
 
 class Browser:
     """One browser profile (desktop or phone); pages come and go in it like reloads after a kill."""
@@ -85,6 +89,8 @@ class Browser:
         self.ctx.add_init_script(f"window.__smpCrashTest = true; window.__smpRecoverStableMs = {int(proven_ms)};")
         self.phone = phone
         self.g = None
+        manifest = json.loads((qol.stack.site / "smp-packs" / "manifest.json").read_text())
+        self.packs = [x["file"] for x in manifest["shaderpacks"]]
 
     def boot(self):
         """A new page (after a kill: the reload), in the world, the boot check done."""
@@ -195,16 +201,18 @@ class Browser:
         self.click(w, w["x"] + 4 + PRESET_NOTCH[name] * (w["w"] - 8) / (PRESET_NOTCHES - 1))
 
     def pick_pack(self, pack):
-        """Video Settings → Shader Packs... → filter to the pack (it gets picked) → Done."""
+        """Video Settings → Shader Packs... → the pack's row → Done. The list's rows are 26 GUI px from its top + 4: "Off"
+        first, then the packs by name (ShaderPacks.list). (Not the search box: a phone's home-screen tip covers it.)"""
         self.click(self.widget(lambda w: w["label"].startswith("Shader Packs"), "Shader Packs..."))
         self.wait_screen("ShaderPackScreen")
         self.g.page.wait_for_timeout(2500)               # a texture reload that High's mipmaps queued starts about now
         self.settle()
-        box = self.widget(lambda w: "search" in w["label"].lower() or "filter" in w["label"].lower(), "the pack filter")
-        self.click(box)
-        self.settle()
-        self.g.page.keyboard.type(pack[:-4] if pack.lower().endswith(".zip") else pack, delay=30)
-        self.g.page.wait_for_timeout(800)
+        names = sorted(self.packs, key=str.lower)
+        row = 1 + names.index(pack)
+        lst = self.widget(lambda w: w["label"] == "" and w["y"] > 30 and w["h"] > 26 * (row + 1), "the pack list")
+        y = lst["y"] + 4 + 26 * row + 11
+        self.click({"x": lst["x"], "y": y - 10, "w": lst["w"], "h": 20})
+        self.g.page.wait_for_timeout(500)
         self.click(self.widget(lambda w: w["label"] == "Done", "Done"))
 
     def answer(self, label):
@@ -281,11 +289,12 @@ def test_desktop_a_memory_kill_is_undone_step_by_step_never_loops_and_spares_unr
 
         # 4. again: Low. The card is dismissed before the game knows: the line comes in chat instead (one message each)
         b.kill()
-        b.g = Game(b.ctx.new_page(), qol.stack.base)
+        page = b.ctx.new_page()
+        page.add_init_script(HIDE_CARD)
+        b.g = Game(page, qol.stack.base)
         b.g.open()
-        b.g.wait_until(lambda: b.g.js("() => !!(window.__smpCrash && window.__smpCrash.shown())"), "the crash card", 60000)
-        b.g.js("() => window.__smpCrash.hide()")
         b.g.wait_until(lambda: b.g.in_world, "in the world", 240000)
+        assert b.g.js("() => window.__smpCardHidden === true"), "the card came and was dismissed"
         b.g.wait_until(lambda: b.steps(), "step 3", 30000)
         assert any("step 3" in s for s in b.steps()), b.steps()
         o = b.options()
@@ -326,7 +335,7 @@ def test_a_clean_reload_after_a_heavy_change_changes_nothing(qol):
     b = Browser(qol).boot()
     try:
         b.g.js("(n) => window.__shaderPack(n)", pack)
-        b.g.page.wait_for_timeout(4000)
+        b.g.page.wait_for_timeout(10000)                 # the browser file system is written every 120 frames
         b.g.page.reload()
         b.g.in_world = False
         b.g.wait_until(lambda: b.g.in_world, "back in the world", 240000)

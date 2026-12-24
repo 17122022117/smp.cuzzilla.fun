@@ -82,7 +82,7 @@ public final class SmpHeavy {
 		}
 		// not yet: the label goes back without applying anything (the preset before it is still what's in effect)
 		Options o = mc.options;
-		quietly(() -> o.webQuietly(() -> o.graphicsPreset().set(prev)));
+		o.webQuietly(() -> SmpPresets.put(o.graphicsPreset(), prev));   // (put: the slider shows it too)
 		if (!askedHigh) {
 			askedHigh = true;
 			pending = () -> ask(mc, Component.literal("▚ High may crash on this device"),
@@ -136,6 +136,11 @@ public final class SmpHeavy {
 			System.out.println("[smp] heavy: " + (ok ? "yes" : "no"));
 			if (mc.gui.screen() instanceof ConfirmScreen) {   // (Apply & Reload may have moved on already)
 				mc.gui.setScreen(back);
+				// a screen shown again keeps its widgets: the preset slider must show what is in effect now, or it writes
+				// its stale value back when Video Settings closes
+				if (back instanceof net.minecraft.client.gui.screens.options.OptionsSubScreen s) {
+					s.resetOption(mc.options.graphicsPreset());
+				}
 			}
 		}, title, text, yesLabel, noLabel));
 	}
