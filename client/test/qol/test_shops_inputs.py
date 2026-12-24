@@ -1,6 +1,6 @@
 """Chest shops on a phone and with a controller: buying (one tap on the shop, one on Buy 1), the owner stocking from
 their own inventory (one tap per stack), with touch
-input only and with a gamepad only. Every flow is counted with the ledger before and after."""
+input only and with a gamepad only. Every flow is counted with worker A's full-fingerprint ledger before and after."""
 import time
 
 import pytest
@@ -9,8 +9,9 @@ from qol_fixtures import GROUND, PLAYERS, VIEW, Driver
 
 from .test_gamepad import A as PAD_A, LT, STUB, Pad
 from .test_mailbox_inputs import wake_cursor
-from .test_shops import (A, AREA, B, HOT, ROWS, SHOP, X, Z, close_dialog, displays, find, inv_count, owner_tap,   # noqa: F401
+from .test_shops import (A, B, HOT, ROWS, SHOP, X, Z, close_dialog, displays, find, inv_count, owner_tap,   # noqa: F401
                          assert_displays_match, place_chest, runs, setup_shop, shops, stock, ux, wait, wait_screen)
+from .test_shops_core import conserved, fp
 from .test_touch_controls import Finger, center
 
 
@@ -66,8 +67,7 @@ def test_a_phone_buys_with_two_taps(qol, shops):
         qol.con.run(f"gamemode survival {B}")
         stock(qol, B, "hotbar.3", "emerald", 6)
         face_shop(qol, p)
-        led = qol.ledger(AREA)
-        before = led.totals()
+        before = fp(qol)
         n = len(g.screens)
         f.tap(*center(g, ".st-use"))                       # tap 1: the shop
         wait_screen(p, "Dialog", n, timeout=40)
@@ -78,12 +78,12 @@ def test_a_phone_buys_with_two_taps(qol, shops):
         wait(lambda: runs(qol, mark, "BUY"), "the phone's buy")
         assert runs(qol, mark, "BUY")[-1]["ok"], runs(qol, mark)
         assert inv_count(qol, B, "oak_log") == 4 and inv_count(qol, B, "emerald") == 4
-        led.assert_conserved(before)
+        conserved(qol, before)
         find(p, lambda s: s == "buy max (2)")              # the dialog is back with the new numbers
         f.tap(*widget_xy(p, "buy max (2)"))
         wait(lambda: len(runs(qol, mark, "BUY")) == 2, "buy max")
         assert inv_count(qol, B, "oak_log") == 12 and inv_count(qol, B, "emerald") == 0
-        led.assert_conserved(before)
+        conserved(qol, before)
         assert_displays_match(qol)
     finally:
         ctx.close()
@@ -100,8 +100,7 @@ def test_a_phone_owner_stocks_with_one_tap_per_stack(qol, shops):
         stock(qol, A, "hotbar.4", "oak_log", 64)
         stock(qol, A, "hotbar.5", "oak_log", 64)
         face_shop(qol, p)
-        led = qol.ledger(AREA)
-        before = led.totals()
+        before = fp(qol)
         n = len(g.screens)
         f.tap(*center(g, ".st-use"))
         wait_screen(p, "ContainerScreen", n, timeout=40)
@@ -112,7 +111,7 @@ def test_a_phone_owner_stocks_with_one_tap_per_stack(qol, shops):
             wait(lambda: runs(qol, mark, "STOCK_IN"), "a stock tap")
             assert runs(qol, mark, "STOCK_IN")[-1]["ok"], runs(qol, mark)
         assert inv_count(qol, A, "oak_log") == 0
-        led.assert_conserved(before)
+        conserved(qol, before)
         assert_displays_match(qol, A)
         p.screenshot("shops-phone-owner")
     finally:
@@ -134,8 +133,7 @@ def test_a_controller_buys_from_a_shop(qol, shops):
     pad.neutral()
     p.page.wait_for_timeout(300)
     try:
-        led = qol.ledger(AREA)
-        before = led.totals()
+        before = fp(qol)
         n = len(p.g.screens)
         pad.tap(LT)                                        # use
         wait_screen(p, "Dialog", n, timeout=40)
@@ -148,7 +146,7 @@ def test_a_controller_buys_from_a_shop(qol, shops):
         wait(lambda: runs(qol, mark, "BUY"), "the controller's buy")
         assert runs(qol, mark, "BUY")[-1]["ok"]
         assert inv_count(qol, B, "oak_log") == 4 and inv_count(qol, B, "emerald") == 2
-        led.assert_conserved(before)
+        conserved(qol, before)
         assert_displays_match(qol)
     finally:
         pad.neutral()

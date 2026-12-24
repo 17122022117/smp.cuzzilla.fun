@@ -1082,15 +1082,6 @@ final class ShopUx implements Listener {
             List<String> l = lookLines(p, p.getWorld().getBlockAt(Integer.parseInt(s[1]), Integer.parseInt(s[2]), Integer.parseInt(s[3])));
             return Map.of("lines", l == null ? List.of() : l);
         });
-        t.state("shops-sign", a -> {                         // shops-sign <player> [slot]: a Shop Sign into their inventory
-            String[] v = a.trim().split("\\s+");
-            Player p = Bukkit.getPlayerExact(v[0]);
-            if (p == null) return Map.of("error", "no such player");
-            ItemStack sign = api.shopSignItem();
-            if (v.length > 1) p.getInventory().setItem(Integer.parseInt(v[1]), sign);
-            else p.getInventory().addItem(sign);
-            return Map.of("type", sign.getType().getKey().getKey());
-        });
         t.state("shops-hint-clock", a -> {                   // shops-hint-clock <player> <minutes>: playtime, then the check
             String[] v = a.trim().split("\\s+");
             Player p = Bukkit.getPlayerExact(v[0]);
