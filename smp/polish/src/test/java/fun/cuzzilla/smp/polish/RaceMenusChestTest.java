@@ -4,7 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import org.junit.jupiter.api.Test;
 
-/** The chest form of the racing menus (a seated player): buttons framed 7 to a row, the exit item in the last row. */
+/** The chest form of the racing menus (a seated player, race.menus.seated-dialogs off): buttons framed 7 to a row, the exit item in the last row. */
 class RaceMenusChestTest {
 
     @Test

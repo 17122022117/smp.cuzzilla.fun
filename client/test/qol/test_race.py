@@ -259,37 +259,39 @@ def trialist(race, driver, built):
 
 
 def test_the_menus_are_dialogs_with_text_buttons(race, driver, trialist):
-    """The car menu (what R / the car button / gamepad X open) is a chest of named items while seated: the client holds a
-    dialog sent to a seated player until they leave the car (G5 runs 1-2, open client question), restart and reset in
-    the first two slots, leaving last; a real click on "Reset to checkpoint" resets the car. On foot the lobby is a
-    vanilla dialog with text buttons (car-nerd review G4 item 1), quick race and the last track's time trial first; a
-    real click on a track opens the track dialog (a second dialog: its delay is noted too), its footer goes back."""
+    """The car menu (what R / the car button / gamepad X open) is a vanilla dialog while seated too (S2:
+    race.menus.seated-dialogs on; G5's "held until they leave the car" was the harness's late console read), restart
+    and reset the first two buttons, leaving last, "drive on" in the footer; a real click on "Reset to checkpoint"
+    resets the car. On foot the lobby is a vanilla dialog with text buttons (car-nerd review G4 item 1), quick race and
+    the last track's time trial first; a real click on a track opens the track dialog (a second dialog: its delay is
+    noted too), its footer goes back."""
     side = run_of(race, D)["sidebar"]
     assert len(side) >= 3, f"the time-trial sidebar: car, best, record (+ medals): {side}"
-    since = mark(race)
+    since, csince = mark(race), client_now(driver)
     act(race, D, "carmenu")
-    car = menu_shown(race, driver, since, "car-trial")
-    assert car.get("chest"), f"seated: the chest form {car}"
+    car = menu_shown(race, driver, since, csince, "car-trial")
+    assert not car.get("chest"), f"seated: a dialog (race.menus.seated-dialogs) {car}"
     assert car["buttons"] == ["restart_flying", "reset", "restart_standing", "change_car", "other_track", "lobby"], car
+    assert car["exit"] == "drive", car
     shot(driver, "menu-car")
     since = mark(race)
     click_menu(race, driver, car, "reset")
-    wait_for(lambda: events(race, since, "reset", D), "the reset from the clicked item", 10)
-    wait_for(lambda: not (driver.g.screens and driver.g.screens[-1] == "ContainerScreen"), "the car menu closed after the click", 10)
+    wait_for(lambda: events(race, since, "reset", D), "the reset from the clicked button", 10)
+    wait_for(lambda: not menu_up(screen_now(driver)), f"the car menu closed after the click ({screen_now(driver)})", 10)
     assert run_of(race, D)["carId"] >= 0, "still in the car"
     bot(race, D, "drive", 0, 0, 0)
     act(race, D, "lobby")                                         # on foot in the lobby
     wait_for(lambda: run_of(race, D) is None or run_of(race, D).get("carId", -1) < 0, "out of the car", 15)
-    since = mark(race)
+    since, csince = mark(race), client_now(driver)
     act(race, D, "menu")
-    lobby = menu_shown(race, driver, since, "lobby")
+    lobby = menu_shown(race, driver, since, csince, "lobby")
     assert not lobby.get("chest"), f"on foot: a dialog {lobby}"
     assert lobby["buttons"][:2] == ["quick", "trial_last"], lobby
     assert "proving" in lobby["buttons"] and any(b.startswith("track:") for b in lobby["buttons"]), lobby
     shot(driver, "menu-lobby")
-    since = mark(race)
+    since, csince = mark(race), client_now(driver)
     click_menu(race, driver, lobby, "track:" + TRACK)
-    track = menu_shown(race, driver, since, "track")
+    track = menu_shown(race, driver, since, csince, "track")
     shot(driver, "menu-track")
     click_menu(race, driver, track, track["exit"])                # back: the lobby again
     close_dialog(driver)
@@ -439,23 +441,83 @@ def dialog_xy(p, scr, button):
     return p.gui_xy(x, y)
 
 
-def dialog_shown(race, drv, since, kind):
-    """The server showed `kind` to the driver since `since`, and the client has a dialog screen up: the server's log."""
+# The client's screens: window.__smpScreens (SmpCarDebug.screenRow, every Gui.setScreen, local test pages only), rows
+# [performance.now() ms, screen class ("-" = none), mouse grabbed before, riding, JS stack]. Never the console's
+# "frame … screen=" line (drv.g.screens): it reached the page late or only at the next input, which made G5 runs 1-3
+# report seated dialogs and chests as broken.
+SCREEN_ROWS_MAX = 2000                    # SmpCarDebug stops recording at this many rows
+
+
+def client_now(drv):
+    """The client page's clock (performance.now() ms), the time base of window.__smpScreens."""
+    return drv.page.evaluate("performance.now()")
+
+
+def screen_rows(drv, since=0.0):
+    """The client's screen changes since a client_now() time, oldest first."""
+    return drv.page.evaluate("(t) => (window.__smpScreens || []).filter(r => r[0] >= t)", since)
+
+
+def screen_now(drv):
+    """The screen the client has up now ("-" = none, also before the first change)."""
+    n, last = drv.page.evaluate("() => { const r = window.__smpScreens || []; return [r.length, r.length ? r[r.length - 1][1] : '-']; }")
+    assert n < SCREEN_ROWS_MAX, f"window.__smpScreens is full ({n} rows): the screen read is no longer current"
+    return last
+
+
+def is_dialog(screen):
+    return "Dialog" in screen
+
+
+def is_chest(screen):
+    return screen == "ContainerScreen"
+
+
+def menu_up(screen):
+    """A racing menu or its wait for the server (a dialog button with WAIT_FOR_RESPONSE) is up."""
+    return is_dialog(screen) or is_chest(screen) or screen == "WaitingForResponseScreen"
+
+
+def dump_screens(drv, name, since=0.0):
+    """Every screen row since `since` (with the JS stacks: who opened and who closed) to SHOTS/screens-<name>.json."""
+    import json
+    SHOTS.mkdir(parents=True, exist_ok=True)
+    path = SHOTS / f"screens-{name}-{time.strftime('%H%M%S')}.json"
+    path.write_text(json.dumps({"since": since, "rows": screen_rows(drv, since)}, indent=1))
+    return path
+
+
+def client_shows(drv, csince, kind, want, what):
+    """The client opened a `want` screen (is_dialog / is_chest) since csince, and it is still up 500 ms later. A screen
+    that opens and closes again is dumped with its stacks (for the cars team) and fails."""
+    # (40 s like test_mailbox.open_dialog: a freshly booted headless client under load took > 20 s for its FIRST
+    # dialog there)
+    row = wait_for(lambda: next((r for r in screen_rows(drv, csince) if want(r[1])), None),
+                   f"{drv.name}'s client shows the {kind} {what} (screen changes "
+                   f"{[r[:4] for r in screen_rows(drv, csince)]})", 40)
+    drv.page.wait_for_timeout(500)
+    after = [r for r in screen_rows(drv, row[0]) if r[0] > row[0] or r[1] != row[1]]
+    if after and not want(after[-1][1]):
+        path = dump_screens(drv, f"{kind}-closed", csince)
+        raise AssertionError(f"{drv.name}'s {kind} {what} ({row[1]}) opened and closed again: "
+                             f"{[r[:4] for r in after]}; rows with stacks in {path}")
+    return row
+
+
+def dialog_shown(race, drv, since, csince, kind):
+    """The server showed `kind` to the driver since `since` (its log), and the client opened a dialog screen since
+    csince (client_now() taken with `since`) that stays up."""
     scr = wait_for(lambda: ([e for e in events(race, since, "screen", drv.name) if e["kind"] == kind] or [None])[-1],
                    f"the {kind} dialog for {drv.name}", 15)
-    t0 = time.time()                                              # the server has opened it (its log line is in)
-    # (40 s like test_mailbox.open_dialog: a freshly booted headless client under load took > 20 s for its FIRST
-    # dialog there; G5 run 1 here: > 15 s, then it showed after the test had given up)
-    wait_for(lambda: drv.g.screens and "Dialog" in drv.g.screens[-1], f"{drv.name}'s client shows the {kind} dialog "
-             f"(screens {drv.g.screens[-4:]})", 40)
-    note_delay(kind, time.time() - t0)
-    drv.page.wait_for_timeout(500)
+    seen = client_now(drv)                                        # the server has opened it (its log line is in)
+    row = client_shows(drv, csince, kind, is_dialog, "dialog")
+    note_delay(kind, (row[0] - seen) / 1000)
     return scr
 
 
 def note_delay(kind, s):
-    """From the server's open to the client's dialog screen, per dialog in order (the first one is slow on a fresh
-    client: is that a one-time load?). Kept beside the shots: dialog-delays.txt."""
+    """From the test seeing the server's open (its log line) to the client's dialog screen (its __smpScreens row),
+    per dialog in order; below 0 = the client was first. Kept beside the shots: dialog-delays.txt."""
     SHOTS.mkdir(parents=True, exist_ok=True)
     with open(SHOTS / "dialog-delays.txt", "a") as f:
         f.write(f"{time.strftime('%H:%M:%S')} {kind} {s:.2f} s\n")
@@ -467,21 +529,21 @@ def close_dialog(drv):
     button (the server dismisses it). G5 run 1: a lobby dialog that showed late stayed up into the race test, and
     grab()'s click landed on one of its buttons."""
     for _ in range(3):
-        if not (drv.g.screens and ("Dialog" in drv.g.screens[-1] or drv.g.screens[-1] == "WaitingForResponseScreen")):
+        cur = screen_now(drv)
+        if not (is_dialog(cur) or cur == "WaitingForResponseScreen"):
             return
         drv.close_screen()
         drv.page.wait_for_timeout(600)
 
 
-def menu_shown(race, drv, since, kind):
-    """A racing menu, as the server logged it: the chest form for a seated player (RaceMenus.showChest), else a dialog."""
+def menu_shown(race, drv, since, csince, kind):
+    """A racing menu, as the server logged it: a dialog, or the chest form (RaceMenus.showChest: a seated player with
+    race.menus.seated-dialogs off)."""
     scr = wait_for(lambda: ([e for e in events(race, since, "screen", drv.name) if e["kind"] == kind] or [None])[-1],
                    f"the {kind} menu for {drv.name}", 15)
     if not scr.get("chest"):
-        return dialog_shown(race, drv, since, kind)
-    wait_for(lambda: drv.g.screens and drv.g.screens[-1] == "ContainerScreen",
-             f"{drv.name}'s client shows the {kind} chest (screens {drv.g.screens[-4:]})", 20)
-    drv.page.wait_for_timeout(500)
+        return dialog_shown(race, drv, since, csince, kind)
+    client_shows(drv, csince, kind, is_chest, "chest")
     return scr
 
 
@@ -561,7 +623,7 @@ def test_a_two_player_race_counts_down_and_gives_results(race, driver, rival, bu
     fin = events(race, since, "finished")
     assert [f["place"] for f in fin] == [1, 2], fin
     assert res["fastest"] > 0
-    at_results = mark(race)
+    at_results, c_results = mark(race), client_now(driver)
     t_results = time.time()
     driver.page.wait_for_timeout(1500)
     shot(driver, "race-results")                                 # results first: the place title and the chat table
@@ -569,13 +631,12 @@ def test_a_two_player_race_counts_down_and_gives_results(race, driver, rival, bu
     wait_for(lambda: events(race, at_results, "vote-open"), "the race-again dialog", 15)
     after = time.time() - t_results
     assert after >= 5.0, f"the vote opened {after:.1f} s after the results (item 2: ~6-8 s)"
-    vote = menu_shown(race, driver, at_results, "vote")
-    # (the results are in the dialog's body; the chest form, for a driver still seated, has them in the chat table)
-    assert vote["buttons"] == ["vote_same", "vote_next", "lobby"] and (vote.get("chest") or vote["bodyLines"] >= 3), vote
+    vote = menu_shown(race, driver, at_results, c_results, "vote")
+    # (the results are in the dialog's body, seated too: race.menus.seated-dialogs)
+    assert not vote.get("chest") and vote["buttons"] == ["vote_same", "vote_next", "lobby"] and vote["bodyLines"] >= 3, vote
     shot(driver, "race-vote")
     click_menu(race, driver, vote, vote["exit"])
-    wait_for(lambda: not (driver.g.screens and ("Dialog" in driver.g.screens[-1] or driver.g.screens[-1] == "ContainerScreen")),
-             "the vote menu closed", 10)
+    wait_for(lambda: not menu_up(screen_now(driver)), f"the vote menu closed ({screen_now(driver)})", 10)
 
 
 def test_shift_in_a_race_is_refused_without_flicker_and_twice_retires(race, driver, rival, built):

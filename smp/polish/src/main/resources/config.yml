@@ -658,8 +658,8 @@ race:
     results-seconds: 25       # results (title + chat table), then the race-again dialog from vote-after-seconds on
     vote-after-seconds: 7     # the results stay on screen alone this long before the race-again dialog opens
   menus:
-    seated-dialogs: false     # menus for a player seated in a car as dialogs; false = the chest form (a client holds a
-                              # dialog sent to a seated player until they leave the car: open client question, G5)
+    seated-dialogs: true      # menus for a player seated in a car as dialogs (they open at once, seated too: cars'
+                              # build 10); false = the chest form of named items (RaceMenus.showChest), kept as a switch
   medals: true                # bronze/silver/gold per track × car from the reference lap (owner 12-23)
   medal-ratios: [1.00, 1.05, 1.12]   # gold, silver, bronze: lap ≤ ratio × the car's reference lap
   balance-version: 1          # part of every record's layout key: bump when RaceMods' balance changes (old boards archived)

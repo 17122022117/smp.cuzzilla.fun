@@ -48,9 +48,10 @@ final class RaceMenus {
     }
 
     /**
-     * The chest form of a menu, for a player seated in a car (e2e G5: a dialog sent to a seated player is held by the
-     * client until they leave the car; open client question, RACING-PLAN § Menus). Text-labelled items in one row,
-     * the first slots first; the exit item below. Clicks: Racing's InventoryClickEvent → {@link #clicked}.
+     * The chest form of a menu, for a player seated in a car when race.menus.seated-dialogs is false (a switch: dialogs
+     * open at once for seated players too; G5's "held until they leave the car" was the e2e harness's late console
+     * screen read, client/UPSTREAM.md). Text-labelled items in one row, the first slots first; the exit item below.
+     * Clicks: Racing's InventoryClickEvent → {@link #clicked}.
      */
     static final class Chest implements org.bukkit.inventory.InventoryHolder {
         org.bukkit.inventory.Inventory inv;
@@ -124,7 +125,7 @@ final class RaceMenus {
         show(p, kind, title, title, body, choices, exit, columns);
     }
 
-    /** As a dialog, or as a chest for a seated player ({@link #asChest}): chestTitle names the row for the chest. */
+    /** As a dialog, or as a chest for a seated player with the switch off ({@link #asChest}): chestTitle names the chest's row. */
     private void show(Player p, String kind, Component title, Component chestTitle, List<Component> body, List<Choice> choices,
                       Choice exit, int columns) {
         if (asChest(p)) {
@@ -155,7 +156,7 @@ final class RaceMenus {
                 "exit", exit.id(), "bodyLines", body.size(), "columns", columns));
     }
 
-    /** The chest form of {@link #show} (a seated player): the buttons as named items in a row, the exit item below. */
+    /** The chest form of {@link #show} ({@link #asChest}): the buttons as named items in a row, the exit item below. */
     private void showChest(Player p, String kind, Component title, List<Choice> choices, Choice exit) {
         UUID id = p.getUniqueId();
         int mine = ++seq;
@@ -513,12 +514,12 @@ final class RaceMenus {
     // ------------------------------------------------------------------ in the car
 
     /**
-     * A seated player gets the chest form: the client holds a dialog sent to a player in a car until they leave it
-     * (e2e G5 runs 1-2; open client question). race.menus.seated-dialogs: true once that is solved.
+     * The chest form only for a seated player with race.menus.seated-dialogs off (default on: dialogs open at once in
+     * a car too, cars' build 10; the switch keeps the chest path for a client that ever holds them).
      */
     private boolean asChest(Player p) {
         var c = game.cfg();
-        boolean dialogs = c != null && c.getBoolean("menus.seated-dialogs", false);
+        boolean dialogs = c == null || c.getBoolean("menus.seated-dialogs", true);
         return !dialogs && p.isInsideVehicle();
     }
 

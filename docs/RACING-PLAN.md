@@ -47,10 +47,10 @@ Everything below is the plan; "Open" at the end lists what needs the owner or th
 ## Car selection
 - Lobby menu (G5: vanilla server dialogs with text buttons, `RaceMenus` + `core/race/RaceMenuPlan`; the chest menus
   were icon-only, car-nerd review G4): quick race, time trial on the last track, proving ground, then track → mode → car.
-  The chest path (`RaceMenus.showChest`: named items, restart and reset first, the exit item below) stays behind
-  `race.menus.seated-dialogs`. Seated players get dialogs too, once the harness reads `__smpScreens` (cars' next head).
-  The "dialogs fail while seated" finding (e2e G5 runs 1-3) came from the harness's late console screen read, not
-  from the client (client/UPSTREAM.md). Open, e2e: the cut test's bot line never left foundry's narrow run-off (2-4.5
+  Seated players get dialogs too (S2: `race.menus.seated-dialogs: true`; the e2e reads the client's screens from
+  `window.__smpScreens`). The chest path (`RaceMenus.showChest`: named items, restart and reset first, the exit item
+  below) stays behind that switch. The "dialogs fail while seated" finding (e2e G5 runs 1-3) came from the harness's
+  late console screen read, not from the client (client/UPSTREAM.md). Open, e2e: the cut test's bot line never left foundry's narrow run-off (2-4.5
   blocks at s 597) with time saved. Next: the widest built run-off, or place the car on a cut line. The car list shows each of the 11 launch
   cars with its class, top speed road/grass, 0→top, grip/climb words, and the player's best on that track in that car.
 - **Classes** keep races fair (proposal; owner question): **Sport** (thunderclap, vandal), **Road** (diplomat,
@@ -218,7 +218,7 @@ tick sound per light, a higher note on green), the boss bar's title for the per-
 0:18.6 · ▼ +4.3", 10 updates a second; the time trial "track · lap n · clock delta · best"), the action bar only for
 events (a checkpoint's delta, track limits, an invalid lap, what Shift does right after seating), the sidebar for the
 standings (⚠n = warnings, +5s = penalty), the results first (a "P2 · 2:23.8" title and the chat table), then after 7 s
-the race-again dialog with the table as its body (a chest of three items if the driver is still seated). The cars' own HUD (speed, revs) stays as it is.
+the race-again dialog with the table as its body (seated or not; a chest of three items only with the seated-dialogs switch off). The cars' own HUD (speed, revs) stays as it is.
 Later (client overlay, owner question): a proper race panel (lap time with tenths updating at frame rate, sector
 colours, a track minimap with the other cars, a translucent ghost car).
 
