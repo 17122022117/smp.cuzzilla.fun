@@ -126,20 +126,15 @@ public final class SmpHeavy {
 		Screen back = mc.gui.screen();
 		mc.gui.setScreen(new ConfirmScreen(ok -> {
 			after.run();
+			System.out.println("[smp] heavy: " + (ok ? "yes" : "no"));
+			// back first: a screen shown again keeps its widgets, and the choice is applied while it's the screen, so
+			// every slider follows (SmpPresets.put) instead of writing its stale value back when Video Settings closes
+			mc.gui.setScreen(back);
 			if (ok) {
 				try {
 					yes.run();
 				} catch (Throwable t) {
 					System.out.println("[smp] heavy: " + t);
-				}
-			}
-			System.out.println("[smp] heavy: " + (ok ? "yes" : "no"));
-			if (mc.gui.screen() instanceof ConfirmScreen) {   // (Apply & Reload may have moved on already)
-				mc.gui.setScreen(back);
-				// a screen shown again keeps its widgets: the preset slider must show what is in effect now, or it writes
-				// its stale value back when Video Settings closes
-				if (back instanceof net.minecraft.client.gui.screens.options.OptionsSubScreen s) {
-					s.resetOption(mc.options.graphicsPreset());
 				}
 			}
 		}, title, text, yesLabel, noLabel));

@@ -149,6 +149,8 @@ class Browser:
     def shot(self, name):
         SHOTS.mkdir(parents=True, exist_ok=True)
         self.g.page.wait_for_timeout(2000)               # the shell's splash fades out after the world is up
+        if not self.g.crashed:
+            self.settle()                                # (and a texture reload's overlay covers screens)
         self.g.page.screenshot(path=str(SHOTS / f"{'phone' if self.phone else 'desktop'}-{name}.png"))
 
     # ---- screens, by widget rects (GUI px, SmpHud's __smpHud.widgets)
