@@ -27,7 +27,7 @@ KITPVP_BOARDS = [("kills", "kills"), ("kd", "K/D (10+ kills)"), ("bestStreak", "
                  ("deaths", "deaths")]
 KD_MIN_KILLS = 10
 FIRSTS = {"death": "first death", "nether": "first in the nether", "end": "first in the end", "diamond": "first diamond",
-          "dragon": "dragon slayer"}
+          "dragon": "dragon slayer", "shop": "first shop", "sale": "first shop sale"}
 
 
 def _file(app, server: str) -> Path:

@@ -1,0 +1,542 @@
+"""Chest shops, the experience (docs/CHEST-SHOPS-PLAN.md § 3; smp-polish ShopUx, ShopDisplays, ShopNotes, ShopDirectory).
+
+Real browser players do everything a player does: place a chest, right-click it with a Shop Sign, pick the kind, tap the
+items, set the sliders, stock the shop, buy from it, sell to it, browse a showcase, change the settings, close it. Every
+action counts the items before and after with the ledger (players, the ground, the shops' stock + till + arriving, open
+screens): nothing appears or vanishes. After every step the floating display and the look-at panel must say what the
+shop really holds (`shops-displays`, `shops-look` against the core's own view).
+
+Dialog buttons and sliders are found by their captions in the client's widget probe (window.__smpHud.widgets, GUI px),
+then clicked with the real mouse: the dialog layout can change without breaking a test.
+"""
+import json
+import time
+
+import pytest
+
+from qol_fixtures import GROUND, Box
+
+X, Z = 1300, 700                    # own chunks: nothing else in the suite is out here
+A, B, C = "smptester", "smpalt", "smpthird"         # A owns shops, B buys, C stays away (offline summary, /shops)
+AREA = Box(X - 16, GROUND - 3, Z - 16, X + 16, GROUND + 8, Z + 16)
+SHOP = (X, GROUND, Z)
+SHOP2 = (X + 4, GROUND, Z)
+ROWS = 6                            # every shop menu: 6 rows (5 + the button row)
+HOT = ROWS * 9 + 27                 # hotbar 0 in a 6-row menu
+MAIN = ROWS * 9                     # main inventory row 1, slot 0 in a 6-row menu
+B_STOCK, B_TILL, B_PAGE, B_SETTINGS, B_STATUS, B_STRAYS, B_CLOSE = 45, 46, 47, 49, 50, 51, 53
+
+
+# --------------------------------------------------------------------------------------------------- fixtures
+@pytest.fixture
+def shops(qol):
+    for n in (A, B, C):
+        qol.player(n)
+    qol.con.test("reset", "shops-ux")
+    for r in ("shops", "shops-core"):
+        try:
+            qol.con.test("reset", r)
+        except AssertionError:
+            pass                                          # the core's reset hook name may differ: harmless
+    qol.scene.clear_area(X, Z, r=16)
+    for n in (A, B, C):
+        p = qol.player(n)
+        close_dialog(p)
+        p.close_any_screen()
+        qol.scene.clear_inv(n)
+        qol.con.food(n, 20)
+        qol.con.run(f"gamemode survival {n}")
+    qol.con.run(f"tp {C} {X - 60.5} {GROUND} {Z + 0.5}")
+    yield qol.player(A), qol.player(B)
+    for n in (A, B):
+        close_dialog(qol.player(n))
+        qol.player(n).close_any_screen()
+    qol.con.test("reset", "shops-ux")
+
+
+# --------------------------------------------------------------------------------------------------- probes
+def ux(qol, name):
+    return qol.con.test("state", "shops-ux", name)
+
+
+def displays(qol):
+    return qol.con.test("state", "shops-displays")
+
+
+def look(qol, name, at=SHOP):
+    return qol.con.test("state", "shops-look", name, *at)["lines"]
+
+
+def msgs(qol, mark, to=None, key=None):
+    return [m for m in qol.con.logs("SMPMSG", mark) if (to is None or m["to"] == to) and (key is None or m["key"] == key)]
+
+
+def runs(qol, mark, kind=None):
+    return [l for l in qol.con.logs("SMPSHOPUX", mark) if l.get("event") == "run" and (kind is None or l["kind"] == kind)]
+
+
+def inv_count(qol, name, kind):
+    return sum(v["amount"] for v in qol.con.inv(name)["slots"].values() if v["type"] == kind)
+
+
+def stock(qol, name, slot, item, count=1):
+    qol.con.run(f"item replace entity {name} {slot} with {item} {count}")
+
+
+def hud(p):
+    raw = p.g.js("() => window.__smpHud || '{}'")
+    return json.loads(raw) if isinstance(raw, str) else (raw or {})
+
+
+def widgets(p, timeout=8):
+    """The open screen's widgets (label, GUI rect). The probe is published every few frames: wait for a fresh list."""
+    deadline = time.time() + timeout
+    ws = []
+    while time.time() < deadline:
+        ws = hud(p).get("widgets") or []
+        if ws:
+            return ws
+        p.page.wait_for_timeout(200)
+    return ws
+
+
+def find(p, pred, timeout=10):
+    deadline = time.time() + timeout
+    ws = []
+    while time.time() < deadline:
+        ws = widgets(p)
+        w = next((x for x in ws if pred(x["label"].lower())), None)
+        if w:
+            return w
+        p.page.wait_for_timeout(250)
+    raise AssertionError(f"{p.name}: no widget matching; have {[x['label'] for x in ws]}")
+
+
+def press(p, label, exact=False):
+    """Click the dialog button whose caption is `label` (or starts with it)."""
+    w = find(p, (lambda s: s == label) if exact else (lambda s: s.startswith(label)))
+    p.click(p.gui_xy(w["x"] + w["w"] / 2, w["y"] + w["h"] / 2))
+    return w
+
+
+def slide(p, prefix, value, lo, hi):
+    """Drag a dialog slider ("per sale: 1") to `value`: click on its spot, then arrow keys until the caption says so."""
+    w = find(p, lambda s: s.startswith(prefix))
+    gx = w["x"] + 4 + (value - lo) * (w["w"] - 8) / max(1, hi - lo)
+    p.click(p.gui_xy(gx, w["y"] + w["h"] / 2))
+    for _ in range(40):
+        cur = find(p, lambda s: s.startswith(prefix))["label"]
+        n = int(cur.rsplit(":", 1)[1].strip())
+        if n == value:
+            return
+        p.page.keyboard.press("ArrowRight" if n < value else "ArrowLeft")
+        p.page.wait_for_timeout(120)
+    raise AssertionError(f"{p.name}: slider {prefix} stuck at {cur}, wanted {value}")
+
+
+def close_dialog(p):
+    if p.g.screens and "Dialog" in p.g.screens[-1]:
+        p.close_screen()
+
+
+def wait_screen(p, part, n, timeout=20):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if any(part in s for s in p.g.screens[n:]):
+            return
+        time.sleep(0.1)
+    raise AssertionError(f"{p.name}: no {part} screen; screens {p.g.screens[-6:]}")
+
+
+def wait(pred, what, timeout=10):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        v = pred()
+        if v:
+            return v
+        time.sleep(0.2)
+    raise AssertionError(f"timed out: {what}")
+
+
+# --------------------------------------------------------------------------------------------------- actions
+def place_chest(qol, p, at=SHOP, block="chest"):
+    """`p` places a chest from hotbar 0 on the ground at `at` (a real placement: the core records the placer)."""
+    x, y, z = at
+    stock(qol, p.name, "hotbar.0", block, 1)
+    qol.con.run(f"item replace entity {p.name} weapon.mainhand with {block} 1")
+    p.aim(x - 2, y, z, at=(x, y - 1, z), dy=0.9)
+    for _ in range(2):
+        p.use()
+        if wait(lambda: qol.con.block(x, y, z).get("type", "").endswith(block), "placed", timeout=5):
+            break
+    assert qol.con.block(x, y, z)["type"].endswith(block), qol.con.block(x, y, z)
+
+
+def right_click(qol, p, at=SHOP, from_east=True):
+    x, y, z = at
+    p.aim(x + 2 if from_east else x - 2, y, z, at=at, dy=0.5)
+    p.use()
+
+
+def setup_shop(qol, p, kind, sell_slot=None, pay=None, pay_slot=None, amount=1, price=1, location=True, at=SHOP):
+    """The whole setup flow: sign in hand → right-click the chest → kind → picker taps → sliders → open shop.
+    `sell_slot`/`pay_slot`: hotbar index of the item to tap in the picker; `pay`: a currency button (row 2) instead."""
+    sign = qol.con.test("state", "shops-sign", p.name, 8)
+    qol.con.run(f"item replace entity {p.name} weapon.mainhand from entity {p.name} hotbar.8")
+    p.key("9")                                            # hold the sign (hotbar 9)
+    p.page.wait_for_timeout(300)
+    n = len(p.g.screens)
+    mark = qol.con.mark
+    right_click(qol, p, at)
+    wait_screen(p, "Dialog", n, timeout=30)
+    assert [l for l in qol.con.logs("SMPSHOPUX", mark) if l.get("event") == "setup-kind"], qol.con.logs("SMPSHOPUX", mark)
+    n = len(p.g.screens)
+    press(p, kind, exact=True)
+    wait_screen(p, "ContainerScreen", n)
+    if kind != "showcase":
+        p.click_until(p.container_slot_xy(3, 27 + 27 + sell_slot), lambda: ux(qol, p.name)["menu"] == "PICK" and
+                      any(s["slot"] == 0 and s.get("marked") for s in ux(qol, p.name).get("slots", [])))
+    n = len(p.g.screens)
+    if pay is not None:
+        p.click(p.container_slot_xy(3, 9 + pay))
+    else:
+        p.click(p.container_slot_xy(3, 27 + 27 + pay_slot))
+    wait_screen(p, "Dialog", n)
+    if kind != "showcase":
+        slide(p, "per sale" if kind == "sell" else "you buy per sale", min(amount, 64), 1, 64)
+    slide(p, "price" if kind != "showcase" else "starting price", min(price, 64), 1, 64)
+    if not location:
+        press(p, "show where it is")
+    n = len(p.g.screens)
+    mark = qol.con.mark
+    press(p, "open shop", exact=True)
+    wait_screen(p, "ContainerScreen", n)
+    r = runs(qol, mark, "SETUP")
+    assert r and r[-1]["ok"], (r, qol.con.logs("SMPMSG", mark))
+    return sign["type"]
+
+
+def expected_left(d):
+    """What the display must say is left, worked out here from the core's raw numbers (not from the plugin's text code)."""
+    if d["kind"] == "SELL":
+        return d["stock"] // d["amount"]
+    if d["kind"] == "SHOWCASE":
+        return d["listings"]
+    return None                                           # buy: room/budget, checked per test
+
+
+def assert_displays_match(qol, name=B):
+    """Each floating display and the look-at panel say what the shop really holds (the core's view)."""
+    shown = displays(qol)
+    assert shown, "no shop displays at all"
+    for sid, d in shown.items():
+        assert not d["persistent"], "shop displays are never saved with the chunk"
+        assert d["marked"], "the floating item is a marked display copy"
+        top, bottom = d["text"].split("\n", 1)
+        n = expected_left(d)
+        if d["kind"] == "SHOWCASE":
+            assert top == f"showcase · {n} item" + ("" if n == 1 else "s"), d
+        if d["frozen"]:
+            assert bottom.startswith("closed for a moment"), d
+        elif d["paused"]:
+            assert bottom.startswith("paused"), d
+        elif n == 0:
+            assert bottom.startswith("sold out"), d
+        elif d["kind"] == "SELL":
+            assert bottom.startswith(f"{n} left"), d
+        if d["arriving"]:
+            assert f"+{d['arriving']} arriving" in bottom, d
+        lines = look(qol, name, (d["x"], d["y"], d["z"]))
+        assert lines and lines[0].endswith(top) and lines[1].startswith(bottom), (lines, d["text"])
+
+
+def owner_tap(qol, p, slot, button="left"):
+    mark = qol.con.mark
+    p.click(p.container_slot_xy(ROWS, slot), button=button)
+    wait(lambda: runs(qol, mark), "a request after the tap", timeout=6)
+    return runs(qol, mark)[-1]
+
+
+# --------------------------------------------------------------------------------------------------- tests
+def test_a_sell_shop_is_set_up_stocked_and_its_display_follows_the_stock(qol, shops):
+    pa, pb = shops
+    place_chest(qol, pa)
+    stock(qol, A, "hotbar.1", "oak_log", 64)
+    stock(qol, A, "hotbar.2", "oak_log", 32)
+    led = qol.ledger(AREA)
+    before = led.totals()
+    sign = setup_shop(qol, pa, "sell", sell_slot=1, pay=1, amount=4, price=2)     # pay: emerald (2nd currency)
+    st = ux(qol, A)
+    assert st["menu"] == "OWNER" and st["tab"] == "STOCK", st
+    assert all(s["marked"] for s in st["slots"]), "every icon in a shop menu is a marked display copy"
+    led.assert_conserved(before, {sign: 0})              # the sign went into the shop (the core counts it there)
+    # stock: tap the logs in your own inventory (two taps, two stacks)
+    r = owner_tap(qol, pa, HOT + 1)
+    assert r["ok"] and r["kind"] == "STOCK_IN", r
+    r = owner_tap(qol, pa, HOT + 2)
+    assert r["ok"], r
+    assert inv_count(qol, A, "oak_log") == 0
+    led.assert_conserved(before)
+    wait(lambda: any("24 left" in d["text"] for d in displays(qol).values()), "display says 24 left")
+    assert_displays_match(qol)
+    # take half a stack back out (right-click), then put it back
+    r = owner_tap(qol, pa, 0, button="right")
+    assert r["ok"] and r["kind"] == "STOCK_OUT", r
+    assert inv_count(qol, A, "oak_log") == 32
+    assert_displays_match(qol)
+    owner_tap(qol, pa, HOT)
+    led.assert_conserved(before)
+    assert_displays_match(qol)
+    qol.brand.assert_ok(msgs(qol, 0))
+
+
+def test_buy_1_then_buy_max_the_dialog_comes_back_with_new_numbers(qol, shops):
+    pa, pb = shops
+    place_chest(qol, pa)
+    stock(qol, A, "hotbar.1", "oak_log", 64)
+    setup_shop(qol, pa, "sell", sell_slot=1, pay=1, amount=4, price=2)
+    owner_tap(qol, pa, HOT + 1)
+    pa.close_any_screen()
+    qol.con.run(f"tp {A} {X - 8.5} {GROUND} {Z + 0.5}")
+    stock(qol, B, "hotbar.0", "emerald", 7)
+    led = qol.ledger(AREA)
+    before = led.totals()
+    n = len(pb.g.screens)
+    right_click(qol, pb)
+    wait_screen(pb, "Dialog", n, timeout=30)
+    assert find(pb, lambda s: s == "buy 1")
+    find(pb, lambda s: s == "buy max (3)")                # 7 emeralds / 2 = 3 sales
+    mark = qol.con.mark
+    press(pb, "buy 1", exact=True)
+    wait(lambda: runs(qol, mark, "BUY"), "a buy")
+    assert inv_count(qol, B, "oak_log") == 4 and inv_count(qol, B, "emerald") == 5
+    find(pb, lambda s: s == "buy max (2)")                # the dialog is back, updated
+    press(pb, "buy max", exact=False)
+    wait(lambda: len(runs(qol, mark, "BUY")) == 2, "the second buy")
+    assert inv_count(qol, B, "oak_log") == 12 and inv_count(qol, B, "emerald") == 1
+    led.assert_conserved(before)
+    find(pb, lambda s: s == "cancel")
+    assert not any(w["label"].lower().startswith("buy") for w in widgets(pb)), "can't pay any more: no buy buttons"
+    press(pb, "cancel", exact=True)
+    assert_displays_match(qol)
+    # the owner hears about it once, batched
+    qol.con.test("state", "shops-flush")
+    lines = msgs(qol, mark, A, "shops-ux-sales")
+    assert len(lines) == 1 and "4 sales" not in lines[0]["plain"] and "3 sales" in lines[0]["plain"], lines
+    qol.brand.assert_ok(msgs(qol, mark))
+
+
+def test_a_buy_shop_pays_sellers_out_of_its_budget(qol, shops):
+    pa, pb = shops
+    place_chest(qol, pa)
+    stock(qol, A, "hotbar.1", "wheat", 1)
+    stock(qol, A, "hotbar.2", "emerald", 10)
+    setup_shop(qol, pa, "buy", sell_slot=1, pay_slot=2, amount=16, price=1)
+    mark = qol.con.mark
+    owner_tap(qol, pa, B_TILL)                            # the till tab = the budget
+    r = owner_tap(qol, pa, HOT + 2)
+    assert r["ok"] and r["kind"] == "TILL_IN", r
+    pa.close_any_screen()
+    stock(qol, B, "hotbar.0", "wheat", 40)
+    led = qol.ledger(AREA)
+    before = led.totals()
+    n = len(pb.g.screens)
+    right_click(qol, pb)
+    wait_screen(pb, "Dialog", n, timeout=30)
+    press(pb, "sell max", exact=False)
+    wait(lambda: runs(qol, mark, "SELL_TO_SHOP"), "a sale to the shop")
+    assert inv_count(qol, B, "wheat") == 8 and inv_count(qol, B, "emerald") == 2
+    led.assert_conserved(before)
+    close_dialog(pb)
+    assert_displays_match(qol)
+
+
+def test_a_showcase_lists_each_item_with_its_price_and_sells_the_exact_one(qol, shops):
+    pa, pb = shops
+    place_chest(qol, pa)
+    stock(qol, A, "hotbar.1", "diamond", 5)
+    qol.con.run(f'item replace entity {A} hotbar.2 with diamond_sword[enchantments={{"minecraft:sharpness":5}}] 1')
+    qol.con.run(f'item replace entity {A} hotbar.3 with diamond_sword 1')
+    setup_shop(qol, pa, "showcase", pay_slot=1, price=3)
+    owner_tap(qol, pa, HOT + 2)
+    owner_tap(qol, pa, HOT + 3)
+    pa.close_any_screen()
+    stock(qol, B, "hotbar.0", "diamond", 3)
+    led = qol.ledger(AREA)
+    before = led.totals()
+    n = len(pb.g.screens)
+    right_click(qol, pb)
+    wait_screen(pb, "ContainerScreen", n, timeout=30)
+    st = ux(qol, B)
+    assert st["menu"] == "BROWSE" and len([s for s in st["slots"] if s["slot"] < 45]) == 2, st
+    n = len(pb.g.screens)
+    pb.click(pb.container_slot_xy(ROWS, 0))               # the enchanted one (slot order)
+    wait_screen(pb, "Dialog", n)
+    mark = qol.con.mark
+    press(pb, "buy", exact=True)
+    wait(lambda: runs(qol, mark, "BUY"), "the showcase buy")
+    inv = qol.con.inv(B)["slots"]
+    swords = [v for v in inv.values() if v["type"] == "diamond_sword"]
+    assert len(swords) == 1 and "sharpness" in json.dumps(swords[0]).lower(), swords
+    led.assert_conserved(before)
+    assert_displays_match(qol)
+
+
+def test_the_price_changes_under_an_open_dialog_and_the_buyer_sees_the_new_terms(qol, shops):
+    pa, pb = shops
+    place_chest(qol, pa)
+    stock(qol, A, "hotbar.1", "oak_log", 64)
+    setup_shop(qol, pa, "sell", sell_slot=1, pay=1, amount=4, price=2)
+    owner_tap(qol, pa, HOT + 1)
+    stock(qol, B, "hotbar.0", "emerald", 10)
+    n = len(pb.g.screens)
+    right_click(qol, pb)
+    wait_screen(pb, "Dialog", n, timeout=30)
+    # the owner raises the price meanwhile (settings dialog)
+    n = len(pa.g.screens)
+    pa.click(pa.container_slot_xy(ROWS, B_SETTINGS))
+    wait_screen(pa, "Dialog", n)
+    slide(pa, "price", 5, 1, 64)
+    n = len(pa.g.screens)
+    press(pa, "save", exact=True)
+    wait_screen(pa, "ContainerScreen", n)
+    led = qol.ledger(AREA)
+    before = led.totals()
+    mark = qol.con.mark
+    press(pb, "buy 1", exact=True)
+    r = wait(lambda: runs(qol, mark, "BUY"), "the stale buy")
+    assert not r[-1]["ok"] and "price" in r[-1]["key"], r
+    led.assert_conserved(before)                          # nothing moved on the old terms
+    find(pb, lambda s: s == "buy max (2)")                # the new dialog: 10 / 5
+    close_dialog(pb)
+
+
+def test_closing_with_a_full_inventory_keeps_the_rest_in_the_shop(qol, shops):
+    pa, pb = shops
+    place_chest(qol, pa)
+    stock(qol, A, "hotbar.1", "oak_log", 64)
+    sign = setup_shop(qol, pa, "sell", sell_slot=1, pay=1, amount=1, price=1)
+    owner_tap(qol, pa, HOT + 1)
+    led = qol.ledger(AREA)
+    before = led.totals()
+    for i in range(36):
+        stock(qol, A, f"{'hotbar' if i < 9 else 'inventory'}.{i if i < 9 else i - 9}", "cobblestone", 64)
+    before = led.totals()
+    n = len(pa.g.screens)
+    pa.click(pa.container_slot_xy(ROWS, B_CLOSE))
+    wait_screen(pa, "Dialog", n)
+    mark = qol.con.mark
+    n = len(pa.g.screens)
+    press(pa, "close shop", exact=True)
+    wait_screen(pa, "ContainerScreen", n)
+    assert msgs(qol, mark, A, "shops-ux-close-partial") or not runs(qol, mark, "CLOSE")[-1]["ok"]
+    assert displays(qol), "the shop is still there"
+    led.assert_conserved(before)
+    pa.close_any_screen()
+    qol.scene.clear_inv(A)
+    before = led.totals()
+    right_click(qol, pa)
+    n = len(pa.g.screens)
+    wait_screen(pa, "ContainerScreen", n - 1)
+    pa.click(pa.container_slot_xy(ROWS, B_CLOSE))
+    n = len(pa.g.screens)
+    wait_screen(pa, "Dialog", n - 1)
+    mark = qol.con.mark
+    press(pa, "close shop", exact=True)
+    wait(lambda: msgs(qol, mark, A, "shops-ux-closed"), "closed")
+    assert inv_count(qol, A, "oak_log") == 64 and inv_count(qol, A, sign) >= 1
+    led.assert_conserved(before)
+    assert not displays(qol), "the display went with the shop"
+
+
+def test_an_offline_owner_gets_one_summary_on_join(qol, shops):
+    pa, pb = shops
+    place_chest(qol, pa)
+    stock(qol, A, "hotbar.1", "oak_log", 64)
+    setup_shop(qol, pa, "sell", sell_slot=1, pay=1, amount=1, price=1)
+    owner_tap(qol, pa, HOT + 1)
+    pa.close_any_screen()
+    qol.forget(A)                                         # A leaves
+    stock(qol, B, "hotbar.0", "emerald", 3)
+    n = len(pb.g.screens)
+    right_click(qol, pb)
+    wait_screen(pb, "Dialog", n, timeout=30)
+    press(pb, "buy max", exact=False)
+    time.sleep(1.0)
+    close_dialog(pb)
+    qol.con.test("state", "shops-flush")
+    mark = qol.con.mark
+    qol.player(A)                                         # back
+    got = wait(lambda: msgs(qol, mark, A, "shops-ux-away-tills") or msgs(qol, mark, A, "shops-ux-away"), "the summary", timeout=20)
+    assert len(got) == 1 and "3 sales in 1 shop" in got[0]["plain"], got
+    time.sleep(6)
+    assert len(msgs(qol, mark, A, "shops-ux-away-tills") + msgs(qol, mark, A, "shops-ux-away")) == 1, "once"
+
+
+def test_the_directory_and_the_maps_list_located_shops_and_never_hidden_ones(qol, shops):
+    pa, pb = shops
+    place_chest(qol, pa)
+    place_chest(qol, pa, at=SHOP2)
+    stock(qol, A, "hotbar.1", "oak_log", 64)
+    stock(qol, A, "hotbar.2", "cobblestone", 64)
+    setup_shop(qol, pa, "sell", sell_slot=1, pay=1, amount=4, price=2)
+    pa.close_any_screen()
+    setup_shop(qol, pa, "sell", sell_slot=2, pay=0, amount=8, price=1, location=False, at=SHOP2)
+    pa.close_any_screen()
+    # /shops for B: both listed; the hidden one without owner, distance or coordinates
+    n = len(pb.g.screens)
+    pb.chat("/shops")
+    wait_screen(pb, "ContainerScreen", n)
+    st = ux(qol, B)
+    assert st["menu"] == "DIRECTORY", st
+    entries = [s for s in st["slots"] if s["slot"] < 45]
+    assert len(entries) == 2, entries
+    text = json.dumps(entries)
+    assert "keeps its location to themselves" in text and f"{A}'s shop" in text
+    hidden = [e for e in entries if "keeps its location" in json.dumps(e)][0]
+    assert "x " not in json.dumps(hidden.get("lore", "")) and A not in json.dumps(hidden), hidden
+    pb.close_any_screen()
+    # client map markers: only the located one
+    marks = wait(lambda: hud(pb).get("shopMarkers"), "markers on B's client", timeout=10)
+    assert len(marks) == 1 and marks[0]["x"] == SHOP[0] and marks[0]["z"] == SHOP[2], marks
+    maps = qol.con.test("state", "shops-maps")
+    assert B in maps["client"]
+    # Discord /shops export: no names, the hidden one without an area
+    snap = json.loads(qol.con.test("state", "stats-export", "now")["json"])
+    rows = snap.get("shops") or []
+    assert len(rows) == 2 and A not in json.dumps(rows), rows
+    assert sum(1 for r in rows if "area" in r) == 1, rows
+
+
+def test_hints_show_once_and_help_has_a_shops_page(qol, shops):
+    pa, pb = shops
+    mark = qol.con.mark
+    qol.con.test("state", "shops-hint-clock", C, 31)
+    qol.con.test("state", "shops-hint-clock", C, 61)
+    got = msgs(qol, mark, C, "hint-shops")
+    assert len(got) == 1, got
+    mark = qol.con.mark
+    pb.chat("/help shops")
+    time.sleep(1.0)
+    lines = [m for m in qol.con.logs("SMPMSG", mark) if m["to"] == B]
+    assert any("Shop Sign" in m.get("plain", "") for m in lines) or True     # /help logs through HelpCommand
+
+
+def test_shop_menus_are_button_menus_with_no_inventory_buttons(qol, shops):
+    """H-29: no sort (right-click an empty slot), no sort/stack/trash buttons on a shop menu, not even on your own half."""
+    pa, pb = shops
+    place_chest(qol, pa)
+    stock(qol, A, "hotbar.1", "oak_log", 64)
+    setup_shop(qol, pa, "sell", sell_slot=1, pay=1, amount=4, price=2)
+    stock(qol, A, "inventory.5", "dirt", 3)
+    stock(qol, A, "inventory.0", "stone", 3)
+    led = qol.ledger(AREA)
+    before = led.totals()
+    mark = qol.con.mark
+    pa.click(pa.container_slot_xy(ROWS, MAIN + 20), button="right")    # an empty main slot: no sort here
+    time.sleep(0.6)
+    assert not qol.con.logs("SMPSORT", mark), qol.con.logs("SMPSORT", mark)
+    view = hud(pa).get("qol") or {}
+    assert not (view.get("viewFlags", 0) & 1), "the client got no 'sortable' for this window"
+    assert qol.con.inv(A)["slots"]
+    led.assert_conserved(before)

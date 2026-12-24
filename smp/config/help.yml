@@ -92,7 +92,7 @@ general-topics:
       /help lucky: lucky blocks (recipe, how to open, real odds)
       /help building: sitting, glider, elevators, lights, chunk loader
       /help map: minimap, world map, waypoints, zoom, look-at
-      /help social: warps, vault, mailbox, trades, voice chat, radio
+      /help social: warps, vault, mailbox, shops, trades, voice chat
       /help devices: controllers and phones
       /help inventory: sort, stack, trash, scroll, chest peek
       /help combat: 1.8 combat · /help guns: bench, ammo
@@ -199,7 +199,7 @@ general-topics:
       /trade name swaps items safely, both have to confirm
       an icon by a name: typing, in a chest, reading, away
       /image link hangs a picture (GIFs move) · F2: a screenshot
-      /help mailbox: get items + letters while you're away
+      /help mailbox: mail while you're away, chest shops
       /help voice: voice chat, hand radios
       /help servers: map, stats, gallery, season 0, arenas
   Mailbox:
@@ -210,6 +210,19 @@ general-topics:
       friends right-click it to leave items + a letter
       you get a ping, also when you log in; right-click it to take your mail
       only you can open it or take it down; break it to move it, your mail comes along
+      /help shops: chest shops, sell + buy with friends
+  # chest shops (docs/CHEST-SHOPS-PLAN.md, smp-polish ShopUx)
+  Shops:
+    shortText: sell, buy or show off items to friends
+    permission: bukkit.command.help
+    fullText: |
+      craft a Shop Sign (recipe book: a sign + a gold ingot)
+      right-click a chest or barrel you placed with it
+      sell: an item for a price · buy: you pay for what you want
+      showcase: each item its own price (gear, guns, shulkers)
+      right-click your shop: stock, till, price, close it
+      friends right-click it: buy 1 or buy max
+      /shops: shops nearby + yours · also /shops on Discord
   Voice:
     shortText: voice chat and hand radios
     permission: bukkit.command.help

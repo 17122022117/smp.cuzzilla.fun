@@ -36,6 +36,7 @@ final class PolishCommands {
         r.register(stats(), "Deaths and playtime: /stats [player]");
         r.register(plugin.trade().node(), "Trade items with someone: /trade <player>");
         r.register(plugin.vault().node(), "Your vault: 9 slots kept forever, even when you die");
+        if (plugin.shopUx() != null) r.register(plugin.shopUx().directory.node(), "Chest shops: what's for sale, nearest first, and your own shops");
         r.register(plugin.season0().node(), "Season 0 museum server only: /go [place] jumps to the old spawn or a landmark");
         r.register(plugin.kitpvp().kitNode(), "KitPvP arena only: pick a kit");
         r.register(plugin.kitpvp().spawnNode(), "KitPvP arena only: back to spawn (resets your kit)");
@@ -133,8 +134,15 @@ final class PolishCommands {
         to.sendMessage(line.append(name)
                 .append(Component.text("  ☠ " + s.deaths(), Brand.BLOOD))
                 .append(Component.text("  ⏱ " + Fmt.playtime(s.playTicks()), Brand.GLOW))
-                .append(Component.text(day > 0 ? "  · joined day " + day : "", Brand.IRON)));
+                .append(Component.text(day > 0 ? "  · joined day " + day : "", Brand.IRON))
+                .append(Component.text(shopSales(t), Brand.EMBER)));
         return SINGLE_SUCCESS;
+    }
+
+    /** Chest shops: "  ⛁ 12 shop sales" when they sold anything. */
+    private String shopSales(OfflinePlayer t) {
+        long n = plugin.shopUx() == null ? 0 : plugin.shopUx().notes.sales(t.getUniqueId());
+        return n <= 0 ? "" : "  ⛁ " + n + (n == 1 ? " shop sale" : " shop sales");
     }
 
     // ------------------------------------------------------------------ /smppolish (console)

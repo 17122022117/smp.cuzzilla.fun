@@ -209,22 +209,39 @@ class ShopUxCoreTest {
     }
 
     @Test
-    void slidersRefuseForgedNumbers() {
-        assertEquals(64, ShopLayout.amountMax(64));
-        assertEquals(64, ShopLayout.amountMax(16));
-        assertEquals(9, ShopLayout.amountMax(1));
-        assertEquals(9, ShopLayout.amountMax(0));
-        assertEquals(9, ShopLayout.priceMax(1));
-        assertEquals(64, ShopLayout.priceMax(64));
-        assertNull(ShopLayout.slider(Float.NaN, 64));
-        assertNull(ShopLayout.slider(Float.POSITIVE_INFINITY, 64));
-        assertNull(ShopLayout.slider(Float.NEGATIVE_INFINITY, 64));
-        assertNull(ShopLayout.slider(null, 64));
-        assertEquals(1L, ShopLayout.slider(-5e9f, 64));
-        assertEquals(64L, ShopLayout.slider(3e38f, 64));
-        assertEquals(12L, ShopLayout.slider(12.4f, 64));
-        assertEquals(1L, ShopLayout.slider(0f, 64));
-        assertEquals(1L, ShopLayout.slider(7f, 0));
+    void quantitiesAreACountPlusStacksAndRefuseForgedNumbers() {
+        assertEquals(576, ShopLayout.maxTotal(64));
+        assertEquals(9, ShopLayout.maxTotal(1));
+        assertEquals(9, ShopLayout.maxTotal(0));
+        assertTrue(ShopLayout.stacksSlider(16));
+        assertFalse(ShopLayout.stacksSlider(1));
+        assertEquals(64, ShopLayout.countMax(64));
+        assertEquals(9, ShopLayout.countMax(1));
+        assertEquals(12L, ShopLayout.total(12f, 0f, 64));
+        assertEquals(64L + 64 * 2, ShopLayout.total(64f, 2f, 64));
+        assertEquals(576L, ShopLayout.total(64f, 8f, 64), "nine stacks at most");
+        assertEquals(576L, ShopLayout.total(9e9f, 9e9f, 64), "clamped into the sliders");
+        assertEquals(1L, ShopLayout.total(-5f, -5f, 64));
+        assertEquals(16L * 3 + 1, ShopLayout.total(1f, 3f, 16));
+        assertEquals(16L, ShopLayout.total(64f, 0f, 16), "the count slider stops at the stack size");
+        assertEquals(7L, ShopLayout.total(7f, null, 1), "an unstackable item has no stacks slider");
+        assertEquals(9L, ShopLayout.total(70f, 3f, 1));
+        assertNull(ShopLayout.total(Float.NaN, 0f, 64));
+        assertNull(ShopLayout.total(Float.POSITIVE_INFINITY, 0f, 64));
+        assertNull(ShopLayout.total(3f, Float.NaN, 64));
+        assertNull(ShopLayout.total(3f, Float.NEGATIVE_INFINITY, 64));
+        assertNull(ShopLayout.total(3f, null, 64), "a missing stacks answer for a stacking item is refused");
+        assertNull(ShopLayout.total(null, 0f, 64));
+        assertEquals(12L, ShopLayout.total(12.4f, 0f, 64));
+        // split is total's inverse for every total
+        for (int stack : new int[] {1, 16, 64})
+            for (long t = 1; t <= ShopLayout.maxTotal(stack); t++) {
+                int[] at = ShopLayout.split(t, stack);
+                assertTrue(at[1] >= 1 && at[1] <= ShopLayout.countMax(stack) && at[0] >= 0 && at[0] < ShopLayout.MAX_STACKS);
+                assertEquals(t, ShopLayout.total((float) at[1], (float) at[0], stack));
+            }
+        assertArrayEquals(new int[] {0, 1}, ShopLayout.split(0, 64));
+        assertArrayEquals(new int[] {8, 64}, ShopLayout.split(9999, 64));
     }
 
     @Test

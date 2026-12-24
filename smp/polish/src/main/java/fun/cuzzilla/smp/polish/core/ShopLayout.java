@@ -55,25 +55,50 @@ public final class ShopLayout {
         return bottomSlot >= 0 && bottomSlot < 36 ? bottomSlot : -1;
     }
 
-    // ------------------------------------------------------------------ the setup sliders (§ 3.1)
-    /** Amount per sale: 1-64, at most nine stacks of an item that stacks less (a sword: 1-9). */
-    public static int amountMax(int stackSize) {
-        return (int) Math.max(1, Math.min(64, (long) Math.max(1, stackSize) * 9));
+    // ------------------------------------------------------------------ the quantity sliders (§ 3.1)
+    /**
+     * Amounts and prices are picked with one slider ("count", 1..stack size) plus, for items that stack above 1, a
+     * second one ("+ stacks", 0-8): total = stacks × stack size + count, at most nine stacks (supervisor 12-24: a
+     * single slider past 64 steps can't be hit on a phone, and prices must not stop at 64). An unstackable item has
+     * one slider, 1-9.
+     */
+    public static final int MAX_STACKS = 9;
+
+    /** The largest total for an item of this stack size (nine stacks). */
+    public static long maxTotal(int stackSize) {
+        return (long) Math.max(1, stackSize) * MAX_STACKS;
     }
 
-    /** Price: 1-64 of the payment item, at most nine stacks of one that stacks less. */
-    public static int priceMax(int payStackSize) {
-        return amountMax(payStackSize);
+    /** Is there a "+ stacks" slider for this item? */
+    public static boolean stacksSlider(int stackSize) {
+        return stackSize > 1;
+    }
+
+    /** The count slider's top: the stack size, or 9 for an item that doesn't stack. */
+    public static int countMax(int stackSize) {
+        return stackSize > 1 ? stackSize : MAX_STACKS;
+    }
+
+    /** Where the two sliders start for a total: {stacks, count} with count in 1..stack size. */
+    public static int[] split(long total, int stackSize) {
+        long t = Math.max(1, Math.min(maxTotal(stackSize), total));
+        if (!stacksSlider(stackSize)) return new int[] {0, (int) t};
+        int stacks = (int) ((t - 1) / stackSize);
+        return new int[] {stacks, (int) (t - (long) stacks * stackSize)};
     }
 
     /**
-     * A slider's answer: null unless it is a finite number (a forged NaN / Infinity is refused, never clamped into a
-     * real value), then rounded and clamped into 1..max.
+     * The total from the two answers: null unless every number present is finite (a forged NaN / Infinity is refused,
+     * never clamped into a real value), a missing "+ stacks" answer counts as 0 only when there is no such slider.
+     * Values are rounded and clamped into their sliders' ranges, the total into 1..nine stacks.
      */
-    public static Long slider(Float raw, int max) {
-        if (raw == null || raw.isNaN() || raw.isInfinite()) return null;
-        long v = Math.round((double) raw);
-        return Math.max(1, Math.min(Math.max(1, max), v));
+    public static Long total(Float count, Float stacks, int stackSize) {
+        if (count == null || count.isNaN() || count.isInfinite()) return null;
+        long c = Math.max(1, Math.min(countMax(stackSize), Math.round((double) count)));
+        if (!stacksSlider(stackSize)) return c;
+        if (stacks == null || stacks.isNaN() || stacks.isInfinite()) return null;
+        long st = Math.max(0, Math.min(MAX_STACKS - 1, Math.round((double) stacks)));
+        return Math.max(1, Math.min(maxTotal(stackSize), st * stackSize + c));
     }
 
     // ------------------------------------------------------------------ paged lists (showcase, /shops)

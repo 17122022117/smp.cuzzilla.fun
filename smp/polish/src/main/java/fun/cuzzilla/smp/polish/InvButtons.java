@@ -111,6 +111,12 @@ final class InvButtons implements Listener {
             p.updateInventory();                     // the client's screen was behind: show it the truth
             return null;
         }
+        // chest shop menus (docs/CHEST-SHOPS-PLAN.md H-29) are button menus: no sort, stack, quick-stack or trash
+        // there, not even on the player's own half (every tap in them is a shop request)
+        if (p.getOpenInventory().getTopInventory().getHolder(false) instanceof ShopsApi.ShopScreen) {
+            refuse(p, op, "shop-menu");
+            return null;
+        }
         return p.getOpenInventory();
     }
 

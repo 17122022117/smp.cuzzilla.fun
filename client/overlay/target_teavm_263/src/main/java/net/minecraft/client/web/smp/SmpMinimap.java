@@ -168,6 +168,7 @@ public final class SmpMinimap {
 		float u = px - cx + TEX / 2F - s / 2F, v = pz - cz + TEX / 2F - s / 2F;
 		g.blit(RenderPipelines.GUI_TEXTURED, ID, x0, y0, u, v, s, s, TEX, TEX);
 		SmpWaypoints.drawOnMap(g, x0, y0, s, px, pz);
+		SmpShopMarkers.drawOnMap(g, x0, y0, s, px, pz);       // chest shops (under the pings and your arrow)
 		SmpPings.drawOnMap(g, x0, y0, s, px, pz);
 		float yaw = mc.player.getYRot();
 		g.pose().pushMatrix();

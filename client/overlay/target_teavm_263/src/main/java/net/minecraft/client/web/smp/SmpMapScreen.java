@@ -309,6 +309,7 @@ public final class SmpMapScreen extends Screen {
 				g.centeredText(this.font, label, x, y - 14, c);
 			}
 		}
+		SmpShopMarkers.drawOnWorldMap(g, this::screenX, this::screenY, this.width, this.height);    // chest shops
 		SmpPings.drawOnWorldMap(g, this.font, this::screenX, this::screenY, this.width, this.height);   // QoL batch 4 #14
 		// you: an arrow pointing where you look
 		double px = this.screenX(mc.player.getX()), pz = this.screenY(mc.player.getZ());
@@ -334,6 +335,9 @@ public final class SmpMapScreen extends Screen {
 				double d = Math.sqrt(Math.pow(w.x + 0.5 - mc.player.getX(), 2) + Math.pow(w.z + 0.5 - mc.player.getZ(), 2));
 				hover = w.name + " · " + w.x + " " + w.y + " " + w.z + " · " + (int) d + " m";
 			}
+		}
+		if (hover == null) {
+			hover = SmpShopMarkers.hover(this::screenX, this::screenY, mouseX, mouseY);
 		}
 		if (hover == null) {
 			hover = (int) Math.floor(this.worldX(mouseX)) + "  " + (int) Math.floor(this.worldZ(mouseY));

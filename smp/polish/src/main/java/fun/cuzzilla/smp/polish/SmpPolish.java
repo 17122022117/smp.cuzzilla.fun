@@ -132,6 +132,10 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         shops = new Shops(this);                               // chest shops (docs/CHEST-SHOPS-PLAN.md): recovery runs here, before any join
         getServer().getPluginManager().registerEvents(shops, this);
         getServer().getPluginManager().registerEvents(mailboxes, this);
+        if (!sideServer()) {                                   // chest shops, the experience (worker B): menus, dialogs, displays
+            shopUx = new ShopUx(this, shops);
+            getServer().getPluginManager().registerEvents(shopUx, this);
+        }
         // mod-style pack (owner 2026-12-10)
         getServer().getPluginManager().registerEvents(new FastLeafDecay(this), this);
         getServer().getPluginManager().registerEvents(new DurabilityWarning(this), this);
@@ -221,6 +225,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
 
     @Override
     public void onDisable() {
+        if (shopUx != null) shopUx.shutdown();               // closes shop screens + dialogs (they hold no items)
         if (graves != null) graves.shutdown();
         if (seats != null) seats.shutdown();
         if (trade != null) trade.shutdown();                 // before the vault and the mail: offers go home first
@@ -398,5 +403,13 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     ItemChat itemChat() { return itemChat; }
     /** Chest shops: the core API (worker A). B builds on this only. */
     ShopsApi shops() { return shops; }
+
+    /** Chest shops: what players see and touch (worker B). Null until the core is up (or on a side server). */
+    ShopUx shopUx() { return shopUx; }
+    private ShopUx shopUx;
+
+    void milestonesShop(String id, Player p) {
+        if (milestones != null) milestones.shopFirst(id, p);
+    }
 
 }
