@@ -1,0 +1,78 @@
+{
+  "_comment": "Pinned Immersive Vehicles packs for tools/cars_pack.py. NO assets and no upstream car ids here (those are in the gitignored client/cars.local.json, shape: client/cars.example.json): the packs are all rights reserved; the owner has the authors' permission for this private server only (never republish, always credit). The pack it builds (client/cars/smp-cars.zip) is gitignored and only served behind the Discord login.",
+  "sources": {
+    "mtsofficialpack": {
+      "title": "Immersive Vehicles - Official Content Pack [OCP]",
+      "modrinth_project": "immersive-vehicles-official-content-pack",
+      "version_id": "oICV4F34",
+      "version": "30 (1.21.1 NeoForge build; the pack data is loader-independent)",
+      "url": "https://cdn.modrinth.com/data/C7TiPPJz/versions/oICV4F34/MTS%20Official%20Pack-1.21.1-V30.jar",
+      "sha512": "476434f4426bbac0fc5213fc5be9d556e4d27063e48997ad7914ea83cecc7d01a02c12ec056e10ad3eced0de6aeeaa80ee5d6ee7df709ac97801e05e565987be",
+      "size": 71296027,
+      "credit": "DonBruce64 and the Immersive Vehicles team (published by Mr_Mulle)"
+    },
+    "oamp": {
+      "title": "IV - Official Automobile Pack [OAmP]",
+      "modrinth_project": "immersive-vehicles-official-automobile-pack",
+      "version_id": "dmBg0Nwy",
+      "version": "OAmP-V4 (1.21.1 NeoForge build)",
+      "url": "https://cdn.modrinth.com/data/OP76SB7W/versions/dmBg0Nwy/OAmP-1.21.1-V4.jar",
+      "sha512": "0c3cf45b27dbe65363b890f965e3b6a77a898fd69f3419ffc27d1ccd94bd1e34175a3a89ca891b2a8ac07be8cfbaa7f36374332f6f3ca3152eed3eb202c79662",
+      "size": 35847743,
+      "credit": "Mr_Mulle and the Immersive Vehicles team"
+    }
+  },
+  "defaults": {
+    "_comment": "Parts for slots IV leaves to the player (no defaultPart): ground_wheel slots get `wheel`, seat slots `seat`; a launch entry overrides them.",
+    "wheel": "mtsofficialpack:wheellarge",
+    "seat": "mtsofficialpack:carseat_black"
+  },
+  "launch": [
+    {
+      "id": "quad",
+      "name": "Quad"
+    },
+    {
+      "id": "prospector",
+      "name": "Prospector"
+    },
+    {
+      "id": "crocodile",
+      "name": "Crocodile"
+    },
+    {
+      "id": "cagouille",
+      "name": "Cagouille"
+    },
+    {
+      "id": "diplomat",
+      "name": "Diplomat"
+    },
+    {
+      "id": "diplomat_estate",
+      "name": "Diplomat Estate"
+    },
+    {
+      "id": "hippo",
+      "name": "Hippo"
+    },
+    {
+      "id": "thunderclap",
+      "name": "Thunderclap"
+    },
+    {
+      "id": "vandal",
+      "name": "Vandal"
+    },
+    {
+      "id": "highwayman",
+      "name": "Highwayman"
+    },
+    {
+      "id": "longhauler",
+      "name": "Longhauler"
+    }
+  ],
+  "_launch_comment": "Launch set (2026-12-21). `id` and `name` are ours and neutral: pack paths, protocol, server config, docs and tests use them. The game shows the pack's own name from the private pack (index.json `display`); `name` is the fallback. Every non-police colour ships, one texture file each, loaded on demand.",
+  "budget_upfront_mb": 15
+}

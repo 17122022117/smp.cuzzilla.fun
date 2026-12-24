@@ -463,7 +463,9 @@ public final class SmpGuns {
 
 	private static void keys(final long now) {
 		while (keyReload != null && keyReload.consumeClick()) {
-			reloadNow();
+			if (!SmpCarNet.menuKey(held != null)) {       // in a car the same key opens the car menu (a passenger with a gun reloads)
+				reloadNow();
+			}
 		}
 		while (keyZoom != null && keyZoom.consumeClick()) {          // the optic's other sight or zoom level
 			if (held != null && held.nextSight()) {

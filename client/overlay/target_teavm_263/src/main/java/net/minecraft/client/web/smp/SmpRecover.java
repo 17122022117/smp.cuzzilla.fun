@@ -43,6 +43,7 @@ public final class SmpRecover {
 	/** WebMain: a frame finished. */
 	public static void frameOk() {
 		failStreak = 0;
+		SmpCrashRecover.frame();   // a memory kill has no failed frames: undone at the next boot (and SmpHeavy's question)
 		if (++okStreak % GOOD_FRAMES == 0) {
 			Minecraft mc = Minecraft.getInstance();
 			if (mc != null && mc.options != null && mc.level != null) {
@@ -137,7 +138,7 @@ public final class SmpRecover {
 		System.out.println("[smp] recover: rolling back " + changed.keySet() + (presetChanged ? " preset" : "")
 			+ (packChanged ? " pack " + pack + " -> " + goodPack : ""));
 		if (packChanged) {
-			net.minecraft.client.web.shaderpack.ShaderPacks.select(goodPack);
+			SmpHeavy.quietly(() -> net.minecraft.client.web.shaderpack.ShaderPacks.select(goodPack));
 		}
 		boolean textures = false;
 		for (Map.Entry<String, Object> c : changed.entrySet()) {
@@ -192,7 +193,7 @@ public final class SmpRecover {
 		}
 	}
 
-	private static String stripZip(final String file) {
+	static String stripZip(final String file) {
 		return file.toLowerCase(java.util.Locale.ROOT).endsWith(".zip") ? file.substring(0, file.length() - 4) : file;
 	}
 

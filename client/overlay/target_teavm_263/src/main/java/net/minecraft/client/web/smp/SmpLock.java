@@ -134,6 +134,16 @@ public final class SmpLock {
 			System.out.println("[smp] guns: " + t);
 		}
 		try {
+			SmpCars.frame();
+		} catch (Throwable t) {
+			System.out.println("[smp] cars: " + t);
+		}
+		try {
+			SmpCarCheck.frame();   // tests: the physics core's determinism in this browser (local pages only)
+		} catch (Throwable t) {
+			System.out.println("[smp] car check: " + t);
+		}
+		try {
 			SmpQolNet.drain();
 		} catch (Throwable t) {
 			System.out.println("[smp] qol: " + t);
@@ -159,7 +169,9 @@ public final class SmpLock {
 		SmpHud.install();   // minimap, waypoints, look-at panel, food bar (client mods round)
 		SmpPickupFeed.install();   // "+12 Cobblestone" at the right edge (QoL batch 4 #11)
 		SmpTv.install();     // TV spike (docs/TV-PLAN.md step 1)
+		SmpCars.install();   // cars: Immersive Vehicles models, lamps, riders (docs/CARS-PLAN.md § Client); after SmpTv
 		SmpGuns.install();   // guns: TaCZ models + animations, fire/aim input, smp:gun channel (docs/GUNS-PLAN.md)
+		SmpCarNet.install();   // cars you drive: the smp:car channel, prediction, cameras (§ Driving client); after SmpGuns (the payload hook chains)
 		SmpQolNet.install();   // smp:qol (QoL batch 4): after the guns, it passes smp:gun payloads on
 		net.minecraft.client.gui.screens.inventory.SmpInvBar.install();   // inventory buttons (sort, stack, grid, trash)
 		net.minecraft.client.gui.screens.inventory.SmpMouseTweaks.install();   // scroll a stack across, shift-drag (QoL batch 4 #9)

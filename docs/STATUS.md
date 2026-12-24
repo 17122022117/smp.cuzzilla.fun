@@ -3,6 +3,11 @@ _Short current state, overwritten each session (not appended). The dated history
 why things are the way they are: docs/DECISIONS.md._
 
 ## NEXT SESSION
+- **LIVE 2026-12-24 (afternoon, main 70cf487, nobody online, backup first):** CARS on the creative test plot and the
+  season world (owner 12-24: merge as soon as ready, test now). Car Workshop from the recipe book -> parts -> car; HUD on
+  SmpHudKit; netcode protocol 7 + push-through/pile-gap fixes; gate 802/0/0. Plus phone memory-crash recovery
+  (SmpCrashRecover: undo the heavier change -> pack off -> Low, one line) and the low-memory High/pack warning (SmpHeavy).
+  Owner judge list after the drive: power slide, 60 % truck shove, quad wall-stop jolt, lean at rest, iPhone. Racing next.
 - **LIVE 2026-12-24 ~05:55 (main b635947, nobody online, backup first, watchdog 37/37):** next2 = QoL batch 4 (both stages),
   voice/HUD in the game HUD (SmpHudKit, mic beside name tags, 18 browser settings hidden), the settings-freeze fix + safety
   net + Low/Medium/High presets, dynamic view distance 8/12/16 (owner OK 12-24), test plot relog fix + animals + test nether.

@@ -1050,8 +1050,8 @@ VANILLA_KEYS = {
     **{f"key.hotbar.{i}": str(i) for i in range(1, 10)},
     "key.saveToolbarActivator": "C", "key.loadToolbarActivator": "X",
 }
-# keys other branches take that aren't merged here yet (cars: H, K)
-RESERVED_KEYS = {"cars.H": "H", "cars.K": "K"}
+# keys other branches take that aren't merged here yet (cars' H and K are merged now: their KeyMappings are checked)
+RESERVED_KEYS: dict[str, str] = {}
 # vanilla keys our client unbinds once on boot (SmpLock.UNBIND_VANILLA, owner 12-23): they are free for ours
 def _unbound_vanilla() -> dict[str, str]:
     import re
@@ -1123,7 +1123,8 @@ def test_the_collision_check_catches_a_clash():
     ours = _our_default_keys()
     assert ("key.smp.ping", "key.loadToolbarActivator", "X") in _key_collisions({**ours, "key.smp.ping": "X"})
     assert any(c[2] == "B" and "key.smp.ping" in c for c in _key_collisions({**ours, "key.smp.ping": "B"}))
-    assert ("key.smp.ping", "cars.H", "H") in _key_collisions({**ours, "key.smp.ping": "H"})
+    # H is the car horn now (a real key of ours since the cars merge; before it, a reserved "cars.H")
+    assert any(c[2] == "H" and "key.smp.ping" in c for c in _key_collisions({**ours, "key.smp.ping": "H"}))
     assert not any(c[1] == "key.friends" for c in _key_collisions({**ours, "key.smp.ping": "O"})), "O is unbound on boot"
 
 

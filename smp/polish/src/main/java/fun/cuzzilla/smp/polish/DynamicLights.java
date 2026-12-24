@@ -99,8 +99,21 @@ final class DynamicLights implements Listener {
                 }
             }
         }
-        for (UUID u : Set.copyOf(fakes.keySet())) if (!sources.containsKey(u)) clear(u);
-        for (Map.Entry<UUID, Entity> e : sources.entrySet()) update(e.getKey(), e.getValue(), levels.get(e.getKey()));
+        Map<UUID, Location> beams = new HashMap<>();                    // car headlights: two spots ahead of the car
+        if (plugin.cars() != null) plugin.cars().headlights(beams::put);
+        for (UUID u : Set.copyOf(fakes.keySet())) if (!sources.containsKey(u) && !beams.containsKey(u)) clear(u);
+        for (Map.Entry<UUID, Entity> e : sources.entrySet()) update(e.getKey(), spot(e.getValue()), e.getValue(), levels.get(e.getKey()));
+        for (Map.Entry<UUID, Location> e : beams.entrySet()) update(e.getKey(), beam(e.getValue()), null, HEADLIGHT);
+    }
+
+    static final int HEADLIGHT = 14;
+
+    /** A headlight's spot: that block, or the one above it (low ground ahead). */
+    private static Block beam(Location at) {
+        Block b = at.getBlock();
+        if (fits(b)) return b;
+        Block up = b.getRelative(BlockFace.UP);
+        return fits(up) ? up : null;
     }
 
     /** Where a source's light goes: its head block (players) / its own block (items), else the block above. */
@@ -118,8 +131,7 @@ final class DynamicLights implements Listener {
                 || (m == Material.WATER && b.getBlockData() instanceof Levelled lv && lv.getLevel() == 0);
     }
 
-    private void update(UUID id, Entity src, int level) {
-        Block b = spot(src);
+    private void update(UUID id, Block b, Entity src, int level) {
         Fake old = fakes.get(id);
         if (b == null || b.getLightFromBlocks() >= level) {           // nowhere to put it, or already that bright
             if (old != null) clear(id);

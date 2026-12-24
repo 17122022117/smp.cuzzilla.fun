@@ -54,9 +54,12 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private Trade trade;
     private ImageMaps images;
     private Guns guns;
+    private CarNet carNet;
     private Deathmatch deathmatch;
     private Gunsmith gunsmith;
     private GunBench gunBench;
+    private SurvivalCars cars;
+    private CarWorkshop carWorkshop;
     private AttachMenu attachMenu;
     private Grenades grenades;
     private LookInfo lookInfo;
@@ -94,6 +97,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(combat, this);
         guns = new Guns(this);                                 // guns (docs/GUNS-PLAN.md): on where guns.enabled
         getServer().getPluginManager().registerEvents(guns, this);
+        carNet = new CarNet(this);                             // cars (docs/CARS-PLAN.md § Netcode): off unless cars.enabled
+        if (carNet.on()) getServer().getPluginManager().registerEvents(carNet, this);
         grenades = new Grenades(this);                         // frag / flash / smoke (no block damage)
         getServer().getPluginManager().registerEvents(grenades, this);
         attachMenu = new AttachMenu(this);
@@ -134,6 +139,16 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         shops = new Shops(this);                               // chest shops (docs/CHEST-SHOPS-PLAN.md): recovery runs here, before any join
         getServer().getPluginManager().registerEvents(shops, this);
         getServer().getPluginManager().registerEvents(mailboxes, this);
+        cars = new SurvivalCars(this, carNet);                 // cars in survival (docs/CARS-PLAN.md § Survival): season worlds only
+        if (cars.on()) {
+            getServer().getPluginManager().registerEvents(cars, this);
+            getServer().getPluginManager().registerEvents(cars.menus(), this);
+        } else {
+            getServer().getPluginManager().registerEvents(cars.new Off(), this);   // (a car item here is refused with a line)
+        }
+        if (testHooks().active() && carNet.on()) new CarBot(this, carNet);   // real-server tests: a scripted car client
+        carWorkshop = new CarWorkshop(this);                   // the Car Workshop block (refused as an item where cars are off)
+        getServer().getPluginManager().registerEvents(carWorkshop, this);
         if (!sideServer()) {                                   // chest shops, the experience (worker B): menus, dialogs, displays
             shopUx = new ShopUx(this, shops);
             getServer().getPluginManager().registerEvents(shopUx, this);
@@ -156,7 +171,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(armored, this);
         // special items on vanilla bases never feed a vanilla recipe or the stonecutter (review MODS-14)
         getServer().getPluginManager().registerEvents(new SpecialItems(this, s -> elevators.isElevatorItem(s) || glider.isGlider(s) || radios.isRadio(s) || armored.isArmored(s) || guns.isGun(s) || guns.isAmmo(s) || gunsmith.isPart(s) || grenades.isGrenade(s)
-                || (loaders != null && loaders.isLoaderItem(s)) || lucky.isLuckyItem(s) || gunBench.isBenchItem(s)
+                || (loaders != null && loaders.isLoaderItem(s)) || lucky.isLuckyItem(s) || gunBench.isBenchItem(s) || carWorkshop.isWorkshopItem(s) || cars.parts().ours(s)
                 || (mailboxes != null && mailboxes.isMailboxItem(s)) || (shops != null && shops.isShopSign(s))), this);
         new LightOverlay(this);
         getServer().getPluginManager().registerEvents(new DynamicLights(this), this);
@@ -228,6 +243,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     @Override
     public void onDisable() {
         if (shopUx != null) shopUx.shutdown();               // closes shop screens + dialogs (they hold no items)
+        if (carNet != null) carNet.disable();               // (every standing car is shelved into the registry first)
+        if (cars != null) cars.shutdown();
         if (graves != null) graves.shutdown();
         if (seats != null) seats.shutdown();
         if (trade != null) trade.shutdown();                 // before the vault and the mail: offers go home first
@@ -371,6 +388,9 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     Deathmatch deathmatch() { return deathmatch; }
     Gunsmith gunsmith() { return gunsmith; }
     GunBench gunBench() { return gunBench; }
+    SurvivalCars cars() { return cars; }
+    CarWorkshop carWorkshop() { return carWorkshop; }
+    CarNet carNet() { return carNet; }
     /** Survival guns are on here: the bench, its recipe, ammo recipes. */
     boolean gunsmithOn() { return guns != null && guns.survival(); }
     AttachMenu attachMenu() { return attachMenu; }

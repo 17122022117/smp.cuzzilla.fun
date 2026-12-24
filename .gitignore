@@ -43,3 +43,11 @@ heartbeat/.wrangler/
 # machine-specific + ops detail for Claude sessions (moved out of the public CLAUDE.md)
 CLAUDE.local.md
 client/guns/
+# Immersive Vehicles car pack (tools/cars_pack.py): all-rights-reserved assets, private server only, NEVER commit
+client/cars/
+# which IV vehicle each car id is built from (upstream ids carry real brand names): private
+client/cars.local.json
+
+# cars modules (cars/physics, cars/net): gradle output
+cars/*/build/
+cars/*/.gradle/

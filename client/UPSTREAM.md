@@ -43,6 +43,20 @@ matches**, and the build stops with `apply_smp: anchor found 0x ...` (or `fix_te
      under a shader pack on WebGL; drop it if upstream routes the vertex-less clouds pipeline through gbuffers_clouds;
      and `webCameraShake`, called at the start of `bobHurt` so world and hand both get the gun animation's camera bone),
      `ClientLanguage` (backport of upstream adac51e: renamed translation keys survive a pack's lang entries).
+   - Cars (docs/CARS-PLAN.md § Client): the overlay `SmpCar*` classes draw through `LevelRenderer.webWorldSubmit` and need
+     two hooks in Mojang classes, `AvatarRenderer.webRide` (a rider sits where the car's seat is and turns with it) and
+     `PlayerModel.webPose` (the driver's hands on the wheel, set after vanilla's own pose). `SmpRenderTypes.car` clones
+     vanilla's entity_cutout_cull / entity_translucent_cull / eyes pipelines with a depth offset: compare them after a
+     game update. webcraft's pack runtime picks the pack's program by the pipeline's name (translucent, eyes). It draws only
+     terrain into the shadow map, so cars cast no shadow under packs: if upstream adds entities, revisit `SmpCarShadow`.
+   - Driving (docs/CARS-PLAN.md § Driving client): `cars/physics`, `cars/net` and `cars/check` are compiled into the
+     client as they are (apply_smp.py `CAR_SOURCES`; the same classes the server runs, proven bit-equal in the browser by
+     `client/test/test_car_determinism.py`: rerun it after any TeaVM or webcraft bump, its list of the compiler's known
+     arithmetic differences must still match). Hooks in Mojang classes: `Camera.webCar` (called in `Camera.update` right
+     after `alignWithEntity`: the car frame runs there, so the keys are sampled in the frame they are drawn) and
+     `Camera.webPlace` (puts the camera where the car's seat or the chase view is), `Minecraft.webCarDriver` (the
+     driver's attack/use clicks are swallowed in `handleKeybinds`), and in the browser twin `LevelExtractor` skips the
+     server's stand-in entity for a car we draw ourselves (`SmpCarNet.hidden`, beside D1's `SmpCarRiders.hidden`).
    - Settings safety (owner 12-23, "no setting may freeze the game"): `ChunkSectionsToRender` + `LevelRenderer`
      (upstream bug: with Improved Transparency and translucent terrain in view, DrawSeparate's lazy section-info upload
      ran inside the open OIT render pass and threw; same under a shader pack whose world programs aren't multidraw-ready,
@@ -51,6 +65,9 @@ matches**, and the build stops with `apply_smp: anchor found 0x ...` (or `fix_te
      a pass costs one frame instead of every later one), `WebMain` (frame loop → overlay `SmpRecover`, which rolls back
      what broke rendering; chunk priority forced quietly; first run seeded on the Low preset) and `Options`
      (`webQuietly`, `webVisitVideo`, `webAfterPreset` = overlay `SmpPresets`, the preset slider reads Low/Medium/High).
+     A memory kill (owner 12-24, no failed frames): overlay `SmpCrashRecover` (from `SmpRecover.frameOk`) undoes a heavy
+     change at the next boot from `smp-crash.js`'s verdict; `Options.webPresetGate`, `ShaderPacks.webSelectGate` and
+     `ShaderPackScreen.onApplyAndReload` let overlay `SmpHeavy` ask a phone before High or a shader pack.
    - Branding touch points (docs/BRANDING.md): `index.html` (title, meta, wordmark instead of the Mojang boot logo,
      inlined `client/smp-brand.css`), `vendor/lwjgl/.../sdl/SDLBrowser.setDocumentTitle` (made a no-op so the tab keeps
      its title), `wasm-gc/minecraft-web-shell.js` (splash stays up until the vanilla loading overlay is gone), and

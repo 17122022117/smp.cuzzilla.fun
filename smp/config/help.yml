@@ -39,6 +39,40 @@ general-topics:
       /help ammo: ammo, grenades, thermal sights, armour
       /help servers: try every gun first in the fps deathmatch
       models, animations and sounds: TaCZ (Timeless and Classics Zero) by the TACZ Dev Team, CC BY-NC-ND 4.0
+  Cars:
+    shortText: cars (built at a Car Workshop)
+    permission: bukkit.command.help
+    fullText: |
+      craft a Car Workshop (recipe book): parts first, then the car
+      park: right-click the ground with the car (3 out at a time)
+      right-click a car to drive it; click a door to take that seat
+      W/S drive, A/D steer, Space handbrake, Left Shift gets out
+      /help driving: H horn, K lights, R car menu, views, owners
+      /help upkeep: fuel, tyres, repairs, paint, the trunk
+      models: Immersive Vehicles by DonBruce64 and Mr_Mulle, used with permission
+  Driving:
+    shortText: at the wheel and around cars
+    permission: bukkit.command.help
+    fullText: |
+      H horn, K lights, R car menu (radio, seats, trunk)
+      F5 view: behind the car, again: from the front
+      anyone can drive any car; only passengers can shoot
+      hits at speed hurt; steep slopes need slab roads
+      whoever parked it owns it and sees it on the map
+      the owner picks it up: sneak + right-click, empty hand
+      portals: carry the car as an item
+      on its roof? anyone can sneak + right-click it upright
+  Upkeep:
+    shortText: fuel, tyres, repairs, paint, trunk
+    permission: bukkit.command.help
+    fullText: |
+      fuel: from outside, right-click the car with coal
+      charcoal, coal blocks and blaze rods work too
+      worn tyre: right-click that wheel with a new tyre
+      repairs: the workshop does it all, a repair kit half in 3 s
+      paint: the workshop's Paint tab with a dye in hand
+      the trunk (click the car's back): 9 stacks, anyone
+      the saloons' trunk fits a person too
   Bench:
     shortText: making, fixing and fitting guns
     permission: bukkit.command.help
@@ -82,6 +116,7 @@ general-topics:
       /gamemode survival: gun wear + repair, frag damage
       /gamemode creative: back. Only your own mode, only here
       everything else works here too, plus animals (no monsters) and a portal to a small test nether
+      cars: a Car Workshop from the recipe book (/help cars)
       sorting: the button works in creative, right-click doesn't
       nothing carries over: the season starts in a new world, and test mail, vaults and warps are wiped
   Features:
@@ -90,7 +125,7 @@ general-topics:
     fullText: |
       /help survival: graves, vein mining, crops, sorting, drops
       /help lucky: lucky blocks (recipe, how to open, real odds)
-      /help building: sitting, glider, elevators, lights, chunk loader
+      /help building: sit, glider, cars, elevators, lights, chunk loader
       /help map: minimap, world map, waypoints, zoom, look-at
       /help social: warps, vault, mailbox, shops, trades, voice chat
       /help devices: controllers and phones
@@ -144,7 +179,7 @@ general-topics:
       sit: right-click a stair or slab, empty-handed (sneak: get up)
       elevators: craft them (recipe book), place one straight above another; jump to go up, sneak to go down
       lights: a held or dropped torch, lantern or glowstone glows; held, red marks show where monsters spawn (yellow: at night)
-      /help flying: hang glider, armored elytra
+      /help flying: hang glider, armored elytra, cars
       /help machines: chunk loader, schematics
       /help blocks: slabs, doors, ladders, frames, poses
   Blocks:
@@ -157,12 +192,13 @@ general-topics:
       sneak + shears on a framed item hides the frame (a whole picture too)
       sneak + right-click an armor stand, empty-handed: pose it
   Flying:
-    shortText: hang glider, armored elytra
+    shortText: hang glider, armored elytra, cars
     permission: bukkit.command.help
     fullText: |
       hang glider: craft one (recipe book), hold it in your off hand, jump, press Space in the air
       armored elytra: smithing table: netherite ingot in the FIRST slot, then a chestplate, then the elytra
       a grindstone takes them apart again (5 levels)
+      /help cars: build a car, drive it, take friends along (season world)
   Machines:
     shortText: chunk loader, schematics
     permission: bukkit.command.help

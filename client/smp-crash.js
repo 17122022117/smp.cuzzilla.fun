@@ -5,14 +5,20 @@
 // (< 3 min) and whose page doesn't answer on a BroadcastChannel (other open tabs do) = that page died: the browser
 // killed it, nearly always for memory. Then a card says so and what helps. A page iOS closed in the background (hidden)
 // is not a crash. Never blocks playing.
+// The game asks for the verdict (overlay SmpCrashRecover: a memory kill right after a heavy settings change is undone at
+// the next boot) and, when it changed something, adds that one line to this card (recovered) instead of a second message.
 (function () {
 	"use strict";
 	if (window.__smpCrash) { return; }
 	// automated browsers (e2e closes pages without pagehide all the time) only get it when a test asks for it
-	if (navigator.webdriver && !window.__smpCrashTest) { window.__smpCrash = { shown: function () { return false; }, hide: function () {} }; return; }
+	if (navigator.webdriver && !window.__smpCrashTest) {
+		window.__smpCrash = { shown: function () { return false; }, hide: function () {},
+			verdict: function () { return 0; }, recovered: function () { return false; } };
+		return;
+	}
 	// one localStorage key per page (smp.alive:<id>): a shared map rewritten by every tab's heartbeat lost entries when a
 	// tab wrote back a slightly stale copy (Chromium syncs storage between tabs asynchronously)
-	var PFX = "smp.alive:", LOG = "smp.crashes", RECENT = 180000, card = null;
+	var PFX = "smp.alive:", LOG = "smp.crashes", RECENT = 180000, card = null, verdict = -1, said = null;
 	var id = Math.random().toString(36).slice(2) + Date.now().toString(36), start = Date.now();
 	var ua = navigator.userAgent || "";
 	var ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && (navigator.maxTouchPoints | 0) > 1);
@@ -68,10 +74,11 @@
 				if (maybe.indexOf(k) >= 0) { dead.push(k); }
 				drop(k);                               // dead, hidden or old: never looked at again
 			});
-			if (!dead.length) { return; }
+			if (!dead.length) { verdict = 0; return; }
 			var log = read(LOG, []).filter(function (t) { return now - t < 15 * 60000; });
 			log.push(now);
 			write(LOG, log);
+			verdict = log.length;
 			show(log.length);
 		};
 		if (!maybe.length) { decide({}); return; }
@@ -106,6 +113,9 @@
 		card.setAttribute("role", "alert");
 		card.appendChild(el("div", "color:#8fd19e;font-weight:600;margin-bottom:6px",
 			times > 1 ? "▚ the game closed by itself again (" + times + "× in 15 min)" : "▚ the game closed by itself last time"));
+		said = el("div", "color:#e9ecef;margin-bottom:6px;display:none");
+		said.id = "smp-crash-fixed";
+		card.appendChild(said);
 		card.appendChild(el("div", "color:#9aa3a8;margin-bottom:6px", (mobile ? "your phone" : "the browser") +
 			" ran out of memory for it. the game needs a lot, so give it room:"));
 		var how = [];
@@ -131,6 +141,15 @@
 	function hide() {
 		if (card && card.parentNode) { card.parentNode.removeChild(card); }
 		card = null;
+		said = null;
+	}
+
+	// the game undid a heavy settings change: one line in this card (false = the card is gone, the game says it in chat)
+	function recovered(line) {
+		if (!card || !said) { return false; }
+		said.textContent = "· " + line;
+		said.style.display = "";
+		return true;
 	}
 
 	// ---------------------------------------------------------------- wiring
@@ -139,7 +158,8 @@
 	window.addEventListener("pageshow", function (e) { if (e.persisted) { closed = false; hidden = document.hidden; beat(); } });
 	setInterval(beat, 2000);
 	beat();
-	window.__smpCrash = { shown: function () { return !!card; }, hide: hide, id: function () { return id; } };
+	window.__smpCrash = { shown: function () { return !!card; }, hide: hide, id: function () { return id; },
+		verdict: function () { return verdict; }, recovered: recovered };
 	var run = function () { check(); };
 	if (document.readyState === "loading") { document.addEventListener("DOMContentLoaded", run); } else { run(); }
 })();

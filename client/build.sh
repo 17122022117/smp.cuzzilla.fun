@@ -71,6 +71,26 @@ python build.py all "${ARGS[@]}"
 # 5. the gun pack from the pinned TaCZ release (reproducible zip; post_stage ships it)
 python3 "$HERE/../tools/guns_pack.py" "$HERE/guns/smp-guns.zip"
 
+# 5b. the car pack from the pinned Immersive Vehicles packs (private: needs the gitignored source map and the cached jars;
+#     CI and other machines build a client without cars). post_stage ships it as loose files behind the login.
+CARS_MISSING=$(python3 -I - "$HERE" <<'PY'
+import hashlib, json, pathlib, sys
+here = pathlib.Path(sys.argv[1]); cfg = json.loads((here / "cars.json").read_text())
+miss = [] if (here / "cars.local.json").is_file() else ["client/cars.local.json"]
+for ns, s in cfg["sources"].items():
+    p = pathlib.Path.home() / ".cache/smp-cars" / f"{ns}-{s['version_id']}.jar"
+    if not p.is_file() or hashlib.sha512(p.read_bytes()).hexdigest() != s["sha512"]:
+        miss.append(str(p))
+print(" ".join(miss))
+PY
+)
+if [[ -z "$CARS_MISSING" ]]; then
+  python3 -I "$HERE/../tools/cars_pack.py" build "$HERE/cars/smp-cars.zip"
+else
+  rm -f "$HERE/cars/smp-cars.zip"
+  echo "build.sh: building WITHOUT cars (missing: $CARS_MISSING)"
+fi
+
 # 6. post-stage: remove shipped code we don't want reachable, add curated packs
 if [[ -n "${PACKS_DIR:-}" ]]; then   # tests: local test packs only, no Modrinth pins
   python3 "$HERE/post_stage.py" "$W/site" "$PACKS_DIR"

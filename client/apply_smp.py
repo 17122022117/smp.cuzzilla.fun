@@ -179,8 +179,22 @@ EDITS = [
      f"\tpublic static String accept(final String filename, final byte[] bytes) {{\n\t\tif ({SMP}.ENABLED) {{\n"
      "\t\t\treturn \"shader packs are provided by the server\";\n\t\t}\n"),
     (SHADERS, "\tpublic static void select(final String name) {\n",
+     "\t/** SmpHeavy: a phone asks before a shader pack goes on (owner 12-24: a pack ran Safari out of memory). The gate gets\n"
+     "\t *  the pack and what to run once the player says yes; false = not now (it asks, next frame). */\n"
+     "\tpublic static java.util.function.BiPredicate<String, Runnable> webSelectGate;\n\n"
      f"\tpublic static void select(final String name) {{\n\t\tif ({SMP}.ENABLED && name != null"
-     " && !net.minecraft.client.web.smp.SmpPacks.isShaderAllowed(name)) {\n\t\t\treturn;\n\t\t}\n"),
+     " && !net.minecraft.client.web.smp.SmpPacks.isShaderAllowed(name)) {\n\t\t\treturn;\n\t\t}\n"
+     "\t\tif (name != null && webSelectGate != null && !name.equals(selected()) && !webSelectGate.test(name, () -> select(name))) {\n"
+     "\t\t\treturn; // SmpHeavy\n\t\t}\n"),
+    #     Apply & Reload (a pack on the other graphics backend) asks first too, or the page reloads without the pack
+    (SHADER_SCREEN, "\t\tthis.reloading = true;\n\t\tif (this.packList != null && this.packList.getSelected() != null && !this.packList.getSelected().isHint) {\n"
+     "\t\t\tShaderPacks.select(this.packList.getSelected().file);\n\t\t}\n\t\tWebSaves.flush();\n",
+     "\t\tthis.reloading = true;\n\t\tif (this.packList != null && this.packList.getSelected() != null && !this.packList.getSelected().isHint) {\n"
+     "\t\t\tString file = this.packList.getSelected().file;\n"
+     "\t\t\tif (ShaderPacks.webSelectGate != null && !file.equals(ShaderPacks.selected())\n"
+     "\t\t\t\t\t&& !ShaderPacks.webSelectGate.test(file, this::onApplyAndReload)) { // SmpHeavy: asks first\n"
+     "\t\t\t\tthis.reloading = false;\n\t\t\t\treturn;\n\t\t\t}\n"
+     "\t\t\tShaderPacks.select(file);\n\t\t}\n\t\tWebSaves.flush();\n"),
     # --- shader screen: installed tab only; no Browse Modrinth / Add / Remove / multi-select
     (SHADER_SCREEN, "\t\t\"No shader packs installed - switch to Browse Modrinth or drop a .zip\";",
      "\t\t\"No shader packs are available yet\"; // SmpLock"),
@@ -523,6 +537,16 @@ INDEX_EDITS = [
 # Mojang-class patch edits: (manifest family, [(anchor, replacement), ...]) applied to the generated source.
 TWIN = "target_teavm_263/"   # an edit for a class's browser twin only (it can reference our classes)
 PATCH_EDITS = [
+    # Cars (SmpCarPick): the moment a mouse button goes down (between frames), the car picture on screen is noted, so the
+    # click on a passing car is judged on what the player saw, not on the tick that runs it up to 50 ms later.
+    ("net/minecraft/client/MouseHandler", [
+        ("public class MouseHandler {\n",
+         "public class MouseHandler {\n"
+         "   public static java.util.function.@Nullable Consumer<Key> webKeyClick; // SmpCarPick\n"),
+        ("            if (pressed) {\n               KeyMapping.click(mouseKey);\n            }\n",
+         "            if (pressed) {\n               KeyMapping.click(mouseKey);\n"
+         "               if (webKeyClick != null) { // SmpCarPick\n                  webKeyClick.accept(mouseKey);\n               }\n            }\n"),
+    ]),
     # --- Fabulous! froze the game (owner 12-23): with Improved Transparency (Fabulous!, F3+X) and water or stained glass
     #     in view, webcraft's OIT terrain pass reached DrawSeparate's lazy section-info upload (a buffer write) inside the
     #     open render pass: FrontendCommandEncoder threw "Close the existing render pass before performing additional
@@ -568,6 +592,20 @@ PATCH_EDITS = [
         ("   protected void extractNameTags(final T entity, final S state, final float partialTicks) {\n",
          "   public static java.util.function.Predicate<Entity> webHeat; // SmpThermal: is this a heat source right now\n\n"
          "   protected void extractNameTags(final T entity, final S state, final float partialTicks) {\n"),
+        # a car's click boxes are Interaction entities named "smp-car <id>" for SmpCarPick (CarNet.BOX_NAME): never a
+        # floating name over one, other plugins' named Interactions keep theirs (vanilla shows a named entity's name under the crosshair; racing saw "smp-car 21", 2026-12-24)
+        ("      return entity.shouldShowName() || entity.hasCustomName() && entity == this.entityRenderDispatcher.crosshairPickEntity;\n",
+         "      if (entity instanceof net.minecraft.world.entity.Interaction && entity.getCustomName() != null\n"
+         "         && entity.getCustomName().getString().startsWith(\"smp-car \")) { // SmpCarPick: a car box's name is data\n"
+         "         return false;\n      }\n"
+         "      return entity.shouldShowName() || entity.hasCustomName() && entity == this.entityRenderDispatcher.crosshairPickEntity;\n"),
+        ("            state.nameTag = this.getNameTag(entity);\n",
+         "            state.nameTag = this.getNameTag(entity);\n"
+         "            if (webNameShown != null) { // SmpCarDebug: the tests' record of names drawn (null outside the car lab)\n"
+         "               webNameShown.accept(entity);\n            }\n"),
+        ("   public static java.util.function.Predicate<Entity> webHeat; // SmpThermal: is this a heat source right now\n",
+         "   public static java.util.function.Predicate<Entity> webHeat; // SmpThermal: is this a heat source right now\n"
+         "   public static java.util.function.Consumer<Entity> webNameShown; // SmpCarDebug\n"),
         # the voice mic beside other players' name tags (SmpVoiceTags, owner 2026-12-23): asked only while vanilla shows
         # the tag, drawn one box to its right with the tag's own plane, light and see-through rules
         ("   public Font getFont() {\n",
@@ -806,6 +844,18 @@ PATCH_EDITS = [
         ("      return this.modifyFovBasedOnDeathOrFluid(partialTicks, 70.0F);\n",
          "      float hudFov = this.modifyFovBasedOnDeathOrFluid(partialTicks, 70.0F);\n"
          "      return webHudFov == null ? hudFov : (float)webHudFov.applyAsDouble(hudFov);\n"),
+        # cars (SmpCarNet, SmpCarCam): once a frame, after vanilla placed the camera and before the world is drawn, the
+        # driving client steps its car and puts the camera on the seat or behind the car (any rotation: a car leans)
+        ("   public static @Nullable DoubleUnaryOperator webHudFov; // SmpGuns: the gun model's own FOV\n",
+         "   public static @Nullable DoubleUnaryOperator webHudFov; // SmpGuns: the gun model's own FOV\n"
+         "   public static java.util.function.@Nullable BiConsumer<Camera, Float> webCar; // SmpCarNet\n\n"
+         "   public void webPlace(final double x, final double y, final double z, final Quaternionf turn, final float yRot, final float xRot) { // SmpCarCam\n"
+         "      this.xRot = xRot;\n      this.yRot = yRot;\n      this.rotation.set(turn);\n"
+         "      FORWARDS.rotate(this.rotation, this.forwards);\n      UP.rotate(this.rotation, this.up);\n      LEFT.rotate(this.rotation, this.left);\n"
+         "      this.matrixPropertiesDirty |= 3;\n      this.setPosition(x, y, z);\n   }\n"),
+        ("         this.alignWithEntity(partialTicks);\n",
+         "         this.alignWithEntity(partialTicks);\n"
+         "         if (webCar != null) { // SmpCarNet\n            webCar.accept(this, partialTicks);\n         }\n"),
     ]),
     ("com/mojang/renderpearl/backend/opengl/GlCommandEncoder", [
         ("                  GlApi.glTexBuffer(35882, GlConst.toGlInternalId(utb.format()), ((GlBuffer)slice.buffer()).handle());\n",
@@ -841,6 +891,32 @@ PATCH_EDITS = [
     # 1.8 block-hit (SmpCombat, review COMBAT-11): vanilla drops attack clicks while an item is in use; with a blocking
     # sword the click lets go of the block, hits, and the held use key blocks again in the same tick
     ("net/minecraft/client/Minecraft", [
+        # Cars (docs/CARS-PLAN.md § Driving client, "Clicking a car that drives past"): a passing car is picked as it is
+        # DRAWN (SmpCarPick, after vanilla's pick), not by its click boxes (vanilla moves those every third tick, no
+        # interpolation); a use or attack click on such a car goes to the server as C_PICK instead of an entity click,
+        # judged on the picture that was on screen when the button went down (the tick that runs the click comes later).
+        ("   private void pick(final float partialTicks) {\n",
+         "   public static java.util.function.@Nullable BiFunction<HitResult, Float, HitResult> webPick; // SmpCarPick\n"
+         "   public static java.util.function.@Nullable UnaryOperator<HitResult> webCarUse; // SmpCarPick: null = sent as C_PICK\n"
+         "   public static java.util.function.@Nullable UnaryOperator<HitResult> webCarAttack; // SmpCarPick: the hit the click meant\n"
+         "   public static java.util.function.@Nullable Predicate<HitResult> webCarAttackSent; // SmpCarPick: true = sent as C_PICK\n\n"
+         "   private void pick(final float partialTicks) {\n"),
+        ("            this.hitResult = this.player.raycastHitResult(partialTicks, cameraEntity);\n",
+         "            this.hitResult = this.player.raycastHitResult(partialTicks, cameraEntity);\n"
+         "            if (webPick != null) { // SmpCarPick\n               this.hitResult = webPick.apply(this.hitResult, partialTicks);\n            }\n"),
+        ("         this.rightClickDelay = 4;\n         if (!this.player.isHandsBusy()) {\n",
+         "         this.rightClickDelay = 4;\n         if (!this.player.isHandsBusy()) {\n"
+         "            if (webCarUse != null) { // SmpCarPick\n"
+         "               HitResult smpHit = webCarUse.apply(this.hitResult);\n"
+         "               if (smpHit == null) {\n                  return;\n               }\n\n"
+         "               this.hitResult = smpHit;\n            }\n\n"),
+        ("               switch (this.hitResult.getType()) {\n                  case ENTITY:\n                     AttackRange customItemRange",
+         "               if (webCarAttack != null) { // SmpCarPick\n                  this.hitResult = webCarAttack.apply(this.hitResult);\n               }\n\n"
+         "               switch (this.hitResult.getType()) {\n                  case ENTITY:\n                     AttackRange customItemRange"),
+        ("                        this.gameMode.attack(this.player, ((EntityHitResult)this.hitResult).getEntity());\n",
+         "                        if (webCarAttackSent == null || !webCarAttackSent.test(this.hitResult)) { // SmpCarPick\n"
+         "                           this.gameMode.attack(this.player, ((EntityHitResult)this.hitResult).getEntity());\n"
+         "                        }\n"),
         ("   private void handleKeybinds() {\n",
          "   public static java.util.function.@Nullable BooleanSupplier webBlockHit; // SmpCombat: 1.8 block-hit\n\n"
          "   private void handleKeybinds() {\n"),
@@ -850,9 +926,20 @@ PATCH_EDITS = [
          "            instantAttack |= this.startAttack();\n"
          "         }\n\n"
          "         while (this.options.keyAttack.consumeClick()) {\n         }\n"),
+        # Cars (docs/CARS-PLAN.md § Driving client): whoever has the wheel attacks and uses nothing (owner: passengers
+        # may shoot and use items, the driver may not); the clicks are swallowed before guns or vanilla see them.
         # Guns (docs/GUNS-PLAN.md): with a gun in hand, attack = fire and use = aim; vanilla never sees those clicks
         # (no swing, no block breaking, no item use). SmpGuns gets the click counts and reads isDown() for full auto.
         ("      if (this.player.isUsingItem()) {\n         if (!this.options.keyUse.isDown()) {\n",
+         "      if (webCarDriver != null && webCarDriver.getAsBoolean()) { // SmpCarNet: both hands on the wheel\n"
+         "         boolean smpClicked = false;\n"
+         "         while (this.options.keyAttack.consumeClick()) {\n            smpClicked = true;\n         }\n"
+         "         while (this.options.keyUse.consumeClick()) {\n            smpClicked = true;\n         }\n"
+         "         while (this.options.keyPickItem.consumeClick()) {\n         }\n"
+         "         if (this.player.isUsingItem()) {\n            this.gameMode.releaseUsingItem(this.player);\n         }\n"
+         "         if (smpClicked && webCarArmedClick != null && webGunHeld != null && webGunHeld.getAsBoolean()) {\n"
+         "            webCarArmedClick.run(); // the server says why nothing fired\n         }\n"
+         "         return;\n      }\n\n"
          "      if (webGunHeld != null && webGunHeld.getAsBoolean()) { // SmpGuns\n"
          "         int smpAttacks = 0;\n         int smpUses = 0;\n"
          "         while (this.options.keyAttack.consumeClick()) {\n            smpAttacks++;\n         }\n"
@@ -863,7 +950,9 @@ PATCH_EDITS = [
          "      if (this.player.isUsingItem()) {\n         if (!this.options.keyUse.isDown()) {\n"),
         ("   private void handleKeybinds() {\n",
          "   public static java.util.function.@Nullable BooleanSupplier webGunHeld; // SmpGuns: a gun owns attack/use\n"
-         "   public static java.util.function.@Nullable BiConsumer<Integer, Integer> webGunClicks; // SmpGuns\n\n"
+         "   public static java.util.function.@Nullable BiConsumer<Integer, Integer> webGunClicks; // SmpGuns\n"
+         "   public static java.util.function.@Nullable BooleanSupplier webCarDriver; // SmpCarNet: the driver uses nothing\n"
+         "   public static @Nullable Runnable webCarArmedClick; // SmpCarNet: a driver's click with a weapon in hand, swallowed\n\n"
          "   private void handleKeybinds() {\n"),
     ]),
     ("net/minecraft/client/gui/Hud", [
@@ -907,7 +996,10 @@ PATCH_EDITS = [
          "      this.processDumpedOptions(new Options.OptionAccess() {\n"
          "         @Override\n         public <T> void process(final String name, final OptionInstance<T> option) {\n"
          "            visitor.accept(name, option);\n         }\n      });\n   }\n\n"
+         "   /** SmpHeavy: false = don't apply (a phone asks before High; the gate puts the label back). */\n"
+         "   public static java.util.function.@Nullable Predicate<GraphicsPreset> webPresetGate;\n\n"
          "   public void applyGraphicsPreset(final GraphicsPreset value) {\n"
+         "      if (webPresetGate != null && !webPresetGate.test(value)) {\n         return;\n      }\n"
          "      this.isApplyingGraphicsPreset = true;\n      value.apply(this.minecraft);\n"
          "      if (webAfterPreset != null) {\n         webAfterPreset.accept(this);\n      }\n"),
         # browser-tuned presets (SmpPresets): the slider's Fast / Fancy / Fabulous! slots read Low / Medium / High
@@ -1085,6 +1177,38 @@ PATCH_EDITS = [
         ("   private static ArmPose getArmPose(final Avatar avatar, final ItemStack itemInHand, final InteractionHand hand) {\n",
          "   public static java.util.function.Predicate<ItemStack> webGunPose; // SmpGuns: guns are held up\n\n"
          "   private static ArmPose getArmPose(final Avatar avatar, final ItemStack itemInHand, final InteractionHand hand) {\n"),
+        # cars: whoever sits in one is drawn on its seat and turns with the car (SmpCarRiders)
+        ("   protected boolean shouldRenderLayers(final AvatarRenderState state) {\n",
+         "   public interface WebRide { // SmpCarRiders\n      void extract(Avatar who, AvatarRenderState state, float partialTicks);\n\n"
+         "      boolean turn(AvatarRenderState state, PoseStack poseStack);\n   }\n\n   public static WebRide webRide;\n\n"
+         "   protected boolean shouldRenderLayers(final AvatarRenderState state) {\n"),
+        ("            this.itemModelResolver.updateForLiving(state.heldOnHead, useItem, ItemDisplayContext.HEAD, entity);\n         }\n      }\n",
+         "            this.itemModelResolver.updateForLiving(state.heldOnHead, useItem, ItemDisplayContext.HEAD, entity);\n         }\n      }\n\n"
+         "      if (webRide != null) { // SmpCarRiders\n         webRide.extract(entity, state, partialTicks);\n      }\n"),
+        ("      float swimAmount = state.swimAmount;\n      float xRot = state.xRot;\n",
+         "      if (webRide != null && webRide.turn(state, poseStack)) { // SmpCarRiders\n         return;\n      }\n\n"
+         "      float swimAmount = state.swimAmount;\n      float xRot = state.xRot;\n"),
+    ]),
+    # cars: the driver's hands on the wheel (SmpCarRiders), after vanilla's pose
+    ("net/minecraft/client/model/player/PlayerModel", [
+        ("      super.setupAnim(state);\n",
+         "      super.setupAnim(state);\n      if (webPose != null) { // SmpCarRiders\n         webPose.accept(this, state);\n      }\n"),
+        ("   public void setupAnim(final AvatarRenderState state) {\n",
+         "   public static java.util.function.BiConsumer<PlayerModel, AvatarRenderState> webPose; // SmpCarRiders\n\n"
+         "   public void setupAnim(final AvatarRenderState state) {\n"),
+    ]),
+    # cars: a driver in first person sees their own arms on the wheel, not vanilla's hand (SmpCarRiders)
+    ("net/minecraft/client/renderer/extract/LevelExtractor", [
+        ("         if ((entity == cameraEntity && !cameraEntityVisible) || (entity instanceof LocalPlayer && cameraEntity != entity)) {\n",
+         "         if ((entity == cameraEntity && !cameraEntityVisible) || (entity instanceof LocalPlayer && cameraEntity != entity)\n"
+         "            || net.minecraft.client.web.smp.SmpCarRiders.hidden(entity)) { // SmpCarRiders: a stowaway in a closed trunk\n", TWIN),
+        # cars: the item display that stands in for a car on clients without our overlay isn't drawn here (SmpCarNet)
+        ("            || net.minecraft.client.web.smp.SmpCarRiders.hidden(entity)) { // SmpCarRiders: a stowaway in a closed trunk\n",
+         "            || net.minecraft.client.web.smp.SmpCarRiders.hidden(entity) // SmpCarRiders: a stowaway in a closed trunk\n"
+         "            || net.minecraft.client.web.smp.SmpCarNet.hidden(entity)) { // SmpCarNet: the car's vanilla stand-in\n", TWIN),
+        ("      boolean cameraEntityVisible = camera.isDetached() || cameraEntity instanceof LivingEntity living && living.isSleeping();\n",
+         "      boolean cameraEntityVisible = camera.isDetached() || cameraEntity instanceof LivingEntity living && living.isSleeping()\n"
+         "         || net.minecraft.client.web.smp.SmpCarRiders.drawSelf(cameraEntity); // SmpCarRiders: the driver's own arms\n", TWIN),
     ]),
     ("net/minecraft/client/renderer/GameRenderer", [
         # TV spike: after a shader pack's post passes, before the hand (SmpTv punches the screen's hole again)
@@ -1136,6 +1260,8 @@ PATCH_EDITS = [
          "         this.renderItemInHand(cameraState, playerState, depthTextureView);\n"
          "      } finally {\n"
          "         if (smpStencil > 0) {\n            webHandPass.accept(0);\n         }\n      }\n", TWIN),
+        ("               if (playerState.firstPersonHandsAndItems != null) {\n",
+         "               if (playerState.firstPersonHandsAndItems != null && !net.minecraft.client.web.smp.SmpCarRiders.noHands()) { // SmpCarRiders\n", TWIN),
         ("      optionsState.cloudStatus = options.getCloudStatus();\n",
          "      optionsState.cloudStatus = webCloudFilter != null ? webCloudFilter.apply(options.getCloudStatus()) : options.getCloudStatus(); // SmpLock\n"),
     ]),
@@ -1220,6 +1346,7 @@ NEW_FAMILIES = [
     "net/minecraft/client/gui/screens/LoadingOverlay",                 # the resource-reload screen in our brand
     "net/minecraft/client/renderer/entity/layers/ItemInHandLayer",     # guns in other players' hands
     "net/minecraft/client/renderer/entity/player/AvatarRenderer",      # ... held up like a rifle
+    "net/minecraft/client/model/player/PlayerModel",                   # cars: the driver's hands on the wheel
     "net/minecraft/client/renderer/entity/ItemEntityRenderer",         # guns on the ground
     "net/minecraft/client/renderer/entity/state/ItemClusterRenderState",
     "net/minecraft/client/renderer/entity/ItemFrameRenderer",          # guns in item frames
@@ -1292,6 +1419,9 @@ def replace_once(text: str, anchor: str, new: str, where: str) -> str:
     return text.replace(anchor, new)
 
 
+CAR_SOURCES = ("physics", "net", "check")
+
+
 def copy_overlay(root: Path) -> None:
     src = HERE / "overlay"
     count = 0
@@ -1302,6 +1432,19 @@ def copy_overlay(root: Path) -> None:
             shutil.copyfile(f, dest)
             count += 1
     print(f"apply_smp: overlay copied ({count} files)")
+    # cars (docs/CARS-PLAN.md): the physics core, the netcode and the determinism checker are the very sources
+    # smp-polish compiles; nothing is copied into the repo twice
+    count = 0
+    for part in CAR_SOURCES:
+        src = HERE.parent / "cars" / part / "src" / "main" / "java"
+        if not src.is_dir():
+            fail(f"cars sources missing: {src}")
+        for f in src.rglob("*.java"):
+            dest = root / "target_teavm_263" / "src" / "main" / "java" / f.relative_to(src)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(f, dest)
+            count += 1
+    print(f"apply_smp: cars sources copied ({count} files)")
 
 
 def apply_text_edits(root: Path) -> None:
