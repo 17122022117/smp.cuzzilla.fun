@@ -802,4 +802,36 @@ class ShopTxnTest {
         assertFalse(txn.frozen(id));
     }
 
+    @Test
+    void aPlannerBugIsCaughtByTheConservationCheck() {
+        String id = sellShop();
+        int writes = disk.writes;
+        // a plan that hands the buyer one netherite too many (the stock isn't charged for it)
+        txn.planTamper = p -> {
+            Stack[] pl = ShopItems.copy(p.player());
+            ShopItems.put(pl, NETHERITE, 1);
+            return new ShopRules.Plan(p.n(), pl, p.stock(), p.till(), p.sign(), p.listings(), null);
+        };
+        now += 200;
+        Outcome o = txn.run(buyer, Facts.ok(), buy(buyer, id, 1));     // (go() asserts zero check failures)
+        assertFalse(o.ok());
+        assertEquals(ShopTxn.ERROR, o.key());
+        assertEquals(1, txn.checkFailures);
+        assertEquals(start, ShopFakes.tally(players, false, txn.shops()), "nothing moved");
+        assertEquals(writes, disk.writes, "nothing written");
+        assertFalse(alerts.isEmpty());
+        txn.planTamper = null;
+        txn.checkFailures = 0;
+        assertTrue(go(buyer, buy(buyer, id, 1)).ok());
+    }
+
+    @Test
+    void aShopWithAnUnconfirmedNewestEntryTakesNoTransactions() {
+        String id = sellShop();
+        ShopState s = txn.get(id).copy();
+        s.append(new ShopState.Entry(REALM, buyer.id, 99, s.snapshot(), false, "BUY", now));
+        txn.load(s);                                     // (loaded without a recovery: the adapter never does this)
+        assertEquals(ShopTxn.FROZEN, go(buyer, buy(buyer, id, 1)).key());
+    }
+
 }
