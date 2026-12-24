@@ -40,7 +40,7 @@ public final class SmpMouseTweaks implements AbstractContainerScreen.WebMouse {
 	private static boolean on(AbstractContainerScreen<?> s) {
 		Minecraft mc = Minecraft.getInstance();
 		return SmpQolNet.has(SmpQolNet.F_MOUSE) && !(s instanceof CreativeModeInventoryScreen) && mc.player != null
-			&& !mc.player.isSpectator();
+			&& !mc.player.isSpectator() && !SmpQolNet.buttonMenu(s.menu.containerId);   // shop menus: taps only
 	}
 
 	@Override

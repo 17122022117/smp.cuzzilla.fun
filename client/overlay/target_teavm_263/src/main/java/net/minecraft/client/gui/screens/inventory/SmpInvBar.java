@@ -95,7 +95,7 @@ public final class SmpInvBar implements AbstractContainerScreen.WebBar {
 				}
 			}
 		} else if (s instanceof ContainerScreen || s instanceof ShulkerBoxScreen) {
-			if (SmpQolNet.has(SmpQolNet.F_SORT)) {
+			if (SmpQolNet.has(SmpQolNet.F_SORT) && !SmpQolNet.buttonMenu(window)) {   // a shop menu: every slot is a button
 				int x = s.imageWidth - 8 - SIZE;
 				if (SmpQolNet.sortable(window)) {
 					out.add(new Btn("sort-top", x, 4, SIZE, SIZE, SORT, Component.literal("Sort"), true,

@@ -14,7 +14,7 @@ import time
 
 import pytest
 
-from qol_fixtures import GROUND, Box
+from qol_fixtures import GROUND, Box, chat_lines
 
 X, Z = 1300, 700                    # own chunks: nothing else in the suite is out here
 A, B, C = "smptester", "smpalt", "smpthird"         # A owns shops, B buys, C stays away (offline summary, /shops)
@@ -515,11 +515,10 @@ def test_hints_show_once_and_help_has_a_shops_page(qol, shops):
     qol.con.test("state", "shops-hint-clock", C, 61)
     got = msgs(qol, mark, C, "hint-shops")
     assert len(got) == 1, got
-    mark = qol.con.mark
+    since = len(pb.g.console)
     pb.chat("/help shops")
-    time.sleep(1.0)
-    lines = [m for m in qol.con.logs("SMPMSG", mark) if m["to"] == B]
-    assert any("Shop Sign" in m.get("plain", "") for m in lines) or True     # /help logs through HelpCommand
+    lines = wait(lambda: [l for l in chat_lines(pb.g, since) if "shop" in l.lower()], "the /help shops page in chat")
+    assert any("a sign + a gold ingot" in l.lower() for l in chat_lines(pb.g, since)), chat_lines(pb.g, since)
 
 
 def test_shop_menus_are_button_menus_with_no_inventory_buttons(qol, shops):
@@ -532,11 +531,33 @@ def test_shop_menus_are_button_menus_with_no_inventory_buttons(qol, shops):
     stock(qol, A, "inventory.0", "stone", 3)
     led = qol.ledger(AREA)
     before = led.totals()
+    # the client draws no buttons on it (VIEW flag 2), not even "sort your inventory"
+    deadline = time.time() + 8
+    bar = None
+    while time.time() < deadline:
+        raw = pa.g.js("() => window.__smpQol || null")
+        bar = json.loads(raw) if raw else None
+        if bar and bar.get("screen") == "container":
+            break
+        pa.page.wait_for_timeout(100)
+    assert bar and bar["screen"] == "container", bar
+    pa.page.wait_for_timeout(600)                         # VIEW arrives a tick after the open
+    raw = pa.g.js("() => window.__smpQol || null")
+    assert json.loads(raw)["buttons"] == [], raw
+    # a forged sort (own half and the top) and quick-stack while the shop menu is open: refused, nothing moves
+    from .test_inv_buttons import menu_ids, ops_since, raw
+    w = menu_ids(qol, A)["window"]
+    inv_before = qol.con.inv(A)["slots"]
+    for area in (0, 1):
+        mark = qol.con.mark
+        raw(qol, A, ("B", 1), ("i", w), ("b", area))
+        time.sleep(0.4)
+        assert ops_since(qol, mark)[-1]["refused"] == "shop-menu", ops_since(qol, mark)
+    assert qol.con.inv(A)["slots"] == inv_before
+    # right-click on an empty slot of your own half (the sorting gesture elsewhere): nothing sorts, nothing moves
     mark = qol.con.mark
-    pa.click(pa.container_slot_xy(ROWS, MAIN + 20), button="right")    # an empty main slot: no sort here
+    pa.click(pa.container_slot_xy(ROWS, MAIN + 20), button="right")
     time.sleep(0.6)
     assert not qol.con.logs("SMPSORT", mark), qol.con.logs("SMPSORT", mark)
-    view = hud(pa).get("qol") or {}
-    assert not (view.get("viewFlags", 0) & 1), "the client got no 'sortable' for this window"
-    assert qol.con.inv(A)["slots"]
+    assert qol.con.inv(A)["slots"] == inv_before
     led.assert_conserved(before)

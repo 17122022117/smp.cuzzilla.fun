@@ -76,6 +76,11 @@ public final class SmpQolNet {
 		return window == viewWindow && (viewFlags & 1) != 0;
 	}
 
+	/** The server said this window is a button menu (a chest shop's menus): no inventory buttons, no mouse tweaks. */
+	public static boolean buttonMenu(final int window) {
+		return window == viewWindow && (viewFlags & 2) != 0;
+	}
+
 	public static ItemStack trashShown() {
 		return trashShown;
 	}

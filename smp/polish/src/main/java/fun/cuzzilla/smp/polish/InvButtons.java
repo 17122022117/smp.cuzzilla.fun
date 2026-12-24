@@ -169,7 +169,8 @@ final class InvButtons implements Listener {
         else refuse(p, "sort", "gap");
     }
 
-    /** Tells the client whether the container it just opened can be sorted (the sort button shows only then). */
+    /** Tells the client whether the container it just opened can be sorted (the sort button shows only then), and whether
+     *  it is a button menu (a chest shop's: no inventory buttons, no mouse tweaks; the server refuses them there anyway). */
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     void onOpen(InventoryOpenEvent e) {
         if (!(e.getPlayer() instanceof Player p) || !plugin.qolNet().helloed(p)) return;
@@ -178,11 +179,12 @@ final class InvButtons implements Listener {
             if (!p.isOnline() || !p.getOpenInventory().getTopInventory().equals(top)) return;
             int[] ids = MenuIds.of(p, plugin.getLogger());
             if (ids == null) return;
-            boolean sortable = on(p, "sort-button") && Sorting.sortableTop(top, p);
+            boolean buttons = top.getHolder(false) instanceof ShopsApi.ShopScreen;   // a shop menu: no inventory buttons
+            boolean sortable = !buttons && on(p, "sort-button") && Sorting.sortableTop(top, p);
             plugin.qolNet().send(p, o -> {
                 o.writeByte(1);
                 o.writeInt(ids[0]);
-                o.writeByte(sortable ? 1 : 0);
+                o.writeByte((sortable ? 1 : 0) | (buttons ? 2 : 0));
             });
             if (sortable && !plugin.hints().offer(p, "inv-buttons") && on(p, "mouse-tweaks"))
                 plugin.hints().offerAfterScreen(p, "mouse-tweaks");   // the next chest after the buttons' hint (#9)
