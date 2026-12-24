@@ -496,3 +496,30 @@ def test_parallel_membership_checks_share_one_discord_lookup():
         assert await d.is_member("111") and asked == ["111"], "then the cache answers"
     asyncio.run(go())
 
+
+
+def test_stats_clean_keeps_only_safe_shop_rows():
+    """Chest shops block (docs/CHEST-SHOPS-PLAN.md § 3.7): only item/price/state/rough area pass, never a name or
+    coordinates; control characters can't draw a fake line in the bot's reply; bad types and sizes are dropped."""
+    from smpgate import stats as sp
+    snap = {"server": "smp", "players": [{"name": "steve", "shopSales": 4, "shopBuys": "x"}], "shops": [
+        {"kind": "sell", "item": "Netherite\nIngot", "count": 1, "pay": "Diamond", "price": 12, "state": "open", "left": 5,
+         "area": "~1.2k NE of spawn", "owner": "steve", "x": 1200, "z": -40},
+        {"kind": "buy", "item": "Wheat", "count": 16, "pay": "Emerald", "price": 1, "state": "paused", "left": 0},
+        {"kind": "sell", "item": "A", "count": True, "pay": "B", "price": 1, "state": "open"},
+        {"kind": "rob", "item": "A", "count": 1, "pay": "B", "price": 1, "state": "open"},
+        {"kind": "sell", "item": "A", "count": 1, "pay": "B", "price": 0, "state": "open"},
+        {"kind": "sell", "item": "A" * 99, "count": 1, "pay": "B", "price": 1, "state": "on fire"},
+        "junk"]}
+    out = sp.clean(snap)
+    assert out["shops"] == [
+        {"kind": "sell", "item": "Netherite Ingot", "count": 1,
+         "pay": "Diamond", "price": 12, "state": "open", "left": 5, "area": "~1.2k NE of spawn"},
+        {"kind": "buy", "item": "Wheat", "count": 16, "pay": "Emerald", "price": 1, "state": "paused", "left": 0}]
+    assert "owner" not in out["shops"][0] and "x" not in out["shops"][0]
+    assert out["players"][0]["shopSales"] == 4 and out["players"][0]["shopBuys"] == 0
+    assert "shops" not in sp.clean({"server": "museum", "players": []})          # only when sent
+    assert sp.clean({"server": "smp", "players": [], "shops": "nope"})["shops"] == []
+    big = {"server": "smp", "players": [], "shops": [{"kind": "sell", "item": "I", "count": 1, "pay": "P", "price": 1,
+                                                       "state": "open"}] * 1000}
+    assert len(sp.clean(big)["shops"]) == sp.SHOPS_MAX

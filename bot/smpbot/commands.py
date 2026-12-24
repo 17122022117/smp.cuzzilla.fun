@@ -1,4 +1,4 @@
-"""Slash commands (owner, 2026-12-05): /online, /season, /stats [player], /map. Replies are only shown to whoever
+"""Slash commands (owner, 2026-12-05): /online, /season, /stats [player], /map, /shops [item]. Replies are only shown to whoever
 asked (ephemeral), so the channel stays clean. Data: RCON `list` on the smp, the arena and the Season 0 museum, and the
 gateway's newest stats snapshots (GET /internal/summary, docker network, shared secret). Formatting is pure (tested)."""
 from __future__ import annotations
@@ -91,3 +91,63 @@ def player_choices(summary: dict | None, current: str, limit: int = 25) -> list[
 def map_text() -> str:
     return (f"map: {SITE}/map/\nseason 0 (last year's world): {SITE}/season0/ · its map: {SITE}/season0-map/\n"
             f"stats: {SITE}/stats")
+
+
+# ---- /shops (chest shops, docs/CHEST-SHOPS-PLAN.md § 3.7) ----------------------------------------------------------
+# The snapshot's "shops" block (smp-polish StatsExport, cleaned again by the gateway) carries items, prices, a stock state
+# and, only when the shop's owner chose "show location", a rough area. It never carries a player name, and neither does
+# this text: a hidden shop is listed by item and price alone.
+SHOPS_MAX_ROWS = 25
+SHOPS_LIMIT = 1900          # Discord's 2000 minus room for the footer
+_STATE_ORDER = {"open": 0, "low": 1, "sold out": 2, "paused": 3, "closed": 4}
+
+
+def _shop_line(s: dict) -> str | None:
+    from .voice import escape_md
+    item, pay = str(s.get("item", "")).strip(), str(s.get("pay", "")).strip()
+    count, price = s.get("count"), s.get("price")
+    if not item or not pay or not isinstance(count, int) or not isinstance(price, int) or count < 1 or price < 1:
+        return None
+    kind = s.get("kind")
+    if kind == "buy":
+        what = f"buys {count} {escape_md(item)} for {price} {escape_md(pay)}"
+    else:
+        what = f"{count} {escape_md(item)} for {price} {escape_md(pay)}"
+    state = s.get("state")
+    tail = []
+    if state in ("sold out", "paused", "closed"):
+        tail.append(state if kind != "buy" or state != "sold out" else "full")
+    elif isinstance(s.get("left"), int) and s["left"] > 0:
+        tail.append(f"room for {s['left']}" if kind == "buy" else f"{s['left']} left")
+    area = s.get("area")
+    if isinstance(area, str) and area.strip():
+        tail.append(escape_md(area.strip()))
+    return "• " + what + "".join(" · " + t for t in tail)
+
+
+def shops_text(summary: dict | None, query: str | None = None) -> str:
+    """/shops [item]: every listed shop (the ones with stock first), optionally only those whose item or price item
+    matches the query. No names ever: the export has none and nothing here adds one."""
+    snap = (summary or {}).get("smp")
+    if not snap:
+        return "no shop list yet, try again in a minute"
+    shops = [s for s in snap.get("shops") or [] if isinstance(s, dict)]
+    q = (query or "").strip().lower()[:32]
+    if q:
+        shops = [s for s in shops if q in str(s.get("item", "")).lower() or q in str(s.get("pay", "")).lower()]
+    shops.sort(key=lambda s: (_STATE_ORDER.get(s.get("state"), 5), str(s.get("item", "")).lower(),
+                              s["price"] if isinstance(s.get("price"), int) else 0))
+    lines = [ln for ln in (_shop_line(s) for s in shops) if ln]
+    from .voice import escape_md
+    if not lines:
+        return (f"no shop sells or buys {escape_md(q)} right now" if q else "no shops yet") + \
+            " · craft a Shop Sign (sign + gold ingot) to open one"
+    head = f"**{len(lines)}** shop{'s' if len(lines) != 1 else ''}" + (f" with {escape_md(q)}" if q else "") + ":"
+    out, used = [head], len(head)
+    for i, ln in enumerate(lines):
+        if i == SHOPS_MAX_ROWS or used + len(ln) + 1 > SHOPS_LIMIT:
+            out.append(f"…and {len(lines) - i} more · /shops in game shows them all")
+            break
+        out.append(ln)
+        used += len(ln) + 1
+    return "\n".join(out)

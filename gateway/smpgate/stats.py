@@ -18,10 +18,10 @@ log = logging.getLogger("smpgate.stats")
 SERVERS = ("smp", "museum", "kitpvp", "fps")
 ARENAS = ("kitpvp", "fps")   # kill/death boards (the deathmatch server exports the same shape as the arena)
 NUMBERS = ("playMinutes", "deaths", "mobKills", "playerKills", "travelKm", "diamonds", "fish", "trades", "dragon",
-           "kills", "bestStreak", "bounties", "drops")
+           "kills", "bestStreak", "bounties", "drops", "shopSales", "shopBuys")
 BOARDS = [("playMinutes", "playtime"), ("deaths", "deaths"), ("mobKills", "mobs killed"), ("playerKills", "players killed"),
           ("travelKm", "distance"), ("diamonds", "diamonds mined"), ("fish", "fish caught"), ("trades", "villager trades"),
-          ("drops", "signal drops claimed")]
+          ("drops", "signal drops claimed"), ("shopSales", "shop sales")]
 # the arena (kitpvp/): "kd" is worked out here, and only for people with KD_MIN_KILLS kills (one lucky kill isn't a K/D)
 KITPVP_BOARDS = [("kills", "kills"), ("kd", "K/D (10+ kills)"), ("bestStreak", "best streak"), ("bounties", "bounties claimed"),
                  ("deaths", "deaths")]
@@ -41,6 +41,46 @@ def load(app) -> None:
             app["stats"][s] = json.loads(_file(app, s).read_text())
         except (OSError, ValueError):
             pass
+
+
+SHOP_KINDS = ("sell", "buy", "showcase")
+SHOP_STATES = ("open", "low", "sold out", "paused", "closed")
+SHOPS_MAX = 300
+
+
+def _shop_text(v, cap: int = 40) -> str:
+    """One printable line: no control/format characters (no fake newlines in the bot's reply), capped."""
+    import unicodedata
+    if not isinstance(v, str):
+        return ""
+    t = "".join(" " if unicodedata.category(c)[0] == "C" else c for c in v)
+    return " ".join(t.split())[:cap]
+
+
+def clean_shops(shops) -> list:
+    """The chest shops block (docs/CHEST-SHOPS-PLAN.md § 3.7): item, price, stock state and, only for shops whose owner
+    shows the location, a rough area. Anything else (a name, exact coordinates) is dropped here, whatever was sent."""
+    out = []
+    if not isinstance(shops, list):
+        return out
+    for s in shops[:SHOPS_MAX]:
+        if not isinstance(s, dict) or s.get("kind") not in SHOP_KINDS or s.get("state") not in SHOP_STATES:
+            continue
+        item, pay = _shop_text(s.get("item")), _shop_text(s.get("pay"))
+        count, price, left = s.get("count"), s.get("price"), s.get("left", 0)
+        if not item or not pay:
+            continue
+        if not all(isinstance(n, int) and not isinstance(n, bool) for n in (count, price, left)):
+            continue
+        if not (1 <= count <= 100_000 and 1 <= price <= 100_000 and 0 <= left <= 1_000_000):
+            continue
+        row = {"kind": s["kind"], "item": item, "count": count, "pay": pay, "price": price, "state": s["state"],
+               "left": left}
+        area = _shop_text(s.get("area"), 32)
+        if area:
+            row["area"] = area
+        out.append(row)
+    return out
 
 
 def clean(d: dict) -> dict | None:
@@ -65,6 +105,8 @@ def clean(d: dict) -> dict | None:
     length = d.get("length") if isinstance(d.get("length"), int) else 0
     out = {"server": d["server"], "at": str(d.get("at", ""))[:40], "day": day, "length": length,
            "firsts": dict(list(firsts.items())[:20]), "players": players}
+    if "shops" in d:
+        out["shops"] = clean_shops(d.get("shops"))
     view = d.get("viewCap")                    # dynamic view distance (smp-polish ViewDistance, owner 12-23)
     if isinstance(view, int) and not isinstance(view, bool) and 2 <= view <= 32:
         out["viewCap"] = view
