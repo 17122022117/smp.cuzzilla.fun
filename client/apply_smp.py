@@ -179,8 +179,22 @@ EDITS = [
      f"\tpublic static String accept(final String filename, final byte[] bytes) {{\n\t\tif ({SMP}.ENABLED) {{\n"
      "\t\t\treturn \"shader packs are provided by the server\";\n\t\t}\n"),
     (SHADERS, "\tpublic static void select(final String name) {\n",
+     "\t/** SmpHeavy: a phone asks before a shader pack goes on (owner 12-24: a pack ran Safari out of memory). The gate gets\n"
+     "\t *  the pack and what to run once the player says yes; false = not now (it asks, next frame). */\n"
+     "\tpublic static java.util.function.BiPredicate<String, Runnable> webSelectGate;\n\n"
      f"\tpublic static void select(final String name) {{\n\t\tif ({SMP}.ENABLED && name != null"
-     " && !net.minecraft.client.web.smp.SmpPacks.isShaderAllowed(name)) {\n\t\t\treturn;\n\t\t}\n"),
+     " && !net.minecraft.client.web.smp.SmpPacks.isShaderAllowed(name)) {\n\t\t\treturn;\n\t\t}\n"
+     "\t\tif (name != null && webSelectGate != null && !name.equals(selected()) && !webSelectGate.test(name, () -> select(name))) {\n"
+     "\t\t\treturn; // SmpHeavy\n\t\t}\n"),
+    #     Apply & Reload (a pack on the other graphics backend) asks first too, or the page reloads without the pack
+    (SHADER_SCREEN, "\t\tthis.reloading = true;\n\t\tif (this.packList != null && this.packList.getSelected() != null && !this.packList.getSelected().isHint) {\n"
+     "\t\t\tShaderPacks.select(this.packList.getSelected().file);\n\t\t}\n\t\tWebSaves.flush();\n",
+     "\t\tthis.reloading = true;\n\t\tif (this.packList != null && this.packList.getSelected() != null && !this.packList.getSelected().isHint) {\n"
+     "\t\t\tString file = this.packList.getSelected().file;\n"
+     "\t\t\tif (ShaderPacks.webSelectGate != null && !file.equals(ShaderPacks.selected())\n"
+     "\t\t\t\t\t&& !ShaderPacks.webSelectGate.test(file, this::onApplyAndReload)) { // SmpHeavy: asks first\n"
+     "\t\t\t\tthis.reloading = false;\n\t\t\t\treturn;\n\t\t\t}\n"
+     "\t\t\tShaderPacks.select(file);\n\t\t}\n\t\tWebSaves.flush();\n"),
     # --- shader screen: installed tab only; no Browse Modrinth / Add / Remove / multi-select
     (SHADER_SCREEN, "\t\t\"No shader packs installed - switch to Browse Modrinth or drop a .zip\";",
      "\t\t\"No shader packs are available yet\"; // SmpLock"),
@@ -982,7 +996,10 @@ PATCH_EDITS = [
          "      this.processDumpedOptions(new Options.OptionAccess() {\n"
          "         @Override\n         public <T> void process(final String name, final OptionInstance<T> option) {\n"
          "            visitor.accept(name, option);\n         }\n      });\n   }\n\n"
+         "   /** SmpHeavy: false = don't apply (a phone asks before High; the gate puts the label back). */\n"
+         "   public static java.util.function.@Nullable Predicate<GraphicsPreset> webPresetGate;\n\n"
          "   public void applyGraphicsPreset(final GraphicsPreset value) {\n"
+         "      if (webPresetGate != null && !webPresetGate.test(value)) {\n         return;\n      }\n"
          "      this.isApplyingGraphicsPreset = true;\n      value.apply(this.minecraft);\n"
          "      if (webAfterPreset != null) {\n         webAfterPreset.accept(this);\n      }\n"),
         # browser-tuned presets (SmpPresets): the slider's Fast / Fancy / Fabulous! slots read Low / Medium / High

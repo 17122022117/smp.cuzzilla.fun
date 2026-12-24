@@ -1199,6 +1199,25 @@ structurally impossible to repeat (close releases the encoder first: an exceptio
   and again after every preset (`Options.webAfterPreset`), so no preset can turn V-Sync off either. Before, the Fast
   preset became Custom on every reload (webcraft forced chunk priority at boot).
 
+## A memory kill undoes the heavy change at the next boot; phones ask first (owner, 2026-12-24)
+Owner on an iPhone: maxed graphics + a heavy shader pack ran Safari out of memory; the tab was killed and reloaded, the
+crash card explained it, but the heavy settings were still saved (a loop). A memory kill has no failed frames, so
+SmpRecover never saw it.
+- At boot (overlay `SmpCrashRecover`, after the resources loaded, before the world): smp-crash.js's verdict (the last page
+  died, not closed or backgrounded) + settings heavier than the last *proven* state = SmpRecover's steps, one per crash:
+  undo what got heavier (never raises anything), then pack off, then Low. Saved at once, one calm line inside the crash card
+  (or in chat when the card was already dismissed), never two messages.
+- Proven = 10 minutes in a world without a change, not SmpRecover's 90 frames: a memory kill comes a while after the change
+  (chunks and the pack's buffers fill memory), so 90 frames would already call the heavy state good. Proven also ends a run
+  of steps. First boot with this: what the player has is proven (grandfathered), unless that boot is a crash (then
+  compared with Low: pack off, then Low).
+- Never punishes an unrelated crash: nothing heavier than proven and no step in progress = untouched. Never loops: one
+  step per crash, nothing left = nothing changes; heavier again after a step = undo that again (no escalation by itself).
+- Phones (UA / coarse pointer) and webcraft's constrained-memory path are asked once per page load before High or a shader
+  pack (overlay `SmpHeavy`, gates `Options.webPresetGate` / `ShaderPacks.webSelectGate`); only a player's own pick in Video
+  Settings / Shader Packs, never at boot, by our code or on a desktop. The heavy values are never applied while it asks.
+- Tests: `client/test/qol/test_oom_recover.py` (Page.crash = the kill: no pagehide).
+
 ## Dynamic view distance per player (owner, 2026-12-23)
 - Owner: a slider up to 32 when the server only gives 10 is misleading, 10 is too low, find a balance, maybe dynamic by
   server performance, and show the actual amount next to the setting ("32 (Actual: 18)"). Design, measurements and

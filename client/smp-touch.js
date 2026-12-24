@@ -484,20 +484,40 @@
 	}
 
 	// ---- iPhone tip: the home-screen app has no browser bars (once, dismissible) ----------------------------------------
+	// It waits for the world with none of our cards open (the crash card, the perf card, the voice choice, "open"): over a
+	// card it hid the heading, and over a menu the Shader Packs search box (owner 12-24). A menu or a card opening while
+	// it shows ends it for this page load (it already counted as one of the three showings).
+	var TIP_BLOCKERS = ["smp-crash", "smp-perf", "smp-open", "smp-voice-choice"];
+	function cardOpen() {
+		for (var i = 0; i < TIP_BLOCKERS.length; i++) { if (document.getElementById(TIP_BLOCKERS[i])) { return true; } }
+		return false;
+	}
 	function homeTip() {
 		var ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 		if (!ios || navigator.standalone || get("tip", "") === "1") { return; }
-		var seen = (parseInt(get("tipSeen", "0"), 10) || 0) + 1;      // three showings are enough, even without the × (CIN-26)
-		put("tipSeen", seen);
-		if (seen >= 3) { put("tip", "1"); }
-		var t = el("div", "st-tip", document.body);
-		t.innerHTML = '<span>Tip: <b>Share</b> → <b>Add to Home Screen</b> plays full screen, without the browser bars.</span>';
-		var x = el("button", "st-tip-x", t);
-		x.type = "button";
-		x.textContent = "×";
-		x.setAttribute("aria-label", "Close");
-		x.addEventListener("click", function () { put("tip", "1"); t.remove(); });
-		setTimeout(function () { if (t.isConnected) { t.remove(); } }, 25000);
+		var t = null, quiet = 0;
+		var wait = setInterval(function () {
+			if (t) {
+				if (!t.isConnected || !playing || cardOpen()) { clearInterval(wait); if (t.isConnected) { t.remove(); } }
+				return;
+			}
+			quiet = playing && !cardOpen() ? quiet + 1 : 0;
+			if (quiet < 4) { return; }                     // 2 s in the world without a card: the game is really up
+			var seen = (parseInt(get("tipSeen", "0"), 10) || 0) + 1;      // three showings are enough, even without the × (CIN-26)
+			put("tipSeen", seen);
+			if (seen >= 3) { put("tip", "1"); }
+			t = el("div", "st-tip", document.body);
+			t.id = "st-home-tip";
+			t.innerHTML = '<span>Tip: <b>Share</b> → <b>Add to Home Screen</b> plays full screen, without the browser bars.</span>';
+			var x = el("button", "st-tip-x", t);
+			x.type = "button";
+			x.textContent = "×";
+			x.setAttribute("aria-label", "Close");
+			x.addEventListener("click", function () { put("tip", "1"); t.remove(); });
+			var bar = root && root.querySelector(".st-top"), br = bar ? bar.getBoundingClientRect() : null;
+			if (br && br.height > 0) { t.style.top = Math.round(br.bottom + 8) + "px"; }   // under the top buttons, not over them
+			setTimeout(function () { if (t.isConnected) { t.remove(); } }, 25000);
+		}, 500);
 	}
 
 	// ---- back gesture: iOS Safari's edge swipe and Android's back go "back" to the login page and lose the world; the
