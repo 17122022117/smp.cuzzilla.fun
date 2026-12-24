@@ -1,7 +1,7 @@
 # Chest shops: plan (2026-12-24)
 
 Status (2026-12-24 evening, paused until next week): BUILT on branches shops-core (e4224468) + shops-ux (a8a08a66);
-all final-red-team findings fixed in code; the combined gate (merge both + main, client build, one e2e session) is the
+all final-red-team findings fixed in code; merged here with main 15ba3492 (6d3acd98); the combined gate (client build, one e2e session) is the
 next step. Checkpoint with exact next steps: ~/webcraft-sites/shops-notes/HANDOVER.md (outside the repo).
 Branch `chest-shops`.
 unique-item display) are the spec; the open points are listed in § 9. **The owner's top rule: no dupes, ever.
