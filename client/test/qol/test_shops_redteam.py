@@ -18,6 +18,10 @@ from .test_shops_core import A, B, X, Z, put, run, sell_shop, shop, stand, wait_
 RX, RZ = X + 800, Z + 8              # chunk-local x 8, z 8: its own quiet chunks, far from every other shop test
 BODY = (RX, GROUND, RZ)
 FAR = (X, GROUND, Z)
+# the hopper tests: the body on the west edge of its chunk, the hopper in the NEXT chunk west pushing east into it, so
+# nothing that happens at the shop (its displays, its events) can mark the hopper's chunk for it
+HBODY = (RX - 8, GROUND, RZ)         # chunk-local x 0
+HOP = (RX - 9, GROUND, RZ)           # chunk-local x 15 of the chunk west of it
 
 
 @pytest.fixture
@@ -26,7 +30,7 @@ def red(qol):
     qol.con.test("reset", "shops")
     qol.con.run(f"forceload add {RX - 24} {RZ - 24} {RX + 24} {RZ + 24}")
     qol.scene.clear_area(RX, RZ, r=10)
-    qol.con.run(f"fill {RX - 8} {GROUND - 1} {RZ - 8} {RX + 7} {GROUND - 1} {RZ + 7} stone")   # nothing on it ticks
+    qol.con.run(f"fill {RX - 24} {GROUND - 1} {RZ - 8} {RX + 7} {GROUND - 1} {RZ + 7} stone")  # two quiet chunks
     for n in (A, B):
         qol.player(n).close_any_screen()
         qol.scene.clear_inv(n)
@@ -39,8 +43,7 @@ def red(qol):
 
 
 def hopper_diamonds(qol):
-    x, y, z = BODY
-    return sum(v["amount"] for v in qol.con.container(x, y + 1, z)["slots"].values() if v["type"] == "diamond")
+    return sum(v["amount"] for v in qol.con.container(*HOP)["slots"].values() if v["type"] == "diamond")
 
 
 def stock_diamonds(qol, sid):
@@ -50,21 +53,21 @@ def stock_diamonds(qol, sid):
 def feed_until_stock(qol):
     """A sell shop with 2 diamonds; a hopper on it holding 5, saved to disk while it couldn't push; then it feeds and
     the 5 become stock (3 saves + the time). Returns the shop id."""
-    sid = sell_shop(qol, at=BODY, sell="diamond", stock=2)
-    x, y, z = BODY
+    stand(qol, A, at=HBODY, dx=2)
+    sid = sell_shop(qol, at=HBODY, sell="diamond", stock=2)
     qol.con.run("smppolish shops freeze op", expect="shops frozen")
-    qol.con.run(f"setblock {x} {y + 1} {z} hopper[facing=down]")
-    qol.con.run(f"item replace block {x} {y + 1} {z} container.0 with diamond 5")
+    qol.con.run(f"setblock {HOP[0]} {HOP[1]} {HOP[2]} hopper[facing=east]")
+    qol.con.run(f"item replace block {HOP[0]} {HOP[1]} {HOP[2]} container.0 with diamond 5")
     for n in (A, B):
         stand(qol, n, at=FAR)
     qol.con.run("save-all flush", expect="Saved the game")      # chunk clean on disk: hopper 5, shop 2
     time.sleep(2)
     assert hopper_diamonds(qol) == 5, "the frozen shop took something"
-    ch = qol.con.test("state", "shop-chunk", "qolworld", RX, RZ)
+    ch = qol.con.test("state", "shop-chunk", "qolworld", HOP[0], HOP[2])
     assert ch["unsaved"] is False, f"the chunk isn't quiet (something else marks it): {ch}"
     qol.con.run("smppolish shops thaw op", expect="shops thawed")
     wait_for(lambda: shop(qol, sid)["arriving"] == 5, f"nothing arrived: {shop(qol, sid)}", timeout=20)
-    ch = qol.con.test("state", "shop-chunk", "qolworld", RX, RZ)
+    ch = qol.con.test("state", "shop-chunk", "qolworld", HOP[0], HOP[2])
     assert ch["unsaved"] is True, f"the drained hopper's chunk isn't marked to be written: {ch}"
     assert hopper_diamonds(qol) == 0
     qol.con.clock(601)
@@ -78,7 +81,7 @@ def feed_until_stock(qol):
 def test_a_drained_hopper_stays_drained_after_its_chunk_unloads(qol, red):
     sid = feed_until_stock(qol)
     qol.con.run("forceload remove all")                         # (clear_area's own force-loads too)
-    wait_for(lambda: not qol.con.test("state", "shop-chunk", "qolworld", RX, RZ)["loaded"], "the chunk never unloaded",
+    wait_for(lambda: not qol.con.test("state", "shop-chunk", "qolworld", HOP[0], HOP[2])["loaded"], "the chunk never unloaded",
              timeout=60)
     qol.con.run(f"forceload add {RX - 24} {RZ - 24} {RX + 24} {RZ + 24}")
     time.sleep(2)
@@ -163,3 +166,25 @@ def test_a_placeholder_never_takes_a_live_shops_place(qol, red):
     assert run(qol, B, kind="BUY", shop=sid, want=1)["ok"], "the live shop lost its body to a placeholder"
     dump = qol.con.test("state", "shops")
     assert any(s["id"] == "aaaaghost0001" and s["frozen"] for s in dump["shops"]), json.dumps(dump)[:400]
+
+
+def test_what_marks_a_chunk_to_be_written(qol, red):
+    """Evidence for #1 (kept as a probe of the server's behaviour): in a quiet chunk, does a Bukkit live-inventory edit
+    of a hopper (setAmount on the live stack; setItem(null)) mark the chunk to be written? The fix doesn't depend on
+    the answer (BlockEdit always marks it); this records which server behaviour we run on."""
+    x, y, z = BODY
+    qol.con.run(f"setblock {x} {y + 1} {z} hopper[facing=north]")    # pushes nowhere (air)
+    qol.con.run(f"item replace block {x} {y + 1} {z} container.0 with diamond 5")
+    qol.con.run(f"item replace block {x} {y + 1} {z} container.1 with diamond 1")
+    for n in (A, B):
+        stand(qol, n, at=FAR)
+    out = {}
+    for what, slot in (("setAmount", 0), ("setItem-null", 1)):
+        qol.con.run("save-all flush", expect="Saved the game")
+        time.sleep(2)
+        before = qol.con.test("state", "shop-chunk", "qolworld", RX, RZ)["unsaved"]
+        qol.con.test("state", "shop-live-edit", "qolworld", x, y + 1, z, slot)
+        time.sleep(1)
+        out[what] = (before, qol.con.test("state", "shop-chunk", "qolworld", RX, RZ)["unsaved"])
+    print(f"\nLIVE-EDIT MARKS THE CHUNK (unsaved before, after): {out}")
+    assert all(b is False for b, _ in out.values()), out

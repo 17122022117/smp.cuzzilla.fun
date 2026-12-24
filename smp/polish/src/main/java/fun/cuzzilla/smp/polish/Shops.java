@@ -1351,6 +1351,15 @@ final class Shops implements ShopsApi, Listener {
             }
             return Map.of("loaded", loaded, "unsaved", unsaved);
         });
+        state(t, "shop-live-edit", a -> {               // `shop-live-edit <world> x y z <slot>`: Bukkit's live inventory edit
+            String[] v = a.trim().split("\\s+");              // (red team #1 evidence: does it mark the chunk?)
+            Block b = Bukkit.getWorld(v[0]).getBlockAt(Integer.parseInt(v[1]), Integer.parseInt(v[2]), Integer.parseInt(v[3]));
+            if (!(b.getState(false) instanceof Container c)) return Map.of("error", "not a container");
+            ItemStack it = c.getInventory().getItem(Integer.parseInt(v[4]));
+            if (it != null && it.getAmount() > 1) it.setAmount(it.getAmount() - 1);
+            else c.getInventory().setItem(Integer.parseInt(v[4]), null);
+            return Map.of("ok", true);
+        });
         state(t, "shop-body-id", a -> {                 // `shop-body-id <world> x y z <id>`: a stale/foreign body id (#6)
             String[] v = a.trim().split("\\s+");
             Block b = Bukkit.getWorld(v[0]).getBlockAt(Integer.parseInt(v[1]), Integer.parseInt(v[2]), Integer.parseInt(v[3]));
