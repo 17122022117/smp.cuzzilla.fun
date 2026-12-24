@@ -36,7 +36,8 @@ import org.teavm.jso.JSBody;
  * change (chunks and the pack's buffers fill memory), so SmpRecover's 90 good frames would already have called the
  * heavy state good; ten minutes would not. Proven also ends a run of steps (back to step 0). A crash with nothing heavier
  * than the proven state and no step in progress (or every step already taken) leaves the settings alone: unrelated to
- * settings, never punished. Each step is saved at once and says one calm line, inside the crash card when it's still up
+ * settings, never punished. Heavier again after a step (the player turned it back on): that is undone again, no
+ * escalation by itself. No proven state yet (the very first boot is a crash): compared with Low, steps 2 and 3 only. Each step is saved at once and says one calm line, inside the crash card when it's still up
  * (smp-crash.js), else in chat when the world opens. Re-enabling is a normal settings change.
  * State: localStorage {@code smp.recover} ({"stable": {"pack": file or "", "o": {name: value}}, "step": n}).
  */
@@ -109,6 +110,7 @@ public final class SmpCrashRecover {
 		Record r = Record.load();
 		State now = State.of(mc.options);
 		lastSeen = now;
+		System.out.println("[smp] crash recover: boot check (" + (died ? "the last page died" : "clean") + ")");
 		if (!died) {
 			if (r == null) {                      // first boot with this: what they play with is what they had
 				new Record(now, 0).save();
@@ -125,7 +127,8 @@ public final class SmpCrashRecover {
 			if (r == null) {
 				new Record(now, 0).save();
 			}
-			return;                               // nothing to do with settings (or nothing left to try)
+			System.out.println("[smp] crash recover: " + (step == 0 ? "nothing to do with settings" : "nothing left to try"));
+			return;
 		}
 		// heavier again: undo that first (never an escalation by itself); no proven state to go back to: the next step.
 		// Not heavier but a step in progress: what was undone didn't help, so the next one.
