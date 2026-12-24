@@ -50,6 +50,7 @@ final class SmpCarDebug {
 					case "exit" -> SmpCarNet.exit();
 					case "menu" -> SmpCarNet.menu();
 					case "pitch" -> Minecraft.getInstance().player.setXRot(Float.parseFloat(a[1]));   // the outside views' angle
+					case "skins" -> Minecraft.getInstance().gui.setScreen(new SmpSkinScreen(null));   // the Skins screen (tests)
 					case "cam" -> {                              // "cam old" | "cam <tau seconds>": which chase view (pictures)
 						SmpCarCam.oldChase = "old".equals(a[1]);
 						if (!SmpCarCam.oldChase) {
