@@ -646,6 +646,73 @@ def test_a_two_player_race_counts_down_and_gives_results(race, driver, rival, bu
     wait_for(lambda: not menu_up(screen_now(driver)), f"the vote menu closed ({screen_now(driver)})", 10)
 
 
+@pytest.mark.parametrize("ping", [20, 250])
+def test_the_grid_holds_still_under_throttle_taps(race, driver, rival, built, ping):
+    """Owner 12-24 (live): during the countdown, throttling and letting go pushed the car forward a bit (the idle creep
+    the grid hold's governor didn't cap, CarSim). OUR client at a ping of `ping` ms (Chromium's network emulation on the
+    page) taps W and S (a quarter second, then let go) through the grid and the lights; the rival's CarBot taps the
+    throttle too. Neither car may move by a millimetre: not on the server, not on our client's screen (its predicted
+    car, window.__smpCarTrace), and nothing snaps back."""
+    wait_for(lambda: not [r for r in game(race)["races"] if r["track"] == TRACK and r["phase"] != "CLOSED"],
+             "the last race on the track closed (results and the vote take 25 s)", 90)
+    driver.close_any_screen()
+    close_dialog(driver)
+    cdp = driver.page.context.new_cdp_session(driver.page)
+    cdp.send("Network.enable")
+    cdp.send("Network.emulateNetworkConditions", {"offline": False, "latency": ping, "downloadThroughput": -1, "uploadThroughput": -1})
+    try:
+        since = mark(race)
+        bot_off(race, D)
+        bot(race, R, "on")
+        act(race, D, "open", TRACK, built["tracks"][TRACK]["oneMake"], 1)
+        act(race, R, "open", TRACK)
+        driving_real(race, D)
+        seated(race, R)
+        driver.grab()
+        for who in (D, R):
+            act(race, who, "ready")
+        wait_for(lambda: events(race, since, "grid"), "the grid", 40)
+        driver.page.wait_for_timeout(1500)                        # placed on the grid (one correction) and settled
+        cid = run_of(race, D)["carId"]
+        s0 = {w: (run_of(race, w)["x"], run_of(race, w)["z"]) for w in (D, R)}
+        driver.g.js("() => { window.__smpCarTrace = []; }")
+        server_most = {D: 0.0, R: 0.0}
+        last_press, taps, k = None, 0, 0
+        while not events(race, since, "go"):
+            key = "w" if k % 3 != 2 else "s"                      # mostly throttle, now and then the brake (reverse)
+            last_press = driver.page.evaluate("performance.now()")
+            driver.page.keyboard.down(key)
+            bot(race, R, "drive", 1, 0, 0)
+            driver.page.wait_for_timeout(250)
+            driver.page.keyboard.up(key)
+            bot(race, R, "drive", 0, 0, 0)
+            taps, k = taps + 1, k + 1
+            for _ in range(5):                                    # let go: 0.5 s, where the creep showed
+                if events(race, since, "go"):
+                    break
+                for w in (D, R):
+                    r = run_of(race, w)
+                    server_most[w] = max(server_most[w], math.hypot(r["x"] - s0[w][0], r["z"] - s0[w][1]))
+                driver.page.wait_for_timeout(100)
+        rows = driver.g.js("() => { const t = window.__smpCarTrace || []; window.__smpCarTrace = null; return t; }")
+        mine = [r for r in rows if r[1] == cid and r[0] < last_press]  # (the last tap may already be after lights out)
+        x0, z0 = (mine[0][2], mine[0][4]) if mine else (0, 0)
+        client_most = max((math.hypot(r[2] - x0, r[4] - z0) for r in mine), default=-1)
+        print(f"GRID-HOLD ping {ping}: taps {taps}, client rows {len(mine)}, client most {client_most:.4f}, "
+              f"server most D {server_most[D]:.4f} R {server_most[R]:.4f}")
+        assert taps >= 3 and len(mine) > 100, f"taps {taps}, client rows {len(mine)}"
+        assert server_most[D] < 0.01 and server_most[R] < 0.01, f"the server's cars moved on the grid: {server_most}"
+        assert client_most < 0.01, f"our client's car moved on the grid (prediction): {client_most:.4f} blocks"
+        shot(driver, f"grid-hold-ping{ping}")
+    finally:
+        cdp.send("Network.emulateNetworkConditions", {"offline": False, "latency": 0, "downloadThroughput": -1, "uploadThroughput": -1})
+        cdp.detach()
+        for who in (D, R):
+            if run_of(race, who):
+                act(race, who, "lobby")
+        bot_off(race, R)
+
+
 def test_shift_in_a_race_is_refused_without_flicker_and_twice_retires(race, driver, rival, built):
     """OUR client, in a running race (forming lets anyone leave freely): one Shift is refused (the seat never empties on
     the server, our client keeps the wheel), a second Shift within the window retires. Screenshots before/after the
