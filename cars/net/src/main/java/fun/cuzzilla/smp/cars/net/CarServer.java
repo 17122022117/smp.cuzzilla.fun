@@ -330,6 +330,8 @@ public final class CarServer {
         long partnerMs;
         /** Group steps in a row after which two of its cars stood deeper than DEEP into each other. */
         int deepRun;
+        /** The last snapshots that went out to the watchers were of cars standing quiet. */
+        boolean saidQuiet;
 
         double time() {
             return tau + n * STEP_MS;
@@ -1307,6 +1309,7 @@ public final class CarServer {
         }
         if (bad) {
             c.now.set(re);                               // the simulation holds exactly this
+            keepOut(c, nowMs);
             sendCorrection(c, Net.WHY_MOTION, nowMs, Net.SNAP_SERVER);
             return;
         }
@@ -2471,9 +2474,16 @@ public final class CarServer {
                     jCars[k++] = c;
                 }
             }
-            boolean snaps = !quiet || nowMs - g.snapMs >= 250, states = !quiet || nowMs - g.stateMs >= tune.shoveQuietMs;
+            // (the step that stops them is shown to the watchers at once, like every moving one: until 2026-12-24 a pair
+            // that came to rest in one step, as the joint contact solve stops a pair at a wall, went quiet with its last
+            // word a moving frame, and every watcher drew the cars driving on for 250 ms, then snapping back; a rider saw
+            // 0.50 m/s jolts. The drivers predict the stop themselves: their states stay as they were, once a second;
+            // an extra state at the stop restarted their replays and cost a longhauler's own car 1.88 m/s at ping 250
+            // as a third car came in)
+            boolean snaps = !quiet || !g.saidQuiet || nowMs - g.snapMs >= 250, states = !quiet || nowMs - g.stateMs >= tune.shoveQuietMs;
             if (stepped && snaps) {
                 g.snapMs = nowMs;
+                g.saidQuiet = quiet;
                 for (int i = 0; i < k; i++) {
                     Car c = jCars[i];
                     remember(c, nowMs);
@@ -2777,6 +2787,49 @@ public final class CarServer {
             for (Long k : over) {
                 hits.remove(k);
             }
+        }
+    }
+
+    /**
+     * Our re-run of a report the driver's word could not stand for (the correction's state) runs the car alone: it
+     * knows nothing of a car that is not in its group. Left like that, a car whose reports keep being corrected while it
+     * drives into another driver's car went into it by its re-runs: each correction started where the last one ended,
+     * inside the other car (judge pushed only the car we step meanwhile apart, never the correction's state), and the
+     * next re-run drove on from there (NetSimStalePictureTest, the pusher's client with a ghost of the car ahead: 0.37
+     * blocks between the two centres, 37 corrections). So the correction's state is never inside another car as we
+     * have it: the touch is judged like one we saw (hit), and the car is put out of the other one and loses its speed
+     * into it.
+     */
+    private void keepOut(Car c, long nowMs) {
+        for (int i = 0; i < order.size(); i++) {
+            Car o = order.get(i);
+            if (o == c || o.world != c.world || o.towedBy == c || c.towedBy == o || c.joint != null && c.joint == o.joint
+                    || o.towedBy != null && o.towedBy == c.towedBy || !Collide.overlap(c.now, c.spec, o.now, o.spec, contact)) {
+                continue;
+            }
+            hit(c, o, nowMs);
+            boolean ob = ours(o);
+            Collide.separate(c.now, contact, -1, ob ? o.spec.mass / (c.spec.mass + o.spec.mass) : 1);
+            if (ob) {
+                Collide.separate(o.now, contact, 1, c.spec.mass / (c.spec.mass + o.spec.mass));
+                place(o, o.now);
+            }
+            stopInto(c.now, o.now, contact);
+            place(c, c.now);
+        }
+    }
+
+    /**
+     * A car we step, pressed into another one: whatever speed it still has into the other car along the contact normal
+     * (A → B, s being A) is taken out, so its next steps do not drive it in again (a pushed-apart position alone keeps
+     * a throttle's speed, and every tick ends a tick's way inside again).
+     */
+    private static void stopInto(CarView s, CarView other, Collide.Contact n) {
+        double closing = (s.vx - other.vx) * n.nx + (s.vy - other.vy) * n.ny + (s.vz - other.vz) * n.nz;
+        if (closing > 0) {
+            s.vx -= closing * n.nx;
+            s.vy -= closing * n.ny;
+            s.vz -= closing * n.nz;
         }
     }
 
