@@ -649,12 +649,14 @@ def test_a_hopper_fed_shop_never_floods_three_open_directories(qol, shops):
     arriving = next(iter(fed.values()))["arriving"]
     assert arriving >= 20, f"the hopper fed only {arriving} items in {secs:.0f} s: the load never happened"
     refreshes, pages = m1["refreshes"] - m0["refreshes"], m1["pages"] - m0["pages"]
+    builds = m1["builds"] - m0["builds"]
     assert refreshes <= secs + 2, f"{refreshes} refreshes in {secs:.1f} s ({arriving} changes)"
+    assert builds <= 3 * (secs + 2), f"{builds} page builds for 3 viewers in {secs:.1f} s ({arriving} changes)"
     assert pages <= 3 * (secs + 2), f"{pages} page redraws for 3 viewers in {secs:.1f} s ({arriving} changes)"
     assert pages >= 3, "the open pages never caught up with the arriving items"
     assert all("arriving" in json.dumps(ux(qol, n)["slots"]) for n in (A, B, C)), "every open page shows the new count"
     busy = mspt(qol)
-    print(f"\nMSPT quiet {quiet:.2f}, hopper + 3 viewers {busy:.2f}; {arriving} changes -> {refreshes} refreshes, {pages} redraws")
+    print(f"\nMSPT quiet {quiet:.2f}, hopper + 3 viewers {busy:.2f}; {arriving} changes -> {refreshes} refreshes, {builds} builds, {pages} redraws")
     assert busy < max(quiet * 1.5, quiet + 3), (quiet, busy)
     for p in (pa, pb, pc):
         p.close_any_screen()

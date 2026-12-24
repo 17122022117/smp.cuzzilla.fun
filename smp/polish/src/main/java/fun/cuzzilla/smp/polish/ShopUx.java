@@ -1119,7 +1119,7 @@ final class ShopUx implements Listener {
         });
         t.state("shops-displays", a -> displays.state());
         t.state("shops-maps", a -> Map.of("web", directory.mapState(), "client", directory.markerState(), "layer", directory.layerState(),
-                "refreshes", directory.refreshes(), "pages", directory.renders(), "menuRenders", menuRenders));
+                "refreshes", directory.refreshes(), "pages", directory.renders(), "builds", directory.builds(), "menuRenders", menuRenders));
         t.state("shops-flush", a -> { notes.flushNow(); return Map.of("ok", true); });
         t.state("shops-look", a -> {                         // shops-look <player> x y z: the look-at panel lines
             String[] s = a.trim().split("\\s+");

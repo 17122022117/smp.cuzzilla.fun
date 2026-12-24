@@ -151,9 +151,11 @@ final class ShopDirectory implements Listener {
 
     int refreshes() { return refreshes; }
 
-    private int renders;                                                      // test probe: /shops pages drawn
+    private int renders, builds;                       // test probes: /shops pages that changed / that were worked out
 
     int renders() { return renders; }
+
+    int builds() { return builds; }
 
     /** Test hook: what each player was last sent. */
     Map<String, String> markerState() {
@@ -232,6 +234,7 @@ final class ShopDirectory implements Listener {
     }
 
     private void render(Player p, ShopUx.Menu m) {
+        builds++;
         List<ShopView> es = entries(p, m.mine);
         m.page = ShopLayout.clampPage(m.page, es.size());
         ItemStack[] want = new ItemStack[ShopLayout.SIZE];
