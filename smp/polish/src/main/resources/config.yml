@@ -1426,7 +1426,7 @@ messages:
   shops-ux-listing-price-title: "this item's price"
   shops-ux-listing-count: "price"
   shops-ux-pay-with: "pay with"
-  shops-ux-take-out: "take it out"
+  shops-ux-take-out: "take it out instead (back to your inventory)"
   shops-ux-close-title: "close this shop?"
   shops-ux-close-body: "<text>everything comes back to you: <ember><stock></ember> in stock, <ember><till></ember> in the till, and the sign</text>\n<iron>what doesn't fit stays in the shop until you make room</iron>"
   shops-ux-close-yes: "close shop"

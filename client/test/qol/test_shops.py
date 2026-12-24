@@ -208,6 +208,7 @@ def setup_shop(qol, p, kind, sell_slot=None, pay=None, pay_slot=None, amount=1, 
     slide(p, "price" if kind != "showcase" else "starting price", min(price, 64), 1, 64)
     if not location:
         press(p, "show where it is")
+    p.screenshot(f"shops-terms-{kind}")
     n = len(p.g.screens)
     mark = qol.con.mark
     press(p, "open shop", exact=True)

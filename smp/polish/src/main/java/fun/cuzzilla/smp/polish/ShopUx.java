@@ -607,7 +607,7 @@ final class ShopUx implements Listener {
                 sellStack, payStack)));
         ActionButton back = button(text("shops-ux-back"), 100, act(p, o, (who, view) -> openOwner(who, o.shopId())));
         Dialog d = Dialog.create(f -> f.empty().base(base(text("shops-ux-settings-title"), body).inputs(in).build())
-                .type(DialogType.multiAction(List.of(save), back, 1)));
+                .type(DialogType.confirmation(save, back)));     // both in the footer: never scrolled away
         p.closeInventory();
         p.showDialog(d);
     }
@@ -674,7 +674,16 @@ final class ShopUx implements Listener {
         qty(in, "price", text("shops-ux-listing-count"), curStack, l.price());
         if (opts.size() > 1) in.add(DialogInput.singleOption("pay", text("shops-ux-pay-with"), opts).width(250).build());
         List<io.papermc.paper.registry.data.dialog.body.DialogBody> body = new ArrayList<>(itemBody(l.item(), l.item().getAmount()));
+        in.add(DialogInput.bool("take", text("shops-ux-take-out")).initial(false).build());
         ActionButton save = button(text("shops-ux-save"), 100, act(p, o, (who, view) -> {
+            if (Boolean.TRUE.equals(view.getBoolean("take"))) {   // "take it out" ticked: back to your inventory
+                ShopView now = api.view(o.shopId());
+                if (now == null) { dismiss(who); return; }
+                Result r = run(who, Request.tap(Kind.STOCK_OUT, o.shopId(), o.nonce(), -1, l.slot(), false), now, o);
+                say(who, r);
+                openOwner(who, o.shopId());
+                return;
+            }
             String pick = view.getText("pay");
             byte[] pay = "hand".equals(pick) ? handBytes : "default".equals(pick) ? defBytes : null;
             int stack = "hand".equals(pick) && handOk ? hand.getMaxStackSize()
@@ -693,16 +702,9 @@ final class ShopUx implements Listener {
             say(who, r);
             openOwner(who, o.shopId());
         }));
-        ActionButton take = button(text("shops-ux-take-out"), 100, act(p, o, (who, view) -> {
-            ShopView now = api.view(o.shopId());
-            if (now == null) { dismiss(who); return; }
-            Result r = run(who, Request.tap(Kind.STOCK_OUT, o.shopId(), o.nonce(), -1, l.slot(), false), now, o);
-            say(who, r);
-            openOwner(who, o.shopId());
-        }));
         ActionButton back = button(text("shops-ux-back"), 100, act(p, o, (who, view) -> openOwner(who, o.shopId())));
         Dialog d = Dialog.create(f -> f.empty().base(base(text("shops-ux-listing-price-title"), body).inputs(in).build())
-                .type(DialogType.multiAction(List.of(save, take), back, 2)));
+                .type(DialogType.confirmation(save, back)));     // both in the footer: never scrolled away
         p.closeInventory();
         p.showDialog(d);
     }
@@ -842,7 +844,7 @@ final class ShopUx implements Listener {
         ActionButton open = button(text("shops-ux-open"), 120, act(p, o, (who, view) -> openShop(who, o, s, view, sellStack, payStack)));
         ActionButton cancel = button(text("shops-ux-cancel"), 100, act(p, o, (who, view) -> { setups.remove(who.getUniqueId()); dismiss(who); }));
         Dialog d = Dialog.create(f -> f.empty().base(base(text("shops-ux-terms-title"), body).inputs(in).build())
-                .type(DialogType.multiAction(List.of(open), cancel, 1)));
+                .type(DialogType.confirmation(open, cancel)));   // both in the footer: never scrolled away
         p.closeInventory();
         p.showDialog(d);
     }
