@@ -124,6 +124,7 @@ final class ShopUx implements Listener {
         Bukkit.getPluginManager().registerEvents(notes, plugin);
         Bukkit.getPluginManager().registerEvents(directory, plugin);
         if (plugin.lookNet() != null) plugin.lookNet().shopLines = this::lookLines;
+        Bukkit.getScheduler().runTaskTimer(plugin, this::flushMenus, 10, 10);
         hooks();
     }
 
@@ -999,26 +1000,68 @@ final class ShopUx implements Listener {
     }
 
     // ------------------------------------------------------------------ change events (same tick)
+    /**
+     * Every change, the same tick: the floating display (cheap: only what changed is written). Open owner / showcase
+     * menus of that shop: at once for the player who acted and for settings / ended / lost (privacy, H-22 fingerprints
+     * keep any delayed view safe), else coalesced into the next half-second tick (a hopper-fed shop changes every few
+     * ticks). /shops pages, markers and the web map: ShopDirectory's coalesced refresh.
+     */
     private void changed(ShopsApi.ShopChange c) {
         try {
-            displays.update(c.shopId(), c.after());
+            boolean now = urgent(c), every = "*".equals(c.shopId());       // "*": frozen / thawed, every shop
+            if (every) for (ShopView v : api.all()) displays.update(v.id(), v);    // (rare: an op or a backup)
+            else displays.update(c.shopId(), c.after());       // "*": frozen / thawed, every shop
             for (Map.Entry<UUID, Menu> en : List.copyOf(menus.entrySet())) {
                 Menu m = en.getValue();
-                if (!Objects.equals(m.shopId, c.shopId())) {
-                    if (m.type == MenuType.DIRECTORY) directory.rerender(m);
-                    continue;
-                }
-                Player p = Bukkit.getPlayer(en.getKey());
-                if (p == null || p.getOpenInventory().getTopInventory().getHolder(false) != m) continue;
-                if (c.after() == null || c.after().lost()) { p.closeInventory(); continue; }
-                if (m.type == MenuType.OWNER) renderOwner(m, c.after());
-                else if (m.type == MenuType.BROWSE) renderBrowse(m, c.after());
+                if (m.type == MenuType.DIRECTORY || !(every || Objects.equals(m.shopId, c.shopId()))) continue;
+                if (now || en.getKey().equals(c.actor())) renderShopMenu(en.getKey(), m);
+                else pendingMenus.add(en.getKey());
             }
             notes.changed(c);
             directory.changed(c);
         } catch (RuntimeException ex) {
             plugin.getLogger().log(java.util.logging.Level.WARNING, "shops: a display update failed", ex);
         }
+    }
+
+    /**
+     * A change that can take a shop (or its location) off someone's screen or flip what a tap would do: settings
+     * (listed, location, paused, price), created / ended / lost / recovered, frozen / thawed. Shown at once, never batched.
+     */
+    static boolean urgent(ShopsApi.ShopChange c) {
+        return c.after() == null || c.after().lost() || c.kind() == ShopsApi.Kind.SETTINGS || c.kind() == ShopsApi.Kind.SETUP
+                || c.kind() == ShopsApi.Kind.COLLECT_LOST || switch (c.type()) {
+                    case SETTINGS, CREATED, ENDED, LOST, FROZEN, THAWED -> true;
+                    default -> false;
+                };
+    }
+
+    private final java.util.Set<UUID> pendingMenus = new java.util.HashSet<>();
+    int menuRenders;                                                     // test probe
+
+    private void renderShopMenu(UUID viewer, Menu m) {
+        pendingMenus.remove(viewer);
+        Player p = Bukkit.getPlayer(viewer);
+        if (p == null || p.getOpenInventory().getTopInventory().getHolder(false) != m) return;
+        ShopView v = api.view(m.shopId);
+        if (v == null || v.lost()) { p.closeInventory(); return; }
+        menuRenders++;
+        if (m.type == MenuType.OWNER) renderOwner(m, v);
+        else if (m.type == MenuType.BROWSE) renderBrowse(m, v);
+    }
+
+    private void flushMenus() {
+        for (UUID u : List.copyOf(pendingMenus)) {
+            Menu m = menus.get(u);
+            if (m == null) pendingMenus.remove(u);
+            else renderShopMenu(u, m);
+        }
+    }
+
+    List<Menu> directoryMenus() {
+        List<Menu> l = new ArrayList<>();
+        for (Menu m : menus.values()) if (m.type == MenuType.DIRECTORY) l.add(m);
+        return l;
     }
 
     List<String> lookLines(Player p, Block b) {
@@ -1075,7 +1118,8 @@ final class ShopUx implements Listener {
             return m;
         });
         t.state("shops-displays", a -> displays.state());
-        t.state("shops-maps", a -> Map.of("web", directory.mapState(), "client", directory.markerState()));
+        t.state("shops-maps", a -> Map.of("web", directory.mapState(), "client", directory.markerState(), "layer", directory.layerState(),
+                "refreshes", directory.refreshes(), "pages", directory.renders(), "menuRenders", menuRenders));
         t.state("shops-flush", a -> { notes.flushNow(); return Map.of("ok", true); });
         t.state("shops-look", a -> {                         // shops-look <player> x y z: the look-at panel lines
             String[] s = a.trim().split("\\s+");
