@@ -113,25 +113,47 @@ def find(p, pred, timeout=10):
     raise AssertionError(f"{p.name}: no widget matching; have {[x['label'] for x in ws]}")
 
 
+FOOTER = 36                          # GUI px at the bottom of a dialog: its fixed buttons (never scrolled)
+TOP = 34                             # GUI px at the top: the title
+
+
+def visible(p, pred):
+    """The widget, scrolled into the dialog's visible body first (the probe's rects of rows never scrolled into view are
+    stale: clicking them lands elsewhere, e.g. on a footer button). Footer buttons are always visible."""
+    _, _, gw, gh = p.gui()
+    w = None
+    for _ in range(12):
+        w = find(p, pred)
+        if w["y"] >= gh - FOOTER or (w["y"] >= TOP and w["y"] + w["h"] <= gh - FOOTER):
+            return w
+        p.page.mouse.move(*p.gui_xy(gw / 2, gh / 2))
+        p.page.mouse.wheel(0, 60 if w["y"] + w["h"] > gh - FOOTER else -60)
+        p.page.wait_for_timeout(400)
+    raise AssertionError(f"{p.name}: couldn't scroll {w} into view")
+
+
 def press(p, label, exact=False):
     """Click the dialog button whose caption is `label` (or starts with it)."""
-    w = find(p, (lambda s: s == label) if exact else (lambda s: s.startswith(label)))
+    w = visible(p, (lambda s: s == label) if exact else (lambda s: s.startswith(label)))
     p.click(p.gui_xy(w["x"] + w["w"] / 2, w["y"] + w["h"] / 2))
     return w
 
 
 def slide(p, prefix, value, lo, hi):
-    """Drag a dialog slider ("per sale: 1") to `value`: click on its spot, then arrow keys until the caption says so."""
-    w = find(p, lambda s: s.startswith(prefix))
-    gx = w["x"] + 4 + (value - lo) * (w["w"] - 8) / max(1, hi - lo)
-    p.click(p.gui_xy(gx, w["y"] + w["h"] / 2))
-    for _ in range(40):
+    """Set a dialog slider ("per sale: 1") to `value` by clicking where that value sits (a vanilla slider maps x+4 ..
+    x+w-4 onto lo..hi), correcting by the reading until the caption says so."""
+    w = visible(p, lambda s: s.startswith(prefix))
+    span = (w["w"] - 8) / max(1, hi - lo)
+    gx = w["x"] + 4 + (value - lo) * span
+    cur = w["label"]
+    for _ in range(6):
+        p.click(p.gui_xy(gx, w["y"] + w["h"] / 2))
+        p.page.wait_for_timeout(300)
         cur = find(p, lambda s: s.startswith(prefix))["label"]
         n = int(cur.rsplit(":", 1)[1].strip())
         if n == value:
             return
-        p.page.keyboard.press("ArrowRight" if n < value else "ArrowLeft")
-        p.page.wait_for_timeout(120)
+        gx += (value - n) * span
     raise AssertionError(f"{p.name}: slider {prefix} stuck at {cur}, wanted {value}")
 
 
@@ -146,6 +168,7 @@ def wait_screen(p, part, n, timeout=20):
         if any(part in s for s in p.g.screens[n:]):
             return
         time.sleep(0.1)
+    p.screenshot(f"fail-{p.name}-{part}-{int(time.time())}")
     raise AssertionError(f"{p.name}: no {part} screen; screens {p.g.screens[-6:]}")
 
 
@@ -252,6 +275,11 @@ def assert_displays_match(qol, name=B):
         assert lines and lines[0].endswith(top) and lines[1].startswith(bottom), (lines, d["text"])
 
 
+def owner_tab(qol, p, slot, tab):
+    """A tab button of the owner menu (not a request: the menu redraws)."""
+    p.click_until(p.container_slot_xy(ROWS, slot), lambda: ux(qol, p.name).get("tab") == tab)
+
+
 def owner_tap(qol, p, slot, button="left"):
     mark = qol.con.mark
     p.click(p.container_slot_xy(ROWS, slot), button=button)
@@ -270,7 +298,7 @@ def test_a_sell_shop_is_set_up_stocked_and_its_display_follows_the_stock(qol, sh
     st = ux(qol, A)
     assert st["menu"] == "OWNER" and st["tab"] == "STOCK", st
     assert all(s["marked"] for s in st["slots"]), "every icon in a shop menu is a marked display copy"
-    conserved(qol, before, {"oak_sign": 1})               # the test gave the sign; it now sits in the shop (A counts it)
+    before = conserved(qol, before, {"oak_sign": 1})      # the test gave the sign; it now sits in the shop (A counts it)
     # stock: tap the logs in your own inventory (two taps, two stacks)
     r = owner_tap(qol, pa, HOT + 1)
     assert r["ok"] and r["kind"] == "STOCK_IN", r
@@ -333,7 +361,7 @@ def test_a_buy_shop_pays_sellers_out_of_its_budget(qol, shops):
     stock(qol, A, "hotbar.2", "emerald", 10)
     setup_shop(qol, pa, "buy", sell_slot=1, pay_slot=2, amount=16, price=1)
     mark = qol.con.mark
-    owner_tap(qol, pa, B_TILL)                            # the till tab = the budget
+    owner_tab(qol, pa, B_TILL, "TILL")                    # the till tab = the budget
     r = owner_tap(qol, pa, HOT + 2)
     assert r["ok"] and r["kind"] == "TILL_IN", r
     pa.close_any_screen()
@@ -408,13 +436,12 @@ def test_the_price_changes_under_an_open_dialog_and_the_buyer_sees_the_new_terms
     close_dialog(pb)
 
 
-def test_closing_with_a_full_inventory_keeps_the_rest_in_the_shop(qol, shops):
+def test_closing_with_a_full_inventory_moves_nothing_then_closes_exactly(qol, shops):
     pa, pb = shops
     place_chest(qol, pa)
     stock(qol, A, "hotbar.1", "oak_log", 64)
-    sign = setup_shop(qol, pa, "sell", sell_slot=1, pay=1, amount=1, price=1)
+    setup_shop(qol, pa, "sell", sell_slot=1, pay=1, amount=1, price=1)
     owner_tap(qol, pa, HOT + 1)
-    before = fp(qol)
     for i in range(36):
         stock(qol, A, f"{'hotbar' if i < 9 else 'inventory'}.{i if i < 9 else i - 9}", "cobblestone", 64)
     before = fp(qol)
@@ -425,8 +452,11 @@ def test_closing_with_a_full_inventory_keeps_the_rest_in_the_shop(qol, shops):
     n = len(pa.g.screens)
     press(pa, "close shop", exact=True)
     wait_screen(pa, "ContainerScreen", n)
-    assert msgs(qol, mark, A, "shops-ux-close-partial") or not runs(qol, mark, "CLOSE")[-1]["ok"]
-    assert displays(qol), "the shop is still there"
+    r = runs(qol, mark, "CLOSE")
+    assert r and not r[-1]["ok"] and r[-1]["key"] == "shop-no-room", r       # all or nothing (A's rule)
+    assert msgs(qol, mark, A, "shop-no-room"), "the owner is told why"
+    assert inv_count(qol, A, "cobblestone") == 36 * 64 and inv_count(qol, A, "oak_log") == 0
+    assert len(displays(qol)) == 1, "the shop is still there, display and all"
     conserved(qol, before)
     pa.close_any_screen()
     qol.scene.clear_inv(A)

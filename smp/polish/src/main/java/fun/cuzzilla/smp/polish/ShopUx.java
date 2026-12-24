@@ -1104,6 +1104,7 @@ final class ShopUx implements Listener {
             }
             menus.clear(); offers.clear(); setups.clear(); lastLine.clear(); ignored.clear();
             notes.reset();
+            displays.reset();
         });
     }
 }

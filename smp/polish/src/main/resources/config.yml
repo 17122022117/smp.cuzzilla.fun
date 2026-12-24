@@ -1428,7 +1428,7 @@ messages:
   shops-ux-pay-with: "pay with"
   shops-ux-take-out: "take it out instead (back to your inventory)"
   shops-ux-close-title: "close this shop?"
-  shops-ux-close-body: "<text>everything comes back to you: <ember><stock></ember> in stock, <ember><till></ember> in the till, and the sign</text>\n<iron>what doesn't fit stays in the shop until you make room</iron>"
+  shops-ux-close-body: "<text>everything comes back to you: <ember><stock></ember> in stock, <ember><till></ember> in the till, and the sign</text>\n<iron>make room for all of it first: nothing moves until everything fits</iron>"
   shops-ux-close-yes: "close shop"
   shops-ux-closed: "<glow>▚</glow> <text>shop closed</text> <iron>· everything is back in your inventory, the sign too</iron>"
   shops-ux-close-partial: "<iron>▚ your inventory is full · the rest stays in the shop: make room and close again</iron>"

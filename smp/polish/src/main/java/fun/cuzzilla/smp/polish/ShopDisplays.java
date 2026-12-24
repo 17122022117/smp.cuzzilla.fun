@@ -258,6 +258,12 @@ final class ShopDisplays implements Listener {
         for (String id : List.copyOf(live.keySet())) remove(id);
     }
 
+    /** Test reset (with A's "shops" reset, which drops shops without change events): every display goes. */
+    void reset() {
+        shutdown();
+        where.clear();
+    }
+
     // ------------------------------------------------------------------ the look-at panel (LookNet)
     /** The panel's lines for a shop body, or null when the block is no live shop. */
     List<String> lookLines(org.bukkit.block.Block b) {
