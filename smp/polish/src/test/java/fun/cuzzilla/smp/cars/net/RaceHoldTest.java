@@ -59,4 +59,31 @@ class RaceHoldTest {
         assertEquals(still.state().pz, floored.state().pz, 0, "the same launch");
         assertTrue(floored.state().pz - z0 > 5, "released: it went " + (floored.state().pz - z0));
     }
+
+    /**
+     * Owner 12-24 (live): throttling and letting go during the lights pushed the car forward a bit. The tap armed the
+     * automatic's idle creep, which the governor didn't cap. Taps of the throttle and of the brake (reverse), each let go,
+     * must leave a held car exactly where it stood, and it must leave the line like a car nobody touched.
+     */
+    @Test void tapsAndLettingGoDuringTheHoldMoveNothing() {
+        int back = CarInput.pack(0, 1, 0, 0);
+        for (int pedal : new int[] {FLOOR, back}) {
+            PhysCar tapped = grid(), still = grid();
+            mods(tapped, true);
+            mods(still, true);
+            double x0 = tapped.state().px, z0 = tapped.state().pz, most = 0;
+            for (int i = 0; i < 10 * Net.STEP_HZ; i++) {
+                int t = i % 120;                           // a 0.25 s tap every second, then let go
+                tapped.step(t < 30 ? pedal : 0);
+                still.step(0);
+                most = Math.max(most, Math.hypot(tapped.state().px - x0, tapped.state().pz - z0));
+            }
+            assertTrue(most < 1e-3, "held, tapped " + (pedal == FLOOR ? "throttle" : "brake") + ": moved up to " + most + " blocks");
+            byte[] a = still.state().encode(), b = tapped.state().encode();
+            int flags = flagsAt(a.length);
+            a[flags] &= ~64;
+            b[flags] &= ~64;
+            assertArrayEquals(a, b, "taps during the hold changed nothing: pose, motion, wheels, engine");
+        }
+    }
 }
