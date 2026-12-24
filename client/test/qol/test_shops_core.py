@@ -272,9 +272,8 @@ def test_nobody_opens_the_body_itself(qol, sh):
         p.aim(X + (2 if p is pa else -2), GROUND, Z, at=BODY, dy=0.5)
         p.use()
         time.sleep(1.2)
-        opened = [s for s in p.g.screens[n:] if "Container" in s or "Chest" in s or "Generic" in s]
-        assert not opened, (p.name, mode, p.g.screens[n:])
-        assert qol.con.container(*BODY)["viewers"] == 0
+        # (the shop's own menu may open: worker B's screen, its own inventory; the body's inventory never has a viewer)
+        assert qol.con.container(*BODY)["viewers"] == 0, (p.name, mode, p.g.screens[n:])
         qol.con.run(f"gamemode survival {p.name}")
         p.close_any_screen()
 

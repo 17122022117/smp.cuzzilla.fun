@@ -1336,7 +1336,20 @@ final class Shops implements ShopsApi, Listener {
         state(t, "shop-chunk", a -> {                   // `shop-chunk <world> x z`: is the chunk loaded (unload tests)
             String[] v = a.trim().split("\\s+");
             World w = Bukkit.getWorld(v[0]);
-            return Map.of("loaded", w != null && w.isChunkLoaded(Integer.parseInt(v[1]) >> 4, Integer.parseInt(v[2]) >> 4));
+            int cx = Integer.parseInt(v[1]) >> 4, cz = Integer.parseInt(v[2]) >> 4;
+            boolean loaded = w != null && w.isChunkLoaded(cx, cz);
+            Object unsaved = "?";
+            if (loaded) {
+                try {                                     // the server's own "must be written" flag (mojmap names at runtime)
+                    Object level = w.getClass().getMethod("getHandle").invoke(w);
+                    Object src = level.getClass().getMethod("getChunkSource").invoke(level);
+                    Object ch = src.getClass().getMethod("getChunkNow", int.class, int.class).invoke(src, cx, cz);
+                    unsaved = ch == null ? "?" : ch.getClass().getMethod("isUnsaved").invoke(ch);
+                } catch (ReflectiveOperationException | RuntimeException ex) {
+                    unsaved = "? " + ex;
+                }
+            }
+            return Map.of("loaded", loaded, "unsaved", unsaved);
         });
         state(t, "shop-body-id", a -> {                 // `shop-body-id <world> x y z <id>`: a stale/foreign body id (#6)
             String[] v = a.trim().split("\\s+");

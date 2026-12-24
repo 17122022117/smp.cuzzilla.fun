@@ -60,8 +60,12 @@ def feed_until_stock(qol):
     qol.con.run("save-all flush", expect="Saved the game")      # chunk clean on disk: hopper 5, shop 2
     time.sleep(2)
     assert hopper_diamonds(qol) == 5, "the frozen shop took something"
+    ch = qol.con.test("state", "shop-chunk", "qolworld", RX, RZ)
+    assert ch["unsaved"] is False, f"the chunk isn't quiet (something else marks it): {ch}"
     qol.con.run("smppolish shops thaw op", expect="shops thawed")
     wait_for(lambda: shop(qol, sid)["arriving"] == 5, f"nothing arrived: {shop(qol, sid)}", timeout=20)
+    ch = qol.con.test("state", "shop-chunk", "qolworld", RX, RZ)
+    assert ch["unsaved"] is True, f"the drained hopper's chunk isn't marked to be written: {ch}"
     assert hopper_diamonds(qol) == 0
     qol.con.clock(601)
     for _ in range(3):
@@ -73,7 +77,7 @@ def feed_until_stock(qol):
 
 def test_a_drained_hopper_stays_drained_after_its_chunk_unloads(qol, red):
     sid = feed_until_stock(qol)
-    qol.con.run(f"forceload remove {RX - 24} {RZ - 24} {RX + 24} {RZ + 24}")
+    qol.con.run("forceload remove all")                         # (clear_area's own force-loads too)
     wait_for(lambda: not qol.con.test("state", "shop-chunk", "qolworld", RX, RZ)["loaded"], "the chunk never unloaded",
              timeout=60)
     qol.con.run(f"forceload add {RX - 24} {RZ - 24} {RX + 24} {RZ + 24}")
@@ -123,7 +127,7 @@ def test_stale_and_unknown_body_ids(qol, red):
     mark = qol.con.mark
     for n in (A, B):
         stand(qol, n, at=FAR)
-    qol.con.run(f"forceload remove {RX - 24} {RZ - 24} {RX + 24} {RZ + 24}")
+    qol.con.run("forceload remove all")                         # (clear_area's own force-loads too)
     wait_for(lambda: not qol.con.test("state", "shop-chunk", "qolworld", RX, RZ)["loaded"], "the chunk never unloaded",
              timeout=60)
     qol.con.run(f"forceload add {RX - 24} {RZ - 24} {RX + 24} {RZ + 24}")
