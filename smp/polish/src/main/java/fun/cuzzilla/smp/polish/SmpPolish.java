@@ -61,6 +61,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private Grenades grenades;
     private LookInfo lookInfo;
     private ItemChat itemChat;                             // QoL batch 4 (worker A): look-at lines for QolNet
+    private Shops shops;                                   // chest shops (docs/CHEST-SHOPS-PLAN.md)
 
     @Override
     public void onEnable() {
@@ -128,6 +129,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         loaders = new ChunkLoaders(this);
         getServer().getPluginManager().registerEvents(loaders, this);
         mailboxes = new Mailboxes(this);                       // owner 2026-12-21
+        shops = new Shops(this);                               // chest shops (docs/CHEST-SHOPS-PLAN.md): recovery runs here, before any join
+        getServer().getPluginManager().registerEvents(shops, this);
         getServer().getPluginManager().registerEvents(mailboxes, this);
         // mod-style pack (owner 2026-12-10)
         getServer().getPluginManager().registerEvents(new FastLeafDecay(this), this);
@@ -393,5 +396,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     TabLines tabLines() { return tabLines; }
     LookInfo lookInfo() { return lookInfo; }
     ItemChat itemChat() { return itemChat; }
+    /** Chest shops: the core API (worker A). B builds on this only. */
+    ShopsApi shops() { return shops; }
 
 }
