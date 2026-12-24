@@ -3,19 +3,22 @@ of memory, the tab was killed and reloaded with the heavy settings still saved).
 frame-loop safety net (SmpRecover) never acted; overlay SmpCrashRecover does, at the next boot, from smp-crash.js's
 verdict (the last page died without closing). And a phone asks before High or a shader pack (overlay SmpHeavy).
 
-The kill is the real thing: Page.crash kills the renderer (no pagehide, no unload handlers, like iOS killing a tab), then
-a new page in the same browser profile loads the game.
+The kill is the real thing: the page's renderer process gets SIGKILL (no pagehide, no unload handlers, like iOS killing a
+tab for memory), then a new page in the same browser profile loads the game.
 - desktop: a proven Medium + pack survives an unrelated crash untouched; High then a crash: rolled back to Medium (step 1);
   crash again: pack off (step 2); again: Low (step 3); again: nothing changes (no loop); proven again, then a crash with no
   change: untouched. High and a pack go on without a question on a desktop.
 - phone (iPhone, touch, 844x390): High and a pack each ask first (no keeps it, yes turns it on); then a kill: both undone
   back to what the phone had proven, one line inside the crash card."""
 import json
+import os
+import signal
+import time
 
 import pytest
 
 from conftest import Game
-from qol_fixtures import PLAYERS, gui_geometry, stack_mod
+from qol_fixtures import PLAYERS, chat_lines, gui_geometry, stack_mod
 
 UID, NAME = PLAYERS[2]
 SHOTS = stack_mod.STACK / "shots" / "oom"
@@ -30,6 +33,41 @@ PRESET_NOTCHES = 4
 def first_pack(qol) -> str:
     manifest = json.loads((qol.stack.site / "smp-packs" / "manifest.json").read_text())
     return manifest["shaderpacks"][0]["file"]
+
+
+def _renderers() -> dict:
+    """This test process's Chromium renderer processes and their resident memory (Chromium rewrites its process title
+    into one space-separated string, so the flag is matched as a substring)."""
+    me, out = os.getpid(), {}
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        try:
+            if b"--type=renderer" not in open(f"/proc/{pid}/cmdline", "rb").read():
+                continue
+            chain = int(pid)
+            while chain > 1 and chain != me:
+                st = open(f"/proc/{chain}/stat").read()
+                chain = int(st[st.rindex(")") + 2:].split()[1])
+            if chain == me:
+                out[int(pid)] = int(open(f"/proc/{pid}/statm").read().split()[1]) * os.sysconf("SC_PAGE_SIZE")
+        except (OSError, ValueError, IndexError):
+            pass
+    return out
+
+
+def kill_renderer(page) -> int:
+    """SIGKILL the renderer of `page`: found as the one whose memory grows by the 256 MB this page touches now (other
+    players' pages live in other renderers)."""
+    before = _renderers()
+    page.evaluate("() => { const a = new Uint8Array(256 << 20); for (let i = 0; i < a.length; i += 4096) { a[i] = 1; }"
+                  " window.__smpKillMark = a; }")
+    time.sleep(0.3)
+    after = _renderers()
+    grown = [p for p in after if p in before and after[p] - before[p] > 200 << 20]
+    assert len(grown) == 1, f"can't tell this page's renderer: {before} -> {after}"
+    os.kill(grown[0], signal.SIGKILL)
+    return grown[0]
 
 
 class Browser:
@@ -64,16 +102,16 @@ class Browser:
         return self
 
     def kill(self):
-        """The renderer dies (what a memory kill does): no pagehide, the alive record stays."""
-        page = self.g.page
-        cdp = page.context.new_cdp_session(page)
+        """The renderer process dies (SIGKILL, what a memory kill does): no pagehide, no unload handlers, the alive record
+        stays. (CDP's Page.crash never answers, so Playwright would wait forever.)"""
+        kill_renderer(self.g.page)
+        deadline = time.time() + 10
+        while not self.g.crashed and time.time() < deadline:   # (the page's own timers died with it; any call on the
+            self.ctx.cookies()                                  # context lets Playwright deliver the crash event)
+            time.sleep(0.2)
+        assert self.g.crashed, "the page didn't crash"
         try:
-            cdp.send("Page.crash")
-        except Exception:                                # the session dies with the page
-            pass
-        self.g.wait_until(lambda: self.g.crashed, "the page crashed", 10000)
-        try:
-            page.close()
+            self.g.page.close()
         except Exception:
             pass
 
@@ -104,6 +142,7 @@ class Browser:
 
     def shot(self, name):
         SHOTS.mkdir(parents=True, exist_ok=True)
+        self.g.page.wait_for_timeout(2000)               # the shell's splash fades out after the world is up
         self.g.page.screenshot(path=str(SHOTS / f"{'phone' if self.phone else 'desktop'}-{name}.png"))
 
     # ---- screens, by widget rects (GUI px, SmpHud's __smpHud.widgets)
@@ -119,7 +158,13 @@ class Browser:
         self.g.wait_until(look, what, timeout_ms)
         return found[0]
 
+    def settle(self):
+        """A preset with other mipmaps reloads the textures (a loading overlay eats clicks): wait it out."""
+        self.g.page.wait_for_timeout(1000)
+        self.g.wait_until(lambda: not self.g.overlay, "the resource reload to finish", 60000)
+
     def click(self, w, gx=None):
+        self.settle()
         gs, dens, _, _ = gui_geometry(self.g)
         x = (gx if gx is not None else w["x"] + w["w"] / 2) * gs / dens
         y = (w["y"] + w["h"] / 2) * gs / dens
@@ -153,9 +198,11 @@ class Browser:
         """Video Settings → Shader Packs... → filter to the pack (it gets picked) → Done."""
         self.click(self.widget(lambda w: w["label"].startswith("Shader Packs"), "Shader Packs..."))
         self.wait_screen("ShaderPackScreen")
-        self.g.page.wait_for_timeout(800)
+        self.g.page.wait_for_timeout(2500)               # a texture reload that High's mipmaps queued starts about now
+        self.settle()
         box = self.widget(lambda w: "search" in w["label"].lower() or "filter" in w["label"].lower(), "the pack filter")
         self.click(box)
+        self.settle()
         self.g.page.keyboard.type(pack[:-4] if pack.lower().endswith(".zip") else pack, delay=30)
         self.g.page.wait_for_timeout(800)
         self.click(self.widget(lambda w: w["label"] == "Done", "Done"))
@@ -244,7 +291,8 @@ def test_desktop_a_memory_kill_is_undone_step_by_step_never_loops_and_spares_unr
         o = b.options()
         assert o.get("graphicsPreset") == '"fast"' and o.get("renderDistance") == "4", o
         assert_vsync(b)
-        b.g.wait_until(lambda: b.logged("went back to Low"), "the line in chat", 15000)
+        b.g.wait_until(lambda: any("went back to Low" in c for c in chat_lines(b.g)), "the line in chat", 20000)
+        b.g.page.wait_for_timeout(500)
         assert b.card()[0] is False
         b.shot("4-step3-low-in-chat")
 

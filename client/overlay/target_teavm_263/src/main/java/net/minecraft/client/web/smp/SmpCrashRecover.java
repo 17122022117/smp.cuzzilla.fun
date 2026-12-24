@@ -62,6 +62,7 @@ public final class SmpCrashRecover {
 	private static final Map<String, OptionInstance<?>> handles = new HashMap<>();
 	private static boolean decided;
 	private static String chatLine;          // said in chat when the world opens (the card was already gone)
+	private static long inWorldSince;
 	private static State lastSeen;
 	private static long provenMs, lastAt;
 	private static boolean provenSaved;
@@ -91,7 +92,11 @@ public final class SmpCrashRecover {
 				decide(mc, verdict > 0);
 				return;
 			}
-			if (chatLine != null && mc.level != null && mc.player != null) {
+			if (chatLine != null && (mc.level == null || mc.player == null)) {
+				inWorldSince = 0;
+			} else if (chatLine != null && inWorldSince == 0) {
+				inWorldSince = System.currentTimeMillis();
+			} else if (chatLine != null && System.currentTimeMillis() - inWorldSince > 3000) {   // after the join's own lines
 				mc.gui.hud.getChat().addClientSystemMessage(Component.literal("▚ the game closed by itself last time · " + chatLine)
 					.withColor(0x9AA3A8));
 				chatLine = null;
