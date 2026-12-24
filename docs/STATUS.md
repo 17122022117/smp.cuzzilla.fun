@@ -3,28 +3,12 @@ _Short current state, overwritten each session (not appended). The dated history
 why things are the way they are: docs/DECISIONS.md._
 
 ## NEXT SESSION
-- **Branch `next2` (12-24, NOT deployed, waits for the owner's yes):** qol4 (both stages) + voice-hud + shader-switch-fix +
-  view-distance + testguard-relog merged and green (HISTORY 12-24). Deploy = the union of the branch notes below plus qol4
-  (smp-polish, help.yml, push-client); live TAB copies: tagsuffix "" and drop the %smppolish_voice% refresh line.
-- **Branch `shader-switch-fix` (12-23, NOT deployed; merges via the integrator's next2):** no video setting can freeze
-  the game any more. The Fabulous!/Improved Transparency freeze (also behind "switching shader packs freezes") fixed at
-  its upstream cause, a safety net (SmpRecover: failing frames roll the change back, then pack off, then Low), browser
-  presets Low/Medium/High that never flip to Custom by themselves (DECISIONS 12-23). Deploy = push-client.
-- **Branch `view-distance` (12-23, NOT deployed, waits for the owner's yes):** dynamic view distance per player
-  (docs/VIEW-DISTANCE-PLAN.md): cap 8-16 by tick time, players and new terrain (normal 12, was a fixed 10), a player
-  flying into fresh terrain gets the floor; the Render Distance slider says "16 (actual: 12)". Deploy: smp-polish on smp
-  (+ fps/kitpvp/museum for parity, `auto` = off there), compose VIEW_DISTANCE 12 (recreate smp), help.yml, gateway
-  rebuild (/stats line), production client + push-client. Owner questions: plan § Open.
-- **Branch `tab-everywhere` (12-23, NOT deployed, waits for the owner's yes):** the same tab menu on every server (TAB +
-  PAPI on kitpvp/fps/museum, one shared config, own numbers per server, network line with counts per server from
-  smp-return). Deploy: smp-return rebuilt (Velocity restart), smp-polish on all four, compose up for kitpvp/fps/museum
-  (new Modrinth plugins + TAB mount), delete `data/{smp,kitpvp,fps,museum}/plugins/TAB/*.yml` first (HISTORY 12-23).
-- **Branch `testplot-everything` (12-22, NOT deployed, waits for the owner's yes):** the test plot = everything
-  testable (DECISIONS § Pre-season test phase). Every player feature works on the plot (lucky blocks with every outcome,
-  mailboxes, vault, trade, warps, radios, graves, ...); `/gamemode survival|creative` for everyone there (own mode only,
-  /help testplot + a hint); test phase hard + TNT + nights; an op's `/smppolish drop now` lands a test pod on the plot.
-  Deploy: smp-polish on smp (+ fps/kitpvp/museum for parity), help.yml, `./ops.sh phase test` (or the 4 rcon lines in
-  HISTORY 12-22). Not testable there on purpose: horse stats, natural mobs, scheduled drops/finale (ops preview them).
+- **LIVE 2026-12-24 ~05:55 (main b635947, nobody online, backup first, watchdog 37/37):** next2 = QoL batch 4 (both stages),
+  voice/HUD in the game HUD (SmpHudKit, mic beside name tags, 18 browser settings hidden), the settings-freeze fix + safety
+  net + Low/Medium/High presets, dynamic view distance 8/12/16 (owner OK 12-24), test plot relog fix + animals + test nether.
+  Deployed: polish jar on all four, gateway rebuilt, production client pushed, TAB re-synced, `phase test` re-run.
+  Owner 12-24: pre-generate the season world (radius 5000, ~4.3 h) before launch: already a launch-automation step (LAUNCH-PLAN § 8);
+  museum stays at a fixed 8.
 - **LIVE 2026-12-23 ~16:00:** the same tab menu on every server (network counts line, own stats per server; main cf58689, watchdog 37/37).
 - **LIVE 2026-12-23 ~07:40:** wind charges throw other players x1.6 (main 4330c6e, watchdog 37/37).
 - **LIVE 2026-12-23 ~05:50 (main e124130, nobody online, backup first, watchdog 37/37):** test plot = everything testable + /gamemode, Server Links/Windows key/Ctrl sprint, wind charge self-launch, mace kit, elytra fixes (HISTORY 12-23).

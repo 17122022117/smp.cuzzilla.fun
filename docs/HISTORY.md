@@ -2,7 +2,10 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
-## 2026-12-24: next2 integration branch (qol4 + voice-hud + shader-switch-fix + view-distance + testguard-relog; not live)
+## 2026-12-24: next2 LIVE (qol4 + voice-hud + shader-switch-fix + view-distance + testguard-relog)
+- Deployed ~05:55 with the owner's yes, nobody online: backup, pull, build-polish, gateway rebuilt, smp/kitpvp/fps/museum
+  restarted (TAB copies re-synced: tagsuffix "", no voice refresh), production client pushed, `./ops.sh phase test` (spawn_mobs
+  true, spawn_monsters false), view cap 12, watchdog 37/37.
 - Merged in order: qol4 stage 1 (8d27e2b7), voice-hud (ce61de7d), shader-switch-fix (13294f7f), view-distance (d2a91625),
   qol4 stage 2 (qol4-b 410ea291, built on the HUD kit + name marks), testguard-relog (2433cb6c). Glue: SmpLock.forced runs
   SmpOptions.video (framerate Unlimited, Improved Transparency off) instead of the framerate<60 rule, and SmpOptions'
