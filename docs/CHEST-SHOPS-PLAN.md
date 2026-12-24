@@ -399,9 +399,12 @@ dialog actions with any payload, any slot/state id, at any rate). Every row: the
 
 ## 6. Data
 
-- `plugins/SmpPolish/shops/<id>.yml` per shop (SafeYaml): owner, body (world, x, y, z, type), kind, templates (bytes),
-  amount, price, terms revision, listed, paused, stock (54 × bytes), till (54 × bytes), seq, journal (last 8), sales
-  counters. Per shop, so a transaction writes a few KB, not every shop.
+- `plugins/SmpPolish/shops/<id>.yml` per shop (SafeYaml with a unique temp name + directory fsync): owner, body
+  (world, x, y, z, type), kind, templates (bytes), amount, price, terms revision, listing ids/prices/revisions, listed,
+  paused, stock (54 × bytes), till (54 × bytes), arriving, write counter, journal (newest restorable + last 8 for the
+  audit; each entry: realm, player, pseq, before, confirmed), sales counters; tombstones after a close (§ 4.3).
+- `plugins/SmpPolish/shops/index.yml`: every shop id + body position (a missing file is noticed, H-33);
+  `shops/realm.id` beside the data (H-15e). The body's PDC holds its shop id.
 - `plugins/SmpPolish/shops-owners.yml`: offline summaries, hint/milestone flags.
 - `plugins/SmpPolish/shops-ledger.log`: append-only, one line per transaction.
 - All three in TEST_DATA (launch wipe) and in the backup.
@@ -465,6 +468,16 @@ a fresh red-team pass on the BUILT code.
   notifications + summary, /shops + map markers + Discord export + bot command, hints, /help, milestones/stats; the e2e
   files (desktop, phone, controller). B calls only A's `txn` to move items.
 - A lands ShopTxn first (interface agreed on day one: `ShopTxn.Result run(Player, Shop, Request)`), B builds against it.
+
+## 8b. Red-team review (2026-12-24)
+An independent reviewer read this plan and the existing code (and decompiled Paper 26.3 to check the claims). 20
+findings, all folded in: the per-player counter (#1), the player-save read-back (#2), memory → file → save order (#3,
+#4), tombstones (#5), the hopper event handled outside the event (#6), "arriving" items (#7), strays refused at the
+source (#8), the realm id (#9), newest-entry-only restore (#10), missing files / undecodable stacks (#11), one writer
+(#12), unvalidated dialog numbers (#13), refusing instead of settling other screens (#14), the backup freeze failing
+closed (#15), the per-tick cap (#16), byte caps (#17), deny in every mode (#18), listing revisions (#19). Verified as
+correct: `saveData` is synchronous and its file falls back to `.dat_old`; `OfflinePlayer#getPersistentDataContainer`
+reads through the join loader; dialog callbacks run on the main thread with uses/lifetime; the facade holds.
 
 ## 9. Owner decisions
 1. **Hopper feed-in and crashes (H-12b)**: (a) "arriving" items become stock after the world has saved, ~5-10 min
