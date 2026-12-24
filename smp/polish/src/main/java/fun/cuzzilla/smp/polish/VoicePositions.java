@@ -38,19 +38,18 @@ final class VoicePositions {
         String sec = System.getenv().getOrDefault("SMP_BOT_SECRET", "").trim();
         this.endpoint = url.isEmpty() || sec.isEmpty() ? null : URI.create(url);
         this.secret = sec;
+        Bukkit.getScheduler().runTask(plugin, () -> VoiceTags.removeOldTeams());   // the old mic-in-the-name teams (12-23)
         plugin.getLogger().info(endpoint == null ? "voice positions: off (SMP_VOICE_URL / SMP_BOT_SECRET not set)"
                 : "voice positions: on -> " + endpoint);
         if (endpoint == null) return;
         long every = Math.max(1, plugin.settings().merged().getLong("voice.position-ticks"));
         Bukkit.getScheduler().runTaskTimer(plugin, this::tick, every, every);
         plugin.testHooks().state("voice-positions", a -> java.util.Map.of("sent", sent, "names", names));
-        plugin.testHooks().state("voice-tags", a -> {        // what the name tags show: marks, and the team suffix on servers without TAB
+        plugin.testHooks().state("voice-tags", a -> {        // who the gateway says talks / is muted (the clients draw the mic)
             java.util.Map<String, Object> m = new java.util.HashMap<>();
             for (org.bukkit.entity.Player p : Bukkit.getOnlinePlayers()) {
                 String mark = plugin.voiceTags().mark(p);
-                org.bukkit.scoreboard.Team t = Bukkit.getScoreboardManager().getMainScoreboard().getTeam(VoiceTags.TEAM_PREFIX + p.getName());
-                m.put(p.getName(), java.util.Map.of("mark", mark == null ? "" : mark, "placeholder", VoiceTags.placeholder(mark),
-                        "team", t == null ? "" : net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(t.suffix())));
+                m.put(p.getName(), java.util.Map.of("mark", mark == null ? "" : mark));
             }
             return m;
         });
@@ -112,7 +111,7 @@ final class VoicePositions {
     private void inputs(String body) {
         try {
             JsonObject o = com.google.gson.JsonParser.parseString(body).getAsJsonObject();
-            boolean noTab = Bukkit.getPluginManager().getPlugin("TAB") == null;   // kitpvp, museum: vanilla tab list + teams
+            boolean noTab = Bukkit.getPluginManager().getPlugin("TAB") == null;   // fallback: vanilla tab list + teams
             if (o.has("handlight") && o.get("handlight").isJsonArray()) {         // their shader pack lights their own torch
                 java.util.Set<String> h = new java.util.HashSet<>();
                 for (com.google.gson.JsonElement el : o.getAsJsonArray("handlight")) if (el.isJsonPrimitive()) h.add(el.getAsString());
@@ -122,10 +121,8 @@ final class VoicePositions {
                 plugin.inputs().update(o.getAsJsonObject("inputs"));
                 if (noTab) Bukkit.getScheduler().runTask(plugin, () -> plugin.inputs().applyListNames(Bukkit.getOnlinePlayers()));
             }
-            // the mic in the name tag (VoiceTags); an older gateway without "voice" just means no marks
+            // who talks (VoiceTags: radios); an older gateway without "voice" just means nobody
             plugin.voiceTags().update(o.has("voice") && o.get("voice").isJsonObject() ? o.getAsJsonObject("voice") : new JsonObject());
-            if (noTab && plugin.settings().on("voice.name-tags"))
-                Bukkit.getScheduler().runTask(plugin, () -> plugin.voiceTags().applyTeams(Bukkit.getOnlinePlayers()));
         } catch (RuntimeException ignored) {
             // an odd answer only means no badges until the next one
         }

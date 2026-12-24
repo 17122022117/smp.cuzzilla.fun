@@ -254,6 +254,7 @@ class ConfigTest {
     }
 
     private static final java.util.Set<String> WIDE_HINTS = java.util.Set.of(
+            "hint-inv-buttons", "hint-trash",                    // QoL batch 4 (worker B)
             "hint-armored-elytra", "hint-armored-elytra-how", "hint-car-built", "hint-car-keys", "hint-car-tyres",
             "hint-car-workshop", "hint-chunk-loader", "hint-combat", "hint-crops", "hint-elevator",
             "hint-fps-deploy", "hint-gallery", "hint-glider", "hint-graves", "hint-gun-bench",

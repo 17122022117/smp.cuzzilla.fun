@@ -25,7 +25,7 @@ public final class SmpControlsScreen extends Screen {
 		{"LB / RB", "hotbar (flying: speed)"},
 		{"Start / Back", "pause / chat"},
 		{"Hold Back", "quick menu"},
-		{"D-pad up", "camera view"},
+		{"D-pad up", "camera view (hold: ping)"},
 		{"D-pad down", "pick block (hold: list)"},
 		{"D-pad left", "screenshot"},
 		{"D-pad right", "swap offhand"},

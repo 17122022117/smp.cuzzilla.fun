@@ -3,31 +3,28 @@ package fun.cuzzilla.smp.polish;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import java.util.HashMap;
-import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
-import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.scoreboard.Scoreboard;
 import org.bukkit.scoreboard.Team;
 
 /**
- * The voice mark in the name tag (owner, 2026-12-09, Donut-SMP style): a mic after the name while someone talks, a struck
- * mic while they're muted or deafened. The game draws it as part of the name tag, so it moves with the player (the old
- * client-drawn icon above heads lagged). The gateway's voice relay says who talks with every positions post
- * (VoicePositions, ~5x a second). Glyphs: the client's built-in icon pack (client/icons), U+E103 mic, U+E104 struck mic.
+ * Who is talking / muted right now, by the gateway's voice relay (it answers every positions post, ~5x a second; talking =
+ * says so AND audio flowed, muted covers deafened). Radios use it for "who holds the channel".
  * <p>
- * smp: TAB owns the scoreboard teams, so the mark is %smppolish_voice% in TAB's tagsuffix. kitpvp + museum (no TAB):
- * a team per player on every scoreboard in use (kitpvp gives each player their own sidebar board), suffix only.
+ * The mic beside a name tag is drawn by each player's own client since 2026-12-23 (overlay SmpVoiceTags: a pixel icon
+ * next to the tag, in the game's name-tag pass, owner: "beside the name, not inside it"). It used to be a glyph in the
+ * name itself (TAB tagsuffix %smppolish_voice%, or a team suffix per player on servers without TAB), so it also showed
+ * in chat. Nothing of it is in the name any more; {@link #removeOldTeams} clears the old teams a saved scoreboard kept.
  */
 final class VoiceTags {
+    /** The old per-player teams' prefix (servers without TAB, until 2026-12-23). */
     static final String TEAM_PREFIX = "smpv.";
+    private static final List<String> MARKS = List.of("talking", "muted");
     private final Map<String, String> byName = new ConcurrentHashMap<>();
-    /** What each scoreboard shows right now (name -> mark, "" = none), so only changes send team packets. */
-    private final Map<Scoreboard, Map<String, String>> shown = new WeakHashMap<>();
 
     /** Replace everything with the gateway's answer ({name: "talking" | "muted"}); unknown values are ignored. */
     void update(JsonObject voice) {
@@ -35,7 +32,7 @@ final class VoiceTags {
         for (Map.Entry<String, JsonElement> e : voice.entrySet()) {
             try {
                 String m = e.getValue().getAsString();
-                if (glyph(m) != null) next.put(e.getKey(), m);
+                if (MARKS.contains(m)) next.put(e.getKey(), m);
             } catch (RuntimeException ignored) {
                 // one odd value must not drop the rest
             }
@@ -48,54 +45,19 @@ final class VoiceTags {
         return byName.get(p.getName());
     }
 
-    static String glyph(String mark) {
-        if (mark == null) return null;
-        return switch (mark) {
-            case "talking" -> "";
-            case "muted" -> "";
-            default -> null;
-        };
-    }
-
-    /** For TAB's tagsuffix (legacy hex colours): " " + coloured mic, or nothing. */
-    static String placeholder(String mark) {
-        String g = glyph(mark);
-        if (g == null) return "";
-        return ("talking".equals(mark) ? " &#8fd19e" : " &#9aa3a8") + g;
-    }
-
-    static Component suffix(String mark) {
-        String g = glyph(mark);
-        if (g == null) return Component.empty();
-        return Component.space().append(Component.text(g, "talking".equals(mark) ? Brand.GLOW : Brand.IRON));
-    }
-
-    /** Servers without TAB: keep every scoreboard's per-player team suffix in step. Main thread. */
-    void applyTeams(Iterable<? extends Player> online) {
-        Set<Scoreboard> boards = new HashSet<>();
-        boards.add(Bukkit.getScoreboardManager().getMainScoreboard());
-        Map<String, String> want = new HashMap<>();
-        for (Player p : online) {
-            boards.add(p.getScoreboard());
-            String m = mark(p);
-            want.put(p.getName(), m == null ? "" : m);
-        }
-        for (Scoreboard sb : boards) {
-            Map<String, String> has = shown.computeIfAbsent(sb, k -> new HashMap<>());
-            for (Map.Entry<String, String> w : want.entrySet()) {
-                if (w.getValue().equals(has.get(w.getKey()))) continue;
-                Team t = sb.getTeam(TEAM_PREFIX + w.getKey());
-                if (t == null) t = sb.registerNewTeam(TEAM_PREFIX + w.getKey());
-                if (!t.hasEntry(w.getKey())) t.addEntry(w.getKey());
-                t.suffix(suffix(w.getValue().isEmpty() ? null : w.getValue()));
-                has.put(w.getKey(), w.getValue());
-            }
-            for (String gone : Set.copyOf(has.keySet())) {
-                if (want.containsKey(gone)) continue;
-                Team t = sb.getTeam(TEAM_PREFIX + gone);
-                if (t != null) t.unregister();
-                has.remove(gone);
+    /** The main scoreboard is saved with the world: drop the old mic teams once (main thread). Returns how many. */
+    static int removeOldTeams(Scoreboard sb) {
+        int n = 0;
+        for (Team t : List.copyOf(sb.getTeams())) {
+            if (t.getName().startsWith(TEAM_PREFIX)) {
+                t.unregister();
+                n++;
             }
         }
+        return n;
+    }
+
+    static void removeOldTeams() {
+        if (Bukkit.getScoreboardManager() != null) removeOldTeams(Bukkit.getScoreboardManager().getMainScoreboard());
     }
 }

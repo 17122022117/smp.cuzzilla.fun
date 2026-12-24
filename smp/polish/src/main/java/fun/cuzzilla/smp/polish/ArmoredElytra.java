@@ -77,6 +77,18 @@ final class ArmoredElytra implements Listener {
                     "canGlide", c.hasData(DataComponentTypes.GLIDER), "wingsDamage", damage(w), "chestDamage", damage(c),
                     "wings", w.getEnchantments().toString(), "chest", c.getEnchantments().toString(), "levels", p.getLevel());
         });
+        plugin.testHooks().state("armored-item", a -> {   // `state armored-item <player> <slot> [chest material]`: what the smithing table makes
+            String[] v = a.trim().split("\\s+");
+            Player p = Bukkit.getPlayerExact(v[0]);
+            Material m = Material.matchMaterial(v.length > 2 ? v[2] : "diamond_chestplate");
+            if (p == null || v.length < 2 || m == null) return Map.of("given", false);
+            ItemStack chest = new ItemStack(m);
+            chest.addEnchantment(org.bukkit.enchantments.Enchantment.PROTECTION, 4);
+            ItemStack elytra = new ItemStack(Material.ELYTRA);
+            elytra.addEnchantment(org.bukkit.enchantments.Enchantment.UNBREAKING, 3);
+            p.getInventory().setItem(Integer.parseInt(v[1]), dress(chest, elytra));
+            return Map.of("given", true);
+        });
     }
 
     private boolean on() {

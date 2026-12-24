@@ -226,6 +226,21 @@ def test_anti_lag_tuning_is_present():
     assert polish["season-guard"]["redstone"]["score-per-second"] > polish["test-guard"]["redstone"]["score-per-second"]
 
 
+
+def test_dynamic_view_distance_is_shipped_sane():
+    """docs/VIEW-DISTANCE-PLAN.md: per-player view distance on the smp only, floor <= normal <= ceiling, and the smp's
+    server.properties value (used before smp-polish sets a player, or if it is off) is the normal one."""
+    v = yaml.safe_load((SMP / "smp" / "polish" / "src" / "main" / "resources" / "config.yml").read_text())["view-distance"]
+    assert v["enabled"] == "auto"
+    assert 2 <= v["floor"] <= v["normal"] <= v["ceiling"] <= 32
+    assert v["up-ms"] < v["down-ms"] < v["hard-ms"] and v["boost-ms"] <= v["up-ms"], "hysteresis band"
+    assert v["up-seconds"] > v["down-seconds"], "down fast, up slow"
+    env = yaml.safe_load((SMP / "docker-compose.yml").read_text())["services"]["smp"]["environment"]
+    assert int(env["VIEW_DISTANCE"]) == v["normal"]
+    for side in ("kitpvp", "museum"):                  # the side servers keep their fixed value (auto = off there)
+        d = yaml.safe_load((SMP / side / "polish.yml").read_text()) or {}
+        assert str((d.get("view-distance") or {}).get("enabled", "auto")) in ("auto", "False", "false")
+
 def test_world_download_is_behind_the_login():
     conf = (SMP / "nginx" / "mc.conf").read_text()
     block = conf.split("location /download/ {", 1)[1].split("\n    }", 1)[0]
@@ -711,6 +726,18 @@ def test_inlined_scripts_lose_their_comments_and_stay_valid(tmp_path):
             assert r.returncode == 0, (name, r.stderr)
 
 
+def test_voice_tag_font_matches_the_hud_badge_grids():
+    """The mic beside name tags (font smp:voice, client/icons) is generated from SmpVoiceHud's grids: regenerating it
+    must change nothing, so the in-world icon and the HUD badge never drift apart."""
+    import hashlib
+    import runpy
+    icons = SMP / "client" / "icons"
+    files = [icons / "assets/smp/textures/font/voice_tags.png", icons / "assets/smp/font/voice.json"]
+    before = [hashlib.sha1(f.read_bytes()).hexdigest() for f in files]
+    runpy.run_path(str(icons / "make_voice_tags.py"), run_name="__main__")
+    assert [hashlib.sha1(f.read_bytes()).hexdigest() for f in files] == before, "run client/icons/make_voice_tags.py and commit"
+
+
 def test_schematic_ghosts_never_glow_through_walls():
     """A glowing entity's outline is drawn through every block: wrong-block ghosts must be plain, depth-tested blocks
     (owner 2026-12-13, review COVL-6), and the guide works in slices, never the whole box in one frame (REV-012)."""
@@ -982,3 +1009,136 @@ def test_the_deathmatch_has_the_help_page_its_welcome_points_to():
     for page in pages:
         assert page.capitalize() in t["general-topics"], f"/help {page} doesn't exist on the fps server"
     assert t["index-topics"]["Default"]["commands"], "the fps /help index lists its pages"
+
+
+# --- QoL batch 4 (worker A): the test plot's animals + test nether never reach the season (owner 12-23)
+def test_the_test_nether_and_plot_animals_stay_out_of_the_season():
+    import re
+    cfg = yaml.safe_load((SMP / "smp/polish/src/main/resources/config.yml").read_text())
+    guard, season = cfg["test-guard"], set(cfg["qol"]["worlds"])
+    assert guard["animals"] is True and guard["test-nether"] is True
+    # the guard (and with it the animals and the test nether) only ever covers the plot, never a season world
+    assert not set(guard["worlds"]) & season, guard["worlds"]
+    assert "testnether" not in season and all(w.startswith("test") for w in guard["worlds"])
+    ops = (SMP / "ops.sh").read_text()
+    test_phase = ops[ops.index("    test)"):ops.index("    season)")]
+    season_phase = ops[ops.index("    season)"):ops.index("    museum)")]
+    assert "SMP_ALLOW_NETHER false" in test_phase and "SMP_LEVEL testworld" in test_phase
+    assert "SMP_ALLOW_NETHER true" in season_phase and "SMP_LEVEL world;" in season_phase, "the season keeps the real Nether"
+    # the season loads "world": the plugin creates the test nether only while a test-guard world is loaded
+    # (core/TestPlotRules.netherActive, unit-tested), so "world" must never be a test-guard world
+    assert "world" not in guard["worlds"]
+    # monsters stay off on the plot: ops.sh no longer turns all mobs off (smp-polish owns spawn_mobs), monsters it does
+    rules = re.findall(r'"gamerule (spawn_\w+) (\w+)"', ops)
+    assert ("spawn_monsters", "false") in rules and not any(r == "spawn_mobs" for r, _ in rules), rules
+
+
+# ------------------------------------------------------------------ default keys never collide (QoL batch 4)
+# SDL scancodes (the port's Options uses them: 26.3 runs on SDL3) → key names, for the keys a default can use
+_SDL = {**{4 + i: chr(ord("A") + i) for i in range(26)}, **{30 + i: str(i + 1) for i in range(9)}, 39: "0",
+        40: "ENTER", 43: "TAB", 44: "SPACE", 45: "MINUS", 46: "EQUAL", 47: "LBRACKET", 48: "RBRACKET", 49: "BACKSLASH",
+        51: "SEMICOLON", 52: "APOSTROPHE", 53: "GRAVE", 54: "COMMA", 55: "PERIOD", 56: "SLASH",
+        **{58 + i: f"F{i + 1}" for i in range(12)}, 224: "LCONTROL", 225: "LSHIFT", 226: "LALT"}
+# vanilla 26.3's default keyboard keys outside the debug (F3 + key) category, from the port's Options. Pinned so the
+# test runs without a webcraft checkout (CI); checked against the checkout's Options.java when there is one.
+VANILLA_KEYS = {
+    "key.forward": "W", "key.left": "A", "key.back": "S", "key.right": "D", "key.jump": "SPACE", "key.sneak": "LSHIFT",
+    "key.sprint": "LCONTROL", "key.inventory": "E", "key.swapOffhand": "F", "key.drop": "Q", "key.chat": "T",
+    "key.playerlist": "TAB", "key.command": "SLASH", "key.friends": "O", "key.socialInteractions": "P",
+    "key.screenshot": "F2", "key.togglePerspective": "F5", "key.fullscreen": "F11", "key.advancements": "L",
+    "key.quickActions": "G", "key.toggleGui": "F1", "key.toggleSpectatorShaderEffects": "F4",
+    **{f"key.hotbar.{i}": str(i) for i in range(1, 10)},
+    "key.saveToolbarActivator": "C", "key.loadToolbarActivator": "X",
+}
+# keys other branches take that aren't merged here yet (cars: H, K)
+RESERVED_KEYS = {"cars.H": "H", "cars.K": "K"}
+# vanilla keys our client unbinds once on boot (SmpLock.UNBIND_VANILLA, owner 12-23): they are free for ours
+def _unbound_vanilla() -> dict[str, str]:
+    import re
+    src = (SMP / "client" / "overlay" / "target_teavm_263" / "src" / "main" / "java" / "net" / "minecraft" / "client" / "web"
+           / "smp" / "SmpLock.java").read_text()
+    table = re.search(r"UNBIND_VANILLA = \{(.*?)\};", src, re.S).group(1)
+    return {name: key.removeprefix("key.keyboard.").upper() for name, key in re.findall(r'\{"([^"]+)", "([^"]+)"\}', table)}
+
+
+def _our_default_keys() -> dict[str, str]:
+    import re
+    keys = {}
+    for f in (SMP / "client" / "overlay").rglob("*.java"):
+        for name, key in re.findall(r'new KeyMapping\(\s*"([^"]+)"\s*,\s*(?:[\w.]*InputConstants\.)?KEY_([A-Z0-9_]+)', f.read_text()):
+            keys[name] = {"LEFT_CONTROL": "LCONTROL", "LEFT_SHIFT": "LSHIFT", "LEFT_ALT": "LALT"}.get(key, key)
+    # vanilla keys our boot binds (SmpHud.bootOptions writes key_<name>:key.keyboard.<k> into options.txt once)
+    hud = (SMP / "client" / "overlay" / "target_teavm_263" / "src" / "main" / "java" / "net" / "minecraft" / "client" / "web"
+           / "smp" / "SmpHud.java").read_text()
+    for name, key in re.findall(r'"key_(key\.[\w.]+):key\.keyboard\.([a-z0-9]+)', hud):
+        keys[name] = key.upper()
+    js = (SMP / "client" / "smp-voice.js").read_text()
+    defaults = re.search(r"var DEFAULTS = \{([^}]*)\}", js).group(1)
+    for name, code in re.findall(r'(\w+Key): "Key([A-Z])"', defaults):
+        keys["voice." + name] = code
+    return keys
+
+
+def _key_collisions(ours: dict[str, str]) -> list[tuple[str, str, str]]:
+    out = []
+    names = sorted(ours)
+    for i, a in enumerate(names):
+        for b in names[i + 1:]:
+            if ours[a] == ours[b]:
+                out.append((a, b, ours[a]))
+        vanilla = {k: v for k, v in VANILLA_KEYS.items() if k not in _unbound_vanilla()}
+        for other in (vanilla, RESERVED_KEYS):
+            for b, k in other.items():
+                if ours[a] == k:
+                    out.append((a, b, k))
+    return out
+
+
+def test_no_two_default_keys_collide():
+    """Every default key of ours is free: not another of ours (KeyMappings in the overlay, the voice keys), not a vanilla
+    key (outside F3 combos), not a key another branch has taken. A clash means one press does two things."""
+    ours = _our_default_keys()
+    assert {"key.smp.waypoint", "key.smp.ping", "key.smp.reload", "voice.pttKey", "voice.muteKey", "voice.deafenKey"} <= set(ours), ours
+    assert ours.get("key.zoom") == "C", "the boot binding of zoom isn't read"
+    found = _key_collisions(ours)
+    assert not found, f"default keys collide: {found}"
+    unbound = _unbound_vanilla()
+    assert unbound == {"key.friends": "O", "key.quickActions": "G", "key.saveToolbarActivator": "C"}, unbound
+    for name, key in unbound.items():
+        assert VANILLA_KEYS[name] == key, f"the boot unbinding of {name} expects {key}, vanilla has {VANILLA_KEYS[name]}"
+    # what the unbinding frees is used (otherwise it shouldn't unbind anything): G = fire mode, C = zoom (O = ping, later)
+    assert any(v == "G" for v in ours.values()) and ours.get("key.zoom") == "C"
+    # F3 combos sit outside the table above; the one we unbind is F3+X (Improved Transparency froze the game, voice-hud
+    # SmpOptions.frameFixes): it stays unbound every frame, so F3+X never frees a key or does anything
+    import re
+    opts = (SMP / "client" / "overlay" / "target_teavm_263" / "src" / "main" / "java" / "net" / "minecraft" / "client" / "web"
+            / "smp" / "SmpOptions.java").read_text()
+    assert re.search(r"keyDebugSwitchTranslucencyMode;\s*if \(k != null && !k\.isUnbound\(\)\) \{\s*k\.setKey\(InputConstants\.UNKNOWN\)",
+                     opts), "F3+X (keyDebugSwitchTranslucencyMode) is no longer unbound by SmpOptions"
+
+
+def test_the_collision_check_catches_a_clash():
+    """Mutation check of the test above: a key of ours put on X (vanilla's load-hotbar key), on another of ours, or on a
+    reserved cars key is found."""
+    ours = _our_default_keys()
+    assert ("key.smp.ping", "key.loadToolbarActivator", "X") in _key_collisions({**ours, "key.smp.ping": "X"})
+    assert any(c[2] == "B" and "key.smp.ping" in c for c in _key_collisions({**ours, "key.smp.ping": "B"}))
+    assert ("key.smp.ping", "cars.H", "H") in _key_collisions({**ours, "key.smp.ping": "H"})
+    assert not any(c[1] == "key.friends" for c in _key_collisions({**ours, "key.smp.ping": "O"})), "O is unbound on boot"
+
+
+def test_pinned_vanilla_keys_match_the_port():
+    """VANILLA_KEYS is what the pinned port's Options really binds (skipped without a webcraft checkout)."""
+    import os
+    import re
+    import pytest
+    tree = Path(os.environ.get("SMP_WEBCRAFT_TREE", Path.home() / "webcraft-build"))
+    opts = tree / "build" / "raw" / "net" / "minecraft" / "client" / "Options.java"
+    if not opts.is_file():
+        pytest.skip(f"no webcraft checkout at {tree}")
+    found = {}
+    for name, typ, code, cat in re.findall(
+            r'new (?:Toggle)?KeyMapping\("([^"]+)",\s*(?:Type\.(\w+),\s*)?(\d+),\s*Category\.(\w+)', opts.read_text()):
+        if cat != "DEBUG" and typ in ("", "KEYBOARD"):
+            found[name] = _SDL.get(int(code), code)
+    assert found == VANILLA_KEYS

@@ -623,3 +623,22 @@ def test_dpad_left_takes_a_screenshot_and_offers_the_gallery(qol, pad):
     assert dl.value.suggested_filename.endswith(".png")
     g.page.keyboard.press("Escape")
     g.page.wait_for_timeout(800)
+
+
+def test_dpad_up_tap_is_the_camera_view_and_a_hold_pings(qol, pad):
+    """QoL batch 4 #14: D-pad up keeps the camera-view tap; holding it pings the looked-at spot."""
+    block = (X, GROUND, Z + 4)
+    qol.scene.set(*block, "gold_block")
+    pad.p.aim(X, GROUND, Z, block)
+    time.sleep(1.6)                                         # any earlier ping's gap is over
+    mark = qol.con.mark
+    pad.tap(UP)                                             # tap: third person, no ping
+    assert not qol.con.logs("SMPPING", mark), qol.con.logs("SMPPING", mark)
+    pad.tap(UP)
+    pad.tap(UP)                                             # back to first person (three views)
+    pad.tap(UP, ms=700)                                     # hold: a ping, and no view change
+    deadline = time.time() + 4
+    while not qol.con.logs("SMPPING", mark) and time.time() < deadline:
+        time.sleep(0.2)
+    got = qol.con.logs("SMPPING", mark)
+    assert got and got[-1]["player"] == ME and (got[-1]["x"], got[-1]["z"]) == (block[0], block[2]), got

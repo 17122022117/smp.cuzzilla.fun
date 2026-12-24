@@ -372,7 +372,7 @@ def test_stats_snapshots_and_page(tmp_path):
         cfg = client.server.app["cfg"]
         cfg.voice_secret = "v" * 40
         db.login("111", "steve")
-        snap = {"server": "smp", "day": 3, "length": 30, "firsts": {"death": "bob"},
+        snap = {"server": "smp", "day": 3, "length": 30, "firsts": {"death": "bob"}, "viewCap": 12,
                 "players": [{"name": "steve", "playMinutes": 125, "deaths": 2, "travelKm": 3.25},
                             {"name": "<b>evil</b>", "playMinutes": 600, "deaths": "lots"}]}
         h = {"X-SMP-Secret": cfg.voice_secret}
@@ -385,6 +385,7 @@ def test_stats_snapshots_and_page(tmp_path):
         r = await client.get("/stats", headers=session_header("111"))
         t = await r.text()
         assert r.status == 200 and "Day <b>3</b> of 30" in t and "first death" in t
+        assert "Render distance lately: <b>12</b> chunks" in t           # dynamic view distance
         assert "2 h 05" in t and "3.2 km" in t                          # formatted
         assert '<li class="me"><span class="n">' in t and "steve" in t  # own row highlighted
         assert "<b>evil</b>" not in t and "&lt;b&gt;evil&lt;/b&gt;" in t, "names are escaped"

@@ -57,6 +57,14 @@ matches**, and the build stops with `apply_smp: anchor found 0x ...` (or `fix_te
      `Camera.webPlace` (puts the camera where the car's seat or the chase view is), `Minecraft.webCarDriver` (the
      driver's attack/use clicks are swallowed in `handleKeybinds`), and in the browser twin `LevelExtractor` skips the
      server's stand-in entity for a car we draw ourselves (`SmpCarNet.hidden`, beside D1's `SmpCarRiders.hidden`).
+   - Settings safety (owner 12-23, "no setting may freeze the game"): `ChunkSectionsToRender` + `LevelRenderer`
+     (upstream bug: with Improved Transparency and translucent terrain in view, DrawSeparate's lazy section-info upload
+     ran inside the open OIT render pass and threw; same under a shader pack whose world programs aren't multidraw-ready,
+     e.g. one without terrain programs; we upload before the pass, shadow sections too: check whether upstream fixed it),
+     `FrontendRenderPass.close` (releases the encoder before its "debug groups left open" throw, so an exception inside
+     a pass costs one frame instead of every later one), `WebMain` (frame loop → overlay `SmpRecover`, which rolls back
+     what broke rendering; chunk priority forced quietly; first run seeded on the Low preset) and `Options`
+     (`webQuietly`, `webVisitVideo`, `webAfterPreset` = overlay `SmpPresets`, the preset slider reads Low/Medium/High).
    - Branding touch points (docs/BRANDING.md): `index.html` (title, meta, wordmark instead of the Mojang boot logo,
      inlined `client/smp-brand.css`), `vendor/lwjgl/.../sdl/SDLBrowser.setDocumentTitle` (made a no-op so the tab keeps
      its title), `wasm-gc/minecraft-web-shell.js` (splash stays up until the vanilla loading overlay is gone), and
@@ -193,6 +201,13 @@ true = moving), `webFoodOverlay` (after extractFood) and `webHudAlwaysRebuild`; 
 KeyMappings in Controls); WebMain's boot calls SmpHud.bootOptions (keys + zoom on C). New overlay classes: SmpHud,
 SmpLookAt, SmpFood, SmpMinimap, SmpWaypoints, SmpHudScreen. Lang for the key names: client/icons/assets/smp/lang.
 
+## Voice HUD (2026-12-23)
+`Hud` also gets `webHudLate` (after `extractChat`, before the tab list; its elements are taken out of that block's
+dynamic-overlay count, and `SmpVoiceHud.hash()` joins `webHudFingerprintExtra` instead): your own voice badge (pixel-art
+mic / headset from grids in SmpVoiceHud), the hand radio's label and the voice hints, bottom left. smp-voice.js returns
+what to show from every frame's `pose()` call; phones get "" (talk button + top radio pill stay page elements).
+`VideoSettingsScreen` loses the "Exclusive Fullscreen Mode" slider (a browser can't pick the monitor's video mode).
+
 ## Shared waypoints (2026-12-14)
 No patch: SmpLock.frame sets upstream's `ClientPacketListener.webChatReceiveHook` (meant for mods, which we lock out) to
 a predicate that hands every chat line to SmpWaypoints.onChat and returns false (never swallows). It's re-set every
@@ -209,3 +224,8 @@ handlers instead.
   (`webGunItem`), with the stack carried in `ItemClusterRenderState` / `ItemFrameRenderState` (`webStack`).
 - `SoundEngine` `webBeforePlay` + `Library.webSteal` + `Channel.webRank/webStolen` (`SmpSounds`): when all 30 slots are
   taken, the least important sound gives way.
+
+### Voice mic beside name tags (2026-12-23)
+PATCH_EDITS on the isolated families EntityRenderer (`webNameMark` hook, asked right after the name tag is submitted) and
+SubmitNodeCollection (`webSubmitNameMark`: the tag's own submit code, x shifted right of the name). Overlay SmpVoiceTags.
+

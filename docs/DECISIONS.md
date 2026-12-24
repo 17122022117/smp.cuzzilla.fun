@@ -153,6 +153,12 @@
   tick, lower collision/fluid limits). The season world gets neither. Verified on a local Paper 26.3: mobs/TNT/crystals
   /displays blocked, armor stands/minecarts/boats capped at 8 and items at 64 per chunk, a 128-piston observer-clock
   machine (4315 points/s) frozen within a second, MSPT back to 0.3. Minecarts/boats only fire VehicleCreateEvent.
+- Test plot join / world-change sweep (2026-12-23, owner: an armored elytra came back as a plain chestplate after a
+  relog): it removes banned items and cuts over-full stacks to the item's own maximum, nothing else. It used to rebuild
+  every item with the creative-menu clean-up, which wiped our own items' data (armored elytra, guns + attachments, hang
+  glider, radios, benches, mailboxes, lucky blocks, elevators, loaders, shulker/bundle contents). That inventory is the
+  server's own data: creative-menu items were cleaned when they were taken, and off the plot a non-op has no creative.
+  The creative clean-up itself is unchanged (made-up items still lose their data; recently held own items keep theirs).
 - **Test plot = everything testable (owner 2026-12-22: "the 'test plot' is a TEST plot, that is its purpose, anything you
   ask me to test should be testable there").** Supersedes "no SMP experience early" for the plot's features:
   - smp-polish `Settings.play(world)` = season worlds (`qol.worlds`) OR the test plot (`test-guard.worlds`, the same list
@@ -613,6 +619,12 @@ saving from the world, pasting). Config `mods:` (each has `enabled`). Season wor
   (Xaero's keys; first M/N, which clashed with voice mute/deafen: the slow suite caught N opening the screen mid-test) —
   Options.webExtraKeys (Options patch), registered at WebMain boot before Options is built. Key codes must be the port's
   InputConstants (webcraft's codes aren't GLFW's: 66 came out as F9).
+- **Vanilla keys that clash with ours are unbound once (owner, 2026-12-23):** 26.3 binds Friends to O (our ping) and
+  Quick Actions to G (gun fire mode), and creative's Save Hotbar to C, where our boot binds zoom (owner kept zoom on C:
+  no saving hotbars on the test plot). SmpLock.unbindVanilla clears all three on the first boot with the rule (localStorage
+  `smp.vanilla-keys-unbound`), only while they're still on vanilla's default; a key the player sets later stays theirs.
+  `test_configs.py::test_no_two_default_keys_collide` checks that no default key of ours meets another of ours, a vanilla key
+  (outside F3 combos, pinned and checked against the port's Options) or a key another branch reserved (cars: H, K).
 - **Look-at panel** (SmpLookAt, Jade-like, top-left: boss bars from signal drops / the finale own the top centre): block
   or mob + icon + only what the client already knows (growth %, composter/honey/cake/anchor levels, redstone power, note,
   your tool gets the drop or not; mob health but not players' — no PvP edge; baby).
@@ -995,3 +1007,213 @@ only if `getViewers()` is empty then (Vault, Mailboxes owner view, Graves alread
 without such a map (trade, parcel) settles or hands back in the close itself and is never reopened (a new holder each
 time). Button menus cancel every click and hold no items. e2e: `test_menu_reopen.py` with the test hook
 `smppolish test reopen <player>`. A new menu (e.g. the car trunk) follows the same rule.
+
+## The same tab menu on every server (owner, 2026-12-23)
+- Owner: "the same tab menu on all servers, I like the one in the test plot". The smp, kitpvp, the deathmatch and Season 0
+  all run TAB + PlaceholderAPI with ONE shared config (`smp/plugins/TAB/`, mounted on each); never a copy per server.
+  Per-server parts come from smp-polish placeholders (`TabLines`): season stats (day, playtime, deaths) stay on the smp
+  ("own stats per server", owner); kitpvp shows kills / K/D / best streak, the deathmatch time left + your score + the
+  leader, Season 0 "last year's world" + visitors so far (a new count, `season0/visitors.txt`). Under name tags: deaths on
+  the smp, kills in the arenas, nothing on Season 0.
+- Network line on every server: counts per server, no names ("counts per server", owner). Source: Velocity (smp-return
+  pushes counts over plugin messaging, channel `smp:network`, on every join/hop/leave + every 5 s); no new port, no
+  gateway/bot hop, survives a backend restart; clients can't forge it (Velocity drops the channel from clients). The
+  waiting room counts as "reconnecting"; your own server glows.
+- Supersedes the 12-09 "kitpvp + museum: vanilla tab list, VoiceTags teams / InputBadges list names" path: TAB owns the
+  teams and list names everywhere now (the old code stays as the fallback for a server without TAB).
+- Racing (later): plugs in with `TabLines.source("racing", ...)` (best lap), see smp/plugins/README.md.
+
+## QoL batch 4 (owner 2026-12-23; docs/QOL4-PLAN.md)
+### Server group (worker A)
+- Switches live in their own top-level block `qol4-server:` (not `qol4:`), so the client group's keys can't collide in
+  config.yml (a duplicate top-level YAML key would silently drop one block).
+- Portals link back: the stored portal is handed to vanilla as the PlayerPortalEvent destination, so vanilla's own exit
+  search still places the player (no hand-made exit spot). A portal is keyed by world + axis + lowest corner + size; a
+  changed or broken frame makes the link stale (forgotten, vanilla decides). 16 links per player, `portal-links.yml`.
+- Half slabs: done at MONITOR (only when nothing cancelled the break, so every protection had its say), then the vanilla
+  break is cancelled and redone by hand with one slab's loot-table drops, BlockDropItemEvent, tool wear
+  (`tool.damage_per_block`), the mining stat and exhaustion. Sneaking = vanilla (whole block).
+- Pet protection resolves the attacker through the damage source's causing entity: melee, sweeps, projectiles, guns
+  and grenades (their DamageSource names the shooter), TNT, potions and fire all follow from that one rule.
+- Double doors: the partner follows one tick later and only if vanilla really toggled the clicked door, so a refused
+  click (protection, spectator) never moves the partner. Knock = the door's own hit sound, two raps.
+- Ladders: a real BlockPlaceEvent decides each downward ladder; clicking a ladder column with a ladder never does the
+  vanilla side placement (sneak for vanilla).
+- Invisible frames: a frame that loses its item turns visible (no lost empty invisible frames). A /image picture hides
+  and shows as a whole (all tiles of that picture within 8 blocks, one point of shear wear); the maps, renderers and
+  animation pushes don't depend on frame visibility (owner: "must not clash", tested in qol/test_image.py).
+- Death recap: hits are capped at the health left, so the parts always add up to the life lost; a hit by a living
+  source within 10 s before a fall/void/lava death makes it "doomed by". After Graves' line (Graves at +5 ticks, the
+  recap at +6). Not on side servers.
+- Auto-refill: a potion/stew's leftover bottle/bowl swaps places with the refill (no free slot needed, never a copy);
+  milk buckets aren't refilled (the empty bucket stays, as planned for buckets).
+- [item] in chat: the hover is a text card we build (never `show_item` with the raw item), from core/ItemCard caps.
+  It crosses to every server as an opaque base64url code in the bot's chat event; the bot only checks the charset and
+  length, the receiving plugin decodes and re-sanitises (`smppolish fromserveritem`). Discord gets "[Name]" as text.
+- Poser: one dialog with presets, toggles and a button per part; each part opens its own 3-slider dialog (6 × 3
+  sliders in one dialog would be a wall on a phone). Refused on markers, invulnerable stands and stands with plugin data.
+- Test plot animals + test nether (owner 12-23, after the server group showed portals, pets and breeding lines couldn't
+  be tried on the plot):
+  - `test-guard.animals`: passive and tameable mobs (animals, fish/squid/dolphins, bats; never an `Enemy`, so no
+    hoglins) from spawn eggs, breeding, thrown eggs, buckets and natural spawning, under a per-chunk `animal` cap (16).
+    The eggs/buckets that only make animals leave the banned list while it's on. Natural spawning: smp-polish sets the
+    plot's gamerules at startup (`spawn_mobs` = the switch, `spawn_monsters` false); ops.sh no longer turns all mobs off.
+  - `test-guard.test-nether`: the real Nether stays off in the test phase; smp-polish creates its own NETHER world
+    `testnether` (key minecraft:testnether, 256 border, no structures, no mob griefing/fire spread, the plot's difficulty)
+    and routes plot portals there and back with Paper's EntityPortalReadyEvent (vanilla still finds/builds the exit
+    portal, Portals' link-back works on top); with a real Nether loaded (the e2e) the PlayerPortalEvent/EntityPortalEvent
+    reroute does the same. The world is made ahead of time (startup, then a 5 s check), never inside a portal: Paper
+    refuses to create a world while worlds tick. It's a test plot world (Settings adds it), so TestGuard covers it.
+  - Never in the season: the world is created/loaded only while a test-guard world is loaded on this server (season
+    loads `world`), never on a side server or in the museum (core/TestPlotRules, unit + config + e2e tested). Its data
+    stays in the plot's level folder; portal-links.yml joins TEST_DATA/WORLD_FILES (wiped at launch / set aside on wipe).
+
+## QoL batch 4: inventory buttons and the smp:qol channel (worker B, 2026-12-23)
+- **One channel, `smp:qol`** (server QolNet, client SmpQolNet), built like smp:gun: typed binary messages with a fixed
+  length per type, a per-player budget (burst 20, 10/s) plus a minimum gap per type, a 64-byte cap. Anything that is
+  too big, too fast, unknown or the wrong length is dropped and counted, never answered with a kick. Only helloed
+  clients get answers, and the server says which buttons are on (FEATURES), so a switched-off feature shows no button.
+- **Every item mover acts on the open view the client clicked in, as the client saw it:** the request names the window
+  id, and for the cursor and grid movers the state id. Bukkit doesn't expose either, so MenuIds reads them by
+  reflection (Mojang-mapped Paper: `containerMenu.containerId`, `getStateId()`). If that lookup ever fails, every mover
+  refuses (logged severe), never a guess. A stale state id resyncs the client (`updateInventory`).
+- **Planner plus count check:** core/ItemMoves plans rotate, spread, clear and quick-stack (property-tested: the item
+  multiset never changes). InvButtons counts every touched slot by `isSimilar` kinds before and after it writes, and
+  puts everything back if a total moved (never seen; the belt to the planner's braces).
+- **Where the buttons sit:** the right side of the inventory is the status effects' column (vanilla draws them there,
+  down the whole height), and the left is the recipe book. So the inventory buttons use the free corner inside the panel
+  right of the recipe-book button (crafting row and inventory row), and the trash slot hangs under the panel as a
+  small tab (or left of the hotbar if the screen is too short). Chests: the title row and the "Inventory" label row.
+  Crafting table: a column right of the result. Creative inventory tab: the space right of the armour.
+- **A click on a button never reaches the slot logic**, and neither does its release: AbstractContainerScreen hook.
+  A release outside the panel with an item on the cursor would otherwise throw the item.
+- **Sort button:** the same Sorting.sort and the same 250 ms gap as the right-click (one shared timer). It shows on a
+  container only when the server says (VIEW) that this window is a real container, so plugin GUIs (vault, graves) get
+  no container sort button. It works in the creative inventory, where the right-click can't (no server click).
+- **Quick-stack:** main inventory only (never the hotbar, armour or off hand), into containers within 6 blocks that
+  already hold that kind, nearest first, partial stacks before free slots. ContainerAccess.canOpen decides for
+  quick-stack and chest peek alike: chests, trapped chests, barrels and placed shulker boxes; not locked; vanilla's own
+  refusals (a solid block or a sitting cat on a chest, a blocked shulker lid); line of sight; never our special blocks
+  (signal pod, mailbox, grave, lucky block, the bench). A container someone has open is skipped, so nothing changes
+  under another player's cursor.
+- **Trash:** deletes the open inventory's cursor item, keeps it as the last deleted item in memory (lost on disconnect
+  and death; the hint says so). The client shows the item it sent, and only after the server confirms (TRASHED with a
+  result: deleted / empty / unchanged).
+- **Test ledger counts open crafting grids** (a ledgerExtra), because the grid buttons move items in and out of them.
+- **Trash slot moved into the panel (supervisor 12-23):** hanging below the panel it covered the HUD's last food icons;
+  it is now an 18 px slot right of the recipe-book button, the stack/sort buttons shifted 2 px right to make room.
+- **Faster ladders (#21) are client movement:** a LivingEntity patch (hook `webFastLadder`) raises the climb impulse
+  0.2 → 0.26 (2.35 → 3.5 blocks/s up) and the slide cap 0.15 → 0.225 (3 → 4.5 blocks/s down), only for our own
+  player, only on ladders (vines, scaffolding stay vanilla), not while sneaking (sneak holds and climbs at vanilla
+  speed), not flying. Paper's checks never notice: "moved too quickly" starts near 10 blocks per packet, "moved
+  wrongly" only compares collisions, and a ladder counts as a block around you for the floating check. The server
+  switches it per player (FEATURES bit 16: config, museum). The discovery text rides on worker A's ladder hint and
+  help line (one path for ladders).
+- **Mouse tweaks (#9) are vanilla clicks only:** scroll = pick up, right-click one onto the target, put back; shift-drag
+  = a quick-move per slot passed. So the server validates every step and a refusal just resyncs. Never on a slot an
+  item can't go back into (result slots: picking those up would craft), never with a held item, never in the creative
+  screen, and a bundle under the cursor scrolls itself first. Own inventory: main ↔ hotbar. FEATURES bit 32.
+- **Chest peek (#12) is a deliberate exception** to "the look-at panel shows only what the client already knows"
+  (owner 12-23). Bounded so it never becomes an x-ray: the server (LookNet) answers only for a chest, barrel or shulker
+  box the player looks at (its box within 0.35 blocks of the view ray), within block reach + 2, and only if
+  ContainerAccess.canOpen says they could open it right now (not locked, not blocked, in sight, never a mailbox, grave,
+  lucky block, pod or bench). Up to 9 kinds by total, then "and N more". The client asks on a new target (≤ 5/s) and
+  once a second while looking (so it updates); the same request path carries worker A's animal and pet lines (#13/#17).
+- **Pickup feed (#11)** comes from the take-item packet (our own player collecting a ground item, with its count), so
+  /give, trades and crafting never show; it sits in a FEED-shaped slot (right edge, above the car/gun panel) behind one
+  draw function, ready for SmpHudKit. Server switch (FEATURES 128) + a player toggle in SMP Settings → HUD.
+- **Ping (#14):** key O; on a controller D-pad up stays the camera-view tap and a **hold** pings (taking the tap away
+  would lose the camera view); on a phone a ping button in the top bar. Server-checked: 128 blocks, 1 per 1.5 s,
+  6 per 30 s, relayed within 256 blocks to players who can see the pinger (the sender too). 8 s marker pinned to the
+  screen edge when behind you (clear of the map and the bottom corners), a dot on both maps, a bell. FEATURES 256.
+- **Activity icons (#1):** the client sends only an id from its open screen (typing, container, crafting, book, map,
+  inventory; ≤ 4/s), never content; away is the server's own AFK state, a client can't claim it. Relayed within 32 blocks
+  to players who can see them (not invisible, vanished or spectating), non-zero ids repeated each second, forgotten by
+  the client after 3 s. Drawn by voice-hud's SmpNameMarks (a provider, so hidden whenever the name tag is); no arm pose
+  for now (the icon carries it, and the player model hook is voice-hud's). Config `qol4-client.activity` ships **off**
+  until the name marks are merged (a hint about an icon nobody can see would be wrong); FEATURES 512.
+
+## Voice badge in the HUD, hints as a toast (owner, 2026-12-23)
+- Your own voice badge and the radio label are drawn by the game's HUD (SmpVoiceHud via Hud.webHudLate), never as page
+  elements over the game on desktop: they scale with the GUI scale, hide with F1 and sit under screens like the hotbar.
+  While the chat is open they hide (the chat box owns that corner, and V is text then).
+- Icons are pixel art from grids in code, one icon pixel per GUI pixel, with a computed black outline (readable on snow
+  and in caves). Style inspired by a voice mod's mic; never its texture.
+- The one-time hint and the mic-blocked notice are a tutorial-style toast: the bottom-left strip is chat territory, and
+  a hint wrapped into it landed on the join messages (seen in the first screenshots).
+- Phones keep the page-element radio pill at the top and no badge (the talk button shows the state).
+- No "Exclusive Fullscreen Mode" slider in Video Settings: browsers can't change the monitor's video mode.
+
+## Hidden settings (owner, 2026-12-23)
+Settings that do nothing in a browser, lie, or break our mods are hidden from every options screen and pinned (overlay
+SmpOptions, asked by webcraft's WebOptionsList; enforced at every screen change, Improved Transparency + Only Show Secure
+Chat + the F3+X key every frame). The owner ticked them from an audit:
+- Video: Max Framerate (Unlimited; V-Sync paces frames, and webcraft's chunk-mesh budget now follows the measured
+  display rate instead of the option), Reduce fps when (AFK), Improved Transparency (off, F3+X unbound: it froze the
+  client), Simulation Distance, Autosave Indicator, Exclusive Fullscreen Mode.
+- Sound: Narrator/Voice (1.0; our voice chat has its own volume), Directional Audio (ignored by the browser engine).
+- Chat/Accessibility/Controls: Narrator + Narrator Hotkey (off), Only Show Secure Chat (off: it strips our chat format),
+  High Contrast (off: pack not shipped), Quit Shortcuts, Monochrome Logo, Hide Splash Texts, Panorama Scroll Speed,
+  Rotate with Minecarts. Skin: Cape.
+- No half rows: a lone option at a section's end becomes full width; a button whose partner was hidden pairs with the
+  next option. The Graphics Preset is a separate change (browser-tuned presets, branch shader-switch-fix).
+
+## Voice mic beside the name tag, drawn by the client (owner 2026-12-23)
+- Owner: the popular voice mod draws the mic *beside* the name above the head, natively, and it follows perfectly; ours
+  was a glyph in the name (TAB tagsuffix `%smppolish_voice%`), so it also showed in chat. Now each client draws it:
+  overlay `SmpVoiceTags`, hooked into the game's own name-tag pass (PATCH_EDITS: `EntityRenderer.webNameMark`,
+  `SubmitNodeCollection.webSubmitNameMark`; one owner, overlay `SmpNameMarks`, joins marks from several providers, voice
+  first, then qol4's activity icons): a second text one box right of the tag, same plane, scale, light and
+  see-through rules. It is asked only when vanilla shows the tag, so sneaking (dimmed, hidden behind walls), invisibility,
+  team tag visibility, F1, spectators, the 64-block distance and "never your own" all hold by construction.
+- Icons: bitmap font `smp:voice` (client/icons/make_voice_tags.py) generated from the HUD badge's grids (talking with the
+  voice level, muted, deafened); a config test keeps them in sync.
+- Who: smp-voice.js (audio in the last 350 ms = talking, own voice or radio; muted / deafened from the gateway's states).
+  The gateway now also sends a speaker's state to whoever comes near later (`Relay.state_sync`, with each positions post;
+  "off" when they drift apart), since `set_state` only reached who was near at the moment of the change.
+- smp-polish `VoiceTags` keeps knowing who talks (radios need it) but writes no name: `%smppolish_voice%` is "", TAB's
+  tagsuffix is empty, `voice.name-tags` is gone, the old `smpv.*` teams a saved scoreboard kept are removed at start.
+- The 12-09 client-drawn icon over heads lagged because it was a separate overlay; this one is the name tag's own pass.
+
+## No setting may freeze the game; browser-tuned presets (owner, 2026-12-23)
+Owner: "the player should not be able to crash the game just by changing their settings." The Fabulous! freeze (Improved
+Transparency + water or stained glass in view) was an upstream webcraft bug: a buffer upload inside the open OIT render
+pass threw, and RenderPass.close() then left the encoder "in a pass" forever, so every later frame failed (picture frozen,
+sound and clicks alive, the saved choice back after a reload). Fixed at the cause (upload before the pass) and made
+structurally impossible to repeat (close releases the encoder first: an exception inside any pass costs one frame).
+- Safety net (overlay `SmpRecover`, WebMain's frame loop): after 3 failed frames in a row, roll back the video options and
+  the active shader pack to the last state that drew 90 frames in a row; if that changes nothing or doesn't help, switch
+  the shader pack off; then the Low preset. Persisted, one calm chat line each, never for a single transient failure.
+  The first failed frame's real cause is logged (`[smp] frame failed: ...`). Chosen over hiding settings alone: it also
+  covers what we didn't think of.
+- Presets (overlay `SmpPresets`, owner pick "browser-tuned presets"): the same slider and slots, reading Low / Medium /
+  High; vanilla's values were desktop ones (8/16/32 chunks, Fabulous! = OIT). Low is exactly webcraft's first-run fast
+  defaults, so a new player starts on a named preset (seeded), not "Custom". No preset turns on Improved Transparency.
+  High's render distance follows the smp's per-player cap (view-distance branch: normal 12). The Render Distance slider
+  itself is unchanged. Measured 12-23 in Season 0 (4 views, server sending 16, uncapped, frames per second):
+  real GPU (desktop, WebGL2): Low 1560-2190, Medium 1570-1970, High 1360-1680 (at 16: 1450-1600), nothing near a limit;
+  no GPU at all (SwiftShader, the worst case): Low 88-159, Medium 42-125, High at 10 21-71, at 12 11-34, at 16 13-21.
+  So High = 12 (an opt-in for real GPUs), Medium = 6 holds even without a GPU, and everyone starts on Low.
+- The label never flips to Custom by itself: values we force (V-Sync: with it off and the game faster than the monitor,
+  mouse input breaks; webcraft's chunk-update priority) are applied under vanilla's preset guard (`Options.webQuietly`)
+  and again after every preset (`Options.webAfterPreset`), so no preset can turn V-Sync off either. Before, the Fast
+  preset became Custom on every reload (webcraft forced chunk priority at boot).
+
+## Dynamic view distance per player (owner, 2026-12-23)
+- Owner: a slider up to 32 when the server only gives 10 is misleading, 10 is too low, find a balance, maybe dynamic by
+  server performance, and show the actual amount next to the setting ("32 (Actual: 18)"). Design, measurements and
+  defaults: docs/VIEW-DISTANCE-PLAN.md.
+- Per player, not per world: each player gets min(their render distance, cap) through Paper's per-player LOAD distance
+  only (send follows it, simulation stays 6). Nobody gets more than they asked for, so a phone on 6 costs 6.
+- The cap: floor 8, normal 12 (where it starts and settles), ceiling 16. Down fast (over 40 ms/tick for 10 s: −1, over
+  50: −2), up slow (60 s quiet; above normal a stricter 15 ms), 5 min hold after a step down, a dead band between. Above
+  normal only with at most 8 players online and while little terrain is being generated (< 20 new chunks/s server-wide).
+- Whoever generates fresh terrain fast (≥ 15 new chunks/s near them: elytra, cars past the pregen) gets the floor until
+  it calms down. Measured: at speed a bigger radius spreads the generator out and the flier sees LESS (0 chunks ahead
+  from 12 up, 2 at 8), so the floor is both cheaper and better for them. Pre-generation stays the real answer.
+- smp only (`enabled: auto`); kitpvp, the deathmatch and Season 0 keep their fixed small distance (small or static maps).
+  The old world-wide step-down in the lag watch is gone (the lag watch keeps its owner alert).
+- Client: the slider's range stays; the label fixes the misleading part. "Render Dist.: 32 (actual: 12)" (the longest
+  wording that fits the 150-px button, measured with the game font), only while in a world and only when the server
+  gives less; live (the server's own chunk-radius packet; a new setting is sent at once, not on closing the screen).
+  No new plugin channel. `/smppolish view` for ops, the watchdog's `show` and /stats show the cap.

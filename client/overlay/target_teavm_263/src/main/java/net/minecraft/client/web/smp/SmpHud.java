@@ -21,7 +21,7 @@ import org.teavm.jso.JSBody;
  */
 public final class SmpHud {
 	static KeyMapping keyWaypoint, keyScreen, keyMinimap, keyWorldMap;
-	static boolean minimap = true, waypoints = true, lookAt = true, food = true;
+	static boolean minimap = true, waypoints = true, lookAt = true, food = true, pickups = true;
 	/** Cars: the driver sees their own arms on the wheel in first person (off: vanilla's hand, as on foot). */
 	static boolean carArms = true;
 	static int size = 64;
@@ -38,7 +38,8 @@ public final class SmpHud {
 			keyScreen = new KeyMapping("key.smp.waypoints", com.mojang.blaze3d.platform.InputConstants.KEY_U, cat);
 			keyMinimap = new KeyMapping("key.smp.minimap", com.mojang.blaze3d.platform.InputConstants.KEY_Y, cat);
 			keyWorldMap = new KeyMapping("key.smp.worldmap", com.mojang.blaze3d.platform.InputConstants.KEY_J, cat);
-			Options.webExtraKeys = new KeyMapping[] {keyWaypoint, keyScreen, keyMinimap, keyWorldMap,
+			SmpPings.keyPing = new KeyMapping("key.smp.ping", com.mojang.blaze3d.platform.InputConstants.KEY_O, cat);
+			Options.webExtraKeys = new KeyMapping[] {keyWaypoint, keyScreen, keyMinimap, keyWorldMap, SmpPings.keyPing,
 					SmpGuns.keyReload = new KeyMapping("key.smp.reload", com.mojang.blaze3d.platform.InputConstants.KEY_R, cat),
 					SmpGuns.keyInspect = new KeyMapping("key.smp.inspect", com.mojang.blaze3d.platform.InputConstants.KEY_I, cat),
 					SmpGuns.keyFireMode = new KeyMapping("key.smp.firemode", com.mojang.blaze3d.platform.InputConstants.KEY_G, cat),
@@ -61,11 +62,16 @@ public final class SmpHud {
 
 	public static void install() {
 		Hud.webHudExtra = SmpHud::draw;
+		SmpVoiceTags.install();                   // the voice mic beside other players' name tags (in the world)
+		SmpNameMarks.register(SmpActivity::mark); // then what they're busy with (QoL batch 4 #1)
 		Hud.webCrosshair = SmpGunFx::crosshair;   // guns: blooming crosshair, none while aiming
 		Hud.webFoodOverlay = (g, p, y, x) -> food && SmpFood.draw(g, p, y, x);
 		// every frame only while waypoint markers are on screen (they follow the camera); the minimap is fine per tick
 		Hud.webHudAlwaysRebuild = () -> waypoints && SmpWaypoints.anyShown() || SmpSchematics.arrow(Minecraft.getInstance()) != null;
-		Hud.webHudFingerprintExtra = () -> (lookAt ? SmpLookAt.hash() : 0L) ^ SmpGunFx.hash();
+		Hud.webHudFingerprintExtra = () -> (lookAt ? SmpLookAt.hash() : 0L) ^ SmpGunFx.hash() ^ SmpVoiceHud.hash() ^ SmpSignal.hash()
+			^ (SmpPickupFeed.version * 0x9E3779B97F4A7C15L) ^ (SmpPings.version * 0xC2B2AE3D27D4EB4FL);
+		// after the chat: the finale's static over the whole picture, then your own voice badge + radio label (bottom left)
+		Hud.webHudLate = g -> SmpSignal.draw(g) | SmpVoiceHud.draw(g);
 	}
 
 	static boolean draw(final GuiGraphicsExtractor g) {
@@ -86,6 +92,10 @@ public final class SmpHud {
 			if (lookAt) {
 				SmpLookAt.draw(g);                // its content is in the fingerprint (webHudFingerprintExtra): no per-tick rebuild
 			}
+			if (pickups) {
+				moving |= SmpPickupFeed.draw(g);  // QoL batch 4 #11: every frame only while lines show (they fade)
+			}
+			moving |= SmpPings.draw(g);           // QoL batch 4 #14: pinged spots (follow the camera while shown)
 		} catch (Throwable t) {
 			System.out.println("[smp] hud: " + t);
 		}
@@ -120,6 +130,7 @@ public final class SmpHud {
 			command(cmd);
 		}
 		Minecraft mc = Minecraft.getInstance();
+		SmpOptions.frame(mc);                 // Improved Transparency / secure chat: a key or a preset can flip them
 		SmpGallery.reportOrphan();
 		SmpGallery.checkRequest();
 		if (mc.level == null || mc.player == null) {
@@ -130,6 +141,7 @@ public final class SmpHud {
 			return;
 		}
 		hadLevel = true;
+		SmpSignal.frame(mc);
 		if (mc.gui.screen() == null && keyWaypoint != null) {
 			while (keyWaypoint.consumeClick()) {
 				SmpWaypoints.addHere(null);
@@ -146,6 +158,8 @@ public final class SmpHud {
 			}
 		}
 		SmpWaypoints.frame(mc);
+		SmpPings.frame(mc);
+		SmpActivity.frame(mc);
 		SmpWorldMap.frame(mc);
 		if (minimap) {
 			SmpMinimap.frame(mc);
@@ -168,6 +182,7 @@ public final class SmpHud {
 			case "lookat" -> lookAt = a.length < 2 || !a[1].equals("off");
 			case "food" -> food = a.length < 2 || !a[1].equals("off");
 			case "carArms" -> carArms = a.length < 2 || !a[1].equals("off");
+			case "pickups" -> pickups = a.length < 2 || !a[1].equals("off");
 			case "screen" -> Minecraft.getInstance().gui.setScreen(new SmpHudScreen(null));
 			case "worldmap" -> Minecraft.getInstance().gui.setScreen(a.length > 1 && a[1].equals("off") ? null : new SmpMapScreen(null));
 			case "probe" -> {                                            // tests: "probe x z" = the map's pixel for that column
@@ -179,6 +194,26 @@ public final class SmpHud {
 			case "wp-add-shared" -> SmpWaypoints.addShared(SmpWaypoints.shared().get(Integer.parseInt(a[1].trim())));
 			case "map-forget" -> probe = SmpWorldMap.forget(Minecraft.getInstance(), a.length > 1 && a[1].trim().equals("all"));
 			case "map-size" -> SmpWorldMap.measure();
+			case "options" -> {                                          // tests + screenshots: one options screen
+				Minecraft mc = Minecraft.getInstance();
+				net.minecraft.client.Options o = mc.options;
+				String which = a.length > 1 ? a[1].trim() : "";
+				mc.gui.setScreen(switch (which) {
+					case "sound" -> new net.minecraft.client.gui.screens.options.SoundOptionsScreen(null, o);
+					case "chat" -> new net.minecraft.client.gui.screens.options.ChatOptionsScreen(null, o);
+					case "accessibility" -> new net.minecraft.client.gui.screens.options.AccessibilityOptionsScreen(null, o);
+					case "skin" -> new net.minecraft.client.gui.screens.options.SkinCustomizationScreen(null, o);
+					case "mouse" -> new net.minecraft.client.gui.screens.options.MouseSettingsScreen(null, o);
+					case "controls" -> new net.minecraft.client.gui.screens.options.controls.ControlsScreen(null, o);
+					case "video" -> new net.minecraft.client.gui.screens.options.VideoSettingsScreen(null, mc, o);
+					default -> null;
+				});
+			}
+			case "guiscale" -> {                                         // tests + screenshots: Options › Video › GUI Scale
+				Minecraft mc = Minecraft.getInstance();
+				mc.options.guiScale().set(Integer.parseInt(a[1].trim()));
+				mc.resizeGui();
+			}
 			case "video" -> Minecraft.getInstance().gui.setScreen(new net.minecraft.client.gui.screens.options.VideoSettingsScreen(
 				null, Minecraft.getInstance(), Minecraft.getInstance().options));   // tests: a long list to scroll
 			case "mapprobe" -> {                                         // tests: the world map's colour for that column (0: unseen)
@@ -206,6 +241,7 @@ public final class SmpHud {
 			lookAt = !o.has("lookat") || o.get("lookat").getAsBoolean();
 			food = !o.has("food") || o.get("food").getAsBoolean();
 			carArms = !o.has("carArms") || o.get("carArms").getAsBoolean();
+			pickups = !o.has("pickups") || o.get("pickups").getAsBoolean();
 			size = o.has("size") ? Math.max(48, Math.min(128, o.get("size").getAsInt())) : 64;
 		} catch (Throwable ignored) {
 		}
@@ -213,7 +249,7 @@ public final class SmpHud {
 
 	static void save() {
 		lsSet("smp.hud", "{\"minimap\":" + minimap + ",\"waypoints\":" + waypoints + ",\"lookat\":" + lookAt + ",\"food\":" + food
-			+ ",\"carArms\":" + carArms + ",\"size\":" + size + "}");
+			+ ",\"pickups\":" + pickups + ",\"carArms\":" + carArms + ",\"size\":" + size + "}");
 	}
 
 	/** Tests: how far the open screen's list is scrolled (-1 = no list). */
@@ -227,6 +263,79 @@ public final class SmpHud {
 			}
 		}
 		return -1;
+	}
+
+	/** Tests: the open screen's widget captions, lists included (e.g. no exclusive-fullscreen slider in Video Settings). */
+	/** Tests: the open screen's widget captions, lists included (e.g. no exclusive-fullscreen slider in Video Settings). */
+	private static String labels(final Minecraft mc) {
+		if (mc.gui.screen() == null) {
+			return "[]";
+		}
+		StringBuilder b = new StringBuilder("[");
+		labels(mc.gui.screen().children(), b, 0);
+		return b.append(']').toString();
+	}
+
+	private static void labels(final java.util.List<? extends net.minecraft.client.gui.components.events.GuiEventListener> kids,
+			final StringBuilder b, final int depth) {
+		for (net.minecraft.client.gui.components.events.GuiEventListener c : kids) {
+			if (c instanceof net.minecraft.client.gui.components.AbstractWidget w) {
+				b.append(b.length() > 1 ? "," : "").append(json(w.getMessage().getString()));
+			}
+			if (depth < 4 && c instanceof net.minecraft.client.gui.components.events.ContainerEventHandler h) {
+				labels(h.children(), b, depth + 1);
+			}
+		}
+	}
+
+	/** Tests: every widget of the open screen with its rect in GUI pixels ({label,x,y,w,h}), lists included. A list's
+	 *  rows that were never scrolled into view keep stale positions: only rows on screen are placed. */
+	private static String widgets(final Minecraft mc) {
+		StringBuilder b = new StringBuilder("[");
+		if (mc.gui.screen() != null) {
+			widgets(mc.gui.screen().children(), b, 0);
+		}
+		return b.append(']').toString();
+	}
+
+	private static void widgets(final java.util.List<? extends net.minecraft.client.gui.components.events.GuiEventListener> kids,
+			final StringBuilder b, final int depth) {
+		for (net.minecraft.client.gui.components.events.GuiEventListener c : kids) {
+			if (c instanceof net.minecraft.client.gui.components.AbstractWidget w) {
+				b.append(b.length() > 1 ? "," : "").append("{\"label\":").append(json(w.getMessage().getString()))
+					.append(",\"x\":").append(w.getX()).append(",\"y\":").append(w.getY()).append(",\"w\":").append(w.getWidth())
+					.append(",\"h\":").append(w.getHeight()).append('}');
+			}
+			if (depth < 4 && c instanceof net.minecraft.client.gui.components.events.ContainerEventHandler h) {
+				widgets(h.children(), b, depth + 1);
+			}
+		}
+	}
+
+	/** Tests: an options list row by row, each row its widgets' widths (a lone half-width button = a gap). */
+	private static String rows(final Minecraft mc) {
+		StringBuilder b = new StringBuilder("[");
+		if (mc.gui.screen() != null) {
+			for (net.minecraft.client.gui.components.events.GuiEventListener c : mc.gui.screen().children()) {
+				if (c instanceof net.minecraft.client.gui.components.OptionsList list) {
+					for (net.minecraft.client.gui.components.events.GuiEventListener e : list.children()) {
+						if (!(e instanceof net.minecraft.client.gui.components.events.ContainerEventHandler row)) {
+							continue;
+						}
+						b.append(b.length() > 1 ? "," : "").append('[');
+						int n = 0;
+						for (net.minecraft.client.gui.components.events.GuiEventListener k : row.children()) {
+							if (k instanceof net.minecraft.client.gui.components.AbstractWidget w
+								&& !(k instanceof net.minecraft.client.gui.components.AbstractStringWidget)) {   // not section headers
+								b.append(n++ > 0 ? "," : "").append(w.getWidth());
+							}
+						}
+						b.append(']');
+					}
+				}
+			}
+		}
+		return b.append(']').toString();
 	}
 
 	private static boolean debugShown(final Minecraft mc) {
@@ -244,7 +353,8 @@ public final class SmpHud {
 		publishState("{\"minimap\":" + SmpMinimap.state() + ",\"worldmap\":" + SmpWorldMap.state() + ",\"mapscreen\":" + map
 			+ ",\"waypoints\":" + SmpWaypoints.state() + ",\"shared\":" + SmpWaypoints.sharedState() + ",\"lookat\":" + SmpLookAt.state()
 			+ ",\"food\":" + SmpFood.state() + ",\"probe\":" + probe + ",\"zoomKey\":\"" + zoom + "\",\"settings\":{\"minimap\":" + minimap + ",\"waypoints\":" + waypoints
-			+ ",\"lookat\":" + lookAt + ",\"food\":" + food + ",\"carArms\":" + carArms + "},\"debug\":" + debugShown(mc) + ",\"scroll\":" + listScroll(mc) + "}");
+			+ ",\"lookat\":" + lookAt + ",\"food\":" + food + ",\"pickups\":" + pickups + ",\"carArms\":" + carArms + "},\"pickupFeed\":" + SmpPickupFeed.state() + ",\"pings\":" + SmpPings.state() + ",\"activity\":" + SmpActivity.state()
+			+ ",\"debug\":" + debugShown(mc) + ",\"scroll\":" + listScroll(mc) + ",\"labels\":" + labels(mc) + ",\"rows\":" + rows(mc) + ",\"widgets\":" + widgets(mc) + "}");
 	}
 
 	static String json(final String s) {

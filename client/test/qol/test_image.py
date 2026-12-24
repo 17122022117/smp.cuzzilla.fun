@@ -431,3 +431,81 @@ def test_animated_pictures_are_capped_in_size_and_speed(qol, me, site):
     ev = placed_since(qol, mark)
     a = qol.con.test("state", "image-anim", ev["maps"][0])
     assert all(d >= 100 for d in a["delays"]) and a["frames"] >= 2, a
+
+
+# ---------------------------------------------------------------- QoL batch 4 #20: invisible frames on a picture wall
+# Owner 12-23: "make sure invisible item frames and image maps don't clash". Shearing one tile hides the whole picture;
+# the maps keep their renderers and animation pushes; a tile that loses its map shows its frame again; breaking a
+# tile is vanilla; shearing again shows them all.
+def shear_tile(qol, p, x, y, stand_x=X, stand_z=Z):
+    """Sneak + right-click the frame on tile (x, y) with the shears: aimed at the middle of the frame's face (just in
+    front of the wall), not the wall block's centre, which from below lands under a top tile."""
+    import math
+    p.sneak(True)
+    p.grab()
+    fx, fy, fz = stand_x + 0.5, GROUND, stand_z + 0.5
+    eye = fy + 1.27
+    dx, dy, dz = x + 0.5 - fx, y + 0.5 - eye, WALL_Z - 0.04 - fz
+    yaw = -math.degrees(math.atan2(dx, dz))
+    pitch = -math.degrees(math.atan2(dy, math.hypot(dx, dz)))
+    p.con.run(f"tp {p.name} {fx} {fy} {fz} {yaw:.3f} {pitch:.3f}")
+    p.page.wait_for_timeout(500)
+    p.use()
+    p.sneak(False)
+
+
+def test_shears_hide_a_whole_picture_and_it_keeps_rendering_and_animating(qol, me, site):
+    give(qol, 6, 6)
+    mark = qol.con.mark
+    me.chat(f"/image {site}/red.png 2 2")
+    still = placed_since(qol, mark)
+    assert still, msg_keys(qol, mark)
+    me.aim(X, GROUND, Z, at=(X + 3, TOP, WALL_Z))
+    mark = qol.con.mark
+    me.chat(f"/image {site}/anim.gif 1 1")
+    anim = placed_since(qol, mark)
+    assert anim, msg_keys(qol, mark)
+    qol.con.run(f"item replace entity {ME} weapon.mainhand with minecraft:shears")   # the leftover map was held
+    mark = qol.con.mark
+    shear_tile(qol, me, X - 1, TOP - 1)                    # any tile of the 2x2: all four hide
+    fs = {f["map"]: f for f in frames(qol)}
+    assert all(fs[m]["visible"] is False for m in still["maps"]), fs
+    assert fs[anim["maps"][0]]["visible"] is True, "the other picture is left alone"
+    ev = qol.con.logs("SMPFRAME", mark)
+    assert ev and ev[-1]["frames"] == 4 and ev[-1]["picture"] is True, ev
+    shears = next(v for v in qol.con.inv(ME)["slots"].values() if v["type"] == "shears")
+    assert shears.get("damage") == 1, "one point of wear for the whole picture"
+    red = qol.con.test("state", "image-color", "255 0 0")["index"]
+    for mid in still["maps"]:
+        m = qol.con.test("state", "image-map", mid)
+        assert m["renderer"] and m["top"] == red, m
+    # the moving picture, hidden, still gets its frame changes pushed
+    af = {f["map"]: f for f in frames(qol)}[anim["maps"][0]]
+    mark = qol.con.mark
+    # straight in front of where /image really put it, a step closer: a top tile from back there is 3.3 blocks from
+    # the eyes, past a survival hand's 3-block reach
+    shear_tile(qol, me, af["x"], af["y"], stand_x=af["x"], stand_z=Z + 1)
+    time.sleep(0.3)
+    af = {f["map"]: f for f in frames(qol)}[anim["maps"][0]]
+    assert af["visible"] is False, (af, qol.con.logs("SMPFRAME", mark))
+    me.aim(X, GROUND, Z, at=(af["x"], af["y"], WALL_Z))
+    before, t0 = qol.con.test("state", "image-anim", anim["maps"][0])["pushes"], time.time()
+    time.sleep(3)
+    rate = (qol.con.test("state", "image-anim", anim["maps"][0])["pushes"] - before) / (time.time() - t0)
+    assert rate >= 3.5, f"{rate:.1f} pushes/s on a hidden moving picture"
+    me.screenshot("qol4-invisible-picture")
+    # taking a map out of a hidden tile: that frame shows again, the rest stay hidden
+    me.aim(X, GROUND, Z, at=(X, TOP, WALL_Z))
+    me.attack_hold(80)
+    time.sleep(0.5)
+    fs = frames(qol)
+    empty = [f for f in fs if f["item"] == "air"]
+    assert len(empty) == 1 and empty[0]["visible"] is True and (empty[0]["x"], empty[0]["y"]) == (X, TOP), fs
+    assert sum(1 for f in fs if f["map"] in still["maps"] and f["visible"] is False) == 3, fs
+    # breaking the empty tile is vanilla: a frame item drops
+    me.attack_hold(80)
+    time.sleep(0.5)
+    assert len([f for f in frames(qol) if f["map"] in still["maps"]]) == 3
+    # shearing again shows the rest of the picture
+    shear_tile(qol, me, X - 1, TOP - 1)
+    assert all(f["visible"] for f in frames(qol) if f["map"] in still["maps"]), frames(qol)

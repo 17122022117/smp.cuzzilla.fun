@@ -2,10 +2,11 @@
 relay and the smp-polish position feed. docs/QOL3-PLAN.md V.
 
 What each test proves happens across the WHOLE path (mic → Opus → /voice → server-side range gate → the other
-browser's decoder → name tag mark): near players hear each other, far / other-world / deafened ones don't, the talk
-modes and keys work, and the speaker's name tag carries the mic (smp-polish VoiceTags via TAB's tagsuffix; owner
-2026-12-09: replaces the client-drawn icon over heads, which lagged).
+browser's decoder → the mic beside the name tag): near players hear each other, far / other-world / deafened ones don't,
+the talk modes and keys work, and the listener's client draws the mic beside the speaker's name tag in the game's own
+name-tag pass (SmpVoiceTags, owner 2026-12-23; before that a glyph in the name via TAB, which showed in chat too).
 """
+import io
 import json
 import time
 
@@ -30,8 +31,19 @@ def recv_from(p, name):
 
 
 def tag(qol, name):
-    """What smp-polish puts in NAME's name tag: {"mark": talking|muted|"", "placeholder": TAB tagsuffix text}."""
+    """Who smp-polish says talks / is muted (the gateway's view; radios use it): {"mark": talking|muted|""}."""
     return qol.con.test("state", "voice-tags").get(name, {})
+
+
+def marks(p):
+    """What P's name-tag pass drew beside other players' tags last frame: {name: talking|muted|deafened[:sneak]}."""
+    return dbg(p).get("tags") or {}
+
+
+def no_glyph_in_names(qol, viewer):
+    """The old mic glyphs (U+E103 / U+E104) are in no name: not the tab list, not team prefixes / suffixes (TabTap)."""
+    t = json.dumps(qol.con.test("tab", viewer), ensure_ascii=False)
+    assert "\ue103" not in t and "\ue104" not in t, t
 
 
 def wait(cond, what, timeout=20):
@@ -71,7 +83,9 @@ def test_a_near_player_hears_and_sees_the_talking_icon(qol, pair):
     wait(lambda: recv_from(pb, A) > before + 20, f"B receives A's voice: {dbg(pb)}")
     assert dbg(pa)["codec"] in (1, 2) and dbg(pa)["state"] == "talking"
     wait(lambda: tag(qol, A).get("mark") == "talking", f"mic in A's name tag: {tag(qol, A)}", timeout=5)
-    assert tag(qol, A)["placeholder"] == " &#8fd19e\ue103", tag(qol, A)       # brand glow mic after the name
+    # the mic is drawn beside A's name tag by B's own client (SmpVoiceTags, owner 2026-12-23), never inside a name
+    wait(lambda: marks(pb).get(A) == "talking", f"mic beside A's tag on B's screen: {dbg(pb).get('tags')}", timeout=5)
+    no_glyph_in_names(qol, B)
     assert not dbg(pb)["icons"], "no client-drawn icons over heads any more"
     # Chromium's fake microphone beeps (silence in between): some decoded frame must carry the tone
     def loud():
@@ -150,6 +164,7 @@ def test_mute_and_deafen_keys_and_their_icons(qol, pair):
     time.sleep(1.5)
     assert recv_from(pb, A) <= n + 2, "a muted player was heard"
     wait(lambda: tag(qol, A).get("mark") == "muted", f"struck mic in A's name tag: {tag(qol, A)}", timeout=5)
+    wait(lambda: marks(pb).get(A) == "muted", f"struck mic beside A's tag on B's screen: {dbg(pb).get('tags')}", timeout=5)
     pa.page.keyboard.press("m")                                  # unmute
     wait(lambda: dbg(pa)["state"] == "talking", "A talking again")
     pb.page.keyboard.press("n")                                  # B deafens: hears nothing
@@ -158,8 +173,138 @@ def test_mute_and_deafen_keys_and_their_icons(qol, pair):
     n = recv_from(pb, A)
     time.sleep(1.5)
     assert recv_from(pb, A) == n, "a deafened player still got audio"
-    wait(lambda: tag(qol, B).get("mark") == "muted", f"deafened shows the struck mic: {tag(qol, B)}", timeout=5)
+    wait(lambda: tag(qol, B).get("mark") == "muted", f"deafened (the server's view): {tag(qol, B)}", timeout=5)
+    wait(lambda: marks(pa).get(B) == "deafened", f"struck headset beside B's tag on A's screen: {dbg(pa).get('tags')}", timeout=5)
     pb.page.keyboard.press("n")
+    wait(lambda: B not in marks(pa), "undeafened: B's mark gone", timeout=5)
+
+
+def test_the_mic_beside_a_name_tag_follows_the_tags_own_rules(qol, pair):
+    """Vanilla decides when a name tag shows; the mic beside it is asked only then (SmpVoiceTags). B muted (a mark with
+    no microphone involved), seen from A: sneaking draws it like a sneaking tag (dimmed, hidden behind walls), an
+    invisible, a spectator, F1 and your own (third person) show none. Someone who muted before walking up shows it too."""
+    pa, pb = pair
+    qol.con.run(f"tp {B} {X + 120} {GROUND} {Z}")                # far away first ...
+    time.sleep(1)
+    pb.page.keyboard.press("m")
+    wait(lambda: dbg(pb)["state"] == "muted", "B muted")
+    time.sleep(1)
+    pb.aim(X + 10, GROUND, Z, at=(X, GROUND + 1, Z), dy=0.8)    # ... then near: the gateway tells A (state_sync)
+    f1 = False
+    try:
+        wait(lambda: marks(pa).get(B) == "muted", f"B's struck mic on A's screen: {dbg(pa).get('tags')}")
+        pb.page.keyboard.down("Shift")
+        wait(lambda: marks(pa).get(B) == "muted:sneak", f"drawn like a sneaking tag: {dbg(pa).get('tags')}")
+        pb.page.keyboard.up("Shift")
+        wait(lambda: marks(pa).get(B) == "muted", "standing again")
+        qol.con.run(f"effect give {B} minecraft:invisibility 60 0 true")
+        wait(lambda: B not in marks(pa), f"invisible: no mark: {dbg(pa).get('tags')}")
+        qol.con.run(f"effect clear {B} minecraft:invisibility")
+        wait(lambda: marks(pa).get(B) == "muted", "visible again")
+        pa.page.keyboard.press("F1")
+        f1 = True
+        wait(lambda: B not in marks(pa), f"F1: no mark: {dbg(pa).get('tags')}")
+        pa.screenshot("voice-tag-f1")
+        pa.page.keyboard.press("F1")
+        f1 = False
+        wait(lambda: marks(pa).get(B) == "muted", "F1 off")
+        pa.page.keyboard.press("m")                              # A muted too, looking at itself in third person
+        pa.page.keyboard.press("F5")
+        pa.page.keyboard.press("F5")
+        time.sleep(1.5)
+        assert A not in marks(pa), f"your own mark over your head: {dbg(pa).get('tags')}"
+        pa.page.keyboard.press("F5")
+        pa.page.keyboard.press("m")
+        no_glyph_in_names(qol, A)
+    finally:
+        if f1:                                                   # never leave the next test without a HUD
+            pa.page.keyboard.press("F1")
+        pb.page.keyboard.up("Shift")
+        qol.con.run(f"effect clear {B}")
+        pb.page.keyboard.press("m")
+
+
+# ---------------------------------------------------------------- your own badge, in the game's HUD (owner 2026-12-23)
+def hud(p):
+    """What SmpVoiceHud says the HUD shows: {hidden, chat, scale, drawn: {kind, level, icon: [x, y, size], label, ...}}."""
+    return dbg(p).get("hud") or {}
+
+
+def badge_pixels(p, kind="red"):
+    """Pixels of the badge's colours in the page screenshot where the HUD draws it (GUI px → page px). red: the strike;
+    glow: the lit capsule; outline: pure black next to white."""
+    from PIL import Image
+    _, density, _, _ = p.gui()
+    scale = hud(p).get("scale") or p.gui()[0]                 # the game's real GUI scale (a forced one too)
+    ch = p.g.js("() => document.getElementById('game_frame').height")
+    gh = -(-ch // scale)
+    x0, y0 = 2 * scale / density, (gh - 18) * scale / density
+    side = 16 * scale / density
+    png = p.page.screenshot(clip={"x": x0, "y": y0, "width": side, "height": side})
+    im = Image.open(io.BytesIO(png)).convert("RGB")
+    def match(c):
+        r, g, b = c
+        if kind == "red":
+            return r > 170 and g < 110 and b < 100
+        if kind == "glow":
+            return abs(r - 0x8f) < 30 and abs(g - 0xd1) < 30 and abs(b - 0x9e) < 30
+        return r > 225 and g > 225 and b > 225            # the white rim
+    return sum(1 for c in im.getdata() if match(c))
+
+
+def own_dom(p):
+    """Page elements of ours over the game on desktop: none (the badge, radio label and hints are in the HUD)."""
+    return p.g.js("() => [...document.querySelectorAll('[id^=smp-voice], [id^=smp-radio]')].map(e => e.id)"
+                  ".filter(id => id !== 'smp-voice-choice')")
+
+
+def test_own_badge_is_in_the_hud_hides_with_f1_and_under_the_chat(qol, pair):
+    pa, pb = pair
+    assert own_dom(pa) == [], f"voice elements over the game: {own_dom(pa)}"
+    setv(pa, "mode", "always")
+    wait(lambda: hud(pa).get("drawn", {}).get("kind") == "talking", f"talking badge in the HUD: {hud(pa)}")
+    d = hud(pa)["drawn"]
+    assert d["icon"][0] == 2 and d["icon"][2] == 16 and d["icon"][1] == d["gui"][1] - 18, d   # bottom left, GUI pixels
+    assert d["level"] >= 0 and hud(pa)["hidden"] is False
+    wait(lambda: badge_pixels(pa, "white") > 15 and badge_pixels(pa, "glow") > 0, "the talking mic on screen")
+    pa.page.keyboard.press("m")                                  # muted: the struck mic
+    wait(lambda: hud(pa).get("drawn", {}).get("kind") == "muted", f"muted badge: {hud(pa)}")
+    wait(lambda: badge_pixels(pa) > 8, "the red strike on screen")
+    try:
+        pa.page.keyboard.press("F1")                             # hide the HUD: the badge goes with it
+        wait(lambda: hud(pa).get("hidden") is True, f"F1: {hud(pa)}")
+        wait(lambda: badge_pixels(pa) == 0 and badge_pixels(pa, "white") < 4, "F1 hides the badge")
+    finally:
+        pa.page.keyboard.press("F1")
+    wait(lambda: hud(pa).get("hidden") is False and badge_pixels(pa) > 8, "back with the HUD")
+    pa.page.keyboard.press("t")                                  # chat open: its box owns the corner
+    try:
+        wait(lambda: hud(pa).get("chat") is True and hud(pa).get("drawn") == {}, f"no badge under the chat: {hud(pa)}")
+    finally:
+        pa.page.keyboard.press("Escape")
+    wait(lambda: hud(pa).get("drawn", {}).get("kind") == "muted", "badge back after the chat")
+    pa.page.keyboard.press("n")                                  # deafened: the struck headset
+    wait(lambda: hud(pa).get("drawn", {}).get("kind") == "deafened", f"deafened badge: {hud(pa)}")
+    pa.page.keyboard.press("n")
+    pa.page.keyboard.press("m")
+    wait(lambda: hud(pa).get("drawn", {}).get("kind") == "talking", "talking again")
+    setv(pa, "mode", "ptt")
+    wait(lambda: "icon" not in hud(pa).get("drawn", {}), f"idle: no badge: {hud(pa)}")
+    assert own_dom(pa) == []
+
+
+def test_the_badge_scales_with_the_gui_scale(qol, pair):
+    pa, _ = pair
+    pa.page.keyboard.press("m")
+    try:
+        for gs in (2, 3):
+            pa.g.js("(c) => { window.__smpHudCmd = c; }", f"guiscale {gs}")
+            wait(lambda: hud(pa).get("scale") == gs and hud(pa).get("drawn", {}).get("kind") == "muted", f"GUI scale {gs}: {hud(pa)}")
+            wait(lambda: badge_pixels(pa) > 8 * gs, f"the strike at GUI scale {gs}")   # one icon pixel = one GUI pixel
+    finally:
+        pa.g.js("(c) => { window.__smpHudCmd = c; }", "guiscale 0")
+        pa.page.keyboard.press("m")
+    wait(lambda: hud(pa).get("drawn", {}).get("kind") != "muted", "unmuted")
 
 
 def test_voice_off_sends_nothing_and_shows_no_mark(qol, pair):

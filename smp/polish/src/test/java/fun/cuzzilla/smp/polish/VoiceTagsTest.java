@@ -1,29 +1,12 @@
 package fun.cuzzilla.smp.polish;
 
 import com.google.gson.JsonParser;
-import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** The voice mark in the name tag: glyphs from the client icon pack, the gateway's answer replaces the map. */
+/** Who talks / is muted: the gateway's answer replaces the map (the clients draw the mic beside the name tag). */
 class VoiceTagsTest {
-    @Test void glyphsAreTheClientIconPackCharacters() {
-        assertEquals("", VoiceTags.glyph("talking"));
-        assertEquals("", VoiceTags.glyph("muted"));
-        assertNull(VoiceTags.glyph("idle"));
-        assertNull(VoiceTags.glyph(null));
-    }
-
-    @Test void placeholderAndSuffixColourTheMark() {
-        assertEquals(" &#8fd19e", VoiceTags.placeholder("talking"));      // brand glow
-        assertEquals(" &#9aa3a8", VoiceTags.placeholder("muted"));        // brand iron
-        assertEquals("", VoiceTags.placeholder(null));
-        assertEquals(" ", PlainTextComponentSerializer.plainText().serialize(VoiceTags.suffix("talking")));
-        assertEquals(Component.empty(), VoiceTags.suffix("off"));
-    }
-
     @Test void updateReplacesAndSkipsOddValues() throws Exception {
         VoiceTags t = new VoiceTags();
         t.update(JsonParser.parseString("{\"alice\":\"talking\",\"bob\":\"muted\",\"eve\":\"idle\",\"odd\":[]}").getAsJsonObject());

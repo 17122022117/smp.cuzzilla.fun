@@ -309,6 +309,9 @@ final class Mailboxes implements Listener {
     }
 
     private boolean guarded(Block b) { return at(b) != null; }
+
+    /** A registered mailbox (QoL batch 4 ContainerAccess). */
+    boolean isMailbox(Block b) { return at(b) != null; }
     @EventHandler(priority = EventPriority.HIGHEST) void onExplode(EntityExplodeEvent e) { e.blockList().removeIf(this::guarded); }
     @EventHandler(priority = EventPriority.HIGHEST) void onBlockExplode(BlockExplodeEvent e) { e.blockList().removeIf(this::guarded); }
     @EventHandler(priority = EventPriority.HIGHEST) void onPiston(BlockPistonExtendEvent e) {
