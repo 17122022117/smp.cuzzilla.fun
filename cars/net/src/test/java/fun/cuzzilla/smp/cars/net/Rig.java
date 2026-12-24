@@ -238,7 +238,10 @@ final class Rig implements CarServer.Host {
                         terrain.use(world);
                         return terrain.raycast(x, y, z, dx, dy, dz, dist, hit) ? hit.distance : dist;
                     };
-                    remotes.put(a.car, r);
+                    RemoteCar old = remotes.put(a.car, r);
+                    if (old != null && !keepsOldPictures) {
+                        others.remove(old);              // (as CarClient: a car told again replaces its old picture)
+                    }
                     others.add(r);
                 }
                 case Net.S_REMOVE -> {
@@ -379,6 +382,11 @@ final class Rig implements CarServer.Host {
         }
 
         double cheatPower = 1;
+        /**
+         * A broken or modified client: a car it is told about again (S_ADD) keeps its old picture as well, frozen where
+         * it last stood, and its own car collides with both (until 2026-12-24 every Rig client did this by mistake).
+         */
+        boolean keepsOldPictures;
         /** A cheat: never switches to the server's new values by itself, and holds its reports back this long after each. */
         double fakeLate;
         /** A cheat that takes news this many seconds late when it is told at that instant (0: at once), in order. */

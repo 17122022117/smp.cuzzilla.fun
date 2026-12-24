@@ -1937,12 +1937,33 @@ picture): 9 corrections, the largest 0.88 block, the car never through the other
 two join and the push goes on (62 blocks). The test's "out of sight and back" step is therefore not there for safety;
 it stays in the normal run so the driver has the true picture and the run can ask for 0 corrections.
 
+**The correction's own state is never inside another car (P3, 2026-12-24, `CarServer.keepOut`).** A report that is
+corrected is re-run from the last base on the driver's inputs, and that run knows only the car and its group. A
+driver whose reports keep being corrected while it drives into another driver's car (its client keeps a wrong picture
+of that car) was taken into it by those runs: each correction started where the last run ended, inside the other car
+(judge pushes apart only the car we step between reports, never the correction's base), and the next run drove on from
+there. `NetSimStalePictureTest`, a client that keeps a ghost of the car ahead (frozen where it stood), seed 1 with a
+0.4 s hitch: closest centre gap 0.37 blocks against 4.20 nose to nose, 37 corrections. Now the run's end is judged
+against every car outside the group like a touch seen here (`hit`), put out of the other car and its speed into it
+taken out (`stopInto`) before the correction goes out: closest gap 4.19. (The same row first went red through a fault
+of the test rig, not the client: `Rig` kept a car's old picture when it was told about the car again, `CarClient` never
+did; the rig now does what the client does, and the ghost is that row's explicit subject.)
+
 Honest pushes, shoves, head-ons and T-bones: 0 corrections on all 10 draws, as before (every table above). In normal
 play two driven cars are one simulation before they touch, where no report counts at all; the rule covers the time
 before that (links not timed yet, the other driver idle or late).
 
 ### Open
 
+- **A one-step wall stop is drawn as a curve on watchers' screens (open, P3, 2026-12-24; after the owner's drive).**
+  The quad's leaning pair stops at a wall in one step (1.52 to -0.18 m/s, 0.08 block in 50 ms). `RemoteCar.impulse`
+  treats a change as a hit only above maxAccel × span × 1.5 + 1.5 (quad 3.48 m/s), so the rider draws a Hermite curve
+  through the two snapshots, which has to speed up past both ends to cover the way (1.48, 2.02, 1.91, 0.53 m/s): rider
+  frame Δv excess 0.53-0.57 against 0.5 (quad sweep on 92fb0b16: wall 60/60 seed 4, wall 120 and creeping 60/60
+  seed 0; P2's sweep: seeds 0 and 3). A tried change, not taken (it moves every watcher cell and the client):
+  a velocity that turns round by more than maxAccel × span is a hit (a brake stops a car, it never sends it back):
+  seed 4 passes, seed 0 0.546 / 0.572 (what is left is the drawn hit instant a frame off the true one). Diff kept
+  outside the repo (P3 notes).
 - **A car that joins a running group of three or four gets no start state (open, netcode worker 5, 2026-12-23).**
   `JOINT_FIRST` goes out only when a joint begins as a pair (`CarServer.enter`, two cars). A third or fourth car that
   joins a running group, and the drivers already in it, hear `S_JOINT` start and then nothing of the newcomer until
@@ -2614,7 +2635,14 @@ driven cars meet, the two become **one simulation on the server**, and each clie
    the start has reached both and their first inputs are back), then carries on with that driver's last input, which
    coasts after `holdInputMs` 500. After every tick's steps each driver gets `S_JOINT`: both cars' exact states at one
    step, and the other's inputs known beyond it; watchers and riders get ordinary snapshots of both cars. Two cars
-   standing pressed together with nothing changing are sent four times a second, the states once a second.
+   standing pressed together with nothing changing are sent four times a second, the states once a second; the step
+   that brings them to rest goes to the watchers at once, like every moving one (until 2026-12-24 a pair that stopped
+   in one step, as the joint contact solve stops a heavy pair at a wall, went quiet with a moving frame as its last
+   word: every watcher drew the cars driving on for 250 ms and then snapping back; longhauler rider 0.50-0.55 m/s
+   against 0.5 and, at 20 / 250, 0.48-0.50 against `CREEP_END` 0.16, now 0.003-0.154 on seed 2; P3,
+   `CarServer.shoving`, `Joint.saidQuiet`). The drivers' states keep their once a second: they predict the stop
+   themselves, and an extra state there restarted their replays (tried: a longhauler's own car 1.88 m/s at ping 250
+   as a third car came in, seed 0).
 4. **Each client keeps driving in the present.** Its `Predictor` simulates both cars, its own inputs at once and
    the other's last known. For every `S_JOINT` it compares the server's two states with what it had predicted for
    that step (a hash of the exact bytes, kept per step): equal, and the other's inputs as assumed, means nothing to
