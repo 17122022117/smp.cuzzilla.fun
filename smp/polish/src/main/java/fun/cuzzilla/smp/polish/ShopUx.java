@@ -615,15 +615,15 @@ final class ShopUx implements Listener {
     /** A quantity: the count slider, plus "+ stacks" (0-8) for an item that stacks above 1 (ShopLayout.total). */
     void qty(List<DialogInput> in, String key, Component label, int stackSize, long initial) {
         int[] at = ShopLayout.split(initial, stackSize);
-        in.add(DialogInput.numberRange(key + "-n", label, 1f, ShopLayout.countMax(stackSize)).step(1f).initial((float) at[1])
+        in.add(DialogInput.numberRange(key + "_n", label, 1f, ShopLayout.countMax(stackSize)).step(1f).initial((float) at[1])
                 .width(250).labelFormat("%s: %s").build());
         if (ShopLayout.stacksSlider(stackSize))
-            in.add(DialogInput.numberRange(key + "-s", text("shops-ux-stacks", ph("n", stackSize)), 0f, ShopLayout.MAX_STACKS - 1)
+            in.add(DialogInput.numberRange(key + "_s", text("shops-ux-stacks", ph("n", stackSize)), 0f, ShopLayout.MAX_STACKS - 1)
                     .step(1f).initial((float) at[0]).width(250).labelFormat("%s: %s").build());
     }
 
     static Long qty(DialogResponseView view, String key, int stackSize) {
-        return ShopLayout.total(view.getFloat(key + "-n"), view.getFloat(key + "-s"), stackSize);
+        return ShopLayout.total(view.getFloat(key + "_n"), view.getFloat(key + "_s"), stackSize);
     }
 
     private void saveSettings(Player p, Offer o, DialogResponseView view, boolean showcase, int sellStack, int payStack) {
@@ -679,8 +679,8 @@ final class ShopUx implements Listener {
             byte[] pay = "hand".equals(pick) ? handBytes : "default".equals(pick) ? defBytes : null;
             int stack = "hand".equals(pick) && handOk ? hand.getMaxStackSize()
                     : "default".equals(pick) && v.payTemplate() != null ? v.payTemplate().getMaxStackSize() : curStack;
-            Long price = ShopLayout.total(view.getFloat("price-n"),
-                    ShopLayout.stacksSlider(curStack) ? view.getFloat("price-s") : Float.valueOf(0f), stack);
+            Long price = ShopLayout.total(view.getFloat("price_n"),
+                    ShopLayout.stacksSlider(curStack) ? view.getFloat("price_s") : Float.valueOf(0f), stack);
             if (price == null || pick != null && !List.of("current", "hand", "default").contains(pick)
                     || "hand".equals(pick) && handBytes == null || "default".equals(pick) && defBytes == null) {
                 ignored.merge("bad-number", 1, Integer::sum);
