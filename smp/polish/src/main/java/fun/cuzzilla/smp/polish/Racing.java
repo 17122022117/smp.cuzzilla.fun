@@ -343,6 +343,14 @@ final class Racing implements Listener {
             RaceRun run = game.run(p);
             if (run != null && !run.ending) game.end(run, false);
         }
+        onFoot(p);
+    }
+
+    /**
+     * The lobby part of {@link #toLobby} without ending the player's run: a driver who has finished a race waits there,
+     * the race's HUD and results still theirs (RaceGame.finishedOff).
+     */
+    void onFoot(Player p) {
         if (cars != null) {
             if (p.isInsideVehicle()) plugin.carNet().eject(p);   // never refused (a running race asks first)
             CarNet.Body car = cars.carOf(p);

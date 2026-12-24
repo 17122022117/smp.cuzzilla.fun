@@ -494,6 +494,30 @@ final class RaceGame {
         log("end", p, Map.of("mode", r.mode.name(), "lobby", lobby));
     }
 
+    /**
+     * Off the track at the line (owner 12-24: a winner kept driving and rammed and blocked the cars still racing). Until
+     * the cars have collision groups (RACING-PLAN § Collision groups) a finished car can't be made see-through, so it
+     * leaves the track: the car is taken away and its driver waits in the lobby on foot, the run kept (the boss bar says
+     * finished, the sidebar keeps the standings, the results and the race-again vote come as for everyone). Nobody who
+     * isn't racing has a car on a running race's track: retired and DNF cars go at once (end), trialists are moved off
+     * copy 0 when a race opens, players on foot only stand in the railed lobby.
+     */
+    void finishedOff(RaceRun r) {
+        CarNet.Body b = r.body;
+        if (r.ending || b == null || runs.get(r.id) != r) return;
+        byCar.remove(b);                                   // first: the dismount below is no retirement (onLeft finds no run)
+        r.body = null;
+        mods.forget(b);
+        Player p = r.player;
+        if (p != null && p.isOnline() && p.isInsideVehicle()) net.eject(p);
+        cars.remove(b);
+        if (p != null && p.isOnline()) {
+            racing.onFoot(p);
+            plugin.hints().offer(p, "race-finished-off");
+        }
+        log("finished-off", p, Map.of("car", b.id));
+    }
+
     /** The player left the server: their run ends where it is (a race: DNF). */
     void quit(Player p) {
         RaceRun r = run(p);
@@ -1317,6 +1341,9 @@ final class RaceGame {
                                 msg("race-finished-sub", ph("t", LapTime.format(d.total(race.s.start())))), 60);
                         RaceHud.sound(who.player, place == 1 ? Sound.UI_TOAST_CHALLENGE_COMPLETE : Sound.ENTITY_PLAYER_LEVELUP, 1f);
                         log("finished", who.player, Map.of("place", place, "time", d.total(race.s.start())));
+                        // (from the pose feed, inside the cars' step: the car goes on the next tick, never mid-step)
+                        RaceRun done = who;
+                        Bukkit.getScheduler().runTask(plugin, () -> finishedOff(done));
                     }
                 }
                 case DNF -> {

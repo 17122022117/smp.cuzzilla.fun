@@ -608,9 +608,18 @@ def test_a_two_player_race_counts_down_and_gives_results(race, driver, rival, bu
     pts = path(race, 0)["points"]
     # R slower than D, so both finish inside the race's 60 s after the first finisher whatever our client's keys do
     drivers = [KeyPursuit(race, D, driver.page, pts, v=12.0), Pursuit(race, R, pts, v=9.0)]
-    deadline, shotted = time.time() + 300, False
+    deadline, shotted, off = time.time() + 300, False, None
     while not events(race, since, "results"):
         assert time.time() < deadline, game(race)["races"]
+        first = events(race, since, "finished")
+        if off is None and first:
+            who = first[0]["player"]
+            off = finished_off(race, driver, rival, since, who)
+            d = next(x for x in drivers if x.who == who)
+            if isinstance(d, KeyPursuit):                         # on foot in the lobby now: hands off the keys
+                for k in list(d.held):
+                    d.key(k, False)
+            drivers = [x for x in drivers if x is not d]
         for d in drivers:
             d.step()
         mine = run_of(race, D) or {}
@@ -625,6 +634,8 @@ def test_a_two_player_race_counts_down_and_gives_results(race, driver, rival, bu
     for d in drivers:
         d.stop()
     assert shotted, "the mid-lap HUD check ran"
+    assert off is not None, "the winner left the track"
+    assert len(events(race, since, "finished")) == 2, "the other driver, still racing, finished after the winner's car left the track"
     res = events(race, since, "results")[0]
     assert sorted(res["order"]) == sorted([D, R]), res
     fin = events(race, since, "finished")
@@ -644,6 +655,31 @@ def test_a_two_player_race_counts_down_and_gives_results(race, driver, rival, bu
     shot(driver, "race-vote")
     click_menu(race, driver, vote, vote["exit"])
     wait_for(lambda: not menu_up(screen_now(driver)), f"the vote menu closed ({screen_now(driver)})", 10)
+
+
+def finished_off(race, driver, rival, since, who):
+    """Owner 12-24: a winner kept driving and rammed the cars still racing. A finished car leaves the track at once (no
+    collision groups yet, RaceGame.finishedOff): the car is gone from the world, its driver stands in the lobby on foot,
+    the run (boss bar "finished", sidebar standings, results) is kept. Nobody not racing has a car on the track."""
+    fin = events(race, since, "finished", who)[0]
+    gone = wait_for(lambda: events(race, since, "finished-off", who), f"{who}'s car taken off the track after the finish", 5)[0]
+    cid = gone["car"]
+    assert not any(c["car"] == cid for c in race.test("state", "cars")["cars"]), "the finished car is gone from the world"
+    me = race.test("state", "race-game")["players"][who]
+    assert not me["seated"], f"the finished driver is out of the car: {me}"
+    r = run_of(race, who)
+    assert r is not None and r["carId"] < 0, f"the run is kept (results to come), without a car: {r}"
+    assert r["bar"].startswith("finished"), f"the boss bar says finished: {r['bar']}"
+    other = D if who == R else R
+    o = run_of(race, other)
+    assert o is not None and o["carId"] >= 0, f"the other driver still races in their car: {o}"
+    cars = race.test("state", "cars")["cars"]
+    assert o["carId"] in [c["car"] for c in cars] and cid not in [c["car"] for c in cars], f"the racer's car drives on, the winner's is gone: {cars}"
+    (driver if who == D else rival).page.wait_for_timeout(1200)
+    shot(driver if who == D else rival, "finished-off-winner-view")
+    shot(driver if who == R else rival, "finished-off-racer-view")
+    print(f"FINISHED-OFF car {cid} after finish {fin}")
+    return mark(race)
 
 
 @pytest.mark.parametrize("ping", [20, 250])
@@ -771,3 +807,4 @@ def test_shift_in_a_race_is_refused_without_flicker_and_twice_retires(race, driv
         if run_of(race, who):
             act(race, who, "lobby")
     bot_off(race, R)
+
