@@ -57,6 +57,8 @@ def mspt(qol, settle=70):
 def test_measure_the_move_event(qol):
     qol.player(A)
     qol.con.test("reset", "shops")
+    qol.con.run(f"forceload add {X - 40} {Z - 40} {X + 40} {Z + 40}")   # (the shop's chunk must be loaded too)
+    time.sleep(2)
     shop_at = (X + 8, GROUND + 1, Z - 6)
     sid = sell_shop(qol, at=shop_at, sell="diamond", stock=2)
     qol.con.run(f"setblock {shop_at[0]} {shop_at[1] + 1} {shop_at[2]} hopper[facing=down]")
