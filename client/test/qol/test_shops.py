@@ -111,31 +111,41 @@ def find(p, pred, timeout=10):
         if w:
             return w
         p.page.wait_for_timeout(250)
-    raise AssertionError(f"{p.name}: no widget matching; have {[x['label'] for x in ws]}")
+    p.screenshot(f"fail-{p.name}-widget-{int(time.time())}")
+    raise AssertionError(f"{p.name}: no widget matching; have {[x['label'] for x in ws]}; screens {p.g.screens[-4:]}")
 
 
-FOOTER = 36                          # GUI px at the bottom of a dialog: its fixed buttons (never scrolled)
-TOP = 34                             # GUI px at the top: the title
+TOP = 34                             # GUI px at the top of a dialog: its title
+FOOTER_LABELS = {"open shop", "cancel", "save", "back", "close shop"}   # our dialogs' fixed footer buttons
 
 
-def visible(p, pred):
-    """The widget, scrolled into the dialog's visible body first (the probe's rects of rows never scrolled into view are
-    stale: clicking them lands elsewhere, e.g. on a footer button). Footer buttons are always visible."""
+def visible(p, pred, footer_button=False):
+    """The widget, scrolled into the dialog's visible body first, with a rect that held still for two reads. The probe's
+    rects of rows never scrolled into view are stale, and a click on a body row that overlaps the fixed footer lands on a
+    footer button (seen: a slider click pressed "open shop"). Footer buttons themselves are always visible."""
     _, _, gw, gh = p.gui()
     w = None
-    for _ in range(12):
+    for _ in range(14):
         w = find(p, pred)
-        if w["y"] >= gh - FOOTER or (w["y"] >= TOP and w["y"] + w["h"] <= gh - FOOTER):
+        p.page.wait_for_timeout(300)
+        ws = widgets(p)
+        again = next((x for x in ws if x["label"] == w["label"] and x["x"] == w["x"]), None)
+        if again != w:
+            continue                                      # still laying out / scrolling: read again
+        if footer_button:
+            return w                                      # the fixed footer row: always where it says
+        footer_top = min((x["y"] for x in ws if x["y"] >= gh - 40 and x["label"].lower() in FOOTER_LABELS), default=gh)
+        if w["y"] >= TOP and w["y"] + w["h"] < footer_top:
             return w
         p.page.mouse.move(*p.gui_xy(gw / 2, gh / 2))
-        p.page.mouse.wheel(0, 60 if w["y"] + w["h"] > gh - FOOTER else -60)
+        p.page.mouse.wheel(0, 60 if w["y"] + w["h"] >= footer_top else -60)
         p.page.wait_for_timeout(400)
-    raise AssertionError(f"{p.name}: couldn't scroll {w} into view")
+    raise AssertionError(f"{p.name}: couldn't get {w} into view")
 
 
 def press(p, label, exact=False):
     """Click the dialog button whose caption is `label` (or starts with it)."""
-    w = visible(p, (lambda s: s == label) if exact else (lambda s: s.startswith(label)))
+    w = visible(p, (lambda s: s == label) if exact else (lambda s: s.startswith(label)), footer_button=label in FOOTER_LABELS)
     p.click(p.gui_xy(w["x"] + w["w"] / 2, w["y"] + w["h"] / 2))
     return w
 
