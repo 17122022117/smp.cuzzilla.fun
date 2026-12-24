@@ -349,7 +349,7 @@ final class CarMenus implements Listener {
     // ------------------------------------------------------------------ the workshop
 
     void workshop(Player p, Block at) {
-        if (!cars.on() || !plugin.settings().qol(p.getWorld())) {
+        if (!cars.on() || !plugin.settings().play(p.getWorld())) {
             plugin.messenger().send(p, "car-not-here", Messenger.Channel.ACTIONBAR);
             return;
         }

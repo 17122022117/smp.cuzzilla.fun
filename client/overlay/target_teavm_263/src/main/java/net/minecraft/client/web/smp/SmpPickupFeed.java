@@ -74,6 +74,9 @@ public final class SmpPickupFeed {
 		Minecraft mc = Minecraft.getInstance();
 		SmpHudKit.Rect r = SmpHudKit.slot(SmpHudKit.Slot.FEED, g.guiWidth(), g.guiHeight());
 		int y = Math.min(r.y1(), g.guiHeight() - ACTION_BAR_TOP);
+		if (SmpCarHud.top != Integer.MAX_VALUE) {              // in a car: above its gauges and their chips
+			y = Math.min(y, SmpCarHud.top - 4);
+		}
 		for (int i = lines.size() - 1; i >= 0 && y - 18 >= r.y0(); i--) {
 			Line l = lines.get(i);
 			long age = now - l.since;

@@ -40,7 +40,7 @@ general-topics:
       /help servers: try every gun first in the fps deathmatch
       models, animations and sounds: TaCZ (Timeless and Classics Zero) by the TACZ Dev Team, CC BY-NC-ND 4.0
   Cars:
-    shortText: cars (built at a Car Workshop, season world only)
+    shortText: cars (built at a Car Workshop)
     permission: bukkit.command.help
     fullText: |
       craft a Car Workshop (recipe book): parts first, then the car
@@ -116,6 +116,7 @@ general-topics:
       /gamemode survival: gun wear + repair, frag damage
       /gamemode creative: back. Only your own mode, only here
       everything else works here too, plus animals (no monsters) and a portal to a small test nether
+      cars: craft a Car Workshop (recipe book), build parts, then a car (/help cars)
       sorting: the button works in creative, right-click doesn't
       nothing carries over: the season starts in a new world, and test mail, vaults and warps are wiped
   Features:

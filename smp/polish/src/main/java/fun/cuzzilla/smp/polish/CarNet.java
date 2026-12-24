@@ -653,10 +653,12 @@ final class CarNet implements Listener, PluginMessageListener {
     private int nextSeats = -1;
 
     Body spawn(World w, CarState s, CarSpec spec, String model, int paint, double[][] seats) {
-        ItemDisplay root = w.spawn(new Location(w, s.px, s.py, s.pz), ItemDisplay.class, d -> {
+        // a car's entities are the plugin's own, as many as the car limit allows: the test plot's per-chunk entity cap
+        // (TestGuard, display: 64) doesn't count them, or a car park there would lose cars to it
+        ItemDisplay root = TestGuard.trusted(ItemDisplay.class, () -> w.spawn(new Location(w, s.px, s.py, s.pz), ItemDisplay.class, d -> {
             dress(d);
             d.setPersistent(false);
-        });
+        }));
         return adopt(root, spec, model, paint, seats, s);
     }
 
@@ -762,21 +764,21 @@ final class CarNet implements Listener, PluginMessageListener {
         sim.view(b.at);
         Location here = root.getLocation();
         for (int i = 0; i < seats.length; i++) {
-            b.seats[i] = root.getWorld().spawn(here, ItemDisplay.class, d -> {
+            b.seats[i] = TestGuard.trusted(ItemDisplay.class, () -> root.getWorld().spawn(here, ItemDisplay.class, d -> {
                 d.setPersistent(false);
                 d.getPersistentDataContainer().set(keyPart, PersistentDataType.INTEGER, id);
-            });
+            }));
             byEntity.put(b.seats[i].getEntityId(), b);
         }
         for (int i = 0; i < b.boxes.length; i++) {
-            b.boxes[i] = root.getWorld().spawn(here, Interaction.class, e -> {
+            b.boxes[i] = TestGuard.trusted(Interaction.class, () -> root.getWorld().spawn(here, Interaction.class, e -> {
                 e.setPersistent(false);
                 e.setResponsive(true);
                 e.getPersistentDataContainer().set(keyPart, PersistentDataType.INTEGER, id);
                 // which car a box belongs to, for the driving client: it leaves a passing car's boxes to its own pick of
                 // the car as drawn (C_PICK), and must know them (an Interaction has nothing else to tell; never drawn)
                 e.customName(net.kyori.adventure.text.Component.text(BOX_NAME + id));
-            });
+            }));
             byEntity.put(b.boxes[i].getEntityId(), b);
         }
         byEntity.put(root.getEntityId(), b);

@@ -102,7 +102,8 @@ final class SmpCarDebug {
 		sb.append(",\"hud\":{\"speed\":").append(SmpCarHud.shownSpeed).append(",\"gear\":\"").append(SmpCarHud.shownGear)
 			.append("\",\"revs\":").append(num(SmpCarHud.shownRevs)).append(",\"fuel\":").append(num(SmpCarHud.shownFuel))
 			.append(",\"health\":").append(num(SmpCarHud.shownHealth)).append(",\"tyres\":\"").append(SmpCarHud.shownTyres)
-			.append("\",\"radio\":").append(SmpCarHud.shownRadio).append(",\"note\":\"").append(SmpCarHud.shownNote).append("\"}");
+			.append("\",\"radio\":").append(SmpCarHud.shownRadio).append(",\"note\":\"").append(SmpCarHud.shownNote).append("\",\"rects\":").append(SmpCarHud.shownRects)
+			.append(",\"slots\":").append(slots()).append("}");
 		sb.append(",\"fx\":{\"capRumbles\":").append(SmpCarInput.capRumbles).append(",\"crash\":").append(SmpCarNet.fxCrash).append(",\"horn\":").append(SmpCarNet.fxHorn).append(",\"ram\":").append(SmpCarNet.fxRam)
 			.append(",\"armedClicks\":").append(SmpCarNet.armedClicks).append(",\"ownCrashes\":").append(SmpCarNet.ownCrashes).append(",\"rumbles\":").append(SmpCarInput.rumbles)
 			.append(",\"statuses\":").append(SmpCarNet.statuses).append("}");
@@ -322,6 +323,19 @@ final class SmpCarDebug {
 	private static native void gameFrame(double t);
 
 	private static boolean screenHooked;
+
+	/** The HUD kit's slots now (GUI pixels), for the car HUD's overlap checks. */
+	private static String slots() {
+		Minecraft mc = Minecraft.getInstance();
+		int w = mc.getWindow().getGuiScaledWidth(), h = mc.getWindow().getGuiScaledHeight();
+		StringBuilder b = new StringBuilder("{\"gui\":[" + w + "," + h + "]");
+		for (SmpHudKit.Slot s : SmpHudKit.Slot.values()) {
+			SmpHudKit.Rect r = SmpHudKit.slot(s, w, h);
+			b.append(",\"").append(s.name()).append("\":[").append(r.x0()).append(',').append(r.y0()).append(',')
+				.append(r.x1()).append(',').append(r.y1()).append(']');
+		}
+		return b.append(",\"stacked\":").append(SmpHudKit.stacked(mc)).append('}').toString();
+	}
 
 	/** A name tag drawn this frame [ms, entity type, custom name], at most one row per type and name each second. */
 	@JSBody(params = {"t", "type", "name"},

@@ -534,8 +534,9 @@ cmd_watchdog_schedule() {
 cmd_watchdog_unschedule() { local cur; cur="$(cron_without "$WD_TAG")" || exit 1; cron_set "$cur"; echo "watchdog unscheduled"; }
 
 # Build the smp-polish plugin in a throwaway JDK container (no Java needed on the homelab) into smp/plugins/.
+# The whole repo is mounted: the plugin compiles the cars physics + netcode from cars/ (smp/polish/build.gradle.kts).
 cmd_build_polish() {
-  docker run --rm -u "$(id -u):$(id -g)" -v "$PWD/smp/polish:/src" -w /src -e GRADLE_USER_HOME=/src/.gradle \
+  docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src/smp/polish -e GRADLE_USER_HOME=/src/smp/polish/.gradle \
     eclipse-temurin:25-jdk ./gradlew -q test jar
   cp smp/polish/build/libs/smp-polish.jar smp/plugins/smp-polish.jar
   [[ -f smp/private/polish.yml ]] || echo "note: smp/private/polish.yml missing (copy it from the build PC; public defaults are used meanwhile)"
