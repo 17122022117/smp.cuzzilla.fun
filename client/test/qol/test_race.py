@@ -301,8 +301,15 @@ def test_the_boss_bar_carries_the_lap_clock_and_seating_says_what_shift_does(rac
     """The time trial's per-frame numbers are in the boss bar's title (car-nerd review G4 item 3); right after seating
     the action bar says what Shift does here, over vanilla's "Press Left Shift to dismount" (item 5)."""
     import re
-    seated_lines = [e for e in race.logs("SMPRACE") if e["event"] == "seated-line" and e.get("player") == D]
-    assert seated_lines and seated_lines[-1]["key"] == "race-seated-trial", seated_lines[-3:]
+
+    def this_seats_lines():
+        logs = race.logs("SMPRACE")
+        seat = max(i for i, e in enumerate(logs) if e["event"] == "trial" and e.get("player") == D)
+        return [e for e in logs[seat + 1:] if e["event"] == "seated-line" and e.get("player") == D]
+    # the line follows any one-time hints on the action bar (RaceGame.seatedLine: 3 s each, queued; it waits up to 8 s):
+    # a first trial queues race-trial, race-reset, race-menu, race-limits (S2 run: still holding at the next seat)
+    seated_lines = wait_for(this_seats_lines, "the seated line for this seat (after any queued hints)", 12)
+    assert seated_lines[-1]["key"] == "race-seated-trial", seated_lines
     bar = wait_for(lambda: (run_of(race, D) or {}).get("bar"), "the time-trial boss bar", 10)
     assert "foundry" in bar.lower() or "lap" in bar.lower(), bar
     assert re.search(r"lap \d", bar), f"the lap in the boss bar: {bar}"
