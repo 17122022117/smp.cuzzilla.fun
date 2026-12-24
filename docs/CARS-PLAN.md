@@ -1959,8 +1959,8 @@ before that (links not timed yet, the other driver idle or late).
   The quad's leaning pair stops at a wall in one step (1.52 to -0.18 m/s, 0.08 block in 50 ms). `RemoteCar.impulse`
   treats a change as a hit only above maxAccel × span × 1.5 + 1.5 (quad 3.48 m/s), so the rider draws a Hermite curve
   through the two snapshots, which has to speed up past both ends to cover the way (1.48, 2.02, 1.91, 0.53 m/s): rider
-  frame Δv excess 0.53-0.57 against 0.5 (quad sweep on 92fb0b16: wall 60/60 seed 4, wall 120 and creeping 60/60
-  seed 0; P2's sweep: seeds 0 and 3). A tried change, not taken (it moves every watcher cell and the client):
+  frame Δv excess above 0.5 (quad sweep on 2f928c5e, seeds 0-4: creeping 60/60 seed 0, 0.645, the only one left;
+  on 92fb0b16 also wall 60/60 seed 4 and wall 120 seed 0, 0.53-0.59; P2's sweep: seeds 0 and 3). A tried change, not taken (it moves every watcher cell and the client):
   a velocity that turns round by more than maxAccel × span is a hit (a brake stops a car, it never sends it back):
   seed 4 passes, seed 0 0.546 / 0.572 (what is left is the drawn hit instant a frame off the true one). Diff kept
   outside the repo (P3 notes).
