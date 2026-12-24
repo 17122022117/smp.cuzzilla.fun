@@ -1596,7 +1596,7 @@ messages:
   hint-race-proving: "<glow>▚</glow> <text>proving ground</text> <iron>· R for the drag strip or the braking box · results in chat</iron>"
   hint-race-step-up: "<glow>▚</glow> <text>Steps ahead: ease off and crawl up them.</text> <iron>Hit a block at speed and it's a wall.</iron>"
   hint-race-step-down: "<glow>▚</glow> <text>Going down: easy on the gas,</text> <iron>let it roll.</iron>"
-  hint-race-finished-off: "<glow>▚</glow> <text>finished: your car is off the track</text> <iron>· the others race on · results here when they're in</iron>"
+  hint-race-finished-off: "<glow>▚</glow> <text>finished: off the track</text> <iron>· results when all are in</iron>"
   hint-race-menu: "<glow>▚</glow> <text>one tap and you're driving</text> <iron>· R in the car: restart, reset</iron>"
   race-get-ready: "<text>get ready</text>"             # title subtitle under 3, 2, 1 before the first light (fade 0)
   kitpvp-welcome: "<glow>▚</glow> <text>kitpvp arena.</text> <iron>1.8 combat: click fast, right-click a sword to block, shields stop arrows · right-click the compass (or /kit) for a kit · walk out of spawn to fight · kill streaks earn golden apples + effects, 5 in a row puts a bounty on you · /spawn resets your kit · your numbers are on the stats page · <credit></iron>"
