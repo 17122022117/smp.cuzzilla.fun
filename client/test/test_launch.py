@@ -357,3 +357,12 @@ def test_what_the_test_plot_keeps_for_players_is_wiped_at_the_launch():
               "drops.yml", "images.yml", "images"):
         assert f in launch.TEST_DATA, f
     assert "hints" not in yaml.safe_dump(launch.KEPT_DATA), "hints seen on the plot are shown again in the season"
+
+
+def test_test_plot_shops_never_reach_the_season():
+    """Chest shops (docs/CHEST-SHOPS-PLAN.md § 3.9, § 6): shops set up on the test plot hold creative-plot items in
+    their own files (stock, till, journal), plus the ledger and the away summaries (B). All of it is wiped at launch; the
+    season world gets a new realm id (it lives beside the player data, so the wipe of the world takes it too)."""
+    for f in ("shops", "shops-ledger.log", "shops-away.yml"):
+        assert f in launch.TEST_DATA, f
+        assert f not in launch.KEPT_DATA, f

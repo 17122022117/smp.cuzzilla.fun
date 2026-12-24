@@ -153,6 +153,8 @@ final class PolishCommands {
         return root
                 .requires(s -> s.getSender().hasPermission("smppolish.admin"))
                 .then(plugin.images().adminNode())
+                // chest shops: status | freeze [reason [lease]] | thaw [reason] | audit | recover (backup hooks use freeze/thaw)
+                .then(plugin.shopsCore().adminNode())
                 // the season finale: when, and a private preview for an op standing in the world
                 .then(Commands.literal("finale")
                         .then(Commands.literal("status").executes(c -> { say(c.getSource().getSender(), plugin.finale().status()); return SINGLE_SUCCESS; }))

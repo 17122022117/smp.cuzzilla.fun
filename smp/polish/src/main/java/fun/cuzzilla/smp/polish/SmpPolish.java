@@ -155,7 +155,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         // special items on vanilla bases never feed a vanilla recipe or the stonecutter (review MODS-14)
         getServer().getPluginManager().registerEvents(new SpecialItems(this, s -> elevators.isElevatorItem(s) || glider.isGlider(s) || radios.isRadio(s) || armored.isArmored(s) || guns.isGun(s) || guns.isAmmo(s) || gunsmith.isPart(s) || grenades.isGrenade(s)
                 || (loaders != null && loaders.isLoaderItem(s)) || lucky.isLuckyItem(s) || gunBench.isBenchItem(s)
-                || (mailboxes != null && mailboxes.isMailboxItem(s))), this);
+                || (mailboxes != null && mailboxes.isMailboxItem(s)) || (shops != null && shops.isShopSign(s))), this);
         new LightOverlay(this);
         getServer().getPluginManager().registerEvents(new DynamicLights(this), this);
         drops = new SignalDrops(this);
@@ -231,6 +231,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         if (trade != null) trade.shutdown();                 // before the vault and the mail: offers go home first
         if (vault != null) vault.shutdown();
         if (mailboxes != null) mailboxes.shutdown();
+        if (shops != null) shops.shutdown();             // arriving items back to their hoppers before the final save
         if (lucky != null) lucky.shutdown();
         if (images != null) images.shutdown();
         if (season0 != null) season0.shutdown();
@@ -403,6 +404,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     ItemChat itemChat() { return itemChat; }
     /** Chest shops: the core API (worker A). B builds on this only. */
     ShopsApi shops() { return shops; }
+    Shops shopsCore() { return shops; }
 
     /** Chest shops: what players see and touch (worker B). Null until the core is up (or on a side server). */
     ShopUx shopUx() { return shopUx; }

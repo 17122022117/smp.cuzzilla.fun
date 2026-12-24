@@ -123,8 +123,16 @@ interface ShopsApi {
     record SettingsSpec(Long amount, Long price, Boolean listed, Boolean paused, Boolean showLocation,
                         String listingId, byte[] listingPayTemplate, Long listingPrice) {}
 
-    /** ok + count (sales / items moved), or a refusal: a Messenger key (A's keys under "# --- shops: core messages")
-     *  with its placeholders. {@code after} = the shop after the request (null if it doesn't exist any more). */
+    /** ok + count, or a refusal: a Messenger key (A's keys under "# --- shops: core messages") with its placeholders.
+     *  {@code after} = the shop after the request (null if it doesn't exist any more, e.g. after an ok CLOSE).
+     *  <p>{@code count} on success:
+     *  <ul>
+     *  <li>BUY, SELL_TO_SHOP: the number of SALES (each = amount × item for price × payment); a showcase listing buy = 1</li>
+     *  <li>STOCK_IN, STOCK_OUT, TILL_IN, TILL_OUT, POP_STRAYS: the number of ITEMS moved</li>
+     *  <li>CLOSE, COLLECT_LOST: the number of ITEMS handed back (stock + till + the sign)</li>
+     *  <li>SETUP: 1 (the sign went in); SETTINGS: 0</li>
+     *  </ul>
+     *  {@link ShopChange#count()} means the same for its kind; ARRIVED / STOCKED_FROM_ARRIVING count items. */
     record Result(boolean ok, String messageKey, Map<String, String> placeholders, long count, ShopView after) {
         static Result refused(String key) { return new Result(false, key, Map.of(), 0, null); }
         static Result refused(String key, Map<String, String> ph, ShopView after) { return new Result(false, key, ph, 0, after); }
