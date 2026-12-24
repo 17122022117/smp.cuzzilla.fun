@@ -1362,7 +1362,20 @@ final class Shops implements ShopsApi, Listener {
         state(t, "shop-live-edit", a -> {               // `shop-live-edit <world> x y z <slot>`: Bukkit's live inventory edit
             String[] v = a.trim().split("\\s+");              // (red team #1 evidence: does it mark the chunk?)
             Block b = Bukkit.getWorld(v[0]).getBlockAt(Integer.parseInt(v[1]), Integer.parseInt(v[2]), Integer.parseInt(v[3]));
+            if (v.length > 5 && v[5].equals("snapshot")) { b.getState(true); return Map.of("ok", true); }
+            if (v.length > 5 && v[5].equals("snapshot-live")) {
+                if (!(b.getState(true) instanceof Container sc)) return Map.of("error", "not a container");
+                sc.getInventory().setItem(Integer.parseInt(v[4]), null);
+                return Map.of("ok", true);
+            }
             if (!(b.getState(false) instanceof Container c)) return Map.of("error", "not a container");
+            if (v.length > 5 && v[5].equals("setitem-copy")) {
+                ItemStack cur = c.getInventory().getItem(Integer.parseInt(v[4]));
+                ItemStack less = cur.clone();
+                less.setAmount(cur.getAmount() - 1);
+                c.getInventory().setItem(Integer.parseInt(v[4]), less);
+                return Map.of("ok", true);
+            }
             ItemStack it = c.getInventory().getItem(Integer.parseInt(v[4]));
             if (it != null && it.getAmount() > 1) it.setAmount(it.getAmount() - 1);
             else c.getInventory().setItem(Integer.parseInt(v[4]), null);

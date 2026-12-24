@@ -183,11 +183,13 @@ def test_what_marks_a_chunk_to_be_written(qol, red):
     for n in (A, B):
         stand(qol, n, at=FAR)
     out = {}
-    for what, slot in (("setAmount", 0), ("setItem-null", 1)):
+    qol.con.run(f"item replace block {x} {y + 1} {z} container.2 with diamond 1")
+    for what, slot, mode in (("setAmount", 0, "live"), ("setItem-null", 1, "live"), ("snapshot", 0, "snapshot"),
+                             ("snapshot-then-live-setItem", 2, "snapshot-live"), ("setItem-a-copy", 0, "setitem-copy")):
         qol.con.run("save-all flush", expect="Saved the game")
         time.sleep(2)
         before = qol.con.test("state", "shop-chunk", "qolworld", RX, RZ)["unsaved"]
-        qol.con.test("state", "shop-live-edit", "qolworld", x, y + 1, z, slot)
+        qol.con.test("state", "shop-live-edit", "qolworld", x, y + 1, z, slot, mode)
         time.sleep(1)
         out[what] = (before, qol.con.test("state", "shop-chunk", "qolworld", RX, RZ)["unsaved"])
     print(f"\nLIVE-EDIT MARKS THE CHUNK (unsaved before, after): {out}")
