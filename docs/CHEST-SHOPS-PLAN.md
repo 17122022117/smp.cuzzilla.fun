@@ -1,6 +1,9 @@
 # Chest shops: plan (2026-12-24)
 
-Status: PLAN, not built. Branch `chest-shops`. The owner's answers (barter, shop-sign tool, the extras, stock rules,
+Status (2026-12-24 evening, paused until next week): BUILT on branches shops-core (e4224468) + shops-ux (a8a08a66);
+all final-red-team findings fixed in code; the combined gate (merge both + main, client build, one e2e session) is the
+next step. Checkpoint with exact next steps: ~/webcraft-sites/shops-notes/HANDOVER.md (outside the repo).
+Branch `chest-shops`.
 unique-item display) are the spec; the open points are listed in § 9. **The owner's top rule: no dupes, ever.
 "Avoiding something is better than fixing it later."** So the design starts from item conservation (§ 2) and the
 dupe threat model (§ 5) and the features are fitted around it. Code: smp-polish (`Shops*`, `core/ShopRules`,
