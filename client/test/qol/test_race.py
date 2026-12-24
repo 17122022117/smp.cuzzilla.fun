@@ -808,3 +808,144 @@ def test_shift_in_a_race_is_refused_without_flicker_and_twice_retires(race, driv
             act(race, who, "lobby")
     bot_off(race, R)
 
+
+# ------------------------------------------------------------------------------- owner 12-24: the driver's arms (bug 1)
+def car_state(drv):
+    import json
+    s = drv.g.js("() => window.__smpCar || null")
+    return json.loads(s) if s else {}
+
+
+def arms_ratio(drv, ms):
+    """The share of the game's frames in `ms` in which this client put its own driver's body (the arms on the wheel, in
+    first person) into the picture: SmpCarDebug's self.times (AvatarRenderer turn calls for the local player) over its
+    car frames."""
+    a = car_state(drv)
+    drv.page.wait_for_timeout(ms)
+    b = car_state(drv)
+    frames = b["frames"] - a["frames"]
+    return (b["self"]["times"] - a["self"]["times"]) / max(1, frames), frames, b["self"]
+
+
+def level(drv, pitch=12):
+    """Look ahead and a little down, over the wheel (the pictures; the measure doesn't depend on it)."""
+    drv.g.js("(w) => { window.__smpCarAsk = w; }", f"pitch {pitch}")
+    drv.page.wait_for_timeout(200)
+
+
+def test_the_drivers_arms_are_drawn_in_first_person_on_every_path(race, driver, built):
+    """Owner 12-24 (live): the driver's hands/arms on the wheel sometimes didn't draw in first person. Our client drives
+    a time trial (real keys) and the share of frames that draw the driver's own arms is measured on every path: seated,
+    driving at speed, after F5 round the views, holding an item, and in a new car after the lobby. Every one: every frame."""
+    driver.close_any_screen()
+    close_dialog(driver)
+    bot_off(race, D)
+    act(race, D, "trial", TRACK)
+    driving_real(race, D)
+    driver.grab()
+    level(driver)
+    driver.page.wait_for_timeout(2000)
+    got = {}
+
+    def measure(name, ms=2500):
+        r, frames, me = arms_ratio(driver, ms)
+        got[name] = (round(r, 3), frames, me.get("armsOnly"))
+        shot(driver, f"arms-{name}")
+
+    measure("seated")
+    copy = run_of(race, D)["copy"]
+    kp = KeyPursuit(race, D, driver.page, path(race, copy)["points"], v=22.0)
+    end = time.time() + 6
+    while time.time() < end:                                      # up to speed
+        kp.step()
+        time.sleep(0.05)
+    for i in range(3):                                            # at speed, three windows
+        a = car_state(driver)
+        stop = time.time() + 2.0
+        while time.time() < stop:
+            kp.step()
+            time.sleep(0.05)
+        b = car_state(driver)
+        got[f"speed{i}"] = (round((b["self"]["times"] - a["self"]["times"]) / max(1, b["frames"] - a["frames"]), 3),
+                            b["frames"] - a["frames"], b["self"].get("armsOnly"), round(run_of(race, D)["speed"], 1))
+        shot(driver, f"arms-speed{i}")
+    kp.stop()
+    for _ in range(3):                                            # F5 round all three views, back in first person
+        driver.page.keyboard.press("F5")
+        driver.page.wait_for_timeout(500)
+    level(driver)
+    measure("after-f5")
+    driver.page.keyboard.press("5")                               # the race menu item in the hand (slot 5)
+    driver.page.wait_for_timeout(300)
+    measure("held-item")
+    driver.page.keyboard.press("1")
+    act(race, D, "lobby")
+    driver.page.wait_for_timeout(1500)
+    act(race, D, "trial", TRACK)
+    driving_real(race, D)
+    driver.grab()
+    level(driver)
+    driver.page.wait_for_timeout(2000)
+    measure("re-entry")
+    print("ARMS", got)
+    act(race, D, "lobby")
+    bad = {k: v for k, v in got.items() if v[0] < 0.95 or v[1] < 20}
+    assert not bad, f"the driver's arms were not drawn in every first-person frame: {bad} (all: {got})"
+
+
+# ------------------------------------------------------------------------------- owner 12-24: invisible on one's own screen
+def my_id(drv):
+    return car_state(drv)["me"]
+
+
+def posed(drv):
+    """The player models this client posed in the last frames: entity id → drawn as the arms alone."""
+    return {int(k): v for k, v in car_state(drv)["self"]["posed"].items()}
+
+
+def whole_in_front_view(drv, name, watcher=None):
+    """F5 to the front view (the camera looks at the player): their own model must be posed WHOLE on their own screen
+    (and on the watcher's), never as the driver's two first-person arms. Back to first person after."""
+    me = my_id(drv)
+    drv.key("F5")
+    drv.page.wait_for_timeout(300)
+    drv.key("F5")
+    drv.page.wait_for_timeout(900)
+    got = posed(drv)
+    shot(drv, f"own-body-{name}-front")
+    seen = posed(watcher) if watcher is not None else {}
+    drv.key("F5")
+    drv.page.wait_for_timeout(400)
+    assert me in got, f"{name}: our own model wasn't drawn in the front view: {got}"
+    assert got[me] is False, f"{name}: our own model was drawn as the arms alone (head, body, legs hidden): {got}"
+    if watcher is not None:
+        assert seen.get(me) is not True, f"{name}: the watcher drew us as arms alone: {seen}"
+    return got
+
+
+def test_the_own_body_is_whole_after_every_way_out_of_a_car(race, driver, rival, built):
+    """Owner 12-24 (test plot screenshot): on their own screen a player was drawn as two floating arms, the rest
+    hidden, while the other player saw them whole. The first-person "arms only" mark of a driver was only ever cleared
+    while seated, so getting out (or the car going) left it on. Each way out of a car, then the front view: whole."""
+    driver.close_any_screen()
+    close_dialog(driver)
+    bot_off(race, D)
+    for way in ("lobby-removes-the-car", "shift-out"):
+        act(race, D, "trial", TRACK)
+        driving_real(race, D)
+        driver.grab()
+        driver.page.wait_for_timeout(1500)
+        me = my_id(driver)
+        got = posed(driver)
+        assert got.get(me) is True, f"{way}: first person at the wheel shows the arms alone: {got}"
+        shot(driver, f"own-body-{way}-seated")
+        if way == "lobby-removes-the-car":
+            act(race, D, "lobby")                                 # ejected and the car removed in one go (RaceGame.end)
+        elif way == "shift-out":
+            driver.sneak(True)                                    # a time trial lets the driver out at once
+            driver.page.wait_for_timeout(600)
+            driver.sneak(False)
+        wait_for(lambda: not race.test("state", "race-game")["players"][D]["seated"], f"{way}: out of the car", 10)
+        driver.page.wait_for_timeout(1200)
+        whole_in_front_view(driver, way, rival)
+    act(race, D, "lobby")
