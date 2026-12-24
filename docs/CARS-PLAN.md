@@ -1955,6 +1955,15 @@ before that (links not timed yet, the other driver idle or late).
 
 ### Open
 
+- **A one-step wall stop is drawn as a curve on watchers' screens (open, P3, 2026-12-24; after the owner's drive).**
+  The quad's leaning pair stops at a wall in one step (1.52 to -0.18 m/s, 0.08 block in 50 ms). `RemoteCar.impulse`
+  treats a change as a hit only above maxAccel × span × 1.5 + 1.5 (quad 3.48 m/s), so the rider draws a Hermite curve
+  through the two snapshots, which has to speed up past both ends to cover the way (1.48, 2.02, 1.91, 0.53 m/s): rider
+  frame Δv excess 0.53-0.57 against 0.5 (quad sweep on 92fb0b16: wall 60/60 seed 4, wall 120 and creeping 60/60
+  seed 0; P2's sweep: seeds 0 and 3). A tried change, not taken (it moves every watcher cell and the client):
+  a velocity that turns round by more than maxAccel × span is a hit (a brake stops a car, it never sends it back):
+  seed 4 passes, seed 0 0.546 / 0.572 (what is left is the drawn hit instant a frame off the true one). Diff kept
+  outside the repo (P3 notes).
 - **A car that joins a running group of three or four gets no start state (open, netcode worker 5, 2026-12-23).**
   `JOINT_FIRST` goes out only when a joint begins as a pair (`CarServer.enter`, two cars). A third or fourth car that
   joins a running group, and the drivers already in it, hear `S_JOINT` start and then nothing of the newcomer until
