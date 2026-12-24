@@ -33,6 +33,21 @@ HIDE_CARD = """new MutationObserver((ms, o) => { if (document.getElementById('sm
   window.__smpCrash.hide(); window.__smpCardHidden = true; o.disconnect(); } }).observe(document, { childList: true, subtree: true });"""
 
 
+# the iPhone home-screen tip (smp-touch.js), watched all the time: it must never overlap one of our cards, and never show
+# over a menu (the Shader Packs search box sits right under it), nor over the touch layer's top buttons. window.__tipBad: what went wrong.
+TIP_CARDS = ["smp-crash", "smp-perf", "smp-open", "smp-voice-choice"]
+WATCH_TIP = """(() => { const cards = %s; window.__tipBad = [];
+  const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  setInterval(() => { const t = document.getElementById('st-home-tip'); if (!t) { return; }
+    const r = t.getBoundingClientRect();
+    cards.forEach((id) => { const c = document.getElementById(id); if (c && hit(r, c.getBoundingClientRect())) {
+      window.__tipBad.push('over #' + id); } });
+    const bar = document.querySelector('#smp-touch .st-top'), br = bar && bar.getBoundingClientRect();
+    if (br && br.height > 0 && hit(r, br)) { window.__tipBad.push('over the touch top buttons'); }
+    const touch = document.getElementById('smp-touch');
+    if (touch && !touch.classList.contains('st-playing')) { window.__tipBad.push('over a menu'); } }, 100); })();""" % json.dumps(TIP_CARDS)
+
+
 def first_pack(qol) -> str:
     manifest = json.loads((qol.stack.site / "smp-packs" / "manifest.json").read_text())
     return manifest["shaderpacks"][0]["file"]
@@ -87,6 +102,7 @@ class Browser:
             self.ctx = qol.browser.new_context(viewport={"width": 1280, "height": 720})
         self.ctx.add_cookies([qol.stack.cookie(UID)])
         self.ctx.add_init_script(f"window.__smpCrashTest = true; window.__smpRecoverStableMs = {int(proven_ms)};")
+        self.ctx.add_init_script(WATCH_TIP)
         self.phone = phone
         self.g = None
         manifest = json.loads((qol.stack.site / "smp-packs" / "manifest.json").read_text())
@@ -146,6 +162,14 @@ class Browser:
         return self.g.js("""() => { const c = document.getElementById('smp-crash'), f = document.getElementById('smp-crash-fixed');
             return [!!c, f && f.style.display !== 'none' ? f.textContent : null]; }""")
 
+    def tip(self):
+        """The home-screen tip's CSS rect (None: not showing)."""
+        return self.g.js("""() => { const t = document.getElementById('st-home-tip'); if (!t) { return null; }
+            const r = t.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }""")
+
+    def tip_bad(self):
+        return self.g.js("() => window.__tipBad || []")
+
     def shot(self, name):
         SHOTS.mkdir(parents=True, exist_ok=True)
         self.g.page.wait_for_timeout(2000)               # the shell's splash fades out after the world is up
@@ -204,7 +228,7 @@ class Browser:
 
     def pick_pack(self, pack):
         """Video Settings → Shader Packs... → the pack's row → Done. The list's rows are 26 GUI px from its top + 4: "Off"
-        first, then the packs by name (ShaderPacks.list). (Not the search box: a phone's home-screen tip covers it.)"""
+        first, then the packs by name (ShaderPacks.list). (Rows, not the search box: typing on a phone needs the keyboard.)"""
         self.click(self.widget(lambda w: w["label"].startswith("Shader Packs"), "Shader Packs..."))
         self.wait_screen("ShaderPackScreen")
         self.g.page.wait_for_timeout(2500)               # a texture reload that High's mipmaps queued starts about now
@@ -395,7 +419,53 @@ def test_phone_asks_before_high_and_a_pack_and_a_kill_undoes_both(qol):
         assert_vsync(b)
         shown, line = b.card()
         assert shown and line and "undone" in line, (shown, line)
+        assert b.tip() is None, "the home-screen tip waits while the crash card is open"
         b.shot("killed-undone-card")
+        assert b.tip_bad() == [], b.tip_bad()
+    finally:
+        b.close()
+
+
+def overlap(a, b) -> bool:
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+def test_phone_home_tip_never_covers_a_card_or_a_menu(qol):
+    """Owner's iPhone screenshot (12-24): the "Add to Home Screen" tip covered the crash card's heading, and on a phone it
+    sits on the Shader Packs search box. It waits for the world with no card open, and a menu ends it for the page."""
+    b = Browser(qol, phone=True).boot()                 # (boot taps the voice choice away: the tip waited under it)
+    try:
+        b.g.wait_until(lambda: b.tip() is not None, "the tip in the world, no card open", 15000)
+        assert b.tip_bad() == [], b.tip_bad()
+        # a menu: the tip goes at once, and Shader Packs' search box is free
+        b.open_video()
+        assert b.tip() is None, "no tip over a menu"
+        b.click(b.widget(lambda w: w["label"].startswith("Shader Packs"), "Shader Packs..."))
+        b.wait_screen("ShaderPackScreen")
+        b.g.page.wait_for_timeout(1500)
+        assert b.tip() is None, "no tip over Shader Packs"
+        ws = b.widgets()
+        lst = max(ws, key=lambda w: w["h"])
+        search = min((w for w in ws if w is not lst and w["y"] < lst["y"]), key=lambda w: w["y"])
+        gs, dens, _, _ = gui_geometry(b.g)
+        box = [search["x"] * gs / dens, search["y"] * gs / dens, (search["x"] + search["w"]) * gs / dens,
+               (search["y"] + search["h"]) * gs / dens]
+        b.shot("tip-shader-packs-free")
+        assert b.tip() is None or not overlap(b.tip(), box), (b.tip(), box)
+        # back in the world: it doesn't come back on this page (a menu ended it)
+        b.close_screens()
+        b.g.page.wait_for_timeout(3500)
+        assert b.tip() is None, "a menu ended the tip for this page"
+        # a crash: the card is up, the tip waits; OK closes the card, then the tip shows (and never over the card)
+        b.kill()
+        b.boot()
+        assert b.card()[0], "the crash card"
+        b.g.page.wait_for_timeout(3500)
+        assert b.tip() is None, "the tip waits while the crash card is open"
+        b.g.page.locator("#smp-crash button").click()
+        b.g.wait_until(lambda: b.tip() is not None, "the tip after the card", 15000)
+        b.shot("tip-after-card")
+        assert b.tip_bad() == [], b.tip_bad()
     finally:
         b.close()
 
