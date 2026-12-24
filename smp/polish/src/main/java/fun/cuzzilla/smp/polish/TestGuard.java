@@ -233,6 +233,7 @@ final class TestGuard implements Listener {
         long now = plugin.clock().millis();
         held.remember(now, special(p));
         if (in == null || in.getType().isAir()) return;
+        if (carCopy(e, p, in)) return;
         if (banned(in)) {
             e.setCursor(ItemStack.empty());
             notice(p, pretty(in.getType()) + " is turned off here");
@@ -251,6 +252,58 @@ final class TestGuard implements Listener {
                 log.info("test guard: stripped extra item data from " + p.getName() + "'s " + in.getType().getKey());
             }
         }
+    }
+
+    /**
+     * Owner 12-24: the creative inventory cloned car items (a middle-click copy, a copy dropped or put in a slot), and
+     * every older copy turned to wreckage when placed. A car item is one of a kind: one arriving in a creative event
+     * while this player still has the same car (id and generation) elsewhere is a copy. Dropped out of the window: refused
+     * at once. Put in a slot: checked on the next tick, because a hotbar swap in the creative menu sends the two slots one
+     * after the other (the first event sees the car twice for a moment); if the car is then in two places, the one this
+     * event made goes. Moving the one real item (pick up = its old slot emptied first) is never touched.
+     */
+    private boolean carCopy(InventoryCreativeEvent e, Player p, ItemStack in) {
+        SurvivalCars cars = plugin.cars();
+        int[] c = cars == null ? null : cars.parts().carOf(in);
+        if (c == null) return false;
+        int slot = e.getSlot();
+        if (slot < 0 || e.getSlotType() == org.bukkit.event.inventory.InventoryType.SlotType.OUTSIDE) {
+            if (count(p, c, -1) > 0) {
+                e.setCancelled(true);
+                e.setCursor(ItemStack.empty());
+                plugin.messenger().send(p, "car-copy-refused", Messenger.Channel.ACTIONBAR);
+                log.info("test guard: refused a creative copy of car " + c[0] + " gen " + c[1] + " dropped by " + p.getName());
+                return true;
+            }
+            return false;
+        }
+        int raw = e.getRawSlot();
+        org.bukkit.Bukkit.getScheduler().runTask(plugin, () -> {
+            if (!p.isOnline() || count(p, c, -1) < 2) return;
+            org.bukkit.inventory.InventoryView view = p.getOpenInventory();
+            ItemStack now = raw >= 0 && raw < view.countSlots() ? view.getItem(raw) : null;
+            int[] there = now == null ? null : cars.parts().carOf(now);
+            if (there == null || there[0] != c[0] || there[1] != c[1]) return;
+            view.setItem(raw, ItemStack.empty());
+            plugin.messenger().send(p, "car-copy-refused", Messenger.Channel.ACTIONBAR);
+            log.info("test guard: removed a creative copy of car " + c[0] + " gen " + c[1] + " (" + p.getName() + ", slot " + raw + ")");
+            plugin.testHooks().log("SMPCAR", java.util.Map.of("event", "creative-copy", "player", p.getName(), "car", c[0], "gen", c[1]));
+        });
+        return false;
+    }
+
+    /** How many items of car c (id, gen) the player has: inventory, armour, off hand, cursor. */
+    private int count(Player p, int[] c, int skip) {
+        int n = 0;
+        SurvivalCars cars = plugin.cars();
+        ItemStack[] all = p.getInventory().getContents();
+        for (int i = 0; i < all.length; i++) {
+            int[] x = i == skip ? null : cars.parts().carOf(all[i]);
+            if (x != null && x[0] == c[0] && x[1] == c[1]) n += all[i].getAmount();
+        }
+        int[] cur = cars.parts().carOf(p.getItemOnCursor());
+        if (cur != null && cur[0] == c[0] && cur[1] == c[1]) n++;
+        return n;
     }
 
     private static final long HELD_MS = 10_000;
