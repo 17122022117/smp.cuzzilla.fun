@@ -1307,6 +1307,53 @@ messages:
   qol-quick-stack: "<glow>▚</glow> <text><stacks> stack<s> into <chests> chest<cs></text>"
   qol-quick-stack-none: "<iron>▚ no chest nearby already holds those items</iron>"
   # --- shops: core messages (worker A, docs/CHEST-SHOPS-PLAN.md) ---
+  shop-frozen: "<iron>▚ the shopkeeper is counting · try again in a moment</iron>"
+  shop-gone: "<iron>▚ that shop isn't there any more</iron>"
+  shop-not-now: "<iron>▚ not right now</iron>"
+  shop-mode: "<iron>▚ shops trade in survival only</iron>"
+  shop-too-far: "<iron>▚ step closer to the shop</iron>"
+  shop-tap-again: "<iron>▚ closed your other screen · tap again</iron>"
+  shop-one-moment: "<iron>▚ one moment · tap again</iron>"
+  shop-cursor: "<iron>▚ put down what you're holding on the cursor first</iron>"
+  shop-stale: "<iron>▚ that offer ran out · here's the fresh one</iron>"
+  shop-own: "<iron>▚ it's your own shop</iron>"
+  shop-not-yours: "<iron>▚ only the owner can do that</iron>"
+  shop-slow-down: "<iron>▚ easy · one at a time</iron>"
+  shop-not-lost: "<iron>▚ that shop still stands · open it there</iron>"
+  shop-error: "<blood>▚ that didn't work · nothing changed</blood>"
+  shop-limit: "<iron>▚ you have <max> shops already · close one first</iron>"
+  shop-done: "<glow>▚</glow> <text>done</text>"
+  shop-sold-out: "<iron>▚ sold out</iron>"
+  shop-cant-pay: "<iron>▚ you don't have enough to pay</iron>"
+  shop-no-room: "<iron>▚ make room in your inventory first</iron>"
+  shop-till-full: "<iron>▚ the till is full · the owner has to empty it</iron>"
+  shop-no-budget: "<iron>▚ this shop's budget ran out</iron>"
+  shop-stock-full: "<iron>▚ the shop is full</iron>"
+  shop-nothing-to-sell: "<iron>▚ you don't have what this shop buys</iron>"
+  shop-wrong-item: "<iron>▚ that item doesn't go in here</iron>"
+  shop-empty-slot: "<iron>▚ nothing there</iron>"
+  shop-not-for-till: "<iron>▚ the till only takes payments</iron>"
+  shop-listing-gone: "<iron>▚ that one just sold</iron>"
+  shop-price-changed: "<iron>▚ the price changed · have another look</iron>"
+  shop-paused: "<iron>▚ this shop is paused</iron>"
+  shop-bad-terms: "<iron>▚ that amount or price doesn't work</iron>"
+  shop-not-empty: "<iron>▚ the shop isn't empty</iron>"
+  shop-arriving: "<iron>▚ items are still arriving from a hopper · try again in a few minutes</iron>"
+  shop-no-sign: "<iron>▚ you need a Shop Sign</iron>"
+  shop-too-big: "<iron>▚ that item is too big for a shop</iron>"
+  shop-wrong-kind: "<iron>▚ this shop doesn't work that way</iron>"
+  shop-off: "<iron>▚ shops are off here</iron>"
+  shop-setup-world: "<iron>▚ shops only open in the season worlds and the test plot</iron>"
+  shop-setup-kind: "<iron>▚ a shop needs a chest or a barrel</iron>"
+  shop-setup-already: "<iron>▚ that's a shop already</iron>"
+  shop-setup-not-placed: "<iron>▚ only a chest or barrel you placed yourself can be your shop</iron>"
+  shop-setup-double: "<iron>▚ shops are single chests · sneak-place to keep a chest single</iron>"
+  shop-setup-not-empty: "<iron>▚ empty the chest first</iron>"
+  shop-sign-use: "<iron>▚ right-click a chest or barrel you placed with it</iron>"
+  shop-place-beside: "<iron>▚ sneak to place a chest beside a shop</iron>"
+  shop-break-not-yours: "<iron>▚ that's <owner>'s shop</iron>"
+  shop-break-close-first: "<iron>▚ close the shop from its menu first · everything comes back to you</iron>"
+  shop-broken: "<glow>▚</glow> <text>shop taken down</text> <iron>· here's your sign back</iron>"
   # --- shops: experience messages (worker B) ---
 
 # Screenshot gallery (client F2 + gateway /gallery): only its one-time hint lives here.
@@ -1319,6 +1366,15 @@ gallery:
 shops:
   enabled: true
   # --- core (worker A) ---
+  per-player: 10             # live shops per player, per world group (season / test plot)
+  reach: 6                   # blocks from the eyes to the shop
+  stacks-cap: 9              # amount ≤ 9 × the sell item's stack size, price ≤ 9 × the pay item's (listings too)
+  per-tick: 20               # transactions per tick server-wide (the rest: "one moment")
+  per-second: 8              # transactions per player per second
+  feed-cap: 256              # hopper feed: items per shop per window
+  feed-window-seconds: 300
+  max-stack-kb: 256          # one stack's serialized size (setup, stocking)
+  max-shop-mb: 8             # stock + till of one shop
   # --- experience (worker B) ---
 
 # One-time discovery hints (owner rule: every feature is advertised, lightly). Each player sees each one once, ever.

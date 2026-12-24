@@ -112,16 +112,58 @@ public final class ShopRules {
         long canPay = ShopItems.count(player, s.payTemplate.kind()) / s.price;
         if (canPay < 1) return Plan.no(CANT_PAY);
         long upper = Math.min(Math.min(want, left), canPay);
-        String last = NO_ROOM;
-        for (long n = upper; n >= 1; n--) {
+        upper = Math.min(upper, ShopItems.room(s.till, s.payTemplate) / s.price);   // the till only receives
+        if (upper < 1) return Plan.no(TILL_FULL);
+        Plan[] found = new Plan[1];
+        long n = largest(upper, player, s.payTemplate.kind(), s.price, s.sellTemplate, s.amount, x -> {
             Stack[] p = ShopItems.copy(player), st = ShopItems.copy(s.stock), t = ShopItems.copy(s.till);
-            ShopItems.take(p, s.payTemplate.kind(), n * s.price, ShopItems.PLAYER_TAKE_ORDER);
-            if (ShopItems.put(t, s.payTemplate, n * s.price) > 0) { last = TILL_FULL; continue; }
-            ShopItems.take(st, s.sellTemplate.kind(), n * s.amount, ShopItems.natural(st.length));
-            if (ShopItems.put(p, s.sellTemplate, n * s.amount) > 0) { last = NO_ROOM; continue; }
-            return new Plan(n, p, st, t, s.sign, s.listings, null);
+            ShopItems.take(p, s.payTemplate.kind(), x * s.price, ShopItems.PLAYER_TAKE_ORDER);
+            if (ShopItems.put(t, s.payTemplate, x * s.price) > 0) return false;
+            ShopItems.take(st, s.sellTemplate.kind(), x * s.amount, ShopItems.natural(st.length));
+            if (ShopItems.put(p, s.sellTemplate, x * s.amount) > 0) return false;
+            found[0] = new Plan(x, p, st, t, s.sign, s.listings, null);
+            return true;
+        });
+        return n < 1 ? Plan.no(NO_ROOM) : found[0];
+    }
+
+    /**
+     * The largest n in [1, upper] for which {@code fits} holds, where everything but the player's room is monotone
+     * (checked by the caller's upper bound) and the player's room changes in steps: taking {@code removePer}·n of
+     * {@code removeKind} (smallest stacks first) empties whole slots at known thresholds. Within one step the room
+     * condition only gets worse with n, so the answer is one of a few candidates per step; each candidate is checked by
+     * the full simulation ({@code fits}). 0 = none fits. If the removed and the gained item are the same kind, every n
+     * is tried (pointless shops; still bounded by upper).
+     */
+    static long largest(long upper, Stack[] player, String removeKind, long removePer, Stack gain, long gainPer,
+                        java.util.function.LongPredicate fits) {
+        if (removeKind.equals(gain.kind())) {
+            for (long n = upper; n >= 1; n--) if (fits.test(n)) return n;
+            return 0;
         }
-        return Plan.no(last);
+        java.util.List<Integer> counts = new java.util.ArrayList<>();
+        for (Stack x : player) if (x != null && x.kind().equals(removeKind)) counts.add(x.count());
+        java.util.Collections.sort(counts);
+        long[] t = new long[counts.size() + 1];
+        for (int j = 0; j < counts.size(); j++) t[j + 1] = t[j] + counts.get(j);
+        long r0 = ShopItems.room(player, gain);
+        int cap = ShopItems.cap(gain);
+        java.util.TreeSet<Long> cand = new java.util.TreeSet<>();
+        for (int j = 0; j < t.length; j++) {
+            long start = Math.max(1, ceil(t[j], removePer));
+            long end = j + 1 < t.length ? ceil(t[j + 1], removePer) - 1 : upper;
+            long nmax = (r0 + (long) j * cap) / gainPer;
+            long c = Math.min(Math.min(end, nmax), upper);
+            if (c >= start) cand.add(c);
+            if (start <= upper) cand.add(start);
+        }
+        cand.add(upper);
+        for (Long c : cand.descendingSet()) if (c >= 1 && c <= upper && fits.test(c)) return c;
+        return 0;
+    }
+
+    private static long ceil(long a, long b) {
+        return (a + b - 1) / b;
     }
 
     /** A buyer buys one showcase listing (the whole stack in its slot) for the listing's price. */
@@ -155,15 +197,17 @@ public final class ShopRules {
         long have = ShopItems.count(player, s.sellTemplate.kind()) / s.amount;
         if (have < 1) return Plan.no(NOTHING_TO_SELL);
         long upper = Math.min(Math.min(want, budget), Math.min(room, have));
-        for (long n = upper; n >= 1; n--) {
+        Plan[] found = new Plan[1];
+        long n = largest(upper, player, s.sellTemplate.kind(), s.amount, s.payTemplate, s.price, x -> {
             Stack[] p = ShopItems.copy(player), st = ShopItems.copy(s.stock), t = ShopItems.copy(s.till);
-            ShopItems.take(p, s.sellTemplate.kind(), n * s.amount, ShopItems.PLAYER_TAKE_ORDER);
-            if (ShopItems.put(st, s.sellTemplate, n * s.amount) > 0) continue;
-            ShopItems.take(t, s.payTemplate.kind(), n * s.price, ShopItems.natural(t.length));
-            if (ShopItems.put(p, s.payTemplate, n * s.price) > 0) continue;
-            return new Plan(n, p, st, t, s.sign, s.listings, null);
-        }
-        return Plan.no(NO_ROOM);
+            ShopItems.take(p, s.sellTemplate.kind(), x * s.amount, ShopItems.PLAYER_TAKE_ORDER);
+            if (ShopItems.put(st, s.sellTemplate, x * s.amount) > 0) return false;
+            ShopItems.take(t, s.payTemplate.kind(), x * s.price, ShopItems.natural(t.length));
+            if (ShopItems.put(p, s.payTemplate, x * s.price) > 0) return false;
+            found[0] = new Plan(x, p, st, t, s.sign, s.listings, null);
+            return true;
+        });
+        return n < 1 ? Plan.no(NO_ROOM) : found[0];
     }
 
     // ------------------------------------------------------------------ the owner's taps

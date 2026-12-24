@@ -156,6 +156,12 @@ final class Mailboxes implements Listener {
         hooks();
     }
 
+    /** A mailbox change of this player that waits for its save (takes are debounced), or a parcel open (chest shops
+     *  wait for it: plan § 5.6 H-29). */
+    boolean pendingFor(UUID u) {
+        return takeOwners.contains(u) || parcels.containsKey(u) || open.containsKey(u);
+    }
+
     private boolean on() {
         return plugin.settings().on("mailbox.enabled") && !plugin.settings().qolWorlds().isEmpty();
     }

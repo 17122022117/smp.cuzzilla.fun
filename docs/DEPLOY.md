@@ -74,8 +74,11 @@ Check: `curl -sI -b '__Host-smp_session=…' https://play.smp.cuzzilla.fun:8443/
   failed or is over 8 days old. Last result: `$SMP_DATA_DIR/watchdog/restore-drill.{json,log}`.
 - Season 0 isn't backed up on purpose: rebuild it from the import with `./ops.sh season0-upgrade` + `season0-install`.
 - Drill (touches nothing live): `./ops.sh restore-test [file]` boots the newest (or given) world backup in a
-  throwaway Paper with no network, checks smp-polish's data files, the newest gateway backup and that every mirrored
-  schematic parses. Expect ~10 log lines
+  throwaway Paper with no network, checks smp-polish's data files (chest shop files included), the newest gateway
+  backup and that every mirrored schematic parses. Chest shops: backups are taken with the shops frozen
+  (`tools/backup-hooks`, wired in docker-compose.yml), so the boot's shop recovery must report nothing to repair; any
+  `[shops]` line in the drill's log fails it. After a REAL restore, the first boot's recovery settles every shop
+  against the restored player files on its own; `smppolish shops audit` on the console lists every item the shops hold. Expect ~10 log lines
   about unreachable Mojang/Paper hosts: that's the missing network, not damage.
 - Real restore of the smp: `./ops.sh restore <world-*.tar.gz>`. It checks the archive (gzip -t, level.dat), shows
   who's online, asks, stops `backup` + `smp`, moves `$SMP_DATA_DIR/smp` aside to `smp.before-restore-<stamp>`, unpacks,
