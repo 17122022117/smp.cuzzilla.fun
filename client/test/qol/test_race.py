@@ -949,3 +949,33 @@ def test_the_own_body_is_whole_after_every_way_out_of_a_car(race, driver, rival,
         driver.page.wait_for_timeout(1200)
         whole_in_front_view(driver, way, rival)
     act(race, D, "lobby")
+
+
+# ------------------------------------------------------------------- owner 12-24: the race menu item at the wheel
+def test_the_race_menu_item_works_at_the_wheel(race, driver, built):
+    """Owner 12-24 (live): right-clicking the race menu item (and the restart item) did nothing while seated: our client
+    swallows every use click of whoever has the wheel. Items the server marks smppolish:wheel-use are used as a plain
+    item use at the wheel. Seated in a time trial: the restart item restarts, the menu item opens the race menu."""
+    driver.close_any_screen()
+    close_dialog(driver)
+    bot_off(race, D)
+    act(race, D, "trial", TRACK)
+    driving_real(race, D)
+    driver.grab()
+    level(driver)
+    driver.page.wait_for_timeout(1000)
+    driver.page.keyboard.press("4")                               # the restart item (slot 4)
+    driver.page.wait_for_timeout(300)
+    since = mark(race)
+    driver.use()
+    wait_for(lambda: events(race, since, "restart-item", D), "the restart item used at the wheel", 8)
+    driver.page.keyboard.press("5")                               # the race menu item (slot 5)
+    driver.page.wait_for_timeout(300)
+    since, csince = mark(race), client_now(driver)
+    driver.use()
+    wait_for(lambda: events(race, since, "menu", D), "the race menu item used at the wheel", 8)
+    scr = menu_shown(race, driver, since, csince, "lobby")
+    shot(driver, "menu-item-at-the-wheel")
+    assert run_of(race, D)["carId"] >= 0, "still in the car"
+    close_dialog(driver)
+    act(race, D, "lobby")

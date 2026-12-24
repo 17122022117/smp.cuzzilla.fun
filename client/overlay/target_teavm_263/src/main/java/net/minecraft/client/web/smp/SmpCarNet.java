@@ -98,6 +98,7 @@ public final class SmpCarNet {
 		Camera.webCar = SmpCarNet::frame;
 		Minecraft.webCarArmedClick = SmpCarNet::armedClick;
 		Minecraft.webCarDriver = () -> client != null && client.driving() != 0 && myCar != 0 && !eatsOrDrinks();
+		Minecraft.webCarWheelUse = SmpCarNet::wheelUse;
 		SmpCarPick.install();
 	}
 
@@ -531,6 +532,19 @@ public final class SmpCarNet {
 	}
 
 	/** Food or a drink in either hand: the one thing a driver's hands leave the wheel for (the clicks go to vanilla). */
+	/**
+	 * The item in hand may be used at the wheel: the server marked it (racing's menu and restart items, Racing.wheelKey).
+	 * The driver's use click then is a plain item use (Minecraft.handleKeybinds, apply_smp.py).
+	 */
+	static boolean wheelUse() {
+		net.minecraft.client.player.LocalPlayer p = Minecraft.getInstance().player;
+		if (p == null) {
+			return false;
+		}
+		net.minecraft.world.item.component.CustomData cd = p.getMainHandItem().get(net.minecraft.core.component.DataComponents.CUSTOM_DATA);
+		return cd != null && cd.copyTag().getCompoundOrEmpty("PublicBukkitValues").contains("smppolish:wheel-use");
+	}
+
 	static boolean eatsOrDrinks() {
 		net.minecraft.client.player.LocalPlayer p = Minecraft.getInstance().player;
 		return p != null && (p.getMainHandItem().has(net.minecraft.core.component.DataComponents.CONSUMABLE)
