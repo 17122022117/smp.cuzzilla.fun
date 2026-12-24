@@ -548,6 +548,121 @@ def test_the_directory_and_the_maps_list_located_shops_and_never_hidden_ones(qol
     assert sum(1 for r in rows if "area" in r) == 1, rows
 
 
+def gone_within(pred, what, budget, show=lambda: ""):
+    """Poll fast; True once `pred` holds. Fails when it took longer than `budget` seconds (with `show()` for the why)."""
+    t0 = time.time()
+    while not pred():
+        assert time.time() - t0 < budget, f"not within {budget} s: {what} {show()}"
+        time.sleep(0.05)
+    return time.time() - t0
+
+
+def save_settings(qol, pa, change):
+    """Owner menu → settings dialog → `change(pa)` → save; returns once the core ran SETTINGS (ok)."""
+    n = len(pa.g.screens)
+    pa.click(pa.container_slot_xy(ROWS, B_SETTINGS))
+    wait_screen(pa, "Dialog", n)
+    change(pa)
+    n = len(pa.g.screens)
+    mark = qol.con.mark
+    press(pa, "save", exact=True)
+    t0 = time.time()
+    while not runs(qol, mark, "SETTINGS"):
+        assert time.time() - t0 < 10, "no SETTINGS request after save"
+        time.sleep(0.05)
+    r = runs(qol, mark, "SETTINGS")[-1]
+    assert r["ok"], r
+    wait_screen(pa, "ContainerScreen", n)
+    return r
+
+
+def test_settings_reach_every_screen_within_a_second(qol, shops):
+    """Red team 5: hiding the location takes the shop off B's client map, the web map layer and B's open /shops page
+    (it turns into a "keeps its location" entry) within a second; a new price is on the floating display and the
+    look-at line within a second. Nothing waits for some other shop to change."""
+    pa, pb = shops
+    place_chest(qol, pa)
+    stock(qol, A, "hotbar.1", "oak_log", 64)
+    setup_shop(qol, pa, "sell", sell_slot=1, pay=1, amount=4, price=2)
+    owner_tap(qol, pa, HOT + 1)
+    sid = wait(lambda: next(iter(displays(qol)), None), "the shop's display")
+    key = "shop_" + "".join(ch if ch.isalnum() or ch == "_" else "_" for ch in sid.lower())
+    marks = wait(lambda: hud(pb).get("shopMarkers"), "the marker on B's client", timeout=10)
+    assert [(m["x"], m["z"]) for m in marks] == [(SHOP[0], SHOP[2])], marks
+    layer = wait(lambda: qol.con.test("state", "shops-maps")["layer"], "the web map layer", timeout=10)
+    assert key in json.dumps(layer), (key, layer)
+    n = len(pb.g.screens)
+    pb.chat("/shops")
+    wait_screen(pb, "ContainerScreen", n)
+    assert "keeps its location" not in json.dumps(ux(qol, B)["slots"])
+
+    save_settings(qol, pa, lambda p: press(p, "show where it is"))
+    took = gone_within(lambda: not hud(pb).get("shopMarkers"), "the marker leaves B's client map", 1.0)
+    gone_within(lambda: key not in json.dumps(qol.con.test("state", "shops-maps")["layer"]), "the web map pin goes", 1.0)
+    gone_within(lambda: "keeps its location" in json.dumps(ux(qol, B)["slots"]), "B's open /shops page catches up", 1.0)
+    assert qol.con.test("state", "shops-maps")["web"] == {}, "nothing pinned"
+    print(f"\nmarker gone after {took:.2f} s")
+    pb.close_any_screen()
+
+    save_settings(qol, pa, lambda p: slide(p, "price", 5, 1, 64))
+    gone_within(lambda: any(d["price"] == 5 and " · 5× " in d["text"].split("\n")[0] for d in displays(qol).values()),
+                "the floating display shows the new price", 1.0, lambda: displays(qol))
+    assert_displays_match(qol)
+    lines = look(qol, B)
+    assert lines and " · 5× " in lines[0], lines
+    time.sleep(1.5)                                   # and no marker comes back on any later refresh
+    assert not hud(pb).get("shopMarkers") and qol.con.test("state", "shops-maps")["web"] == {}
+
+
+def mspt(qol):
+    m = qol.con.run("mspt", expect=r"(?s)([\d.]+)/([\d.]+)/([\d.]+), ([\d.]+)/([\d.]+)/([\d.]+)", timeout=10)
+    return float(m.group(4))                                 # the last 10 s average
+
+
+def test_a_hopper_fed_shop_never_floods_three_open_directories(qol, shops):
+    """Red team 4: a hopper-fed shop changes every 8 ticks. With three players on /shops, their pages are redrawn at most
+    once a second (and only when what they show changed), the coalesced refresh runs at most once a second, and MSPT
+    stays flat."""
+    pa, pb = shops
+    pc = qol.player(C)
+    place_chest(qol, pa)
+    stock(qol, A, "hotbar.1", "oak_log", 64)
+    setup_shop(qol, pa, "sell", sell_slot=1, pay=1, amount=4, price=2)
+    owner_tap(qol, pa, HOT + 1)
+    pa.close_any_screen()
+    x, y, z = SHOP
+    for p in (pa, pb, pc):
+        n = len(p.g.screens)
+        p.chat("/shops")
+        wait_screen(p, "ContainerScreen", n)
+    time.sleep(3)
+    quiet = mspt(qol)
+    qol.con.run(f"setblock {x} {y + 1} {z} hopper[facing=down]")
+    for slot in range(5):
+        qol.con.run(f"item replace block {x} {y + 1} {z} container.{slot} with oak_log 64")
+    m0 = qol.con.test("state", "shops-maps")
+    t0 = time.time()
+    time.sleep(10)
+    m1 = qol.con.test("state", "shops-maps")
+    secs = time.time() - t0
+    fed = displays(qol)
+    arriving = next(iter(fed.values()))["arriving"]
+    assert arriving >= 20, f"the hopper fed only {arriving} items in {secs:.0f} s: the load never happened"
+    refreshes, pages = m1["refreshes"] - m0["refreshes"], m1["pages"] - m0["pages"]
+    builds = m1["builds"] - m0["builds"]
+    assert refreshes <= secs + 2, f"{refreshes} refreshes in {secs:.1f} s ({arriving} changes)"
+    assert builds <= 3 * (secs + 2), f"{builds} page builds for 3 viewers in {secs:.1f} s ({arriving} changes)"
+    assert pages <= 3 * (secs + 2), f"{pages} page redraws for 3 viewers in {secs:.1f} s ({arriving} changes)"
+    assert pages >= 3, "the open pages never caught up with the arriving items"
+    assert all("arriving" in json.dumps(ux(qol, n)["slots"]) for n in (A, B, C)), "every open page shows the new count"
+    busy = mspt(qol)
+    print(f"\nMSPT quiet {quiet:.2f}, hopper + 3 viewers {busy:.2f}; {arriving} changes -> {refreshes} refreshes, {builds} builds, {pages} redraws")
+    assert busy < max(quiet * 1.5, quiet + 3), (quiet, busy)
+    for p in (pa, pb, pc):
+        p.close_any_screen()
+    qol.con.run(f"setblock {x} {y + 1} {z} air")
+
+
 def test_hints_show_once_and_help_has_a_shops_page(qol, shops):
     pa, pb = shops
     mark = qol.con.mark

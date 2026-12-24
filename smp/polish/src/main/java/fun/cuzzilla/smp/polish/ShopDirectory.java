@@ -44,36 +44,91 @@ final class ShopDirectory implements Listener {
     ShopDirectory(SmpPolish plugin, ShopUx ux) {
         this.plugin = plugin;
         this.ux = ux;
-        Bukkit.getScheduler().runTaskTimer(plugin, this::sendMarkers, 10, 10);
+        Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 10, 10);
+    }
+
+    // ------------------------------------------------------------------ coalesced refresh (red team 4 + 5)
+    // A hopper-fed shop changes every few ticks. Nothing here reacts per change: a change only marks the directory dirty,
+    // and a half-second tick refreshes at most once a second from ONE snapshot of all shops (urgently, i.e. on the next
+    // tick, when a change can take a location off the maps: settings, ended, lost). Each consumer then acts only when
+    // what IT shows changed: a world's marker list (clients), a squaremap pin, an open /shops page.
+    static final int SHOPS_MSG = 6, MAX_MARKERS = 300;
+    static final long REFRESH_MS = 1000;
+    private boolean dirty = true, urgent = true;
+    private long lastRefresh;
+    private int refreshes;                                                    // test probe: how often it ran
+    private List<ShopView> snapshot = List.of();
+    private Map<String, List<ShopView>> markersByWorld = Map.of();            // listed + location shown + not lost
+    private Map<String, ShopView> onMapsNow = Map.of();                       // the same, by id
+    private final Map<String, String> worldSig = new HashMap<>();             // world -> its marker list, as sent
+    private final Map<String, Long> worldVersion = new HashMap<>();
+    private final Map<java.util.UUID, String> sentMarkers = new HashMap<>();  // player -> "world#version" they have
+    private final Map<String, String> pinnedSig = new HashMap<>();            // squaremap id -> what its pin shows
+
+    /** A shop changed: refresh soon (see above). */
+    void changed(ShopsApi.ShopChange c) {
+        dirty = true;
+        if (ShopUx.urgent(c)) urgent = true;
+        else if (c.after() != null && onMaps(c.after()) != onMapsNow.containsKey(c.shopId())) urgent = true;   // any other way on/off a map
+    }
+
+    private void tick() {
+        if (!ux.on()) return;
+        long now = plugin.clock().millis();
+        if (dirty && (urgent || now - lastRefresh >= REFRESH_MS)) refresh(now);
+        sendMarkers();
+    }
+
+    private void refresh(long now) {
+        dirty = false;
+        urgent = false;
+        lastRefresh = now;
+        refreshes++;
+        snapshot = List.copyOf(ux.api.all());
+        Map<String, List<ShopView>> byWorld = new HashMap<>();
+        for (ShopView v : snapshot) if (onMaps(v)) byWorld.computeIfAbsent(v.world(), k -> new ArrayList<>()).add(v);
+        markersByWorld = byWorld;
+        Map<String, ShopView> on = new HashMap<>();
+        for (List<ShopView> l : byWorld.values()) for (ShopView v : l) on.put(v.id(), v);
+        onMapsNow = on;
+        java.util.Set<String> worlds = new java.util.HashSet<>(worldSig.keySet());
+        worlds.addAll(byWorld.keySet());
+        for (String w : worlds) {
+            StringBuilder sig = new StringBuilder();
+            for (ShopView v : byWorld.getOrDefault(w, List.of())) sig.append(markerLine(v)).append('\n');
+            if (!sig.toString().equals(worldSig.get(w))) {
+                worldSig.put(w, sig.toString());
+                worldVersion.merge(w, 1L, Long::sum);
+            }
+        }
+        redrawMap();
+        for (ShopUx.Menu m : ux.directoryMenus()) rerender(m);
+    }
+
+    private boolean onMaps(ShopView v) {
+        World w = Bukkit.getWorld(v.world());
+        return w != null && v.listed() && v.showLocation() && !v.lost() && plugin.settings().play(w);
+    }
+
+    private static String markerLine(ShopView v) {
+        ShopText.Display d = ShopDisplays.text(v);
+        String label = d.top();
+        return v.id() + "|" + v.x() + "|" + v.z() + "|" + d.live() + "|" + (label.length() > 48 ? label.substring(0, 47) + "…" : label);
     }
 
     // ------------------------------------------------------------------ the client's maps (smp:qol 6 SHOPS)
-    static final int SHOPS_MSG = 6, MAX_MARKERS = 300;
-    private long markersVersion = 1;
-    private final Map<java.util.UUID, String> sentMarkers = new HashMap<>();   // player -> "world#version" they have
-
     /**
-     * Every half second: a helloed player whose list is stale (new connection, another dimension, a shop changed) gets
-     * the listed, location-shown shops of their dimension (never a hidden one), nearest first, at most 300.
+     * Every half second: a helloed player whose list is stale (new connection, another dimension, that dimension's list
+     * changed) gets the listed, location-shown shops of their dimension (never a hidden one), nearest first, at most 300.
      */
     private void sendMarkers() {
-        if (!ux.on()) return;
-        if (mapDirty) { mapDirty = false; redrawMap(); }
-        Map<String, List<ShopView>> byWorld = null;
         for (Player p : Bukkit.getOnlinePlayers()) {
             if (plugin.qolNet() == null || !plugin.qolNet().helloed(p)) continue;
-            String want = p.getWorld().getName() + "#" + markersVersion;
+            String world = p.getWorld().getName();
+            String want = world + "#" + worldVersion.getOrDefault(world, 0L);
             if (want.equals(sentMarkers.get(p.getUniqueId()))) continue;
-            if (byWorld == null) {
-                byWorld = new HashMap<>();
-                for (ShopView v : ux.api.all()) {
-                    World w = Bukkit.getWorld(v.world());
-                    if (w == null || !v.listed() || !v.showLocation() || v.lost() || !plugin.settings().play(w)) continue;
-                    byWorld.computeIfAbsent(v.world(), k -> new ArrayList<>()).add(v);
-                }
-            }
-            List<ShopView> l = new ArrayList<>(byWorld.getOrDefault(p.getWorld().getName(), List.of()));
-            if (!plugin.settings().play(p.getWorld())) l.clear();
+            List<ShopView> l = plugin.settings().play(p.getWorld())
+                    ? new ArrayList<>(markersByWorld.getOrDefault(world, List.of())) : new ArrayList<>();
             double px = p.getX(), pz = p.getZ();
             l.sort(java.util.Comparator.comparingDouble(v -> Math.hypot(v.x() - px, v.z() - pz)));
             List<ShopView> send = l.size() > MAX_MARKERS ? l.subList(0, MAX_MARKERS) : l;
@@ -93,6 +148,20 @@ final class ShopDirectory implements Listener {
         }
         sentMarkers.keySet().removeIf(u -> Bukkit.getPlayer(u) == null);
     }
+
+    int refreshes() { return refreshes; }
+
+    /** Test reset: the next tick works everything out again (the core's own reset fires no change). */
+    void reset() {
+        dirty = true;
+        urgent = true;
+    }
+
+    private int renders, builds;                       // test probes: /shops pages that changed / that were worked out
+
+    int renders() { return renders; }
+
+    int builds() { return builds; }
 
     /** Test hook: what each player was last sent. */
     Map<String, String> markerState() {
@@ -117,9 +186,15 @@ final class ShopDirectory implements Listener {
         return w != null && plugin.settings().play(w) && plugin.settings().testPlot(w) == plugin.settings().testPlot(p.getWorld());
     }
 
+    /** The last snapshot (at most a second old), or a fresh one before the first refresh. */
+    private List<ShopView> current() {
+        if (lastRefresh == 0) refresh(plugin.clock().millis());
+        return snapshot;
+    }
+
     private List<ShopView> listed(Player p) {
         List<ShopView> l = new ArrayList<>();
-        for (ShopView v : ux.api.all()) if (v.listed() && !v.lost() && sameGroup(p, v)) l.add(v);
+        for (ShopView v : current()) if (v.listed() && !v.lost() && sameGroup(p, v)) l.add(v);
         return l;
     }
 
@@ -128,6 +203,7 @@ final class ShopDirectory implements Listener {
             ux.bar(p, "shops-ux-dir-off");
             return;
         }
+        if (dirty) refresh(plugin.clock().millis());                 // opening (a player's tap) always shows the latest
         ShopUx.Menu m = new ShopUx.Menu(ShopUx.MenuType.DIRECTORY, p.getUniqueId(), null);
         m.mine = mine;
         m.inv = Bukkit.createInventory(m, ShopLayout.SIZE, ux.text(mine ? "shops-ux-dir-mine-title" : "shops-ux-dir-title"));
@@ -135,17 +211,10 @@ final class ShopDirectory implements Listener {
         ux.showMenu(p, m);
     }
 
+    /** An open /shops page catches up; only slots whose item really changed are written (and sent). */
     void rerender(ShopUx.Menu m) {
         Player p = Bukkit.getPlayer(m.viewer);
         if (p != null && ux.menuOf(p) == m) render(p, m);
-    }
-
-    private boolean mapDirty = true;
-
-    /** A shop changed: the client maps and the web map catch up within half a second (one redraw per batch). */
-    void changed(ShopsApi.ShopChange c) {
-        mapDirty = true;
-        markersVersion++;
     }
 
     private List<ShopView> entries(Player p, boolean mine) {
@@ -171,27 +240,38 @@ final class ShopDirectory implements Listener {
     }
 
     private void render(Player p, ShopUx.Menu m) {
+        builds++;
         List<ShopView> es = entries(p, m.mine);
         m.page = ShopLayout.clampPage(m.page, es.size());
-        Arrays.fill(m.shown, null);
+        ItemStack[] want = new ItemStack[ShopLayout.SIZE];
+        String[] ids = new String[ShopLayout.SIZE];
         int from = m.page * ShopLayout.LIST_PAGE;
         for (int raw = 0; raw < ShopLayout.LIST_PAGE; raw++) {
             int i = from + raw;
-            if (i >= es.size()) { m.inv.setItem(raw, null); continue; }
+            if (i >= es.size()) continue;
             ShopView v = es.get(i);
-            m.inv.setItem(raw, m.mine ? mineIcon(v) : entryIcon(p, v));
-            m.shown[raw] = v.id();
+            want[raw] = m.mine ? mineIcon(v) : entryIcon(p, v);
+            ids[raw] = v.id();
         }
-        for (int raw = ShopLayout.LIST_PAGE; raw < ShopLayout.SIZE; raw++) m.inv.setItem(raw, ShopUx.pane());
-        if (m.page > 0) m.inv.setItem(ShopLayout.L_PREV, ShopUx.buttonItem(Material.ARROW, "previous page", List.of()));
-        if (m.page < ShopLayout.listPages(es.size()) - 1) m.inv.setItem(ShopLayout.L_NEXT, ShopUx.buttonItem(Material.ARROW, "next page", List.of()));
-        m.inv.setItem(ShopLayout.L_ALL, ShopUx.buttonItem(Material.COMPASS, (m.mine ? "" : "▶ ") + "All shops", List.of()));
-        m.inv.setItem(ShopLayout.L_MINE, ShopUx.buttonItem(Material.CHEST, (m.mine ? "▶ " : "") + "My shops", List.of()));
+        for (int raw = ShopLayout.LIST_PAGE; raw < ShopLayout.SIZE; raw++) want[raw] = ShopUx.pane();
+        if (m.page > 0) want[ShopLayout.L_PREV] = ShopUx.buttonItem(Material.ARROW, "previous page", List.of());
+        if (m.page < ShopLayout.listPages(es.size()) - 1) want[ShopLayout.L_NEXT] = ShopUx.buttonItem(Material.ARROW, "next page", List.of());
+        want[ShopLayout.L_ALL] = ShopUx.buttonItem(Material.COMPASS, (m.mine ? "" : "▶ ") + "All shops", List.of());
+        want[ShopLayout.L_MINE] = ShopUx.buttonItem(Material.CHEST, (m.mine ? "▶ " : "") + "My shops", List.of());
         String info = es.isEmpty() ? (m.mine ? "you have no shop yet" : "no shops listed yet")
                 : es.size() + (es.size() == 1 ? " shop" : " shops");
-        m.inv.setItem(ShopLayout.L_INFO, ShopUx.buttonItem(Material.OAK_SIGN, info, List.of(
+        want[ShopLayout.L_INFO] = ShopUx.buttonItem(Material.OAK_SIGN, info, List.of(
                 ShopUx.plain(m.mine ? "tap a shop to mark it · a lost one: tap to collect" : "tap a shop to mark it on your screen", Brand.IRON),
-                ShopUx.plain("craft a Shop Sign (sign + gold ingot) to open one", Brand.IRON))));
+                ShopUx.plain("craft a Shop Sign (sign + gold ingot) to open one", Brand.IRON)));
+        boolean any = false;
+        for (int raw = 0; raw < ShopLayout.SIZE; raw++) {
+            m.shown[raw] = raw < ShopLayout.LIST_PAGE ? ids[raw] : null;
+            ItemStack had = m.inv.getItem(raw);
+            if (java.util.Objects.equals(had == null || had.isEmpty() ? null : had, want[raw])) continue;
+            m.inv.setItem(raw, want[raw]);
+            any = true;
+        }
+        if (any) renders++;
     }
 
     private static ItemStack baseIcon(ShopView v) {
@@ -267,27 +347,28 @@ final class ShopDirectory implements Listener {
     }
 
     // ------------------------------------------------------------------ the web map (squaremap layer "Shops")
+    /** Pins exactly the shops on the maps; a pin is (re)drawn only when what it shows changed, removed when it left. */
     void redrawMap() {
         if (!Bukkit.getPluginManager().isPluginEnabled("squaremap")) return;
         try {
-            Map<String, String> want = new HashMap<>();
-            List<ShopView> shown = new ArrayList<>();
-            for (ShopView v : ux.api.all()) {
-                World w = Bukkit.getWorld(v.world());
-                if (w == null || !v.listed() || !v.showLocation() || v.lost() || !plugin.settings().play(w)) continue;
-                want.put(v.id(), v.world());
-                shown.add(v);
-            }
+            Map<String, ShopView> want = new HashMap<>();
+            for (List<ShopView> l : markersByWorld.values()) for (ShopView v : l) want.put(v.id(), v);
             for (Map.Entry<String, String> e : List.copyOf(pinned.entrySet())) {
-                if (want.containsKey(e.getKey())) continue;
+                ShopView v = want.get(e.getKey());
+                if (v != null && v.world().equals(e.getValue())) continue;
                 World w = Bukkit.getWorld(e.getValue());
                 if (w != null) ShopMarkers.clear(w, e.getKey());
                 pinned.remove(e.getKey());
+                pinnedSig.remove(e.getKey());
             }
-            for (ShopView v : shown) {
-                World w = Bukkit.getWorld(v.world());
-                ShopMarkers.show(w, v.id(), v.x(), v.z(), ShopDisplays.text(v).top() + " · " + ShopDisplays.text(v).bottom());
+            for (ShopView v : want.values()) {
+                ShopText.Display d = ShopDisplays.text(v);
+                String tip = d.top() + " · " + d.bottom();
+                String sig = v.x() + "|" + v.z() + "|" + tip;
+                if (sig.equals(pinnedSig.get(v.id()))) continue;
+                ShopMarkers.show(Bukkit.getWorld(v.world()), v.id(), v.x(), v.z(), tip);
                 pinned.put(v.id(), v.world());
+                pinnedSig.put(v.id(), sig);
             }
         } catch (RuntimeException | LinkageError ex) {
             plugin.getLogger().fine("shops: web map layer unavailable: " + ex);
@@ -298,11 +379,27 @@ final class ShopDirectory implements Listener {
         return Map.copyOf(pinned);
     }
 
+    /** Test probe: what squaremap's layer itself holds, per world (empty without squaremap). */
+    Map<String, List<String>> layerState() {
+        Map<String, List<String>> m = new HashMap<>();
+        if (!Bukkit.getPluginManager().isPluginEnabled("squaremap")) return m;
+        try {
+            for (World w : Bukkit.getWorlds()) {
+                List<String> keys = ShopMarkers.layerKeys(w);
+                if (!keys.isEmpty()) m.put(w.getName(), keys);
+            }
+        } catch (RuntimeException | LinkageError ex) {
+            m.put("error", List.of(String.valueOf(ex)));
+        }
+        return m;
+    }
+
     // ------------------------------------------------------------------ the stats export (Discord /shops)
     /** Listed, not lost, in the season worlds (or the plot in the test phase): item, price, state, rough area; no names. */
+    /** The Discord / stats page rows (StatsExport, every few minutes): from the last snapshot. */
     JsonArray export() {
         JsonArray out = new JsonArray();
-        for (ShopView v : ux.api.all()) {
+        for (ShopView v : current()) {
             World w = Bukkit.getWorld(v.world());
             if (w == null || !v.listed() || v.lost() || !plugin.settings().play(w)) continue;
             if (v.kind() == ShopKind.SHOWCASE) {

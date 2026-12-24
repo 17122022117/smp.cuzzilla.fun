@@ -44,6 +44,15 @@ final class ShopMarkers {
                 .strokeColor(ember).strokeWeight(2).fillColor(ember).fillOpacity(0.6).hoverTooltip(escape(label)).build()));
     }
 
+    /** Test probe: the keys really on squaremap's "Shops" layer of that world (what the web map serves). */
+    static java.util.List<String> layerKeys(World w) {
+        SimpleLayerProvider p = layer(w);
+        if (p == null) return java.util.List.of();
+        java.util.List<String> l = new java.util.ArrayList<>();
+        for (Key k : p.registeredMarkers().keySet()) l.add(k.getKey());
+        return l;
+    }
+
     static void clear(World w, String shopId) {
         SimpleLayerProvider p = layer(w);
         if (p != null) p.removeMarker(key(shopId));
