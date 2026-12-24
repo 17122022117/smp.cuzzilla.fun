@@ -34,7 +34,7 @@ def make_app(site: Path, gateway: str | None, port: int) -> web.Application:
     @web.middleware
     async def headers(request, handler):
         resp = await handler(request)
-        if csp and request.path.startswith(("/game/", "/season0/", "/kitpvp/", "/fps/")) and not isinstance(resp, web.WebSocketResponse):
+        if csp and request.path.startswith(("/game/", "/season0/", "/kitpvp/", "/fps/", "/race/")) and not isinstance(resp, web.WebSocketResponse):
             resp.headers["Content-Security-Policy"] = csp
         return resp
 
@@ -114,6 +114,7 @@ def make_app(site: Path, gateway: str | None, port: int) -> web.Application:
     app.router.add_get("/connect/season0", connect)          # like nginx: the Season 0 page's client
     app.router.add_get("/connect/kitpvp", connect)           # like nginx: the KitPvP page's client
     app.router.add_get("/connect/fps", connect)              # like nginx: the deathmatch page's client
+    app.router.add_get("/connect/race", connect)             # like nginx: the racing page's client
     app.router.add_get("/voice", connect)                    # like nginx: proximity voice WebSocket
     app.router.add_static("/game/", site, show_index=False)
     app.router.add_get("/season0/", game_index)              # like nginx: same files as /game/
@@ -122,6 +123,8 @@ def make_app(site: Path, gateway: str | None, port: int) -> web.Application:
     app.router.add_static("/kitpvp/", site, show_index=False)
     app.router.add_get("/fps/", game_index)                  # like nginx: same files as /game/
     app.router.add_static("/fps/", site, show_index=False)
+    app.router.add_get("/race/", game_index)                 # like nginx: same files as /game/
+    app.router.add_static("/race/", site, show_index=False)
     return app
 
 

@@ -523,3 +523,21 @@ def test_stats_clean_keeps_only_safe_shop_rows():
     big = {"server": "smp", "players": [], "shops": [{"kind": "sell", "item": "I", "count": 1, "pay": "P", "price": 1,
                                                        "state": "open"}] * 1000}
     assert len(sp.clean(big)["shops"]) == sp.SHOPS_MAX
+
+
+def test_race_server_route_and_secret_are_its_own():
+    """The racing server (docs/RACING-PLAN.md): /connect/race -> Velocity forced host race.track, voice server "race",
+    and its own event secret speaks only for itself (never for the smp or another side server)."""
+    from types import SimpleNamespace
+    from smpgate import bridge
+    from smpgate.config import internal_source
+    cfg = SimpleNamespace(museum_host="season0.museum", kitpvp_host="kitpvp.arena", fps_host="fps.arena",
+                          race_host="race.track", voice_secret="v" * 40, museum_secret="", kitpvp_secret="k" * 40,
+                          fps_secret="f" * 40, race_secret="r" * 40)
+    assert bridge.side_host(cfg, "/connect/race") == "race.track"
+    assert bridge.server_of("/connect/race") == "race"
+    assert bridge.side_host(cfg, "/connect") is None and bridge.server_of("/connect") == "smp"
+    assert internal_source(cfg, "r" * 40) == "race"
+    assert internal_source(cfg, "f" * 40) == "fps" and internal_source(cfg, "v" * 40) == "smp"
+    cfg.race_secret = ""
+    assert internal_source(cfg, "") is None, "an unset secret never matches an empty header"

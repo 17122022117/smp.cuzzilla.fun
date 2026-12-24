@@ -232,3 +232,16 @@ handlers instead.
 PATCH_EDITS on the isolated families EntityRenderer (`webNameMark` hook, asked right after the name tag is submitted) and
 SubmitNodeCollection (`webSubmitNameMark`: the tag's own submit code, x shifted right of the name). Overlay SmpVoiceTags.
 
+## webcraft gaps
+
+- **Sidebar rows with per-score display names don't render** (found 2026-12-23): a sidebar objective whose rows are
+  set with `Score.customName(...)` (the score display-name field) shows only its title in the webcraft client, no rows.
+  Plain entry names and team prefixes on invisible entries do render (KitPvp's sidebar, the racing sidebar
+  `RaceHud.sidebar`). Evidence: racing e2e run 6 (customName rows: title only, while the server held the rows) against
+  run 7 (team prefixes: every row visible; the objective's blank number format is fine). Don't build a customName
+  sidebar for this client.
+- **Not a gap: screens while seated** (2026-12-24, corrected the same day). Racing e2e G5 seemed to show dialogs and
+  chests failing for a player seated in a car. That came from the harness, which read the screen from the console line
+  "frame … screen=": the line reaches the page late, or only at the next input. On cars' build 10, dialogs open in
+  0.02-0.06 s and chests in 0.03-0.05 s, and they stay open when seated (at the wheel or as a passenger). Tests read
+  `window.__smpScreens` (local test pages only; rows [ms, screen, grabbed, riding, js stack]).

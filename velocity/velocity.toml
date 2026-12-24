@@ -28,6 +28,7 @@ limbo = "limbo:25565"
 museum = "museum:25565"   # Season 0: last year's world, spectators only (docs/QOL3-PLAN.md M)
 kitpvp = "kitpvp:25565"   # KitPvP arena, its own small server (docs/KITPVP-PLAN.md)
 fps = "fps:25565"         # FPS deathmatch, the guns test range (docs/GUNS-PLAN.md)
+race = "race:25565"       # racing, the cars' side server (docs/RACING-PLAN.md)
 try = ["smp", "limbo"]
 
 [forced-hosts]
@@ -37,6 +38,8 @@ try = ["smp", "limbo"]
 "kitpvp.arena" = ["kitpvp"]
 # ... and "fps.arena" for /connect/fps (the site's /fps/ page).
 "fps.arena" = ["fps"]
+# ... and "race.track" for /connect/race (the site's /race/ page).
+"race.track" = ["race"]
 
 [advanced]
 compression-threshold = 256

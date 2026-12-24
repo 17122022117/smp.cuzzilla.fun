@@ -2,6 +2,20 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-24 (evening): owner-found race fixes LIVE, session paused
+- Grid countdown creep: the automatic's idle creep bypassed the race-hold governor (client and server run the same
+  CarSim); the governor now scales the creep. e2e: 0.000 blocks at ping 20 and 250.
+- Post-finish griefing: a finished car is removed at the line, the driver waits in the lobby; results/vote unchanged.
+- Driver arms: the self model was frustum/occlusion-culled by the vanilla stand-in position trailing the car; the
+  first-person self body now skips culling. Own body as "arms only" after leaving a car: the mark is derived per frame.
+- /connect/race 404 after the racing deploy: gateway/bot images had not been rebuilt (fixed with --build).
+
+## 2026-12-24 (~15:15): racing LIVE
+- Racing head ad58ee19 (racing G5 + S2: seated dialogs, __smpScreens probe, tab list "race", /help Rules page, bot race
+  RCON only when live) merged to main. nginx: @race_closed fixed (nginx -t refused a URI in a named location's proxy_pass).
+- Deploy: production client with racing pushed, race secrets created, nginx synced, race server built 16 track copies,
+  RACE_LIVE=1, gateway/bot/velocity/smp/museum/kitpvp/fps/race recreated, smp-return rebuilt. Watchdog 40/40.
+
 ## 2026-12-24 (afternoon): cars + memory-crash recovery LIVE
 - Cars head 72e56695 (main + cars 5f11e106 with P3 netcode + D4 integration: car HUD on SmpHudKit, cars on the test plot,
   nameplate fix, workshop recipes on place, build-polish mounts the repo root). Gate 802/0/0; live stale push 4/4.

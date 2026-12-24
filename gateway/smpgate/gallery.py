@@ -1,7 +1,7 @@
 """Screenshot gallery (owner, 2026-12-07): F2 in the game offers to post the screenshot here; members only.
 
 POST /gallery/upload             (session cookie, same origin) body = PNG; X-Caption (percent-encoded UTF-8, optional),
-                                 X-Server: smp|season0|kitpvp|fps. -> {"ok": true, "id", "url"}
+                                 X-Server: smp|season0|kitpvp|fps|race. -> {"ok": true, "id", "url"}
 GET  /gallery                    the grid, newest first (?by=<mc name>, ?before=<unix time> for older ones)
 GET  /gallery/<id>               one screenshot: picture, caption, who, when; delete button for its poster + the owner
 POST /gallery/<id>/delete        (form, same origin) poster or owner
@@ -44,7 +44,7 @@ CAPTION_MAX = 100
 MIN_GAP = 20                          # seconds between two posts of one player
 PER_DAY = 15
 ATTEMPTS_PER_DAY = 2 * PER_DAY        # refused files count too (uploads.Slots)
-SERVERS = ("smp", "season0", "kitpvp", "fps")
+SERVERS = ("smp", "season0", "kitpvp", "fps", "race")
 SHOT_ID = re.compile(r"^[0-9a-f]{16}$")
 PREVIEW_AGENT = re.compile(r"\bDiscordbot\b")
 
@@ -261,7 +261,7 @@ def _when(ts: int) -> str:
     return time.strftime("%d %b %Y, %H:%M UTC", time.gmtime(ts))
 
 
-SERVER_LABEL = {"smp": "", "season0": "season 0", "kitpvp": "kitpvp arena", "fps": "deathmatch"}
+SERVER_LABEL = {"smp": "", "season0": "season 0", "kitpvp": "kitpvp arena", "fps": "deathmatch", "race": "racing"}
 
 
 async def grid(request: web.Request) -> web.StreamResponse:

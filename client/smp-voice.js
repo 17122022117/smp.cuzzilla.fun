@@ -84,7 +84,7 @@
 	// ---------------------------------------------------------------- socket
 	function wsUrl() {
 		var s = window.__minecraftWebServer || ((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/connect");
-		return s.replace(/\/connect(\/season0|\/kitpvp|\/fps)?$/, "/voice");
+		return s.replace(/\/connect(\/season0|\/kitpvp|\/fps|\/race)?$/, "/voice");
 	}
 	function wantSocket() { return S.on && pose !== null; }
 	function connect() {

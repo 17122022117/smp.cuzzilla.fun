@@ -7,7 +7,7 @@
 #   %smppolish_network%    footer: "5 online: 3 smp · 1 kitpvp · 1 deathmatch" (counts from Velocity's smp-return)
 #   %smppolish_tab_suffix% after names (groups.yml): smp = ☠ deaths ⏱ playtime; arenas = ⚔ kills ☠ deaths
 #   %smppolish_below%      under name tags: smp = deaths; arenas = kills; off on Season 0 (%smppolish_server%=museum)
-# so the files never drift apart. Per-server switches use %smppolish_server% (smp, kitpvp, fps, museum, racing).
+# so the files never drift apart. Per-server switches use %smppolish_server% (smp, kitpvp, fps, museum, race).
 # https://github.com/NEZNAMY/TAB/wiki/Feature-guide:-Header-&-Footer
 header-footer:
   enabled: true

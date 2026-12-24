@@ -74,6 +74,8 @@ public final class CarSim {
     private final boolean[] contact;
     private final double[] dist, load, upright, wheelTorque, brakeTorque, wheelInertia;
     private double idleHold;
+    /** This step's governor share of the drive (1 = none cut; 0 = the governor cuts everything, idle creep too). */
+    private double govern = 1;
     private double engineTe, engineFriction, clutchCap, clutchTorque, wgBefore, weBefore;
     private final Vec3[] normal, mountW;
     private final int[] surf;
@@ -449,7 +451,12 @@ public final class CarSim {
         double vcap = (s.gear < 0 ? spec.reverseTopSpeed : speedFactor) * s.topSpeedScale;
         if (anyFlat) vcap = Math.min(vcap, spec.flatTopSpeed);
         double over = Math.abs(fwdSpeed) - (vcap - spec.governorBand);
-        if (over > 0) drive *= Math.max(0, 1 - over / spec.governorBand);
+        govern = over > 0 ? Math.max(0, 1 - over / spec.governorBand) : 1;
+        if (over > 0) drive *= govern;
+        // the governor caps the idle creep as well: the converter's walking-pace pull is drive too. Ungoverned, a car held
+        // at a top speed of 0 (racing's grid hold) crept off the line after a throttle tap armed the creep (owner 12-24);
+        // cut entirely, the car isn't creeping at all, so the idle hold keeps it standing
+        if (govern == 0) creeping = false;
         s.appliedThrottle = drive;
         s.appliedBrake = brake;
 
@@ -1100,7 +1107,7 @@ public final class CarSim {
         if (creeping && total != 0) {
             double v = s.velocity().dot(s.rotation().rotate(Vec3.FORWARD)) * (s.gear < 0 ? -1 : 1);
             creepWheel = (spec.mass + spec.seatMass) * spec.gravity * spec.creepGrade * driveRadius
-                    * clamp((spec.creepSpeed - v) / 0.4, 0, 1) * (s.gear < 0 ? -1 : 1);
+                    * clamp((spec.creepSpeed - v) / 0.4, 0, 1) * (s.gear < 0 ? -1 : 1) * govern;
             engage *= clamp((v - spec.creepSpeed) / 0.4, 0, 1);
         }
         // an automated clutch is modulated to just above what the engine makes (no dump into wheelspin at a launch)

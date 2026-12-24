@@ -21,7 +21,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * The tab list on every server (owner 2026-12-23): TAB runs with ONE shared config everywhere (smp/plugins/TAB/), and
  * what differs per server comes from here through PlaceholderAPI (PolishExpansion):
  * <ul>
- *   <li>%smppolish_server%: this server's Velocity name (smp, kitpvp, fps, museum, racing): TAB conditions use it</li>
+ *   <li>%smppolish_server%: this server's Velocity name (smp, kitpvp, fps, museum, race): TAB conditions use it</li>
  *   <li>%smppolish_tab_info%: footer line (smp: the day; kitpvp: your kills, K/D, best streak; deathmatch: time left,
  *       your score, the leader; Season 0: last year's world + visitors so far)</li>
  *   <li>%smppolish_tab_suffix%: after each name (smp: ☠ deaths ⏱ playtime; the arenas: ⚔ kills ☠ deaths)</li>
@@ -73,7 +73,7 @@ final class TabLines implements PluginMessageListener {
         if (s.on("fps.server")) return "fps";
         if (s.on("kitpvp.server")) return "kitpvp";
         if (s.on("season0.server")) return "museum";
-        if (s.on("racing.server")) return "racing";
+        if (s.on("race.server")) return "race";            // (Velocity's name for it; the label says "racing")
         return "smp";
     }
 
@@ -170,6 +170,7 @@ final class TabLines implements PluginMessageListener {
         var merged = plugin.settings().merged();
         List<String> order = merged.getStringList("tab.network.order");
         Set<String> hidden = new HashSet<>(merged.getStringList("tab.network.hidden"));
+        if (!plugin.raceLive()) hidden.add("race");          // racing stays unnamed until RACE_LIVE (race/README.md)
         long stale = merged.getLong("tab.network.stale-seconds") * 1000L;
         return NetworkLine.line(counts, countsAt, plugin.clock().millis(), stale > 0 ? stale : 20_000L, order, labels(),
                 hidden, server, here);

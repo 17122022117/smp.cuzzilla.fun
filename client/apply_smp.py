@@ -1209,6 +1209,15 @@ PATCH_EDITS = [
         ("      boolean cameraEntityVisible = camera.isDetached() || cameraEntity instanceof LivingEntity living && living.isSleeping();\n",
          "      boolean cameraEntityVisible = camera.isDetached() || cameraEntity instanceof LivingEntity living && living.isSleeping()\n"
          "         || net.minecraft.client.web.smp.SmpCarRiders.drawSelf(cameraEntity); // SmpCarRiders: the driver's own arms\n", TWIN),
+        # the driver's own arms are drawn on the seat, round the camera: never culled by where the vanilla entity is. It
+        # rides the car's stand-in, which follows the server's updates behind the predicted car the camera sits in: at
+        # speed that is behind the eye (out of the frustum) or past webcraft's occlusion culling (moved over a block a
+        # tick), and the arms went (owner 12-24)
+        ("         float entityPartialTicks = runsNormally || !tickRateManager.isEntityFrozen(entity) ? normalPartialTicks : frozenPartialTicks;\n"
+         "         if (this.isEntityVisible(\n",
+         "         float entityPartialTicks = runsNormally || !tickRateManager.isEntityFrozen(entity) ? normalPartialTicks : frozenPartialTicks;\n"
+         "         if (entity == cameraEntity && cameraEntityVisible && net.minecraft.client.web.smp.SmpCarRiders.drawSelf(entity) // SmpCarRiders\n"
+         "            || this.isEntityVisible(\n", TWIN),
     ]),
     ("net/minecraft/client/renderer/GameRenderer", [
         # TV spike: after a shader pack's post passes, before the hand (SmpTv punches the screen's hole again)

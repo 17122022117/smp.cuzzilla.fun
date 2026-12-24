@@ -138,6 +138,10 @@ public final class SmpCarRiders {
 	private static void extract(final Avatar who, final AvatarRenderState s, final float partial) {
 		Ride r = RIDES.get(who.getId());
 		if (r == null || !r.car.seat(r.seat, AT, TURN)) {
+			// out of the car (or it is gone): the whole body again. The arms-only mark was only ever cleared below, on a
+			// seat, so a driver who got out (or whose car went) kept it and was drawn as two arms in every outside view
+			// on their own screen (owner 12-24, test plot: "no i can see u")
+			ARMS_ONLY.remove(s.id);
 			return;
 		}
 		Vector3f up = TURN.transform(new Vector3f(0, 1, 0)), ahead = TURN.transform(new Vector3f(0, 0, 1));
@@ -207,8 +211,11 @@ public final class SmpCarRiders {
 	/** After the pose: the driver's arms reach for the wheel. */
 	private static void hands(final PlayerModel model, final AvatarRenderState s) {
 		// the model is shared by every player: set what shows each time
-		boolean arms = !ARMS_ONLY.isEmpty() && ARMS_ONLY.contains(s.id);
+		// (derived this frame: marked by this frame's extract AND still the driver's own first-person view now)
+		boolean arms = !ARMS_ONLY.isEmpty() && ARMS_ONLY.contains(s.id) && of(s) != null && selfDriving()
+			&& Minecraft.getInstance().player != null && s.id == Minecraft.getInstance().player.getId();
 		model.head.visible = model.body.visible = model.leftLeg.visible = model.rightLeg.visible = !arms;
+		SmpCarDebug.posed(s.id, arms);
 		if (arms) {
 			// seen from our own eyes the model's shoulders sit right beside the eye and fill the view: a driver looks over
 			// their arms, so in first person the shoulders go lower, back and a little in (pixels, y down, +z back)

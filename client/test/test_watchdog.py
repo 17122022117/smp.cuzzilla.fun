@@ -20,7 +20,7 @@ class Box:
         self.backups.mkdir()
         Path(str(self.backups) + "-gateway").mkdir()
         self.clock = 1_900_000_000.0
-        self.down, self.site, self.cert, self.free = set(), {"/": 200, "/healthz": 200, "/season0/": 302, "/kitpvp/": 302, "/fps/": 302, "/map/": 302, "/gallery": 302}, 60.0, 500 * 2**30
+        self.down, self.site, self.cert, self.free = set(), {"/": 200, "/healthz": 200, "/season0/": 302, "/kitpvp/": 302, "/fps/": 302, "/race/": 302, "/map/": 302, "/gallery": 302}, 60.0, 500 * 2**30
         self.rcon_ok, self.dms, self.polish, self.rcon_down = True, [], True, set()
         self.restarts, self.health, self.dm_ok, self.ps_broken = {}, {}, True, False
         self.started = {}                                # service -> epoch seconds it (re)started
@@ -303,6 +303,22 @@ def test_gateway_booting_keeps_the_site_checks_quiet(box):
     box.tick()
     box.started["gateway"] = box.clock + 5 * 60 - 20
     assert box.tick() == []
+
+
+def test_racing_is_never_checked_until_race_live(box):
+    """RACE_LIVE (race/README.md), off by default: the race service, its /race/ page and its RCON are not checked at
+    all, so deploying before the race server runs is silent. With RACE_LIVE=1 a missing race server alerts."""
+    box.down.add("race")
+    box.rcon_down.add("race")
+    box.site["/race/"] = 0
+    for _ in range(4):
+        assert box.tick() == []
+    assert box.dms == [], "off by default: nothing about racing"
+    box.env["RACE_LIVE"] = "1"
+    for _ in range(3):
+        box.tick()
+    text = "\n".join(box.dms)
+    assert "race is exited" in text and "/race/ answered 0" in text and "the race doesn't answer RCON" in text
 
 
 def test_a_plugin_that_failed_to_load_is_reported(tmp_path):

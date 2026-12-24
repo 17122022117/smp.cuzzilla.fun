@@ -211,7 +211,9 @@ async def stats(request: web.Request) -> web.StreamResponse:
             return not_member_page(cfg)
     except DiscordError:
         return message("Discord isn't answering", "Try again in a minute.", "", 503)
-    which = {"0": "museum", "kitpvp": "kitpvp", "fps": "fps"}.get(request.query.get("s", ""), "smp")
+    which = {"0": "museum", "kitpvp": "kitpvp", "fps": "fps", "race": "race"}.get(request.query.get("s", ""), "smp")
+    if which == "race" and not cfg_race_live(cfg):
+        which = "smp"                            # racing isn't open yet (RACE_LIVE): no tab, no page
     return page("Stats", stats_page.render(request.app, player.mc_name, which), 200, "The numbers")
 
 
@@ -326,7 +328,20 @@ async def auth_check(request: web.Request) -> web.Response:
             return web.Response(status=401)
     except DiscordError:
         return web.Response(status=503)
+    if request.headers.get("X-SMP-Area") == "race" and not cfg_race_live(request.app["cfg"]):
+        return web.Response(status=403)          # nginx shows /race-closed (racing isn't open yet: RACE_LIVE)
     return web.Response(status=204, headers={"X-SMP-Player": player.mc_name})
+
+
+def cfg_race_live(cfg) -> bool:
+    return bool(getattr(cfg, "race_live", False))
+
+
+async def race_closed(request: web.Request) -> web.Response:
+    """nginx's page for /race/ while racing isn't open (RACE_LIVE off): never a dead link or a broken game page."""
+    return message("Racing isn't open yet", "The track isn't open yet. It will show up in the pause menu's "
+                   "<b>Server Links</b> when it does.", '<a class="alt" href="/">Back to smp.cuzzilla.fun</a>', 404,
+                   "Not open yet")
 
 
 def revoker_problem(app: web.Application, now: float | None = None) -> str | None:
@@ -480,11 +495,13 @@ def create_app(cfg: Config, discord: Discord | None = None, db: DB | None = None
     app.router.add_get("/logout", logout)
     app.router.add_post("/logout", logout)
     app.router.add_get("/_auth", auth_check)
+    app.router.add_get("/race-closed", race_closed)
     app.router.add_get("/connect-status", connect_status)
     app.router.add_get("/connect", handle_connect)
     app.router.add_get("/connect/season0", handle_connect)   # Season 0 museum server (bridge picks the host)
     app.router.add_get("/connect/kitpvp", handle_connect)    # KitPvP arena server (bridge picks the host)
     app.router.add_get("/connect/fps", handle_connect)       # FPS deathmatch server (guns test range)
+    app.router.add_get("/connect/race", handle_connect)      # racing server (docs/RACING-PLAN.md)
     app.router.add_get("/voice", handle_voice)                # proximity voice (voice.py)
     app.router.add_post("/internal/voice/positions", handle_positions)  # smp-polish only (docker network)
     app.router.add_post("/internal/stats", stats_page.handle_post)      # smp-polish only (docker network)

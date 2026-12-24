@@ -49,6 +49,7 @@ final class ReturnState {
         if ("season 0".equals(destination)) return "museum";
         if ("kitpvp".equals(destination)) return "kitpvp";
         if ("deathmatch".equals(destination)) return "fps";
+        if ("racing".equals(destination)) return "race";
         return null;
     }
 
@@ -58,10 +59,26 @@ final class ReturnState {
 
     /** ... plus "deathmatch" (/connect/fps, the guns test range). */
     static String destination(String host, String museumHost, String kitpvpHost, String fpsHost) {
+        return destination(host, museumHost, kitpvpHost, fpsHost, null);
+    }
+
+    /** ... plus "racing" (/connect/race, the racing server: docs/RACING-PLAN.md). */
+    static String destination(String host, String museumHost, String kitpvpHost, String fpsHost, String raceHost) {
         if (isHost(host, museumHost)) return "season 0";
         if (isHost(host, kitpvpHost)) return "kitpvp";
         if (isHost(host, fpsHost)) return "deathmatch";
+        if (isHost(host, raceHost)) return "racing";
         return null;
+    }
+
+    /**
+     * The race server's handshake host while racing is live (env RACE_LIVE "1"/"true"/"yes", race/README.md), else null
+     * (nothing is ever called "racing" before it opens).
+     */
+    static String raceHost(String raceLive, String host) {
+        if (raceLive == null) return null;
+        String v = raceLive.strip().toLowerCase(java.util.Locale.ROOT);
+        return v.equals("1") || v.equals("true") || v.equals("yes") ? host : null;
     }
 
     /** The handshake host the gateway uses for a side server (any case, port or trailing dot ignored). */

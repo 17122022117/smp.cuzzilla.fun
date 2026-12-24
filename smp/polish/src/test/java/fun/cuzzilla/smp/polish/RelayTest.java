@@ -20,6 +20,18 @@ class RelayTest {
         assertEquals(3, o.size());
     }
 
+    /** Racing's track record line: who, where, which car and class, the lap to the millisecond (the bot words it). */
+    @Test void recordPayloadCarriesTheLap() {
+        var o = JsonParser.parseString(DiscordRelay.recordPayload("amy", "Harbour Loop", "vandal", "sport", 62.34567)).getAsJsonObject();
+        assertEquals("record", o.get("type").getAsString());
+        assertEquals("amy", o.get("player").getAsString());
+        assertEquals("Harbour Loop", o.get("track").getAsString());
+        assertEquals("vandal", o.get("car").getAsString());
+        assertEquals("sport", o.get("class").getAsString());
+        assertEquals(62.346, o.get("lap").getAsDouble(), 1e-9);
+        assertFalse(JsonParser.parseString(DiscordRelay.recordPayload("a", "t", "quad", null, 1)).getAsJsonObject().has("class"));
+    }
+
     @Test void chatPayloadEscapes() {
         String json = DiscordRelay.chatPayload("smptester", "the menace", "he said \"hi\"\n\\ <red> ✦");
         var o = JsonParser.parseString(json).getAsJsonObject();

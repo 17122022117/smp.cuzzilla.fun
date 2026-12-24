@@ -28,6 +28,11 @@ NONE = discord.AllowedMentions.none()
 RELAY_FRESH = 15.0
 
 
+def racing_open(cfg) -> bool:
+    """Racing is in cross chat and /online only once the operator opened it (RACE_LIVE) and its RCON is set up."""
+    return bool(cfg.race_live and cfg.rcon_password_race)
+
+
 class SmpBot(discord.Client):
     def __init__(self, cfg: Config):
         intents = discord.Intents.none()
@@ -40,6 +45,9 @@ class SmpBot(discord.Client):
         self.museum_rcon = Rcon("museum", cfg.rcon_port, cfg.rcon_password_museum or cfg.rcon_password)   # the Season 0 server
         self.kitpvp_rcon = Rcon("kitpvp", cfg.rcon_port, cfg.rcon_password_kitpvp or cfg.rcon_password)   # the arena
         self.fps_rcon = Rcon("fps", cfg.rcon_port, cfg.rcon_password_fps or cfg.rcon_password)            # deathmatch (guns)
+        self.race_rcon = Rcon("race", cfg.rcon_port, cfg.rcon_password_race or cfg.rcon_password)         # racing (cars)
+        # racing counts only once it's open (RACE_LIVE) and its RCON is set up: before that there's no server to reach
+        self.race_live = racing_open(cfg)
         self.tree = app_commands.CommandTree(self)
         self._commands()
         self.reveals = RevealTracker(cfg.state_path)
@@ -81,6 +89,9 @@ class SmpBot(discord.Client):
             except RconError:
                 return None
 
+        async def none() -> None:
+            return None
+
         async def summary() -> dict | None:
             if not self.http_session or not self.cfg.event_secret:
                 return None
@@ -116,9 +127,10 @@ class SmpBot(discord.Client):
         @self.tree.command(name="online", description="who's on smp.cuzzilla.fun right now")
         async def online(inter: discord.Interaction):
             await inter.response.defer(ephemeral=True)
-            smp, museum, kitpvp, fps = await asyncio.gather(rcon_list(self.rcon), rcon_list(self.museum_rcon),
-                                                            rcon_list(self.kitpvp_rcon), rcon_list(self.fps_rcon))
-            await inter.followup.send(commands.online_text(smp, museum, kitpvp, fps), ephemeral=True, allowed_mentions=NONE)
+            smp, museum, kitpvp, fps, race = await asyncio.gather(rcon_list(self.rcon), rcon_list(self.museum_rcon),
+                                                                  rcon_list(self.kitpvp_rcon), rcon_list(self.fps_rcon),
+                                                                  rcon_list(self.race_rcon) if self.race_live else none())
+            await inter.followup.send(commands.online_text(smp, museum, kitpvp, fps, race), ephemeral=True, allowed_mentions=NONE)
 
         @self.tree.command(name="season", description="which day of the season it is")
         async def season(inter: discord.Interaction):
@@ -146,7 +158,7 @@ class SmpBot(discord.Client):
             await inter.response.send_message(commands.map_text(), ephemeral=True, suppress_embeds=True)
 
     async def close(self) -> None:
-        for r in (self.rcon, self.kitpvp_rcon, self.museum_rcon, self.fps_rcon):
+        for r in (self.rcon, self.kitpvp_rcon, self.museum_rcon, self.fps_rcon, self.race_rcon):
             r.close()
         if self.http_session:
             await self.http_session.close()
@@ -249,9 +261,9 @@ class SmpBot(discord.Client):
             who = text.display_name(m.author.display_name)
             if await asyncio.to_thread(names.is_player_name, self.cfg.gateway_db, who):
                 who = text.not_a_player(who)
-        # every server people play on: the smp, the arena, deathmatch, Season 0 (a stopped one just misses the line).
-        # Not awaited: a server that is slow to answer must not hold the next line back from the others.
-        for r in (self.rcon, self.kitpvp_rcon, self.museum_rcon, self.fps_rcon):
+        # every server people play on: the smp, the arena, deathmatch, racing, Season 0 (a stopped one just misses the
+        # line). Not awaited: a server that is slow to answer must not hold the next line back from the others.
+        for _tag, r in self.servers().values():
             t = asyncio.ensure_future(self.relay(r, who, msg))
             self.relaying.add(t)
             t.add_done_callback(self.relaying.discard)
@@ -274,8 +286,12 @@ class SmpBot(discord.Client):
     # Every game server, keyed by the label its chat events carry (None = the smp, which uses the main secret), with the
     # short tag its chat shows under on the others. A new side server: its RCON + event secret, then one line here.
     def servers(self) -> dict:
-        return {None: ("smp", self.rcon), "kitpvp": ("arena", self.kitpvp_rcon),
-                "deathmatch": ("deathmatch", self.fps_rcon), "season 0": ("season_0", self.museum_rcon)}
+        out = {None: ("smp", self.rcon), "kitpvp": ("arena", self.kitpvp_rcon),
+               "deathmatch": ("deathmatch", self.fps_rcon)}
+        if getattr(self, "race_live", False):   # racing isn't open yet (RACE_LIVE): nothing to send to, never asked
+            out["racing"] = ("race", self.race_rcon)
+        out["season 0"] = ("season_0", self.museum_rcon)
+        return out
 
     async def mirror(self, where: str | None, name: str, msg: str, item: str | None = None) -> None:
         """Game chat reaches every other game server (owner 2026-12-21: cross chat everywhere, incl. the deathmatch,

@@ -318,7 +318,7 @@ public final class SmpGallery {
 
 	/** Which server this page plays on (the gallery shows "season 0" / "kitpvp arena" under a picture). */
 	@JSBody(script = "var p = location.pathname; return p.indexOf('/season0/') === 0 ? 'season0'"
-		+ " : p.indexOf('/kitpvp/') === 0 ? 'kitpvp' : p.indexOf('/fps/') === 0 ? 'fps' : 'smp';")
+		+ " : p.indexOf('/kitpvp/') === 0 ? 'kitpvp' : p.indexOf('/fps/') === 0 ? 'fps' : p.indexOf('/race/') === 0 ? 'race' : 'smp';")
 	static native String server();
 
 	/** Encode the pixels as PNG (scaled to ≤ 1920 wide; the gateway stores 1920 at most) and POST them. Returns a job

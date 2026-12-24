@@ -56,6 +56,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private Guns guns;
     private CarNet carNet;
     private Deathmatch deathmatch;
+    private Racing racing;
     private Gunsmith gunsmith;
     private GunBench gunBench;
     private SurvivalCars cars;
@@ -198,6 +199,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         kitpvp = new KitPvp(this);
         deathmatch = new Deathmatch(this);
         getServer().getPluginManager().registerEvents(deathmatch, this);
+        racing = new Racing(this);                             // racing (docs/RACING-PLAN.md): only with race.server
+        if (racing.active()) getServer().getPluginManager().registerEvents(racing, this);
         new VoicePositions(this);
         new ViewDistance(this);                               // dynamic view distance per player (owner 12-23)
         new StatsExport(this);
@@ -279,9 +282,14 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         }, 40);
     }
 
-    /** The deathmatch, the kitpvp arena or the Season 0 museum: not the smp itself. */
+    /** The deathmatch, the kitpvp arena, the racing server or the Season 0 museum: not the smp itself. */
     boolean sideServer() {
-        return settings().on("fps.server") || settings().on("kitpvp.server") || settings().on("season0.server");
+        return settings().on("fps.server") || settings().on("kitpvp.server") || settings().on("race.server") || settings().on("season0.server");
+    }
+
+    /** Racing is open to players (operator env RACE_LIVE, off by default): only then does anything point at it. */
+    boolean raceLive() {
+        return fun.cuzzilla.smp.polish.core.race.Live.on(System.getenv("RACE_LIVE"));
     }
 
     /** Pause menu → "Server Links…" (vanilla dialog). https only; anything else in the config is refused loudly. */
@@ -289,7 +297,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         // a side server (deathmatch, arena, season 0) puts the way back first: from there the smp was nowhere in the menu
         var lists = new java.util.ArrayList<java.util.Map<?, ?>>();
         if (sideServer()) lists.addAll(publicConfig().getMapList("side-server-links"));
-        lists.addAll(publicConfig().getMapList("server-links"));
+        lists.addAll(fun.cuzzilla.smp.polish.core.race.Live.links(publicConfig().getMapList("server-links"), raceLive()));
         var added = new java.util.ArrayList<java.util.Map<String, String>>();
         testHooks().state("server-links", a -> java.util.Map.of("links", java.util.List.copyOf(added)));
         for (var entry : lists) {
@@ -386,6 +394,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     TestHooks testHooks() { return testHooks; }
     Guns guns() { return guns; }
     Deathmatch deathmatch() { return deathmatch; }
+    Racing racing() { return racing; }
     Gunsmith gunsmith() { return gunsmith; }
     GunBench gunBench() { return gunBench; }
     SurvivalCars cars() { return cars; }

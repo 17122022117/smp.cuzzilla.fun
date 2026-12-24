@@ -88,6 +88,20 @@ def lucky(outcome: str, player: str) -> str:
     return _LUCKY[outcome].format(p=escape_md(player))
 
 
+def lap_time(v: float) -> str:
+    """1:02.345 (minutes only when there are any)."""
+    ms = int(round(v * 1000))
+    m, rest = divmod(ms, 60000)
+    return f"{m}:{rest // 1000:02d}.{rest % 1000:03d}" if m else f"{rest // 1000}.{rest % 1000:03d}"
+
+
+def track_record(player: str, track: str, car: str, lap: float, cls: str | None = None) -> str:
+    """Racing: a new track record (records only, owner 12-23). The car is a neutral id; the class when it was one."""
+    what = f"the {escape_md(cls)} record" if cls else "the track record"
+    return (f"▚ **{escape_md(player)}** set {what} on **{escape_md(track)}** · {escape_md(car.replace('_', ' '))} · "
+            f"**{lap_time(lap)}**")
+
+
 _MD = set("\\*_~`|>[]()#")
 _URL = re.compile(r"(?i)\b(?:https?://|www\.)[^\s<>“”]+")
 

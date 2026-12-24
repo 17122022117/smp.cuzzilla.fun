@@ -95,6 +95,7 @@ final class SmpCarDebug {
 			.append(",\"relMoved\":").append(num(SmpCarCam.relMoved)).append(",\"relMovedMax\":").append(num(SmpCarCam.relMovedMax))
 			.append(",\"rel\":[").append(num(SmpCarCam.REL[0])).append(',').append(num(SmpCarCam.REL[1])).append(',').append(num(SmpCarCam.REL[2])).append("]}")
 			.append(",\"self\":{\"drawn\":").append(SmpCarNet.frames - selfFrame <= 1).append(",\"armsOnly\":").append(selfArms)
+			.append(",\"posed\":").append(posedJson())
 			.append(",\"offSeat\":").append(num(selfOff)).append(",\"belowSeat\":").append(num(selfBelow)).append(",\"times\":").append(selfTimes).append('}')
 			.append(",\"input\":{\"throttle\":").append(SmpCarInput.throttle).append(",\"brake\":").append(SmpCarInput.brake)
 			.append(",\"steer\":").append(SmpCarInput.steer).append(",\"handbrake\":").append(SmpCarInput.handbrake)
@@ -234,6 +235,33 @@ final class SmpCarDebug {
 
 	// ---- is the camera's own player drawn, and where (the rider hook is the renderer's: the tests listen in on it)
 	private static net.minecraft.client.renderer.entity.player.AvatarRenderer.WebRide listening;
+	/** Player models posed this frame and last (entity id → only the arms shown), for the tests (window.__smpCar.posed). */
+	private static final java.util.Map<Integer, Boolean> POSED = new java.util.HashMap<>(), POSED_LAST = new java.util.HashMap<>();
+	private static int posedFrame = -1;
+
+	static void posed(final int id, final boolean armsOnly) {
+		if (!HERE) {
+			return;
+		}
+		if (posedFrame != SmpCarNet.frames) {
+			posedFrame = SmpCarNet.frames;
+			POSED_LAST.clear();
+			POSED_LAST.putAll(POSED);
+			POSED.clear();
+		}
+		POSED.merge(id, armsOnly, (a, b) -> a || b);
+	}
+
+	private static String posedJson() {
+		java.util.Map<Integer, Boolean> m = new java.util.HashMap<>(POSED_LAST);
+		if (posedFrame == SmpCarNet.frames) {
+			POSED.forEach((k, v) -> m.merge(k, v, (a, b) -> a || b));
+		}
+		StringBuilder sb = new StringBuilder("{");
+		m.forEach((k, v) -> sb.append(sb.length() > 1 ? "," : "").append('"').append(k).append("\":").append(v));
+		return sb.append('}').toString();
+	}
+
 	private static int selfFrame = -9, selfTimes, selfId = -1;
 	private static boolean selfArms;
 	private static double selfOff, selfBelow;
