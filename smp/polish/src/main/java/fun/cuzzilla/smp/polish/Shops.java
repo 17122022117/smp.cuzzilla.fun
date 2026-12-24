@@ -123,6 +123,8 @@ final class Shops implements ShopsApi, Listener {
     Shops(SmpPolish plugin) {
         this.plugin = plugin;
         this.files = new ShopFiles(new File(plugin.getDataFolder(), "shops"), plugin.getLogger());
+        // the same item is the same item whoever holds it: 1.8 combat's per-holder sword patch is not part of identity
+        ShopFiles.canonical = it -> plugin.combat() == null ? it : plugin.combat().canonical(it);
         ShopTxn.Config cfg = new ShopTxn.Config(
                 Math.max(1, Math.min(ShopFiles.STACKS_CAP, cfgInt("stacks-cap", 9))), cfgInt("per-tick", 20), cfgInt("per-second", 8),
                 cfgInt("feed-cap", 256), cfgInt("feed-window-seconds", 300) * 1000L, cfgInt("max-stack-kb", 256) * 1024,
@@ -1303,7 +1305,7 @@ final class Shops implements ShopsApi, Listener {
 
     private void fp(Map<String, Long> into, ItemStack it) {
         if (it == null || it.isEmpty()) return;
-        String k = it.getType().getKey().getKey() + "#" + ShopFiles.kind(it.asOne().serializeAsBytes()).substring(0, 12);
+        String k = it.getType().getKey().getKey() + "#" + ShopFiles.stack(it).kind().substring(0, 12);   // (canonical, like the shops)
         into.merge(k, (long) it.getAmount(), Long::sum);
         if (fpNames.size() < 500) fpNames.putIfAbsent(k, it.hasItemMeta() ? it.getItemMeta().getAsComponentString() : "");
     }

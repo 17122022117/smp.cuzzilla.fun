@@ -253,3 +253,38 @@ def test_the_shop_files_and_the_audit(qol, hard):
     assert any("diamond" in l and "x 20" in l for l in lines), lines
     assert any("x 1" in l and "sign" in l for l in lines), lines
     assert "running" in shops(qol)["status"]
+
+
+@pytest.mark.parametrize("n", range(20))
+def test_a_sword_comes_out_of_a_showcase_as_the_same_item(qol, hard, n):
+    """Exact item (supervisor 12-24, after one run saw a diamond_sword change fingerprint between stocking and buying):
+    1.8 combat patches swords per holder (attribute modifiers + a sword-block variant that follows the off hand) on a
+    10-tick scan. Shops identify and store items without that patch (Combat.canonical), so the same sword is the same
+    item whoever held it last, and the fingerprint ledger (canonical too) must balance. Repeated 20 times: the scan
+    timing differs each run. The stored stack carries no combat tag."""
+    chest(qol, A, BODY)
+    qol.con.test("state", "shop-sign", A)
+    put(qol, A, "hotbar.2", "emerald", 1)
+    x, y, z = BODY
+    r = run(qol, A, kind="SETUP", x=x, y=y, z=z, type="SHOWCASE", paySlot=2, amount=1, price=1)
+    assert r["ok"], r
+    sid = r["shop"]
+    put(qol, A, "hotbar.3", "diamond_sword", 1)
+    if n % 2:
+        qol.con.run(f"item replace entity {A} weapon.offhand with torch 1")   # the other sword-block variant
+    time.sleep(0.05 * (n % 12))                                               # stock before / after the scan
+    assert run(qol, A, kind="STOCK_IN", shop=sid, playerSlot=3)["ok"]
+    stored = shop(qol, sid)["stock"][0]
+    comp = stored.get("components", "")
+    assert "combat" not in comp and "attribute_modifiers" not in comp and "blocks_attacks" not in comp, stored
+    put(qol, B, "hotbar.0", "emerald", 5)
+    if n % 3 == 0:
+        qol.con.run(f"item replace entity {B} weapon.offhand with shield 1")
+    before = fp(qol)
+    lst = shop(qol, sid)["listings"][0]
+    r = run(qol, B, kind="BUY", shop=sid, listingId=lst["id"], listingRev=lst["rev"], listingPrice=lst["price"])
+    assert r["ok"], r
+    time.sleep(1.0)                                                           # B's scan patches it now
+    conserved(qol, before)
+    qol.con.run(f"clear {A} torch")
+    qol.con.run(f"clear {B} shield")

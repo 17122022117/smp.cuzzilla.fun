@@ -65,9 +65,12 @@ final class ShopFiles implements ShopTxn.Disk {
 
     // ------------------------------------------------------------------ the codec
     /** A non-empty ItemStack as a core stack (kind from the 1-count item serialized now). */
+    /** Strips per-holder patches before an item is identified or stored (1.8 combat's attribute patch: Combat.canonical). */
+    static java.util.function.UnaryOperator<ItemStack> canonical = java.util.function.UnaryOperator.identity();
+
     static Stack stack(ItemStack it) {
         if (it == null || it.isEmpty()) return null;
-        byte[] one = it.asOne().serializeAsBytes();
+        byte[] one = canonical.apply(it).asOne().serializeAsBytes();
         return new Stack(kind(one), one, it.getAmount(), Math.max(1, it.getMaxStackSize()));
     }
 

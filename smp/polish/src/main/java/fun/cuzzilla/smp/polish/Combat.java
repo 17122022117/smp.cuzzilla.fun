@@ -276,6 +276,18 @@ final class Combat implements Listener {
         return true;
     }
 
+    /**
+     * The item without our 1.8 patch (a copy; the item itself if it carries none). The patch depends on who holds it
+     * (the sword-block variant follows the holder's off hand) and is re-applied by every holder's scan, so chest shops
+     * identify and store items through this: the same sword is the same item whoever stocked it.
+     */
+    ItemStack canonical(ItemStack it) {
+        if (it == null || it.isEmpty() || !it.getPersistentDataContainer().has(tag, PersistentDataType.STRING)) return it;
+        ItemStack c = it.clone();
+        revert(c);
+        return c;
+    }
+
     static String tagValue(String hash, String itemKey, boolean blocks) {
         return hash + ":" + itemKey + (blocks ? "+b" : "");
     }

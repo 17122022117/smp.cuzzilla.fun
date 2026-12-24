@@ -223,6 +223,10 @@ class ShopTxnTest {
         assertTrue(o.ok(), o.key());
         assertEquals(1, ShopItems.count(buyer.inv, SWORD_SHARP.kind()));
         assertEquals(0, ShopItems.count(buyer.inv, SWORD.kind()), "two similar items: the listing id decides");
+        // exact item: the buyer gets the stored stack byte for byte (nothing rebuilt, no template or display copy)
+        Stack got = buyer.inv[slotOf(buyer.inv, SWORD_SHARP)];
+        assertArrayEquals(SWORD_SHARP.one(), got.one());
+        assertEquals(SWORD_SHARP.kind(), got.kind());
         assertEquals(30, ShopItems.count(txn.get(id).till, DIAMOND.kind()));
         // the same listing again: gone
         assertEquals(ShopRules.LISTING_GONE, go(buyer, new Req(Op.BUY, id, txn.issueNonce(buyer.id, id), 1, now2.id(), now2.rev(), now2.price(), 1, -1, -1, false, null, null)).key());
