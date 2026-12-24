@@ -3986,8 +3986,10 @@ poor = slab roads only. Stair flights: only "best" (owner: keep it real). Grass/
 - `/help cars` (≤ 9 lines, fits closed chat) and a line in `/help features`.
 
 ### Survival only (*owner*)
-- Only in the season worlds (`qol.worlds`); the deathmatch, KitPvP and the museum never register the recipes or let a
-  car be placed.
+- Only in the season worlds (`qol.worlds`) and on the creative test plot (`test-guard.worlds`, Settings.play: owner
+  12-24, cars are tried there; its own registry `cars-testworld.yml`, archived on launch day; a car's entities are
+  TestGuard-trusted, so the plot's display cap never refuses one); the deathmatch, KitPvP and the museum never register
+  the recipes or let a car be placed.
 - **Names (owner ruling):** players see the pack's real car names in game; those come only from the private config
   (gitignored, like `smp/private/polish.yml`) as a display-name override per car id. Tracked files (docs, config,
   tests, help text) use the ids above (`client/cars.json`) and their kinds, which are also the fallback when no override is set.
