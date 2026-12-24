@@ -1010,7 +1010,7 @@ final class ShopUx implements Listener {
         try {
             boolean now = urgent(c), every = "*".equals(c.shopId());       // "*": frozen / thawed, every shop
             if (every) for (ShopView v : api.all()) displays.update(v.id(), v);    // (rare: an op or a backup)
-            else displays.update(c.shopId(), c.after());       // "*": frozen / thawed, every shop
+            else displays.update(c.shopId(), c.after());
             for (Map.Entry<UUID, Menu> en : List.copyOf(menus.entrySet())) {
                 Menu m = en.getValue();
                 if (m.type == MenuType.DIRECTORY || !(every || Objects.equals(m.shopId, c.shopId()))) continue;
@@ -1147,8 +1147,10 @@ final class ShopUx implements Listener {
                 if (p != null) p.closeInventory();
             }
             menus.clear(); offers.clear(); setups.clear(); lastLine.clear(); ignored.clear();
+            pendingMenus.clear();
             notes.reset();
             displays.reset();
+            directory.reset();
         });
     }
 }

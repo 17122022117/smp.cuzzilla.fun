@@ -548,11 +548,11 @@ def test_the_directory_and_the_maps_list_located_shops_and_never_hidden_ones(qol
     assert sum(1 for r in rows if "area" in r) == 1, rows
 
 
-def gone_within(pred, what, budget):
-    """Poll fast; True once `pred` holds. Fails when it took longer than `budget` seconds."""
+def gone_within(pred, what, budget, show=lambda: ""):
+    """Poll fast; True once `pred` holds. Fails when it took longer than `budget` seconds (with `show()` for the why)."""
     t0 = time.time()
     while not pred():
-        assert time.time() - t0 < budget, f"not within {budget} s: {what}"
+        assert time.time() - t0 < budget, f"not within {budget} s: {what} {show()}"
         time.sleep(0.05)
     return time.time() - t0
 
@@ -605,11 +605,11 @@ def test_settings_reach_every_screen_within_a_second(qol, shops):
     pb.close_any_screen()
 
     save_settings(qol, pa, lambda p: slide(p, "price", 5, 1, 64))
-    gone_within(lambda: any(d["price"] == 5 and " · 5 " in d["text"].split("\n")[0] for d in displays(qol).values()),
-                "the floating display shows the new price", 1.0)
+    gone_within(lambda: any(d["price"] == 5 and " · 5× " in d["text"].split("\n")[0] for d in displays(qol).values()),
+                "the floating display shows the new price", 1.0, lambda: displays(qol))
     assert_displays_match(qol)
     lines = look(qol, B)
-    assert lines and " · 5 " in lines[0], lines
+    assert lines and " · 5× " in lines[0], lines
     time.sleep(1.5)                                   # and no marker comes back on any later refresh
     assert not hud(pb).get("shopMarkers") and qol.con.test("state", "shops-maps")["web"] == {}
 

@@ -151,6 +151,12 @@ final class ShopDirectory implements Listener {
 
     int refreshes() { return refreshes; }
 
+    /** Test reset: the next tick works everything out again (the core's own reset fires no change). */
+    void reset() {
+        dirty = true;
+        urgent = true;
+    }
+
     private int renders, builds;                       // test probes: /shops pages that changed / that were worked out
 
     int renders() { return renders; }
