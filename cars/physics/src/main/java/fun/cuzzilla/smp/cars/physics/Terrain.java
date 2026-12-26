@@ -390,6 +390,12 @@ public final class Terrain {
         out.ny = best.y;
         out.nz = best.z;
         out.depth = bestDepth;
+        overlapPoint(ca, ua, ea, cb, ub, eb, out);
+        return true;
+    }
+
+    /** The contact point of two oriented boxes that overlap (see {@link #obbObb}), into out.px, py, pz alone. */
+    static void overlapPoint(Vec3 ca, Vec3[] ua, double[] ea, Vec3 cb, Vec3[] ub, double[] eb, Contact out) {
         Vec3 sum = Vec3.ZERO;
         int n = 0;
         for (int pass = 0; pass < 2 && n == 0; pass++) {
@@ -410,7 +416,6 @@ public final class Terrain {
         out.px = p.x;
         out.py = p.y;
         out.pz = p.z;
-        return true;
     }
 
     // ------------------------------------------------------------------------------------------------ fluids

@@ -8,53 +8,11 @@ import time
 
 import pytest
 
+from fingers import Finger
 from qol_fixtures import GROUND, GUI_SCALE, PLAYERS, VIEW, Driver, chat_lines
 
 NAME = "smpthird"
 X, Z = 416, 0
-
-
-class Finger:
-    """Multi-touch through the DevTools protocol (Playwright's touchscreen only taps)."""
-
-    def __init__(self, g):
-        self.g = g
-        self.cdp = g.page.context.new_cdp_session(g.page)
-        self.down = {}
-
-    def _send(self, kind):
-        pts = [{"x": x, "y": y, "id": i} for i, (x, y) in self.down.items()]
-        self.cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": pts})
-
-    def start(self, i, x, y):
-        self.down[i] = (x, y)
-        self._send("touchStart")
-
-    def move(self, i, x, y, steps=8, ms=200):
-        x0, y0 = self.down[i]
-        for k in range(1, steps + 1):
-            self.down[i] = (x0 + (x - x0) * k / steps, y0 + (y - y0) * k / steps)
-            self._send("touchMove")
-            self.g.page.wait_for_timeout(ms // steps)
-
-    def end(self, i):
-        self.down.pop(i)
-        self._send("touchEnd" if not self.down else "touchMove")
-        if self.down:                                       # touchEnd for one finger while others stay
-            self.cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": [
-                {"x": x, "y": y, "id": j} for j, (x, y) in self.down.items()]})
-
-    def tap(self, x, y, ms=60):
-        self.start(9, x, y)
-        self.g.page.wait_for_timeout(ms)
-        self.end(9)
-        self.g.page.wait_for_timeout(250)
-
-    def hold(self, x, y, ms):
-        self.start(8, x, y)
-        self.g.page.wait_for_timeout(ms)
-        self.end(8)
-        self.g.page.wait_for_timeout(250)
 
 
 @pytest.fixture(scope="module")
@@ -155,6 +113,89 @@ def test_drag_looks_around(qol, phone, f):
     phone.page.wait_for_timeout(400)
     turned = (pos(qol)["yaw"] - y0 + 540) % 360 - 180
     assert turned > 30, turned
+
+
+def facing(qol):
+    p = pos(qol)
+    return p["yaw"], p["z"]
+
+
+def test_moving_and_looking_at_the_same_time(qol, phone, f):
+    """Owner (iPhone, 2026-12-24): "only one touch at a time: you can't move with the stick and look (drag) at the same
+    time". Walk, turn while walking, lift the camera finger, still walking; then the other order, with jump on top."""
+    f.start(1, 200, 520)
+    f.move(1, 200, 480)
+    phone.page.wait_for_timeout(500)
+    y0, z0 = facing(qol)
+    f.start(2, 900, 300)
+    f.move(2, 960, 300, steps=12, ms=600)                  # 60 px = 19 degrees: still mostly south
+    phone.page.wait_for_timeout(150)
+    y1, z1 = facing(qol)
+    assert abs((y1 - y0 + 540) % 360 - 180) > 12, "the second finger didn't turn the view"
+    assert z1 - z0 > 1.5, f"walking stopped while looking: {z1 - z0}"
+    f.end(2)
+    phone.page.wait_for_timeout(600)
+    y2, z2 = facing(qol)
+    assert z2 - z1 > 1.2, f"lifting the camera finger stopped the walk: {z2 - z1}"
+    assert abs(y2 - y1) < 1
+    f.end(1)
+    phone.page.wait_for_timeout(400)
+    z3 = pos(qol)["z"]
+    phone.page.wait_for_timeout(500)
+    assert abs(pos(qol)["z"] - z3) < 0.05, "still walking with no finger down"
+    # looking first, then the stick, then jump as a third finger
+    qol.con.run(f"tp {NAME} {X + 0.5} {GROUND} {Z + 0.5} 0 0")
+    phone.page.wait_for_timeout(400)
+    f.start(2, 900, 300)
+    f.move(2, 930, 300)
+    f.start(1, 200, 520)
+    f.move(1, 200, 480)
+    f.start(3, *center(phone, ".st-jump"))
+    y0, z0 = facing(qol)
+    top = 0
+    for k in range(6):
+        f.move(2, 940 + 5 * k, 300, steps=2, ms=100)
+        top = max(top, pos(qol)["y"] - GROUND)
+    y1, z1 = facing(qol)
+    assert top > 0.3 and z1 - z0 > 1.5 and abs((y1 - y0 + 540) % 360 - 180) > 5, (top, z1 - z0, y1 - y0)
+    f.end(1)                                                # the stick first: jump and look go on, walking ends
+    phone.page.wait_for_timeout(700)
+    z2, y2 = pos(qol)["z"], pos(qol)["yaw"]
+    f.move(2, 1000, 300)
+    phone.page.wait_for_timeout(200)
+    assert abs(pos(qol)["yaw"] - y2) > 5 and abs(pos(qol)["z"] - z2) < 0.3
+    f.end(3)
+    f.end(2)
+    phone.page.wait_for_timeout(900)
+    assert abs(pos(qol)["y"] - GROUND) < 0.01, "still jumping with no finger down"
+
+
+def test_breaking_a_block_while_walking_into_it_and_looking(qol, phone, f):
+    """Attack as the third finger, and a menu that opens under all three: nothing stays held after it closes."""
+    qol.scene.set(X, GROUND, Z + 2, "dirt")
+    aim(qol, phone, (X, GROUND, Z + 2))
+    f.start(3, *center(phone, ".st-attack"))
+    f.start(2, 900, 300)
+    f.start(1, 200, 520)
+    f.move(2, 903, 301, steps=2, ms=60)
+    t0 = time.time()
+    while time.time() - t0 < 6 and not qol.con.block(X, GROUND, Z + 2)["type"].endswith("air"):
+        time.sleep(0.1)
+    assert qol.con.block(X, GROUND, Z + 2)["type"].endswith("air")
+    f.move(1, 200, 480)
+    phone.page.wait_for_timeout(300)
+    phone.page.keyboard.press("e")
+    phone.wait_until(lambda: phone.screens[-1] == "InventoryScreen", "the inventory", 5000)
+    for i in (1, 2, 3):
+        f.end(i)
+    phone.page.keyboard.press("Escape")
+    phone.wait_until(lambda: phone.screens[-1] == "-", "back in the world", 5000)
+    phone.page.wait_for_timeout(400)
+    a = pos(qol)
+    qol.scene.set(X, GROUND, Z + 5, "dirt")
+    phone.page.wait_for_timeout(800)
+    b = pos(qol)
+    assert abs(a["z"] - b["z"]) < 0.05 and a["yaw"] == b["yaw"], (a, b)
 
 
 def center(g, sel, text=None):
@@ -513,8 +554,7 @@ def test_radio_on_a_phone_talk_button_survives_a_second_finger_and_never_sticks(
         phone.page.wait_for_timeout(300)
         assert abs(pos(qol)["yaw"] - yaw) > 3, "the second finger turned the view"
         assert v()["state"] == "talking", "a second finger cut the call"
-        f.down.pop(2)                                         # lift only the camera finger (CDP: the points still down;
-        f._send("touchMove")                                  # Finger.end's extra touchEnd lifts every finger)
+        f.end(2)                                              # lift only the camera finger
         phone.page.wait_for_timeout(300)
         assert v()["state"] == "talking", "lifting the second finger cut the call"
         f.move(1, x - 250, y + 220)                           # slides off the button, lifts over the world

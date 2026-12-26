@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from fingers import Finger
 from qol_fixtures import PLAYERS
 from stack import STACK
 
@@ -23,40 +24,6 @@ SHOTS = Path(os.environ.get("SMP_CAR_SHOTS", ""))
 NAME = PLAYERS[2][1]
 PHONE = (844, 390)                                        # a phone held sideways, CSS px
 REPORT: dict = {}
-
-
-class Finger:
-    """Several fingers at once through the DevTools protocol (Playwright's touchscreen only taps)."""
-
-    def __init__(self, g):
-        self.g = g
-        self.cdp = g.page.context.new_cdp_session(g.page)
-        self.down = {}
-
-    def _send(self, kind, pts=None):
-        pts = self.down if pts is None else pts
-        self.cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [{"x": x, "y": y, "id": i} for i, (x, y) in pts.items()]})
-
-    def start(self, i, x, y):
-        self.down[i] = (x, y)
-        self._send("touchStart")
-
-    def move(self, i, x, y, steps=6, ms=150):
-        x0, y0 = self.down[i]
-        for k in range(1, steps + 1):
-            self.down[i] = (x0 + (x - x0) * k / steps, y0 + (y - y0) * k / steps)
-            self._send("touchMove")
-            self.g.page.wait_for_timeout(ms // steps)
-
-    def end(self, i):
-        self.down.pop(i)
-        self._send("touchEnd")                              # (the points still down; none = all fingers up)
-
-    def tap(self, x, y, ms=70):
-        self.start(9, x, y)
-        self.g.page.wait_for_timeout(ms)
-        self.end(9)
-        self.g.page.wait_for_timeout(300)
 
 
 class Phone:
@@ -163,9 +130,29 @@ def test_a_phone_gets_in_drives_brakes_and_gets_out(scene):
     g.page.wait_for_timeout(1200)
     full = state(d)["input"]
     shot(d, SHOTS, "70-touch-04-steering")
-    f.end(2)
     turned = car_of(state(d), car)["yaw"] - yaw0
+    # a third finger looks around while the other two drive (the look zone), then lifts: the car is still driven
+    look0 = env.con.player(d.name)["yaw"], state(d)["input"]
+    f.start(3, 420, 120)
+    f.move(3, 560, 120, steps=8, ms=300)
+    g.page.wait_for_timeout(300)
+    look1 = env.con.player(d.name)["yaw"], state(d)["input"]
+    f.end(3)
+    g.page.wait_for_timeout(200)
+    after3 = state(d)["input"]
+    f.end(2)                                                # the stick lifts, the throttle stays
+    g.page.wait_for_timeout(300)
+    after2 = state(d)["input"]
     f.end(1)
+    g.page.wait_for_timeout(300)
+    none = state(d)["input"]
+    REPORT["three fingers"] = {"steering + throttle + look, before/after the drag": [look0, look1], "look finger lifted": after3,
+                               "stick lifted": after2, "all lifted": none}
+    three = REPORT["three fingers"]
+    assert abs((look1[0] - look0[0] + 180) % 360 - 180) > 10, f"the third finger did not look around while driving: {three}"
+    assert all(i["throttle"] == 1.0 and abs(i["steer"]) > 0.9 for i in (look0[1], look1[1], after3)), f"looking around let go of the car: {three}"
+    assert after2["throttle"] == 1.0 and after2["steer"] == 0, f"lifting the stick: {three}"
+    assert none["throttle"] == 0 and none["steer"] == 0, f"something is held with no finger down: {three}"
     REPORT["driving"] = {"speed after 3 s of throttle": round(fast, 1), "input with the stick a little right": part,
                          "input with the stick far right": full, "turned (degrees) in 1.9 s": round(turned, 1)}
     assert abs(turned) > 10, f"the stick did not steer: {REPORT['driving']}"
