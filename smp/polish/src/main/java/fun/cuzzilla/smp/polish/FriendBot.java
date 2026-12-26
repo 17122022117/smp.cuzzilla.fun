@@ -24,7 +24,6 @@ import org.bukkit.entity.LightningStrike;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
-import org.bukkit.entity.Snowball;
 import org.bukkit.entity.TNTPrimed;
 import org.bukkit.entity.Trident;
 import org.bukkit.entity.WindCharge;
@@ -60,7 +59,8 @@ final class FriendBot implements Listener {
             String[] v = a.trim().split("\\s+");
             Player by = Bukkit.getPlayerExact(v[1]), to = Bukkit.getPlayerExact(v[2]);
             to.setNoDamageTicks(0);
-            to.setFireTicks(0);
+            to.setFireTicks(0);                                   // (the last hit's fire is not this one's)
+            took.remove(to.getUniqueId());
             hit(v[0], by, to, v.length > 3 ? Integer.parseInt(v[3]) : 0);
             return Map.of("ok", true);
         });
@@ -142,19 +142,23 @@ final class FriendBot implements Listener {
             case "mace" -> {
                 ItemStack m = item(Material.MACE, Enchantment.WIND_BURST, 1);
                 by.getInventory().setItemInMainHand(m);
-                by.setFallDistance(5);
+                by.setFallDistance(3);
                 by.attack(to);
             }
             case "mace-beside" -> {                                 // the smash lands on something else, right next to them
                 by.getInventory().setItemInMainHand(item(Material.MACE, Enchantment.WIND_BURST, 1));
-                by.setFallDistance(5);
+                by.setFallDistance(3);
                 LivingEntity husk = w.spawn(near, org.bukkit.entity.Husk.class, h -> h.setAI(false));
                 by.attack(husk);
                 husk.remove();
             }
             case "arrow" -> shoot(Arrow.class, by, to).setFireTicks(200);
             case "trident" -> shoot(Trident.class, by, to);
-            case "snowball" -> shoot(Snowball.class, by, to);
+            case "rod" -> {
+                org.bukkit.entity.FishHook h = by.launchProjectile(org.bukkit.entity.FishHook.class);
+                h.teleport(at.clone().add(-1.5, 1, 0));
+                h.setVelocity(new Vector(1, 0, 0));
+            }
             case "wind" -> shoot(WindCharge.class, by, to);
             case "wind-feet" -> w.spawn(near.clone().add(0, 1, 0), WindCharge.class, c -> {
                 c.setShooter(by);
@@ -200,10 +204,14 @@ final class FriendBot implements Listener {
             }
             case "wolf" -> {
                 Wolf wolf = w.spawn(near, Wolf.class, x -> x.setOwner(by));
-                wolf.setTarget(to);
-                note(to, "targeted", to.equals(wolf.getTarget()) ? 1 : 0);
-                wolf.attack(to);
-                wolf.remove();
+                by.getInventory().setItemInMainHand(null);
+                by.attack(to);                                      // (what sends a wolf after somebody)
+                Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                    if (to.equals(wolf.getTarget())) note(to, "targeted", 1);
+                    to.setNoDamageTicks(0);
+                    wolf.attack(to);
+                    wolf.remove();
+                }, 40);
             }
             case "rocket", "frag" -> plugin.grenades().blast(by, near.add(0, 0.5, 0), 5, 6, 0.5);
             case "flash" -> plugin.grenades().flash(by, to.getEyeLocation().add(to.getEyeLocation().getDirection().multiply(2)),

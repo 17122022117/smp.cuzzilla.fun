@@ -308,7 +308,7 @@ final class Friends implements Listener {
                 if (other != null && (before == null || now - before >= TOLD_MS)) {
                     requestLine(other, me);
                     sound(other, 0.4f, 1.2f);
-                    plugin.hints().offer(other, "friends");
+                    plugin.hints().offerChat(other, "friends", "hint-friends");
                 }
             }
         }
@@ -373,12 +373,12 @@ final class Friends implements Listener {
         fire(me, other, true);
         reply(p, "friend-made", "name", name(other));
         sound(p, 0.4f, 1.6f);
-        plugin.hints().offer(p, "friends");
+        plugin.hints().offerChat(p, "friends", "hint-friends");
         Player o = Bukkit.getPlayer(other);
         if (o != null) {
             say(o, "friend-made", "name", p.getName());
             sound(o, 0.4f, 1.6f);
-            plugin.hints().offer(o, "friends");
+            plugin.hints().offerChat(o, "friends", "hint-friends");
         } else {
             book.tell(other, me, News.FRIENDS);
         }
@@ -455,7 +455,7 @@ final class Friends implements Listener {
             for (UUID from : open.subList(0, Math.min(LINES_AT_LOGIN, open.size()))) requestLine(p, from);
             int more = open.size() - LINES_AT_LOGIN;
             if (more > 0) say(p, "friend-open", "count", open.size(), "s", "s");
-            if (!open.isEmpty()) plugin.hints().offer(p, "friends");
+            if (!open.isEmpty()) plugin.hints().offerChat(p, "friends", "hint-friends");
         }, 60);
     }
 

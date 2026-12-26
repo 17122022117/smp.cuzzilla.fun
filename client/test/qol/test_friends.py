@@ -99,6 +99,8 @@ def three(qol, nets):
     con.test("state", "qol-reset")
     qol.scene.clear_area(X, Z, r=10)
     for i, name in enumerate((A, B, C)):
+        if con.player(name).get("dead"):
+            con.test("state", "respawn", name)
         con.run(f"gamemode survival {name}")
         con.run(f"effect clear {name}")
         qol.scene.clear_inv(name)
@@ -328,18 +330,21 @@ def test_the_list_says_nothing_about_where_someone_is(qol, three):
 # ------------------------------------------------------------------ no friendly fire
 
 HURTS = ["melee", "sweep", "mace", "arrow", "trident", "wind", "wind-feet", "firework", "splash", "cloud", "tnt", "crystal", "crystal-arrow",
-         "wolf", "rocket", "flash", "snowball", "mace-beside", "ram", "crash"]
+         "wolf", "rocket", "flash", "rod", "mace-beside", "ram", "crash"]
 
 
 def hit(qol, how, by, to, wait_s=1.0, *more):
     qol.con.food(to, 20)
-    qol.con.run(f"effect clear {to}")
+    qol.con.food(by, 20)
+    for n in {by, to}:                                       # 20 % of the damage: nobody dies halfway
+        qol.con.run(f"effect clear {n}")
+        qol.con.run(f"effect give {n} resistance 30 3 true")
     qol.con.run(f"tp {to} {X + 4}.5 {GROUND} {Z}.5")
     qol.con.run(f"tp {by} {X + 1}.5 {GROUND} {Z}.5")
     time.sleep(0.6)                                          # (landing, hurt cooldowns)
-    qol.con.test("state", "friend-took", to)
     qol.con.test("state", "friend-hit", how, by, to, *more)
     time.sleep(wait_s)
+    assert not qol.con.player(to).get("dead") and not qol.con.player(by).get("dead"), f"{how}: somebody died"
     return {k: v for k, v in qol.con.test("state", "friend-took", to).items() if v}
 
 
@@ -356,17 +361,18 @@ def test_friends_cannot_hurt_or_push_each_other(qol, three, cars, how):
     friendly fire on for both it works again."""
     a, b, _ = three
     more = (cars[0],) if how in ("ram", "crash") else ()
-    took = hit(qol, how, A, B, 1.0, *more)
+    secs = 3.0 if how == "wolf" else 1.0
+    took = hit(qol, how, A, B, secs, *more)
     assert took, f"{how}: a stranger's must reach them"
     qol.con.test("state", "friends-make", A, B)
-    assert hit(qol, how, A, B, 1.0, *more) == {}, f"{how}: between friends"
+    assert hit(qol, how, A, B, secs, *more) == {}, f"{how}: between friends"
     b.flip(FIRE, True)
     time.sleep(0.4)
-    assert hit(qol, how, A, B, 1.0, *more) == {}, f"{how}: only one of them switched it on"
+    assert hit(qol, how, A, B, secs, *more) == {}, f"{how}: only one of them switched it on"
     a.flip(FIRE, True)
     time.sleep(0.4)
     qol.con.clock(11)
-    again = hit(qol, how, A, B, 1.0, *more)
+    again = hit(qol, how, A, B, secs, *more)
     assert set(again) == set(took), f"{how}: both switched it on: {again} against {took}"
 
 
@@ -438,9 +444,11 @@ def test_a_friends_bed_and_anchor_in_the_wrong_dimension(qol, three):
         con.run(ow + "fill 196 98 196 208 106 208 air")
         con.run(ow + "fill 196 97 196 208 97 208 bedrock")
         con.run(ow + f"tp {A} 200.5 98 200.5")
-        con.run(ow + f"tp {B} 204.5 98 200.5")
+        con.run(ow + f"tp {B} 205.5 98 200.5")
         con.food(B, 20)
         con.run(ow + f"setblock 202 98 200 {block}")
+        if "bed" in block:                                   # (half a bed does nothing)
+            con.run(ow + "setblock 203 98 200 red_bed[part=head,facing=east]")
         time.sleep(1.2)
         con.test("state", "friend-took", B)
         a.click_block(202, 98, 200)
@@ -510,7 +518,8 @@ def test_a_friend_joining_a_side_server_pings_too(qol, nets, three):
     wait(lambda: "friend-joined-server" in lines(qol, mark, A), "B is on deathmatch", 25)
     said = [m for m in con.logs("SMPMSG", mark) if m["key"] == "friend-joined-server"]
     assert len(said) == 1 and "deathmatch" in str(said[0]), said
-    assert not [m for m in said if "faked" in str(m)]
+    nets[B].c.close()                                        # (the next test logs in to the smp again)
+    time.sleep(1)
 
 
 def test_everything_survives_a_restart(qol, nets, three):

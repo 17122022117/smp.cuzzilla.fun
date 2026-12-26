@@ -91,7 +91,12 @@ def test_the_page_from_the_settings_menu_to_a_friendship(qol, two):
     wait(a, lambda: widget(a, "Hide me: OFF") and widget(a, "Join pings: ON"), "the switches, once the list is here")
     shot(a, "friends-empty")
     a.page.mouse.click(*middle(a, "player name"))
-    a.page.keyboard.type(B, delay=40)
+    a.page.wait_for_timeout(300)
+    a.page.keyboard.type(B[:3], delay=40)
+    qol.con.test("state", "friends-make", A, "someone_else")     # the list changes under the typing hands
+    wait(a, lambda: len(fr(a)["friends"]) == 1, "a new list")
+    a.page.wait_for_timeout(300)
+    a.page.keyboard.type(B[3:], delay=40)
     a.page.keyboard.press("Enter")
     wait(a, lambda: fr(a).get("outgoing") == [B], "asked by name")
     assert "asked" in fr(a)["reply"]
@@ -103,7 +108,8 @@ def test_the_page_from_the_settings_menu_to_a_friendship(qol, two):
     shot(b, "friends-request")
     press(b, "Accept")
     wait(b, lambda: [f["name"] for f in fr(b)["friends"]] == [A], "friends on B's page")
-    wait(a, lambda: [f["name"] for f in fr(a)["friends"]] == [B] and fr(a)["friends"][0]["here"], "and on A's, without touching it")
+    b.close_any_screen()
+    wait(a, lambda: [f["name"] for f in fr(a)["friends"]] == [B, "someone_else"] and fr(a)["friends"][0]["here"], "and on A's, without touching it")
     a.page.wait_for_timeout(400)
     shot(a, "friends-list")
     for i, name in enumerate(("Hide me", "Friendly fire")):
@@ -119,8 +125,8 @@ def test_the_page_from_the_settings_menu_to_a_friendship(qol, two):
     wait(a, lambda: widget(a, "Sure?"), "asks once")
     assert book(qol)["pairs"]
     press(a, "Sure?")
-    wait(a, lambda: fr(a)["friends"] == [], "ended")
-    assert book(qol)["pairs"] == []
+    wait(a, lambda: [f["name"] for f in fr(a)["friends"]] == ["someone_else"], "ended")
+    assert len(book(qol)["pairs"]) == 1
 
 
 def test_many_friends_fit_and_turn_pages(qol, two):
@@ -214,6 +220,9 @@ def test_on_a_phone(qol, two):
         qol.con.test("state", "friends-make", C, B)
         f.tap(*center(g, ".st-top [aria-label='More']"))
         g.page.wait_for_timeout(400)
+        shot(p, "friends-phone-menu")
+        g.js("""() => [...document.querySelectorAll('.st-menu .st-item')].find(b => b.textContent === 'Friends').scrollIntoView({block: 'center'})""")
+        g.page.wait_for_timeout(200)                         # (the menu scrolls on a phone held sideways)
         shot(p, "friends-phone-menu")
         f.tap(*center(g, ".st-menu .st-item", "Friends"))
         wait(p, lambda: [x["name"] for x in fr(p).get("friends", [])] == [B], "the list on the phone")
