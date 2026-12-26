@@ -54,6 +54,9 @@ def cars(browser):
                 self.lag.start()
                 self.ports["velocity"] = self.lag.port
 
+    # put back at the end: the QoL suite after it in the same run would get the real cars instead of its test ones
+    # (11 trunk and push tests red on 12-26, when both suites shared a run)
+    geometry_before = os.environ.get("SMP_CARS_GEOMETRY")
     s = CarStack(SITE)
     s.lag = None
     s.start()
@@ -66,3 +69,7 @@ def cars(browser):
         s.stop()
         if s.lag is not None:
             s.lag.stop()
+        if geometry_before is None:
+            os.environ.pop("SMP_CARS_GEOMETRY", None)
+        else:
+            os.environ["SMP_CARS_GEOMETRY"] = geometry_before

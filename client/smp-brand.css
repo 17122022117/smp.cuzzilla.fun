@@ -54,14 +54,15 @@ html, body { touch-action: none; overscroll-behavior: none; -webkit-text-size-ad
 
 /* ---- touch controls (client/smp-touch.js) ---- */
 #smp-touch { position: fixed; inset: 0; z-index: 1001; pointer-events: none; --st-u: 46px; --st-o: .8;
-  font-family: "JetBrains Mono", ui-monospace, Menlo, monospace; -webkit-user-select: none; user-select: none; }
+  font-family: "JetBrains Mono", ui-monospace, Menlo, monospace; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 #smp-touch > * { pointer-events: auto; }
 #smp-touch:not(.st-on) { display: none; }   /* off: no touch yet on a touchscreen laptop, or its mouse is in use */
 #smp-touch .st-zone { position: absolute; touch-action: none; }
 #smp-touch .st-look, #smp-touch .st-screen { inset: 0; }
-/* in from the edge (iOS edge swipes, notches: review CIN-26) */
-#smp-touch .st-joyzone { left: calc(16px + env(safe-area-inset-left, 0px)); bottom: 0; width: 45%; height: 75%; }
-#smp-touch.st-left .st-joyzone { left: auto; right: calc(16px + env(safe-area-inset-right, 0px)); }
+/* 16 px in from the edge (iOS edge swipes: review CIN-26), and not further beside a notch: a thumb rests 30-70 px from the
+   edge, and there it turned the camera instead of moving (the zone started after the 59 px safe area, 2026-12-26) */
+#smp-touch .st-joyzone { left: 16px; bottom: 0; width: 45%; height: 75%; }
+#smp-touch.st-left .st-joyzone { left: auto; right: 16px; }
 /* world parts only while playing, menu parts only in menus */
 #smp-touch .st-w, #smp-touch .st-look, #smp-touch .st-joyzone, #smp-touch .st-joy { display: none; }
 #smp-touch.st-playing .st-w, #smp-touch.st-playing .st-look, #smp-touch.st-playing .st-joyzone { display: block; }
@@ -152,6 +153,10 @@ html, body { touch-action: none; overscroll-behavior: none; -webkit-text-size-ad
   border: 0; padding: 10px 14px; text-align: left; min-width: 180px; touch-action: manipulation; }
 #smp-touch .st-item.on { background: rgba(143, 209, 158, .35); }
 #smp-touch .st-done { color: #8fd19e; }
+/* the touch test (off by default): text over the game, taps go through it */
+#smp-touch .st-test { position: absolute; left: calc(8px + env(safe-area-inset-left)); top: calc(max(6px, env(safe-area-inset-top)) + var(--st-u));
+  margin: 0; padding: 6px 8px; pointer-events: none; font: 10px/1.35 ui-monospace, Menlo, monospace; color: #e9ecef;
+  background: rgba(5, 7, 8, .72); border-left: 2px solid #8fd19e; white-space: pre; }
 .st-tip { position: fixed; left: 50%; top: max(10px, env(safe-area-inset-top)); transform: translateX(-50%); z-index: 3500;
   display: flex; gap: 10px; align-items: center; max-width: calc(100vw - 24px); box-sizing: border-box; padding: 10px 12px;
   background: rgba(5, 7, 8, .92); border: 1px solid #4f7a52; border-left: 3px solid #8fd19e; color: #e9ecef;

@@ -177,18 +177,144 @@
 		b.setAttribute("aria-label", label);
 		return b;
 	}
+	// ---- fingers ---------------------------------------------------------------------------------------------------------
+	// Every held control (stick, camera, jump, attack, use, sneak, pedals, talk, hotbar) is a "grip"; every finger on one is
+	// tracked here, each on its own, so moving, looking and pressing work together. A finger is known by BOTH its pointer
+	// events and its touch events, because neither is enough alone:
+	// - Safari cancels the pointers of all fingers when it takes two of them for a pinch, although they are still on the
+	//   glass (WebKit, cancelPointersForGestureRecognizer); the touch events carry the finger on.
+	// - an end can get lost. Every touch event lists the fingers that are really down: one that isn't in the list is over.
+	// One finger holds the stick / the camera at a time; a second one there never steals it. It gets the other of the two if
+	// that is free (a thumb that landed on the wrong side of the line), else it waits and takes over when the first lifts.
+	var grips = [], fingers = [];
+	var ORPHAN_MS = 600;                          // pointer cancelled and not one touch event since: let go
+	function grip(el, h) {
+		var g = { el: el, h: h, holder: null, other: null };
+		grips.push(g);
+		el.addEventListener("pointerdown", function (e) { pointerDown(g, e); });
+		keepGesturesOff(el);
+		return g;
+	}
+	/** a prevented touchstart / touchmove keeps the browser from starting its own pinch, swipe or long-press with this finger */
+	function keepGesturesOff(el) {
+		["touchstart", "touchmove"].forEach(function (t) {
+			el.addEventListener(t, function (e) { if (e.cancelable) { e.preventDefault(); } }, { passive: false });
+		});
+	}
+	function find(test) { for (var i = 0; i < fingers.length; i++) { if (test(fingers[i])) { return fingers[i]; } } return null; }
+	function byPointer(id) { return find(function (f) { return f.ptr === id; }); }
+	function byTouch(id) { return find(function (f) { return f.tid === id; }); }
+	/** the finger of the same press, known so far only by its other kind of event */
+	function twin(g, x, y, missing) {
+		return find(function (f) {
+			return f.g === g && f[missing] === null && !f.cancelled && f.kind === "touch" && Math.hypot(f.x - x, f.y - y) < 4;
+		});
+	}
+	function landed(g, ptr, tid, kind, x, y) {
+		var f = { g: g, ptr: ptr, tid: tid, kind: kind, x: x, y: y, t: performance.now(), cancelled: 0 };
+		fingers.push(f);
+		note("down", f);
+		if (g.h.shared) { if (count(g) === 1) { g.h.start(f, true); } } else if (!g.holder) { g.holder = f; g.h.start(f, true); }
+		return f;
+	}
+	function count(g) { return fingers.filter(function (f) { return f.g === g; }).length; }
+	function moved(f, x, y) {
+		if (f.x === x && f.y === y) { return; }
+		f.x = x; f.y = y;
+		if (f.g.h.move && (f.g.h.shared || f.g.holder === f)) { f.g.h.move(f); }
+	}
+	/** how: "up", "cancel" (the browser took or lost it) or "release" (we let go: menu, app switch, rotation) */
+	function lift(f, how) {
+		var g = f.g, i = fingers.indexOf(f);
+		if (i < 0) { return; }
+		fingers.splice(i, 1);
+		note(how, f);
+		if (g.h.shared) { if (!count(g)) { g.h.end(f, how); } return; }
+		if (g.holder !== f) { return; }
+		g.holder = null;
+		g.h.end(f, how);
+		var next = find(function (n) { return n.g === g; });
+		if (next) { g.holder = next; g.h.start(next, performance.now() - next.t < 60); }   // (just landed: a press like any other)
+	}
+	/** let go of everything; fingers still on the glass count again only after they were lifted */
+	function dropFingers() {
+		var held = fingers.filter(function (f) { return f.g.h.shared || f.g.holder === f; });
+		fingers = [];
+		grips.forEach(function (g) { g.holder = null; });
+		held.forEach(function (f) { note("release", f); f.g.h.end(f, "release"); });
+	}
+	function pointerDown(g, e) {
+		e.preventDefault();
+		var old = byPointer(e.pointerId);
+		if (old) { lift(old, "cancel"); }                                     // its end never came
+		try { g.el.setPointerCapture(e.pointerId); } catch (x) {}
+		var f = e.pointerType === "mouse" ? null : twin(g, e.clientX, e.clientY, "ptr");
+		if (f) { f.ptr = e.pointerId; } else { landed(g, e.pointerId, null, e.pointerType === "mouse" ? "mouse" : "touch", e.clientX, e.clientY); }
+	}
+	function gripAt(node) { for (var i = 0; i < grips.length; i++) { if (grips[i].el.contains(node)) { return grips[i]; } } return null; }
+	var glass = 0;                                // fingers on the screen, by the last touch event
+	function touches(e) {
+		var on = {}, i, t, f;
+		glass = e.touches.length;
+		if (e.type === "touchstart") {
+			for (i = 0; i < e.changedTouches.length; i++) {                   // a number that is used again: the old finger is gone
+				f = byTouch(e.changedTouches[i].identifier);
+				if (f) { lift(f, "cancel"); }
+			}
+		}
+		for (i = 0; i < e.touches.length; i++) { on[e.touches[i].identifier] = true; }
+		if (e.type === "touchend" || e.type === "touchcancel") {
+			for (i = 0; i < e.changedTouches.length; i++) {
+				t = e.changedTouches[i];
+				delete on[t.identifier];
+				f = byTouch(t.identifier);
+				if (f) { lift(f, e.type === "touchend" ? "up" : "cancel"); }
+			}
+		}
+		fingers.filter(function (n) { return n.tid !== null && !on[n.tid]; }).forEach(function (n) { lift(n, "cancel"); });
+		fingers.forEach(function (n) { if (n.tid !== null && n.cancelled) { n.cancelled = performance.now(); } });
+		for (i = 0; i < e.changedTouches.length; i++) {
+			t = e.changedTouches[i];
+			if (e.type === "touchmove") {
+				f = byTouch(t.identifier);
+				if (f) { moved(f, t.clientX, t.clientY); }
+			} else if (e.type === "touchstart") {
+				var g = gripAt(t.target);
+				if (!g) { continue; }
+				f = twin(g, t.clientX, t.clientY, "tid");
+				if (f) { f.tid = t.identifier; } else { f = landed(g, null, t.identifier, "touch", t.clientX, t.clientY); }
+				var o = g.other;
+				if (o && g.holder !== f && !o.holder && o.h.takes(f)) { f.g = o; o.holder = f; note("over", f); o.h.start(f, true); }
+			}
+		}
+	}
+	function orphans() {
+		fingers.filter(function (f) { return f.cancelled && performance.now() - f.cancelled > ORPHAN_MS; })
+			.forEach(function (f) { lift(f, "cancel"); });
+	}
+	function trackFingers() {
+		["touchstart", "touchmove", "touchend", "touchcancel"].forEach(function (t) {
+			document.addEventListener(t, touches, { capture: true, passive: true });
+		});
+		document.addEventListener("pointermove", function (e) { var f = byPointer(e.pointerId); if (f) { moved(f, e.clientX, e.clientY); } }, true);
+		document.addEventListener("pointerup", function (e) { var f = byPointer(e.pointerId); if (f) { lift(f, "up"); } }, true);
+		["pointercancel", "lostpointercapture"].forEach(function (t) {
+			document.addEventListener(t, function (e) {
+				var f = byPointer(e.pointerId);
+				if (!f) { return; }
+				if (f.tid === null) { lift(f, "cancel"); return; }
+				f.ptr = null;                                                 // the finger is still down: its touch events go on
+				f.cancelled = performance.now();
+				note(t, f);
+			}, true);
+		});
+		setInterval(orphans, 150);
+	}
 	/** a press-and-hold button: on(true) while a finger is on it */
 	function holdable(b, on) {
-		b.addEventListener("pointerdown", function (e) {
-			e.preventDefault();
-			try { b.setPointerCapture(e.pointerId); } catch (x) {}
-			b.classList.add("on");
-			on(true);
-		});
-		var up = function () { if (b.classList.contains("on")) { b.classList.remove("on"); on(false); } };
-		b.addEventListener("pointerup", up);
-		b.addEventListener("pointercancel", up);
-		b.addEventListener("lostpointercapture", up);
+		grip(b, { shared: true, name: b.getAttribute("aria-label"),
+			start: function () { b.classList.add("on"); on(true); },
+			end: function () { b.classList.remove("on"); on(false); } });
 	}
 	// A tap fires on release, unless the finger slid away or scrolled its panel (the "…" menu scrolls on small phones:
 	// touch pointers stay captured by the button they started on, so a scroll used to press whatever it began on).
@@ -215,11 +341,9 @@
 	}
 
 	function releaseWorld() {
+		dropFingers();
 		st.mx = st.my = 0; st.jump = st.use = st.attack = st.sprint = 0;
 		st.gas = st.brake = st.hb = st.horn = 0;
-		if (root) { Array.prototype.forEach.call(root.querySelectorAll(".st-drive.on"), function (b) { b.classList.remove("on"); }); }
-		joy = null; look = null;
-		if (joyBase) { joyBase.style.display = "none"; }
 		if (window.__smpVoice && window.__smpVoice.ptt) { window.__smpVoice.ptt(false); }
 	}
 	function setSneak(v) {
@@ -232,57 +356,55 @@
 	}
 
 	// ---- world: joystick ------------------------------------------------------------------------------------------------
-	var joy = null;
 	function joyRadius() { return 56 * S.size; }
-	function joyDown(e) {
-		if (joy) { return; }
-		e.preventDefault();
-		joy = { id: e.pointerId, x: e.clientX, y: e.clientY };
-		joyBase.style.display = "block";
-		joyBase.style.transform = "translate(" + (e.clientX - joyRadius()) + "px," + (e.clientY - joyRadius()) + "px)";
-		joyKnob.style.transform = "translate(0px,0px)";
-	}
-	function joyMove(e) {
-		if (!joy || e.pointerId !== joy.id) { return; }
-		e.preventDefault();
-		var R = joyRadius(), dx = e.clientX - joy.x, dy = e.clientY - joy.y, d = Math.hypot(dx, dy);
-		var k = d > R ? R / d : 1;
-		st.mx = dx * k / R; st.my = dy * k / R;
-		st.sprint = d > R * 0.92 && st.my < -0.5 ? 1 : 0;      // pushed all the way forward
-		joyKnob.style.transform = "translate(" + (dx * k) + "px," + (dy * k) + "px)";
-	}
-	function joyUp(e) {
-		if (!joy || e.pointerId !== joy.id) { return; }
-		joy = null;
-		st.mx = st.my = 0; st.sprint = 0;
-		joyBase.style.display = "none";
-	}
+	var stick = {
+		name: "stick", x: 0, y: 0,                            // where the finger landed: the middle
+		/** a finger from the look side, while another one looks: only on the stick's own half of the screen */
+		takes: function (f) { return S.left ? f.x > window.innerWidth / 2 : f.x < window.innerWidth / 2; },
+		start: function (f) {
+			stick.x = f.x; stick.y = f.y;
+			joyBase.style.display = "block";
+			joyBase.style.transform = "translate(" + (f.x - joyRadius()) + "px," + (f.y - joyRadius()) + "px)";
+			joyKnob.style.transform = "translate(0px,0px)";
+		},
+		move: function (f) {
+			var R = joyRadius(), dx = f.x - stick.x, dy = f.y - stick.y, d = Math.hypot(dx, dy);
+			var k = d > R ? R / d : 1;
+			st.mx = dx * k / R; st.my = dy * k / R;
+			st.sprint = d > R * 0.92 && st.my < -0.5 ? 1 : 0;      // pushed all the way forward
+			joyKnob.style.transform = "translate(" + (dx * k) + "px," + (dy * k) + "px)";
+		},
+		end: function () {
+			st.mx = st.my = 0; st.sprint = 0;
+			joyBase.style.display = "none";
+		}
+	};
 
 	// ---- world: look / tap / hold ---------------------------------------------------------------------------------------
-	var look = null;
-	function lookDown(e) {
-		if (look) { return; }
-		e.preventDefault();
-		look = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: performance.now(), moved: false };
-		if (!S.taps) { return; }
-		look.timer = setTimeout(function () {
-			if (look && !look.moved) { st.attack = 1; look.held = true; }       // hold = break / attack
-		}, HOLD_MS);
-	}
-	function lookMove(e) {
-		if (!look || e.pointerId !== look.id) { return; }
-		e.preventDefault();
-		st.ldx += e.clientX - look.x; st.ldy += e.clientY - look.y;
-		look.x = e.clientX; look.y = e.clientY;
-		if (Math.abs(e.clientX - look.sx) + Math.abs(e.clientY - look.sy) > HOLD_SLOP) { look.moved = true; }
-	}
-	function lookUp(e) {
-		if (!look || e.pointerId !== look.id) { return; }
-		clearTimeout(look.timer);
-		if (look.held) { st.attack = 0; }
-		else if (S.taps && !look.moved && e.type === "pointerup") { ev("use"); }        // tap = use / place; on a mob the game hits instead
-		look = null;
-	}
+	var look = {
+		name: "look", x: 0, y: 0, sx: 0, sy: 0, moved: false, held: false, timer: 0,
+		takes: function () { return true; },
+		start: function (f, fresh) {
+			look.x = look.sx = f.x; look.y = look.sy = f.y;
+			look.moved = !fresh;                                  // it waited behind another finger: no tap, no hold
+			look.held = false;
+			if (!S.taps || !fresh) { return; }
+			look.timer = setTimeout(function () {
+				if (!look.moved) { st.attack = 1; look.held = true; }       // hold = break / attack
+			}, HOLD_MS);
+		},
+		move: function (f) {
+			st.ldx += f.x - look.x; st.ldy += f.y - look.y;
+			look.x = f.x; look.y = f.y;
+			if (Math.abs(f.x - look.sx) + Math.abs(f.y - look.sy) > HOLD_SLOP) { look.moved = true; }
+		},
+		end: function (f, how) {
+			clearTimeout(look.timer);
+			if (look.held) { st.attack = 0; }
+			else if (S.taps && !look.moved && how === "up") { ev("use"); }        // tap = use / place; on a mob the game hits instead
+			look.held = false;
+		}
+	};
 
 	// ---- menus: tap / long-press / drag / two-finger scroll -------------------------------------------------------------
 	var press = null, scroll = null;
@@ -292,6 +414,7 @@
 	}
 	function screenDown(e) {
 		e.preventDefault();
+		if (press && glass === 0) { releaseMenu(); }                             // no finger was down: the last one's end got lost
 		if (press && press.id !== e.pointerId) {                                 // a second finger: scroll
 			clearTimeout(press.timer);
 			if (press.dragging) { ev("up:" + press.xy); }
@@ -354,9 +477,9 @@
 		hotbar.style.width = (182 * u) + "px";
 		hotbar.style.height = (22 * u) + "px";
 	}
-	function hotbarSlot(e) {
+	function hotbarSlot(f) {
 		var r = hotbar.getBoundingClientRect();
-		return Math.max(0, Math.min(8, Math.floor((e.clientX - r.left) / (r.width / 9))));
+		return Math.max(0, Math.min(8, Math.floor((f.x - r.left) / (r.width / 9))));
 	}
 
 	// ---- text: the hidden field (class tc-field: smp-guard.js shows it as the chat bar and focuses it in the tap) ----
@@ -472,6 +595,10 @@
 				apply();
 			});
 		});
+		var t = el("button", "st-item st-testrow", settings);
+		t.type = "button";
+		t.textContent = "Touch test: off";
+		tappable(t, function () { setTest(!test); t.textContent = "Touch test: " + (test ? "on" : "off"); });
 		var done = el("button", "st-item st-done", settings);
 		done.type = "button";
 		done.textContent = "Done";
@@ -482,6 +609,43 @@
 		root.style.setProperty("--st-u", (46 * S.size) + "px");
 		root.style.setProperty("--st-o", String(S.opacity));
 		root.classList.toggle("st-left", S.left);
+	}
+
+	// ---- touch test ("…" → Touch settings → Touch test): what the browser tells us about the fingers, on screen, for phones we
+	// can't attach a debugger to. Off after every page load; nothing is stored or sent. ----------------------------------------
+	var test = null;
+	function note(what, f) {
+		if (!test) { return; }
+		if (test.n[what] !== undefined) { test.n[what]++; }
+		test.log.push(((performance.now() - test.t0) / 1000).toFixed(1) + " " + what + (f ? " " + f.g.h.name + " p" + (f.ptr === null ? "-" : f.ptr)
+			+ " t" + (f.tid === null ? "-" : f.tid) + " " + Math.round(f.x) + "," + Math.round(f.y) : ""));
+		if (test.log.length > 9) { test.log.shift(); }
+	}
+	function setTest(on) {
+		if (test) { clearInterval(test.timer); test.box.remove(); test = null; }
+		if (!on) { return; }
+		test = { t0: performance.now(), log: [], most: 0, both: 0, lx: 0, ly: 0, looked: -1e9, box: el("pre", "st-test", root),
+			n: { pointercancel: 0, lostpointercapture: 0, cancel: 0, release: 0, blur: 0, pinch: 0 } };
+		test.timer = setInterval(drawTest, 100);
+		drawTest();
+	}
+	document.addEventListener("gesturestart", function () { note("pinch"); }, true);      // Safari's own pinch began
+	function drawTest() {
+		var now = performance.now(), vv = window.visualViewport, n = test.n;
+		if (look.x !== test.lx || look.y !== test.ly) { test.lx = look.x; test.ly = look.y; test.looked = now; }
+		if ((st.mx || st.my) && now - test.looked < 250) { test.both += 0.1; }
+		test.most = Math.max(test.most, glass);
+		var held = ["jump", "attack", "use", "sneak", "gas", "brake", "hb", "horn"].filter(function (k) { return st[k]; });
+		test.box.textContent = "TOUCH TEST\nmove + look together: " + (test.both >= 1 ? "YES " : "not yet ") + test.both.toFixed(1) + " s"
+			+ "\nfingers now " + glass + ", most " + test.most
+			+ "\nstick " + st.mx.toFixed(2) + " " + st.my.toFixed(2) + "  held: " + (held.join(" ") || "-")
+			+ "\ncancelled " + n.pointercancel + "/" + n.lostpointercapture + "/" + n.cancel + "  released " + n.release
+			+ "  blur " + n.blur + "  pinch " + n.pinch
+			+ "\nscreen " + window.innerWidth + "x" + window.innerHeight + "  zoom " + (vv ? vv.scale.toFixed(2) : "?")
+			+ fingers.map(function (f) {
+				return "\n> " + f.g.h.name + (f.g.h.shared || f.g.holder === f ? "" : " (waits)") + " p" + (f.ptr === null ? "-" : f.ptr)
+					+ " t" + (f.tid === null ? "-" : f.tid) + " " + Math.round(f.x) + "," + Math.round(f.y);
+			}).join("") + "\n- - -\n" + test.log.join("\n");
 	}
 
 	// ---- iPhone tip: the home-screen app has no browser bars (once, dismissible) ----------------------------------------
@@ -583,13 +747,10 @@
 
 		// world layers: the look zone under everything, the joystick zone over the left of it
 		var lookZone = el("div", "st-zone st-look", root);
-		lookZone.addEventListener("pointerdown", lookDown);
-		lookZone.addEventListener("pointermove", lookMove);
-		["pointerup", "pointercancel"].forEach(function (t) { lookZone.addEventListener(t, lookUp); });
 		var joyZone = el("div", "st-zone st-joyzone", root);
-		joyZone.addEventListener("pointerdown", joyDown);
-		joyZone.addEventListener("pointermove", joyMove);
-		["pointerup", "pointercancel"].forEach(function (t) { joyZone.addEventListener(t, joyUp); });
+		var lookGrip = grip(lookZone, look), stickGrip = grip(joyZone, stick);
+		lookGrip.other = stickGrip; stickGrip.other = lookGrip;
+		trackFingers();
 		joyBase = el("div", "st-joy", root);
 		joyKnob = el("div", "st-knob", joyBase);
 
@@ -604,18 +765,15 @@
 		holdable(jump, function (on) { st.jump = on ? 1 : 0; });
 		sneakBtn = button("st-sneak st-w", "Sneak", "sneak");
 		// walking: tap toggles (hands free for veinmining, crouch-walking); flying: held = fly down
-		sneakBtn.addEventListener("pointerdown", function (e) {
-			e.preventDefault();
-			try { sneakBtn.setPointerCapture(e.pointerId); } catch (x) {}
-			sneakBtn.classList.add("on");
-			if (flag("fly")) { setSneak(1); } else { setSneak(st.sneak ? 0 : 1); }
-		});
-		var sneakUp = function () {
-			if (!sneakBtn.classList.contains("on")) { return; }
-			sneakBtn.classList.remove("on");
-			if (flag("fly")) { setSneak(0); }
-		};
-		["pointerup", "pointercancel", "lostpointercapture"].forEach(function (t) { sneakBtn.addEventListener(t, sneakUp); });
+		grip(sneakBtn, { shared: true, name: "Sneak",
+			start: function () {
+				sneakBtn.classList.add("on");
+				if (flag("fly")) { setSneak(1); } else { setSneak(st.sneak ? 0 : 1); }
+			},
+			end: function () {
+				sneakBtn.classList.remove("on");
+				if (flag("fly")) { setSneak(0); }
+			} });
 		var use = button("st-use st-w", "Use / place (hold: bow, food, shield)", "use");
 		holdable(use, function (on) { st.use = on ? 1 : 0; if (on) { st.useP = 1; } });
 		var attack = button("st-attack st-w", "Attack / break (hold)", "attack");
@@ -637,29 +795,19 @@
 
 		hotbar = el("div", "st-hotbar st-w", root);
 		hotbar.setAttribute("aria-label", "Hotbar");
-		hotbar.addEventListener("pointerdown", function (e) {
-			e.preventDefault();
-			var slot = hotbarSlot(e), id = e.pointerId;
-			ev("slot:" + slot);
-			try { hotbar.setPointerCapture(id); } catch (x) {}
-			var timer = setTimeout(function () { ev("drop"); }, LONG_MS);
-			// slide along the bar to pick a slot; a finger that slid is choosing, so no long-press drop (CIN-26)
-			var move = function (m) {
-				if (m.pointerId !== id) { return; }
-				var s2 = hotbarSlot(m);
-				if (s2 !== slot) { slot = s2; clearTimeout(timer); ev("slot:" + slot); }
-			};
-			var up = function (u) {
-				if (u.pointerId !== id) { return; }
-				clearTimeout(timer);
-				hotbar.removeEventListener("pointermove", move);
-				hotbar.removeEventListener("pointerup", up);
-				hotbar.removeEventListener("pointercancel", up);
-			};
-			hotbar.addEventListener("pointermove", move);
-			hotbar.addEventListener("pointerup", up);
-			hotbar.addEventListener("pointercancel", up);
-		});
+		// slide along the bar to pick a slot; a finger that slid is choosing, so no long-press drop (CIN-26)
+		var slot = 0, dropTimer = 0;
+		grip(hotbar, { name: "hotbar",
+			start: function (f, fresh) {
+				slot = hotbarSlot(f);
+				ev("slot:" + slot);
+				if (fresh) { dropTimer = setTimeout(function () { ev("drop"); }, LONG_MS); }
+			},
+			move: function (f) {
+				var s2 = hotbarSlot(f);
+				if (s2 !== slot) { slot = s2; clearTimeout(dropTimer); ev("slot:" + slot); }
+			},
+			end: function () { clearTimeout(dropTimer); } });
 
 		// top bar (world): pause · chat · inventory · screenshot · talk · more
 		var top = el("div", "st-top st-w", root);
@@ -696,6 +844,9 @@
 		tappable(button("st-c st-older st-m", "Older message", "up"), function () { ev("key:265"); });
 		tappable(button("st-c st-newer st-m", "Newer message", "down"), function () { ev("key:264"); });
 
+		// taps used while the other thumb moves or looks
+		Array.prototype.forEach.call(root.querySelectorAll(".st-gun, .st-lights, .st-carmenu, .st-fly"), keepGesturesOff);
+
 		makeField();
 		makeSuggest();
 		setInterval(drawSuggest, 150);
@@ -713,8 +864,14 @@
 			window.visualViewport.addEventListener("scroll", vvTop);
 		}
 		vvTop();
-		window.addEventListener("blur", function () { releaseWorld(); releaseMenu(); });
-		document.addEventListener("visibilitychange", function () { if (document.hidden) { releaseWorld(); releaseMenu(); } });
+		window.addEventListener("blur", function () { note("blur"); releaseWorld(); releaseMenu(); });
+		// turned the phone: every position means something else now
+		var wide = window.innerWidth > window.innerHeight;
+		window.addEventListener("resize", function () {
+			var w = window.innerWidth > window.innerHeight;
+			if (w !== wide) { wide = w; note("rotated"); releaseWorld(); releaseMenu(); }
+		});
+		document.addEventListener("visibilitychange", function () { if (document.hidden) { note("hidden"); releaseWorld(); releaseMenu(); } });
 	}
 	if (document.body) { build(); } else { document.addEventListener("DOMContentLoaded", build); }
 })();

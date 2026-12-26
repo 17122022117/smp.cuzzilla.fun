@@ -90,6 +90,18 @@ screen that is only reachable from a blocked screen is unreachable. A new screen
 options) is allowed unless added to `isEscape`. Decide per screen.
 
 ## Held back upstream commits
+- **Reviewed 2026-12-26 (the 417 after 7852f0e, up to b3cfa40, 26.3.3-beta.87; titles of all, descriptions/diffs of
+  about 20, nothing built or tried): don't move the pin now.** Most of it is running Fabric/Forge mods in singleplayer,
+  their test evidence and releases (locked out here). It is changing daily, with fixes for its own regressions.
+  - **Look at as single backports:** `226333a` + `2aed3b6` (Escape in fullscreen; test ours first; `f749e3a`, sprint shortcuts
+    in fullscreen, isn't needed: the owner confirms ours already work),
+    `0d3bb3f` (no pointer lock on touch; webkit fullscreen), `9a3c346` + `8452e9c` (WebGL frame pacing), `2c14af2`,
+    `f77c699`, `d3adb6d` (shader packs: armour glint, clouds, held light; compare with our own fixes first).
+  - **Better with a pin move:** `789f831` + `46e63b0` (chunk packet pacing, Nether frame drops), `22f2918` (recovery from
+    frame traps and context loss; we have our own out-of-memory recovery), `267f284` (CJK typing), `9f1de18` (touches
+    WebRemoteSkins, which our skins hook into), `3d7a767` (TeaVM compares NaN floats wrongly; changes the compiler, so
+    test_car_determinism must be rerun).
+  - **Next:** a trial on its own branch once upstream calms down, well before launch, with the whole e2e suite.
 - **Reviewed 2026-12-15 (the 25 after 0c5fe1c, up to 7852f0e; owner asked): worth taking, as one pin move.** Mostly
   upstream's performance "waves" (236 files, ~108k lines). Verdicts:
   - **Worthwhile (phones, joins, memory):** `6d9fc07` + `68825f8` + `7817f73` (loading: batched IndexedDB, lower peak

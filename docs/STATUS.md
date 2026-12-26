@@ -5,10 +5,12 @@ why things are the way they are: docs/DECISIONS.md._
 ## NEXT SESSION
 - **Local files moved 2026-12-24:** the repo, every smp-* worktree and all webcraft-* folders now live in one work folder
   (CLAUDE.md § Work folder; path in CLAUDE.local.md), no longer in `~`. Start Claude Code there.
-- **Resumed 2026-12-26.** Live: main bb5c5259 = cars + racing + all race fixes (menu item at the wheel, world border
-  wall, skin library, no creative car copies). Owner-approved order: **wave 1** race-fix leftovers (cars left outside a
-  shrinking border, border + creative-copy e2e, full gate), chest shops (gate, owner review, deploy), 4-car pile cost,
-  touch move + look; **wave 2** playtest fixes (car HUD food row, inventory buttons, typing bubble, smooth GIFs, F11 + a Ctrl-sprint fullscreen tip,
+- **LIVE 2026-12-26 ~22:07: main 20cd9d93** (nobody online, backup first): touch move + look (owner's iPhone: YES 4.8 s)
+  and the cheaper 4-car pile (4.7 -> 1.8 ms on the homelab), on top of cars + racing + the race fixes. Waiting for the next
+  deploy: branch `lucky-odds` (45 % traps, the good stuff rare). Running: race leftovers, chest shops, friends, wave 2 UI.
+- **Resumed 2026-12-26.** Owner-approved order: **wave 1** race-fix leftovers (cars left outside a
+  shrinking border, border + creative-copy e2e, full gate), chest shops (gate, owner review, deploy), 4-car pile cost (done),
+  touch move + look (done); **wave 2** playtest fixes (car HUD food row, inventory buttons, typing bubble, smooth GIFs, F11 + a Ctrl-sprint fullscreen tip,
   install as app, race cars x1.2, menu background, Complementary error text); **wave 3** friends + bases (plan doc for
   the owner first); **wave 4** alarm, turrets, vein preview, lucky reel, animal stacking, Server Links gallery;
   **wave 5** drift mode, plotworld. The owner approves every deploy.
@@ -135,7 +137,7 @@ why things are the way they are: docs/DECISIONS.md._
 |---|---|---|---|
 | Discord login → browser client → auto-join, offline-mode identity | gateway, nginx, client | PLAN.md, DECISIONS | gateway/tests, client/test/test_lockdown.py |
 | Client lockdown, branding, packs, skins, voice (proximity, acoustics) | client | CLIENT-LOCKDOWN-PLAN, QOL3-PLAN | test_lockdown/branding, qol/test_voice.py |
-| Touch + controller (phone voice choice, chat suggestions, screenshot) | client | TOUCH-GAMEPAD-PLAN | qol/test_touch_*.py, qol/test_gamepad.py |
+| Touch + controller (phone voice choice, chat suggestions, screenshot) | client | TOUCH-GAMEPAD-PLAN | test_touch_fingers.py, qol/test_touch_*.py, cars/test_touch.py, qol/test_gamepad.py |
 | Minimap, world map (J), waypoints, zoom, look-at, food bar, chat heads | client | DECISIONS § Client mods round | qol/test_client_mods.py |
 | QoL batches 1-3 (graves, vein mine, crops, sorting, vaults, warps, /image, trade, AFK…) | smp | QOL-PLAN, QOL2-PLAN, QOL3-PLAN | qol/ |
 | Mod-style pack (sit, gliders, elevators, dynamic lights, schematics…) | smp + client | DECISIONS § Mod-style gameplay pack | qol/test_mods*.py |
