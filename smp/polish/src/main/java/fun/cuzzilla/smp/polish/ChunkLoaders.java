@@ -120,7 +120,7 @@ final class ChunkLoaders implements Listener {
         });
     }
 
-    private boolean on() {
+    boolean on() {
         return plugin.settings().on("chunk-loaders.enabled") && !plugin.settings().qolWorlds().isEmpty();
     }
 

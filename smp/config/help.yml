@@ -287,16 +287,16 @@ general-topics:
     shortText: what a lucky block gives
     permission: bukkit.command.help
     fullText: |
-      common 39%: iron + gold, food + bottles o' enchanting, or something silly
-      uncommon 16%: pearls + golden apples, discs + trims, gun parts, ammo or grenades
-      rare 15%: diamonds or enchanted books
-      epic 3%: an enchanted diamond tool · jackpot 3%: netherite or a totem
-      /help traps: trap 24%
+      common 31%: iron + gold, food + bottles o' enchanting, a gadget or something silly
+      uncommon 15%: pearls + golden apples, discs + trims, gun parts, ammo, grenades or car parts
+      rare 5%: diamonds or enchanted books
+      epic 1%: an enchanted diamond tool · jackpot 3%: netherite, a totem or a chunk loader
+      /help traps: trap 45%
   Traps:
     shortText: lucky block traps
     permission: bukkit.command.help
     fullText: |
-      trap 24%: coal, zombies, blindness, a launch, a charged creeper, a lava ring, a cage, a pit or TNT
+      trap 45%: coal, zombies, blindness, a launch, a charged creeper, a lava ring, a cage, a pit or TNT
       traps can happen anywhere, so don't open one inside a friend's base
       trap mobs only go for whoever opened it, drop nothing and leave after a minute
   Devices:

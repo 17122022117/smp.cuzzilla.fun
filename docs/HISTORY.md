@@ -6,6 +6,15 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
 - docs/FRIENDS-BASES-PLAN.md § 1-2: requests, the Friends page (desktop, phone, controller), `/friend`, heads on the minimap
   and world map, no friendly fire, join pings (side servers too: needs the rebuilt smp-return), shared elevators.
   DECISIONS.md § Friends. Tests: FriendBookTest, FriendPingsTest, qol/test_friends.py, qol/test_friends_client.py.
+## 2026-12-27 (night): race leftovers and lucky blocks LIVE
+- Deployed main fd00e536 ~02:03 with the owner's yes, nobody online: backup, pull, `gradlew jar`, bot rebuilt, smp, race,
+  fps, kitpvp and museum restarted; all healthy, no errors in the logs, watchdog ok. No client change.
+- Cars outside the world border move to a free spot inside, or go back to their owner by mail; a failed save can't make a
+  second car (`CarBorder`, `CarReturn`).
+- Lucky blocks: traps 45 %, common 31, uncommon 15, rare 5, epic 1, jackpot 3; new: car parts, gadgets, chunk loader.
+- Tests: Java 1022, 0 failed, 1 skipped. Browser: car, border and lucky files green; `test_race` still has its known red
+  (corner cut), the time-trial sidebar test now waits for the sidebar.
+
 ## 2026-12-26 (evening): touch and 4-car pile LIVE
 - Deployed main 20cd9d93 ~22:07 with the owner's yes, nobody online: backup, pull, `gradlew jar`, client pushed, smp, race,
   fps, kitpvp and museum restarted; all healthy, watchdog ok.

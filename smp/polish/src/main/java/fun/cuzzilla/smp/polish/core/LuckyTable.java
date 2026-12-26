@@ -21,10 +21,10 @@ public final class LuckyTable {
     public static final Map<String, Kind> OUTCOMES;
     static {
         Map<String, Kind> m = new LinkedHashMap<>();
-        for (String g : List.of("metals", "food", "diamonds", "books", "pearls", "discs", "tool", "guns")) m.put(g, Kind.GOOD);
+        for (String g : List.of("metals", "food", "diamonds", "books", "pearls", "discs", "tool", "guns", "cars", "gadget")) m.put(g, Kind.GOOD);
         for (String o : List.of("sheep", "confetti", "dead-bush")) m.put(o, Kind.ODD);
         for (String b : List.of("coal", "zombies", "blind", "launch", "creeper", "lava", "cage", "pit", "tnt")) m.put(b, Kind.BAD);
-        for (String j : List.of("netherite", "totem")) m.put(j, Kind.JACKPOT);
+        for (String j : List.of("netherite", "totem", "loader")) m.put(j, Kind.JACKPOT);
         OUTCOMES = java.util.Collections.unmodifiableMap(m);
     }
 
@@ -37,11 +37,11 @@ public final class LuckyTable {
     public static final Map<String, Tier> TIERS;
     static {
         Map<String, Tier> t = new LinkedHashMap<>();
-        for (String c : List.of("metals", "food", "sheep", "confetti", "dead-bush")) t.put(c, Tier.COMMON);
-        for (String u : List.of("pearls", "discs", "guns")) t.put(u, Tier.UNCOMMON);
+        for (String c : List.of("metals", "food", "gadget", "sheep", "confetti", "dead-bush")) t.put(c, Tier.COMMON);
+        for (String u : List.of("pearls", "discs", "guns", "cars")) t.put(u, Tier.UNCOMMON);
         for (String r : List.of("books", "diamonds")) t.put(r, Tier.RARE);
         t.put("tool", Tier.EPIC);
-        for (String j : List.of("netherite", "totem")) t.put(j, Tier.JACKPOT);
+        for (String j : List.of("netherite", "totem", "loader")) t.put(j, Tier.JACKPOT);
         for (String b : List.of("coal", "zombies", "blind", "launch", "creeper", "lava", "cage", "pit", "tnt")) t.put(b, Tier.TRAP);
         TIERS = java.util.Collections.unmodifiableMap(t);
     }

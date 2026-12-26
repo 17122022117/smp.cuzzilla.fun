@@ -121,7 +121,7 @@ final class Elevators implements Listener {
         });
     }
 
-    private boolean on() {
+    boolean on() {
         return plugin.settings().on("mods.elevators.enabled") && !plugin.settings().qolWorlds().isEmpty();
     }
 
