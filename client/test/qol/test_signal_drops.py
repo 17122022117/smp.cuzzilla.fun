@@ -176,17 +176,24 @@ def test_a_pod_that_ends_while_nobody_is_near_leaves_nothing_behind(qol, looter)
 def test_no_drops_in_museum_mode(qol, looter):
     st, _ = land(qol)
     y = st["pod"]["y"]
-    with qol.override({"museum.mode": "on", "museum.adventure": False}):
-        mark = qol.con.mark
-        time.sleep(2.5)
-        assert "pod" not in state(qol), "a live pod stays in museum mode"
-        assert not any(m["key"] == "drop-gone" for m in qol.con.logs("SMPMSG", mark)), "it should go quietly"
-        assert not _displays_near(qol, X, y, Z)
-        qol.con.run("smppolish drop now", expect="museum mode")
-        qol.con.run("smppolish drop cancel")                           # clears the slot drawn before museum mode
-        time.sleep(2.5)
-        assert state(qol)["slot"] == "", "no new slot is drawn in museum mode"
-        assert not any(l["event"] == "landed" for l in qol.con.logs("SMPDROP", mark))
+    try:
+        with qol.override({"museum.mode": "on", "museum.adventure": False}):
+            mark = qol.con.mark
+            time.sleep(2.5)
+            assert "pod" not in state(qol), "a live pod stays in museum mode"
+            assert not any(m["key"] == "drop-gone" for m in qol.con.logs("SMPMSG", mark)), "it should go quietly"
+            assert not _displays_near(qol, X, y, Z)
+            qol.con.run("smppolish drop now", expect="museum mode")
+            qol.con.run("smppolish drop cancel")                           # clears the slot drawn before museum mode
+            time.sleep(2.5)
+            assert state(qol)["slot"] == "", "no new slot is drawn in museum mode"
+            assert not any(l["event"] == "landed" for l in qol.con.logs("SMPDROP", mark))
+    finally:
+        # museum mode writes these into the world and leaves them: TNT did nothing for every file after this one
+        for rule in ("mob_griefing", "tnt_explodes", "spawn_phantoms"):
+            qol.con.run(f"gamerule {rule} true")
+        qol.con.run("gamerule fire_spread_radius_around_player 128")          # vanilla
+        qol.con.run("gamerule spawn_mobs false")                           # the test world's own setting
 
 
 def test_a_hopper_above_the_pod_puts_nothing_in(qol, looter):
