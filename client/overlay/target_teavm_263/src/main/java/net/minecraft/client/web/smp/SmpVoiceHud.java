@@ -209,11 +209,25 @@ public final class SmpVoiceHud {
 		private final int titleLines;
 		private final String text;
 		private final boolean blocked;
+		private final char[][] art;
+		private final long forMs;
 		private Visibility visibility = Visibility.SHOW;
 
+		/** A voice hint: up as long as smp-voice.js keeps it. */
 		HintToast(final Font font, final String[] parts, final String text) {
+			this(font, parts, text, null, 15000);
+		}
+
+		/** Any other hint (SmpFullscreen): its own 16x16 picture and time. */
+		HintToast(final Font font, final String[] parts, final char[][] art, final long forMs) {
+			this(font, parts, null, art, forMs);
+		}
+
+		private HintToast(final Font font, final String[] parts, final String text, final char[][] art, final long forMs) {
 			this.text = text;
-			this.blocked = text.contains("blocked") || text.contains("can't play");
+			this.art = art;
+			this.forMs = forMs;
+			this.blocked = text != null && (text.contains("blocked") || text.contains("can't play"));
 			this.lines.addAll(font.split(Component.literal(parts[0]), width() - 36));
 			this.titleLines = this.lines.size();
 			for (int i = 1; i < parts.length; i++) {
@@ -228,7 +242,7 @@ public final class SmpVoiceHud {
 
 		@Override
 		public void update(final net.minecraft.client.gui.components.toasts.ToastManager manager, final long fullyVisibleForMs) {
-			if (!this.text.equals(toastText) || fullyVisibleForMs > 15000) {
+			if (this.text != null && !this.text.equals(toastText) || fullyVisibleForMs > this.forMs) {
 				this.visibility = Visibility.HIDE;
 			}
 		}
@@ -242,7 +256,11 @@ public final class SmpVoiceHud {
 		public void extractRenderState(final GuiGraphicsExtractor g, final Font font, final long fullyVisibleForMs) {
 			int h = height();
 			g.blitSprite(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, BG, 0, 0, width(), h);
-			icon(g, 7, (h - ICON) / 2, this.blocked ? "muted" : "plain", 0);
+			if (this.art != null) {
+				SmpHudKit.drawGrid(g, 7, (h - ICON) / 2, this.art);
+			} else {
+				icon(g, 7, (h - ICON) / 2, this.blocked ? "muted" : "plain", 0);
+			}
 			int y = 7 + (Math.max(20, this.lines.size() * 11) - this.lines.size() * 11) / 2;
 			for (int i = 0; i < this.lines.size(); i++) {
 				g.text(font, this.lines.get(i), 30, y + i * 11, i < this.titleLines ? 0xFF500050 : 0xFF000000, false);

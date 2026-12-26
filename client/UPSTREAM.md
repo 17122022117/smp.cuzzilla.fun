@@ -222,6 +222,14 @@ dynamic-overlay count, and `SmpVoiceHud.hash()` joins `webHudFingerprintExtra` i
 mic / headset from grids in SmpVoiceHud), the hand radio's label and the voice hints, bottom left. smp-voice.js returns
 what to show from every frame's `pose()` call; phones get "" (talk button + top radio pill stay page elements).
 `VideoSettingsScreen` loses the "Exclusive Fullscreen Mode" slider (a browser can't pick the monitor's video mode).
+`Options.webFullscreenLabel` (SmpFullscreen) puts the bound key on the Fullscreen button. Looked at and left out (2026-12-26):
+upstream f749e3a, 226333a and 2aed3b6 (sprint shortcuts and Escape in fullscreen). Our keyboard lock already holds Escape
+and every browser shortcut for as long as fullscreen lasts, menus included (checked in a real Chromium: an Esc tap toggles the
+pause menu and stays fullscreen, holding Esc leaves, Ctrl+W reaches the game), and smp-guard.js section 12 keeps the Ctrl shortcuts
+a tab lets a page keep. When the pin moves past them, one of the two has to go: they lock and hint on their own.
+ `shaderpack/PackOptions` pins
+`COLORED_LIGHTING` and `WORLD_SPACE_REFLECTIONS` to off (`smpPinOff`), and `ShaderPacks` reads saved options without them
+(`smpUnpinned`, for the compiled-shader cache key too): drop these if upstream ever gets custom images.
 
 ## Shared waypoints (2026-12-14)
 No patch: SmpLock.frame sets upstream's `ClientPacketListener.webChatReceiveHook` (meant for mods, which we lock out) to

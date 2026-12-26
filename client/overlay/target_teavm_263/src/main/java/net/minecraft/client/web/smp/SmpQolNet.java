@@ -284,6 +284,11 @@ public final class SmpQolNet {
 		}
 	}
 
+	/** A page served from this machine (the tests): SmpInvBar publishes more there. */
+	public static boolean localPage() {
+		return SmpCarDebug.HERE;
+	}
+
 	/** Test probe state (SmpLock's JS bridge): features, the sortable window, the trash slot. */
 	public static String probe() {
 		return "{\"features\":" + features + ",\"view\":" + viewWindow + ",\"viewFlags\":" + viewFlags

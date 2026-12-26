@@ -38,9 +38,30 @@ def make_app(site: Path, gateway: str | None, port: int) -> web.Application:
             resp.headers["Content-Security-Policy"] = csp
         return resp
 
-    app = web.Application(middlewares=[headers])
+    @web.middleware
+    async def login_wall(request, handler):
+        """SMP_DEV_AUTH=1: like nginx's auth_request: every file of the game pages asks the gateway's /_auth, and a
+        request without a session goes to the login page (302 /). Off by default: most tests need no login."""
+        if request.path.startswith(("/game/", "/season0/", "/kitpvp/", "/fps/", "/race/")):
+            async with aiohttp.ClientSession() as s:
+                hdrs = {k: v for k, v in request.headers.items() if k.lower() == "cookie"}
+                async with s.get(gateway + "/_auth", headers=hdrs) as r:
+                    if r.status >= 300:                      # (allowed: 204)
+                        denied.append(request.path)
+                        raise web.HTTPFound("/")
+        return await handler(request)
+
+    walled = bool(gateway) and os.environ.get("SMP_DEV_AUTH") == "1"
+    denied: list[str] = []
+    app = web.Application(middlewares=[headers, login_wall] if walled else [headers])
+    if walled:                       # tests: which paths were asked for without a session
+        async def denied_paths(request):
+            return web.json_response(denied)
+        app.router.add_get("/__denied", denied_paths)
 
     async def root(request):
+        if walled:                   # production: the gateway's login page
+            return await to_gateway(request)
         raise web.HTTPFound("/game/")
 
     manifest_override = os.environ.get("SMP_MANIFEST")
