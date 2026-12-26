@@ -265,7 +265,9 @@ def test_the_menus_are_dialogs_with_text_buttons(race, driver, trialist):
     resets the car. On foot the lobby is a vanilla dialog with text buttons (car-nerd review G4 item 1), quick race and
     the last track's time trial first; a real click on a track opens the track dialog (a second dialog: its delay is
     noted too), its footer goes back."""
-    side = run_of(race, D)["sidebar"]
+    deadline = time.time() + 2                      # the game fills it twice a second: a look right after getting in can be early
+    while len(side := run_of(race, D)["sidebar"]) < 3 and time.time() < deadline:
+        time.sleep(0.1)
     assert len(side) >= 3, f"the time-trial sidebar: car, best, record (+ medals): {side}"
     since, csince = mark(race), client_now(driver)
     act(race, D, "carmenu")
