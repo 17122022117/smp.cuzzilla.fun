@@ -41,7 +41,7 @@ The homelab is about 4 to 5 times slower per core (CARS-PLAN, VIEW-DISTANCE-PLAN
 **Why our own plots:** with equal squares on a grid, "whose block is this?" is arithmetic. We need claim, visit, add,
 protection and one FAWE mask, and most of the protection exists (`TestGuard`). A plot plugin adds its own chat style, menus
 and dozens of commands to hide, and PlotSquared isn't ready for 26.3. The price: we maintain it and must test the protection
-hard (§ 6). If you'd rather not, PlotMe is the fallback; the save feature works with either.
+hard (§ 6). If you'd rather not, PlotMe is the fallback; the save feature would need a small adapter for it.
 
 ## 2. What players get
 - **Way in:** "plots" in Server Links on every server → `/plots/`, like racing. Hidden behind `PLOTS_LIVE` until you have tried it.
@@ -94,8 +94,9 @@ player gets exactly those permissions, everything else is taken out of the comma
   The gateway accepts it only from the plot server, and only for a player who is connected to it at that moment.
 - Saving the same name twice keeps both files, as uploads do.
 - A server where nothing says who owns which plot doesn't have the command at all. Today that is every server.
-- **Measured:** the biggest box (128 x 128 x 128, 2,097,152 blocks, its 81 chunks not loaded) took 7 s in the background and at
-  most 1.3 ms of any tick, 22 ms in total.
+- **Measured:** the biggest box (128 x 128 x 128, 2,097,152 blocks, its 81 chunks not loaded), saved 9 times: about 7 s in the
+  background, 22 to 58 ms on the main thread in total. Worst tick 0.3 to 4.5 ms in eight of them, 17 ms in one while the PC was
+  very busy with other work. A chunk copy itself needs at most 0.44 ms of processor time (567 copies); the rest looks like waiting for a free core.
 
 ## 6. Abuse, and what must be tested before it opens
 - Copying someone's build: WorldEdit must read nothing outside your plots (FAWE's code returns air there; to be proven with two
