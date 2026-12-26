@@ -15,6 +15,8 @@ import fun.cuzzilla.smp.polish.core.CarRegistry;
 import fun.cuzzilla.smp.polish.core.CarRegistry.Entry;
 import fun.cuzzilla.smp.polish.core.CarRegistry.State;
 import fun.cuzzilla.smp.polish.core.CarRegistry.Verdict;
+import fun.cuzzilla.smp.polish.core.CarBorder;
+import fun.cuzzilla.smp.polish.core.CarReturn;
 import fun.cuzzilla.smp.polish.core.CarRules;
 import java.io.File;
 import java.util.ArrayList;
@@ -101,6 +103,8 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         Repair repair;
         long portalSaid, burnt;
         double lastX = Double.NaN, lastZ;
+        /** Where it was the last tick it stood inside the border: position, rotation (null: not yet). */
+        double[] inside;
 
         Live(Entry e, CarModels.Model m, CarNet.Body b) {
             this.e = e;
@@ -287,8 +291,12 @@ final class SurvivalCars implements Listener, CarNet.Rules {
     void flush() {
         flushQueued = false;
         if (dirtyNow) {
+            if (!save()) {                                       // the players' side isn't written without the cars' (a thing
+                flushQueued = true;                              // taken from a trunk would be in both after a crash)
+                Bukkit.getScheduler().runTaskLater(plugin, this::flush, 20);
+                return;
+            }
             dirtyNow = dirtySoon = false;
-            save();
             for (Player p : dirtyPlayers) if (p.isOnline()) p.saveData();
             dirtyPlayers.clear();
             writes++;
@@ -367,6 +375,15 @@ final class SurvivalCars implements Listener, CarNet.Rules {
                 continue;
             }
             double reach = reach(m);
+            if (nearTheBorder(w, e.x, e.z, reach) && e.y >= w.getMinHeight() - 16) {
+                CarState at = stateOf(e, m);
+                if (outside(w, m, at) > OUTSIDE) {               // the border went past it while it was away (or a restart)
+                    CarState in = backInside(w, m, at, null);
+                    if (in != null) stand(e, m, w, in);
+                    else if (!mayStillLoad(w, m, at)) giveBack(e, "border", false, false);
+                    continue;
+                }
+            }
             if (!surroundings(w, e.x, e.z, reach + 2)) continue;
             CarState s = stateOf(e, m);
             if (net.inBlocks(w, m.spec(), s) > 0.4) {           // built over while it was away: the nearest free spot
@@ -374,7 +391,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
                 if (free == null) {
                     if (surroundings(w, e.x, e.z, reach + 6)) {
                         plugin.getLogger().info("car " + e.id + " is walled in at " + e.world + " " + (int) e.x + " " + (int) e.y + " " + (int) e.z + ": back to " + e.ownerName);
-                        giveBack(e, "buried", false);
+                        giveBack(e, "buried", false, false);
                     }
                     continue;
                 }
@@ -410,14 +427,166 @@ final class SurvivalCars implements Listener, CarNet.Rules {
     }
 
     private CarState freeSpot(World w, CarModels.Model m, CarState s) {
+        return freeSpot(w, m, s, t -> true);
+    }
+
+    /** ...that {@code ok} takes too (it may still move the state it is given). */
+    private CarState freeSpot(World w, CarModels.Model m, CarState s, java.util.function.Predicate<CarState> ok) {
         for (int up = 0; up <= 6; up++)
             for (int r = 0; r <= 4; r += 2)
                 for (int k = 0; k < (r == 0 ? 1 : 8); k++) {
                     CarState t = s.copy();
                     t.setPosition(new Vec3(s.px + r * Math.round(Math.cos(k * Math.PI / 4)), s.py + up, s.pz + r * Math.round(Math.sin(k * Math.PI / 4))));
-                    if (surroundings(w, t.px, t.pz, reach(m)) && net.inBlocks(w, m.spec(), t) < 0.02) return t;
+                    if (surroundings(w, t.px, t.pz, reach(m)) && net.inBlocks(w, m.spec(), t) < 0.02 && ok.test(t)) return t;
                 }
         return null;
+    }
+
+    // ------------------------------------------------------------------ the world border
+
+    /** Further than this past the border (blocks) a car is outside: it can't have driven there (the border is a wall to it). */
+    private static final double OUTSIDE = 0.25;
+    /** A car is put back inside when that is no further than this; from further out it goes back to its owner. */
+    private static final double BORDER_NEAR = 16;
+
+    private static CarBorder border(World w) {
+        var b = w.getWorldBorder();
+        return CarBorder.of(b.getCenter().getX(), b.getCenter().getZ(), b.getSize());
+    }
+
+    private static boolean nearTheBorder(World w, double x, double z, double reach) {
+        return border(w).past(x - reach, z - reach, x + reach, z + reach) > 0;
+    }
+
+    /** What the body covers seen from above: min x, min z, max x, max z. */
+    private static double[] footprint(CarModels.Model m, CarState s) {
+        double[] f = {Double.MAX_VALUE, Double.MAX_VALUE, -Double.MAX_VALUE, -Double.MAX_VALUE}, body = m.spec().body;
+        var q = s.rotation();
+        for (int b = 0; b + 5 < body.length; b += 6)
+            for (int c = 0; c < 8; c++) {
+                Vec3 p = q.rotate(new Vec3(body[b + ((c & 1) == 0 ? 0 : 3)], body[b + ((c & 2) == 0 ? 1 : 4)], body[b + ((c & 4) == 0 ? 2 : 5)]));
+                f[0] = Math.min(f[0], s.px + p.x);
+                f[1] = Math.min(f[1], s.pz + p.z);
+                f[2] = Math.max(f[2], s.px + p.x);
+                f[3] = Math.max(f[3], s.pz + p.z);
+            }
+        return f;
+    }
+
+    /** How far the car's body reaches past the border (blocks; 0 or less = inside). */
+    private static double outside(World w, CarModels.Model m, CarState s) {
+        double[] f = footprint(m, s);
+        return border(w).past(f[0], f[1], f[2], f[3]);
+    }
+
+    /** The way back inside (x, z), a little further than needed so a border that keeps closing in isn't on it at once; null = too far. */
+    private static double[] wayIn(World w, CarModels.Model m, CarState s) {
+        double[] f = footprint(m, s), d = border(w).inside(f[0], f[1], f[2], f[3], 1.5);
+        return d == null || Math.hypot(d[0], d[1]) > BORDER_NEAR ? null : d;
+    }
+
+    /** Near enough to go back inside, but the land there isn't loaded: that is decided once it is. */
+    private boolean mayStillLoad(World w, CarModels.Model m, CarState s) {
+        double[] d = wayIn(w, m, s);
+        return d != null && !surroundings(w, s.px + d[0], s.pz + d[1], reach(m) + 4);
+    }
+
+    /**
+     * The nearest place inside the border it can stand: no block and no other car in the way, ground under it (never over
+     * the void or a drop), not in lava or water it wasn't in; null = none near.
+     */
+    private CarState backInside(World w, CarModels.Model m, CarState s, CarNet.Body self) {
+        double[] d = wayIn(w, m, s);
+        if (d == null) return null;
+        CarState from = s.copy();
+        from.setPosition(new Vec3(s.px + d[0], s.py, s.pz + d[1]));
+        boolean wet = liquid(w, s);
+        return freeSpot(w, m, from, t -> {
+            boolean ground = false;
+            for (int i = 0; i < 16 && !ground; i++) {            // (down onto what is under it, 4 blocks at most)
+                CarState low = t.copy();
+                low.setPosition(new Vec3(t.px, t.py - 0.25, t.pz));
+                if (net.inBlocks(w, m.spec(), low) >= 0.02) ground = true;
+                else t.setPosition(low.position());
+            }
+            return ground && underIt(w, t) && outside(w, m, t) <= 0 && (wet || !liquid(w, t)) && !onAnother(w, m, t, self);
+        });
+    }
+
+    /** Ground under its middle too: held by one corner it would tip over the edge. */
+    private static boolean underIt(World w, CarState s) {
+        int x = (int) Math.floor(s.px), y = (int) Math.floor(s.py), z = (int) Math.floor(s.pz);
+        for (int d = 0; d <= 3; d++) if (!w.getBlockAt(x, y - d, z).isPassable()) return true;
+        return false;
+    }
+
+    private static boolean liquid(World w, CarState s) {
+        return w.getBlockAt((int) Math.floor(s.px), (int) Math.floor(s.py), (int) Math.floor(s.pz)).isLiquid();
+    }
+
+    /**
+     * Before the physics steps, every tick: past the border is solid to it, so a car the border jumped past would be deep in
+     * a wall for the first step and be flung out of it (e2e 2026-12-26: 340 blocks up, with its passenger).
+     */
+    @Override
+    public void beforeStep() {
+        for (Live l : List.copyOf(live.values())) if (live.get(l.e.id) == l && l.b.root.isValid()) border(l);
+    }
+
+    /**
+     * A border that closed in on a car (a sleeping one doesn't feel the wall): back inside with whoever sits in it, else out of the world and back to its owner. Below the world it is the void's ({@link #voided}).
+     */
+    private void border(Live l) {
+        World w = l.b.world;
+        CarState s = l.state();
+        // a driver's packets step the car too, between two of these checks: a border that jumped past it has then thrown it
+        // already (e2e 2026-12-26: 90 blocks up within a tick). So where it last stood inside is what is looked at.
+        if (l.inside != null) {
+            s = s.copy();
+            s.setPosition(new Vec3(l.inside[0], l.inside[1], l.inside[2]));
+            s.qx = l.inside[3];
+            s.qy = l.inside[4];
+            s.qz = l.inside[5];
+            s.qw = l.inside[6];
+        }
+        double past = nearTheBorder(w, s.px, s.pz, reach(l.m)) ? outside(w, l.m, s) : 0;
+        if (past <= OUTSIDE && l.inside != null) {               // the border isn't past where it was: where it is now
+            s = l.state();
+            past = nearTheBorder(w, s.px, s.pz, reach(l.m)) ? outside(w, l.m, s) : 0;
+        }
+        if (past <= OUTSIDE) {
+            if (l.inside == null) l.inside = new double[7];
+            l.inside[0] = s.px;
+            l.inside[1] = s.py;
+            l.inside[2] = s.pz;
+            l.inside[3] = s.qx;
+            l.inside[4] = s.qy;
+            l.inside[5] = s.qz;
+            l.inside[6] = s.qw;
+            return;
+        }
+        if (tick < notBefore.getOrDefault(l.e.id, 0L) || s.py < w.getMinHeight()) return;
+        CarState in = backInside(w, l.m, s, l.b);
+        if (in == null) {
+            if (!mayStillLoad(w, l.m, s)) giveBack(l.e, "border", false, false);
+            return;
+        }
+        CarView to = l.b.at.copy();
+        to.px = in.px;
+        to.py = in.py;
+        to.pz = in.pz;
+        to.qx = in.qx;
+        to.qy = in.qy;
+        to.qz = in.qz;
+        to.qw = in.qw;
+        to.vx = to.vy = to.vz = to.wx = to.wy = to.wz = 0;
+        net.jump(l.b, to);
+        l.b.sim.takeImpact(new double[3]);                       // (the wall's push is no crash: no damage)
+        l.inside = null;
+        net.wake(l.b);                                           // (it settles onto its springs where it is now)
+        saveLater();
+        tellOwner(l, true);
+        log("border-in", "car", l.e.id, "past", past, "x", in.px, "y", in.py, "z", in.pz);
     }
 
     /** (tests: a per-chunk entity cap, as the test plot's TestGuard has) */
@@ -698,7 +867,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         }
         for (Player r : l.b.riders) if (r != null) r.leaveVehicle();
         Entry e = l.e;
-        menus.closeTrunk(l);
+        settleTrunk(l);
         capture(l);
         CarState was = l.state().copy();
         int gen = e.gen;
@@ -799,43 +968,120 @@ final class SurvivalCars implements Listener, CarNet.Rules {
      * Out of the world and back to its owner ("no car is ever lost"): their mailbox if they have one, else their
      * inventory, now or at their next login.
      */
-    private void giveBack(Entry e, String why, boolean wreck) {
+    private CarReturn.Result giveBack(Entry e, String why, boolean wreck, boolean itemGone) {
         Live l = live.get(e.id);
         if (l != null) {
-            for (Player r : l.b.riders) if (r != null) r.leaveVehicle();
-            menus.closeTrunk(l);
+            settleTrunk(l);
             capture(l);
-            forget(l);
-            net.remove(l.b);
+            forget(l);                                           // (save() must not write it back as standing)
         }
-        if (wreck) e.health = 0;
-        reg.restore(e.id);
-        e.owed = true;
-        save();
-        log("given-back", "car", e.id, "gen", e.gen, "why", why, "owner", e.ownerName);
-        CarModels.Model m = models.all.get(e.model);
-        String name = m == null ? "car" : m.name();
-        var letter = plugin.messenger().render("car-letter-" + why, Messenger.Channel.ACTIONBAR, Placeholder.unparsed("car", name));
-        String text = letter == null ? "" : PlainTextComponentSerializer.plainText().serialize(letter);
-        if (plugin.mailboxes() != null && plugin.mailboxes().deliver(e.owner, "smp.cuzzilla.fun", text, List.of(parts.car(e, m)))) {
-            e.owed = false;                                     // (the mail was on disk first: a crash in between makes that copy stale)
-            save();
-            return;
+        CarReturn.Result r = CarReturn.giveBack(reg, e, wreck, itemGone, new CarReturn.Steps() {
+            @Override
+            public boolean save() {
+                return SurvivalCars.this.save();
+            }
+
+            @Override
+            public void takeOut() {
+                if (l == null) return;
+                live.put(e.id, l);                               // (riders get out of a car the rules still know)
+                byBody.put(l.b, l);
+                for (Player r : l.b.riders) if (r != null) r.leaveVehicle();
+                forget(l);
+                net.remove(l.b);
+            }
+
+            @Override
+            public boolean mail() {
+                log("given-back", "car", e.id, "gen", e.gen, "why", why, "owner", e.ownerName);
+                CarModels.Model m = models.all.get(e.model);
+                var letter = plugin.messenger().render("car-letter-" + why, Messenger.Channel.ACTIONBAR, Placeholder.unparsed("car", m == null ? "car" : m.name()));
+                String text = letter == null ? "" : PlainTextComponentSerializer.plainText().serialize(letter);
+                return plugin.mailboxes() != null && plugin.mailboxes().deliver(e.owner, "smp.cuzzilla.fun", text, List.of(parts.car(e, m)));
+            }
+
+            @Override
+            public void owed() {
+                Player p = Bukkit.getPlayer(e.owner);
+                if (p != null && !p.isDead() && plugin.settings().play(p.getWorld())) giveOwed(p);
+            }
+        });
+        if (r == CarReturn.Result.NOT_SAVED) {
+            if (l != null) {
+                live.put(e.id, l);
+                byBody.put(l.b, l);
+            }
+            notBefore.put(e.id, tick + SAVE_AGAIN);
+            if (itemGone) again.put(e.id, new Again(e.gen, why, wreck));
+            log("give-back-failed", "car", e.id, "gen", e.gen, "why", why);
+        } else {
+            notBefore.remove(e.id);
+            again.remove(e.id);
         }
-        Player p = Bukkit.getPlayer(e.owner);
-        if (p != null && !p.isDead() && plugin.settings().play(p.getWorld())) giveOwed(p);
+        return r;
+    }
+
+    /** After a write that failed: how long until the next try (ticks). */
+    private static final long SAVE_AGAIN = 200;
+
+    /** A car whose item fell out of the world while the registry couldn't be written: given back once it can. */
+    private record Again(int gen, String why, boolean wreck) {
+    }
+
+    private final Map<Integer, Again> again = new HashMap<>();
+    /** Owners who are owed a car that couldn't be written: asked again, not only at their next login. */
+    private final Set<UUID> owedAgain = new HashSet<>();
+
+    private void saveAgain() {
+        for (var x : List.copyOf(again.entrySet())) {
+            Entry e = reg.get(x.getKey());
+            if (e == null || e.state != State.ITEM || e.gen != x.getValue().gen()) again.remove(x.getKey());   // (theirs already)
+            else if (tick >= notBefore.getOrDefault(e.id, 0L)) giveBack(e, x.getValue().why(), x.getValue().wreck(), true);
+        }
+        for (UUID u : List.copyOf(owedAgain)) {
+            owedAgain.remove(u);
+            Player p = Bukkit.getPlayer(u);
+            if (p != null && !p.isDead() && plugin.settings().play(p.getWorld())) giveOwed(p);
+        }
+    }
+
+    /** The trunk closed, and what was moved in or out of it on disk on both sides, before the car goes anywhere. */
+    private void settleTrunk(Live l) {
+        menus.closeTrunk(l);
+        if (flushQueued) flush();
     }
 
     /** What this player is still owed, one generation on: a copy that did make it before a crash is worth nothing now. */
     private void giveOwed(Player p) {
         for (Entry e : reg.owed(p.getUniqueId())) {
+            if (!CarReturn.renew(reg, e, new CarReturn.Steps() {
+                @Override
+                public boolean save() {
+                    return SurvivalCars.this.save();
+                }
+
+                @Override
+                public void takeOut() {
+                }
+
+                @Override
+                public boolean mail() {
+                    return false;
+                }
+
+                @Override
+                public void owed() {
+                }
+            })) {
+                owedAgain.add(p.getUniqueId());
+                log("owed-not-saved", "car", e.id, "gen", e.gen, "player", p.getName());
+                return;
+            }
             for (World w : Bukkit.getWorlds())                  // one lying around from before: gone
                 for (Item i : w.getEntitiesByClass(Item.class)) {
                     int[] c = parts.carOf(i.getItemStack());
                     if (c != null && c[0] == e.id) i.remove();
                 }
-            reg.restore(e.id);
-            save();
             hand(p, e, p.getLocation());
             CarModels.Model m = models.all.get(e.model);
             plugin.messenger().send(p, "car-returned", Messenger.Channel.CHAT, Placeholder.unparsed("car", m == null ? "car" : m.name()));
@@ -904,7 +1150,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         Entry e = reg.get(c[0]);
         Bukkit.getScheduler().runTask(plugin, () -> {
             i.remove();
-            if (e.gen == c[1] && e.state == State.ITEM) giveBack(e, "void", false);
+            if (e.gen == c[1] && e.state == State.ITEM) giveBack(e, "void", false, true);
         });
     }
 
@@ -943,7 +1189,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         if (!on) return "cars are off here: " + models.why;
         Entry e = reg.get(id);
         if (e == null) return "no car " + id + ".";
-        giveBack(e, "restored", false);
+        if (giveBack(e, "restored", false, false) == CarReturn.Result.NOT_SAVED) return "car " + id + " couldn't be saved (disk?): nothing changed.";
         return "car " + id + " (" + e.model + ") goes back to " + e.ownerName + ", gen " + e.gen + (e.owed ? ", at their next login." : ".");
     }
 
@@ -1209,6 +1455,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
     private void tickInner() {
         tick++;
         if (tick % 10 == 0) standUp();
+        if (tick % SAVE_AGAIN == 0 && !(again.isEmpty() && owedAgain.isEmpty())) saveAgain();
         for (Live l : new ArrayList<>(live.values())) {
             if (!l.b.root.isValid() && live.get(l.e.id) == l) {  // /kill, a plugin: the registry still has it
                 menus.closeTrunk(l);                             // (its screen goes too: the car that stands up has its own)
@@ -1829,7 +2076,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
     @Override
     public void voided(CarNet.Body b) {
         Live l = byBody.get(b);
-        if (l != null) giveBack(l.e, "void", true);
+        if (l != null && tick >= notBefore.getOrDefault(l.e.id, 0L)) giveBack(l.e, "void", true, false);
     }
 
     @Override

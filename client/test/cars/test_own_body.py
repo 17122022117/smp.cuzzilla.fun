@@ -44,7 +44,7 @@ def test_the_own_body_is_whole_after_every_change_of_seat(cars):
     for d in (a, b):
         d.close_any_screen()
         wait(lambda: state(d) and state(d)["hello"], why="the car channel never came up")
-    x, z = 15000.5, 3000.5
+    x, z = 15000.5, 5000.5                                 # (a lane of its own: at z 3000.5 its car stood on a spot of test_views)
     place(env, a, x, z, pitch=18)
     place(env, b, x + 5, z + 3, yaw=60, pitch=10)
     me = state(a)["me"]

@@ -265,7 +265,9 @@ def test_the_menus_are_dialogs_with_text_buttons(race, driver, trialist):
     resets the car. On foot the lobby is a vanilla dialog with text buttons (car-nerd review G4 item 1), quick race and
     the last track's time trial first; a real click on a track opens the track dialog (a second dialog: its delay is
     noted too), its footer goes back."""
-    side = run_of(race, D)["sidebar"]
+    deadline = time.time() + 2                      # the game fills it twice a second: a look right after getting in can be early
+    while len(side := run_of(race, D)["sidebar"]) < 3 and time.time() < deadline:
+        time.sleep(0.1)
     assert len(side) >= 3, f"the time-trial sidebar: car, best, record (+ medals): {side}"
     since, csince = mark(race), client_now(driver)
     act(race, D, "carmenu")
@@ -679,6 +681,9 @@ def finished_off(race, driver, rival, since, who):
     shot(driver if who == D else rival, "finished-off-winner-view")
     shot(driver if who == R else rival, "finished-off-racer-view")
     print(f"FINISHED-OFF car {cid} after finish {fin}")
+    assert set(items(race, who)) == {MENU_KEY}, f"waiting for the results: the race menu and nothing else: {items(race, who)}"
+    if who == D:                                                  # (R is a CarBot at a page nobody clicks)
+        menu_item_works(race, driver, "finished")
     return mark(race)
 
 
@@ -979,3 +984,104 @@ def test_the_race_menu_item_works_at_the_wheel(race, driver, built):
     assert run_of(race, D)["carId"] >= 0, "still in the car"
     close_dialog(driver)
     act(race, D, "lobby")
+
+
+# ------------------------------------------------------------------------------------------------- the hotbar, every phase
+# Owner 12-26: "can't use compass in racing while in car". No item here is a compass: the race menu is a clock (slot 5),
+# the time trial's restart a second clock (slot 4). What is really held in each phase is read from the server.
+
+MENU_KEY, RESTART_KEY = "5", "4"
+
+
+def items(race, who):
+    """{hotbar key: material} of everything the player holds, off hand and armour included (another slot: its number + 'x')."""
+    return {(str(int(k) + 1) if int(k) < 9 else f"{k}x"): v["type"] for k, v in race.inv(who)["slots"].items()}
+
+
+def menu_item_works(race, drv, phase):
+    """The race menu item, right-clicked for real: the menu opens on the client, and closes again."""
+    drv.grab()
+    drv.page.keyboard.press(MENU_KEY)
+    drv.page.wait_for_timeout(300)
+    since, csince = mark(race), client_now(drv)
+    drv.use()
+    wait_for(lambda: events(race, since, "menu", drv.name), f"{phase}: the race menu item used", 8)
+    menu_shown(race, drv, since, csince, "lobby")
+    shot(drv, f"menu-item-{phase}")
+    close_dialog(drv)
+    wait_for(lambda: not menu_up(screen_now(drv)), f"{phase}: the menu closed ({screen_now(drv)})", 10)
+
+
+def test_every_item_a_racer_holds_works_in_every_phase(race, driver, rival, built):
+    wait_for(lambda: not [r for r in game(race)["races"] if r["track"] == TRACK and r["phase"] != "CLOSED"],
+             "the last race on the track closed", 90)
+    driver.close_any_screen()
+    close_dialog(driver)
+    bot_off(race, D)
+    if run_of(race, D):
+        act(race, D, "lobby")
+    seen = {}
+
+    def held(phase, want):
+        seen[phase] = items(race, D)
+        assert set(seen[phase]) == want, f"{phase}: {seen[phase]}"
+
+    try:
+        wait_for(lambda: not race.test("state", "race-game")["players"][D]["seated"], "on foot in the lobby")
+        driver.page.wait_for_timeout(1000)
+        held("lobby", {MENU_KEY})
+        menu_item_works(race, driver, "lobby")
+
+        for phase, track in (("trial", TRACK), ("proving", "proving")):   # at the wheel, rolling
+            act(race, D, "trial", track)
+            driving_real(race, D)
+            driver.grab()
+            level(driver)
+            held(phase, {MENU_KEY, RESTART_KEY} if phase == "trial" else set(items(race, D)))
+            driver.page.keyboard.down("w")
+            driver.page.wait_for_timeout(1500)
+            try:
+                if RESTART_KEY in seen[phase]:
+                    driver.page.keyboard.press(RESTART_KEY)
+                    driver.page.wait_for_timeout(300)
+                    since = mark(race)
+                    driver.use()
+                    wait_for(lambda: events(race, since, "restart-item", D), f"{phase}: the restart item used at the wheel", 8)
+                menu_item_works(race, driver, phase)
+            finally:
+                driver.page.keyboard.up("w")
+            assert run_of(race, D)["carId"] >= 0, "still in the car"
+            act(race, D, "lobby")
+            driver.page.wait_for_timeout(1500)
+
+        since = mark(race)
+        bot(race, R, "on")
+        act(race, D, "open", TRACK, built["tracks"][TRACK]["oneMake"], 1)
+        act(race, R, "open", TRACK)
+        driving_real(race, D)
+        seated(race, R)
+        driver.grab()
+        level(driver)
+        held("forming", {MENU_KEY})
+        menu_item_works(race, driver, "forming")
+        for who in (D, R):
+            act(race, who, "ready")
+        wait_for(lambda: events(race, since, "grid"), "the grid", 40)
+        driver.page.wait_for_timeout(500)
+        held("grid", {MENU_KEY})
+        menu_item_works(race, driver, "grid")
+        wait_for(lambda: events(race, since, "go"), "lights out", 30)
+        driver.grab()
+        driver.page.keyboard.down("w")
+        driver.page.wait_for_timeout(1500)
+        held("racing", {MENU_KEY})
+        menu_item_works(race, driver, "racing")
+        driver.page.keyboard.up("w")
+        assert run_of(race, D)["carId"] >= 0, "still in the race"
+    finally:
+        driver.page.keyboard.up("w")
+        print("RACE ITEMS", seen)
+        for who in (D, R):
+            if run_of(race, who):
+                act(race, who, "lobby")
+        bot_off(race, R)

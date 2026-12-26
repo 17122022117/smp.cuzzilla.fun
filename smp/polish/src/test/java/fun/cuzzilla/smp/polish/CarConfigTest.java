@@ -27,8 +27,8 @@ class CarConfigTest {
             m = hint.matcher(s);
             while (m.find()) out.add("hint-" + m.group(1));
         }
-        out.remove("car-letter-");                                 // (+ why: void, buried, restored)
-        out.addAll(Set.of("car-letter-void", "car-letter-buried", "car-letter-restored"));
+        out.remove("car-letter-");                                 // (+ why: void, buried, border, restored)
+        out.addAll(Set.of("car-letter-void", "car-letter-buried", "car-letter-border", "car-letter-restored"));
         return out;
     }
 
