@@ -130,7 +130,8 @@ def events(race, since, event=None, who=None):
 class Pursuit:
     """Steers a CarBot along a list of world points (x, z): a target `ahead` blocks along, speed held near `v`."""
 
-    def __init__(self, race, who, pts, v=12.0, ahead=9.0, lateral=None):
+    def __init__(self, race, who, pts, v=12.0, ahead=9.0, gain=2.2, lateral=None):
+        self.gain = gain                                         # steering per rad off the target (2.2 weaves when a step takes long)
         self.race, self.who, self.pts, self.v, self.ahead = race, who, pts, v, ahead
         self.lateral = lateral or (lambda p: (p[0], p[2]))
         self.i = 0
@@ -159,7 +160,7 @@ class Pursuit:
         left = dx * fz + dz * -fx
         ahead = dx * fx + dz * fz
         ang = math.atan2(left, max(0.1, ahead))
-        steer = max(-1.0, min(1.0, -ang * 2.2))                 # the car's steer: right +
+        steer = max(-1.0, min(1.0, -ang * self.gain))           # the car's steer: right +
         throttle = 0.8 if v < self.v - 0.5 else (0.3 if v < self.v + 0.5 else 0.0)
         brake = 0.6 if v > self.v + 2 else 0.0
         self.out(throttle, steer, brake)
@@ -337,8 +338,9 @@ CUT_TRACK, CUT_CAR, CUT_FROM, CUT_TO = "quarry_dash", "quad", 372, 445
 def test_a_corner_cut_over_the_runoff_is_caught(race, trialist):
     """All four wheels on the inside run-off through a long corner, saving time: the lap doesn't count.
 
-    Quarry Dash's bend at s 372-445 in the quad: the one place where a bot can hold a cut. Its inside run-off is 8
-    blocks deep, the road turns through 140 degrees. (Until 2026-12-27 this drove Foundry's sharpest corner in a road
+    Quarry Dash's bend at s 372-445 in the quad: the one place where a bot can hold a cut. Its inside run-off is 4
+    blocks deep for a car one block wide, and the road turns through some 130 degrees. (Until 2026-12-27 this drove
+    Foundry's sharpest corner in a road
     car: 2-3 blocks of run-off between kerb and barrier, narrower than the line needed, so the line jumped between
     run-off and centreline ten times in 70 blocks and the car never had all four wheels off for more than half a second.
     Nothing was cut, and nothing was reported.)"""
@@ -349,7 +351,7 @@ def test_a_corner_cut_over_the_runoff_is_caught(race, trialist):
     span = [p for p in pts if CUT_FROM <= p[3] <= CUT_TO]
     side = 1 if sum(p[4] for p in span) >= 0 else -1
     deep = [p for p in span if CUT_FROM + 20 <= p[3] <= CUT_TO - 20]
-    INSIDE = 6.5                                                  # blocks inside the centreline, eased in and out over 20
+    INSIDE = 6.0                                                  # blocks inside the centreline, eased in and out over 20
     assert deep and all(p[5] + 1 <= INSIDE <= p[6] - 1.5 for p in deep), \
         f"the bend's inside run-off no longer has room for the line: {[(p[3], p[5], p[6]) for p in deep]}"
 
@@ -369,7 +371,8 @@ def test_a_corner_cut_over_the_runoff_is_caught(race, trialist):
         return 5.0 if any(line[j + 1][1] - line[j][1] > 0.6 for j in range(i, min(i + 8, len(line) - 1))) else 8.0
 
     since, steps = mark(race), [time.time()]
-    drv = Pursuit(race, D, line, v=8.0, ahead=11.0)
+    # (simulated on the physics core with steering steps of 150-400 ms and up to 250 ms on the way: one cut, no wall)
+    drv = Pursuit(race, D, line, v=8.0, ahead=11.0, gain=1.1)
 
     def judged(r):
         steps.append(time.time())
