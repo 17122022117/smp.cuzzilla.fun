@@ -38,7 +38,7 @@ class LuckyTableTest {
         assertEquals(LuckyTable.OUTCOMES.keySet(), w.keySet(), "every outcome has a weight, none unknown");
         assertEquals(LuckyTable.OUTCOMES.keySet(), LuckyTable.TIERS.keySet(), "every outcome has a tier");
         Map<Tier, Integer> tiers = LuckyTable.tierChances(w);
-        assertEquals(Map.of(Tier.TRAP, 45, Tier.COMMON, 32, Tier.UNCOMMON, 15, Tier.RARE, 5, Tier.EPIC, 1, Tier.JACKPOT, 2), tiers);
+        assertEquals(Map.of(Tier.TRAP, 45, Tier.COMMON, 31, Tier.UNCOMMON, 15, Tier.RARE, 5, Tier.EPIC, 1, Tier.JACKPOT, 3), tiers);
     }
 
     /**
@@ -70,6 +70,8 @@ class LuckyTableTest {
         value.put("tool", 78 + c.getInt("lucky-blocks.tool-diamonds") * 16.0);         // diamond tool + level-30 enchant
         value.put("guns", 25.0);
         value.put("cars", 27.0);                                                         // a part ~ 25, wheels ~ 36, service ~ 20
+        value.put("gadget", 10.0);
+        value.put("loader", 3 * 9 * 16.0 + 60 + 7 + 4);                                  // 3 diamond blocks, netherite, an eye, obsidian
         value.put("sheep", 8.0);
         value.put("dead-bush", 2.0);
         double ev = LuckyTable.expectedValue(shipped(), value);

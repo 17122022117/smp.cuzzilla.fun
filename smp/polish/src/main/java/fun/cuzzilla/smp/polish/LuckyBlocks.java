@@ -87,7 +87,7 @@ import org.joml.Vector3f;
  * block rises and spins for {@code opening-ticks} while ticks speed up and its glow flickers through the rarity colours
  * (grey, blue, purple, pink; core/LuckyTable#spin), last flashing the tier just above the real one where there is one
  * (the near miss), then it reveals: a burst and a sound in the tier's colour, a title with the tier. The odds stay honest
- * (config.yml, /smppolish lucky); on average about 42 % of the recipe's worth comes back. Jackpots and the odd results go
+ * (config.yml, /smppolish lucky); on average about 38 % of the recipe's worth comes back. Jackpots and the odd results go
  * to chat and Discord; every player's tally (opened, best pull) is kept for ops.
  *
  * Traps may change blocks anywhere (owner: "open it next to someone's base, that's on you"), but the blocks other
@@ -128,11 +128,15 @@ final class LuckyBlocks implements Listener {
     private final List<Spin> spinning = new ArrayList<>();
     private final Deque<String> recent = new ArrayDeque<>();           // the last results, newest first
     private final Random rnd = new Random();
+    private final Elevators elevators;
+    private final HangGlider glider;
     private String forced;                                             // test hook: the next result ("guns:ammo" etc.)
     private boolean broken;
 
-    LuckyBlocks(SmpPolish plugin) {
+    LuckyBlocks(SmpPolish plugin, Elevators elevators, HangGlider glider) {
         this.plugin = plugin;
+        this.elevators = elevators;
+        this.glider = glider;
         this.file = new File(plugin.getDataFolder(), "lucky.yml");
         this.tag = new NamespacedKey(plugin, "lucky-block");
         this.recipeKey = new NamespacedKey(plugin, "lucky_block");
@@ -423,6 +427,8 @@ final class LuckyBlocks implements Listener {
         Set<String> out = new HashSet<>();
         if (!plugin.guns().survival()) out.add("guns");                // only where guns are crafted (the smp)
         if (!plugin.cars().on()) out.add("cars");                      // only where cars are built
+        if (gadgets().isEmpty()) out.add("gadget");
+        if (plugin.loaders() == null || !plugin.loaders().on()) out.add("loader");
         return out;
     }
 
@@ -626,6 +632,12 @@ final class LuckyBlocks implements Listener {
             }
             case "guns" -> { return guns(p, at, sub); }
             case "cars" -> { return cars(p, at, sub); }
+            case "gadget" -> { return gadget(p, at, sub); }
+            case "loader" -> {
+                drop(at, plugin.loaders().item());
+                say(p, "lucky-loader");
+                return "chunk loader";
+            }
             case "sheep" -> {
                 DyeColor[] colours = DyeColor.values();
                 for (int i = 0; i < colours.length; i++) {
@@ -807,6 +819,27 @@ final class LuckyBlocks implements Listener {
                 return id;
             }
         }
+    }
+
+    /** Our own small items that are switched on here (owner 2026-12-26: a way to find out they exist). */
+    private List<String> gadgets() {
+        List<String> out = new ArrayList<>();
+        if (glider.on()) out.add("glider");
+        if (plugin.radios().on()) out.add("radio");
+        if (elevators.on()) out.add("elevators");
+        return out;
+    }
+
+    private String gadget(Player p, Location at, String sub) {
+        List<String> all = gadgets();
+        String kind = sub != null ? sub : all.get(rnd.nextInt(all.size()));
+        drop(at, switch (kind) {
+            case "glider" -> glider.item();
+            case "radio" -> plugin.radios().item(1);
+            default -> elevators.item().asQuantity(num("elevators", 2));
+        });
+        say(p, "lucky-gadget-" + kind);
+        return kind;
     }
 
     /** A tier (t1, t2, t3) by the weights in the section at {@code path}. */

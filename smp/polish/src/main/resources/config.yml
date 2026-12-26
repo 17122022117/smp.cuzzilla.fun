@@ -926,12 +926,12 @@ lucky-blocks:
   tnt-fuse-ticks: 50     # 2.5 s to run
   # Percent per outcome; must add up to 100 (the plugin refuses a table that doesn't: lucky blocks stay closed).
   # Owner 2026-12-21: "addictive but not necessarily worth it, like CS2 cases"; 2026-12-26: scary to open, the good stuff
-  # rare, "you buy a lot of them for a lot of money not expecting a profit". By tier: common (grey) 32 · uncommon (blue)
-  # 15 · rare (purple) 5 · epic (pink) 1 · jackpot (gold) 2 · trap (red) 45. On average about 42 % of the recipe's worth
+  # rare, "you buy a lot of them for a lot of money not expecting a profit". By tier: common (grey) 31 · uncommon (blue)
+  # 15 · rare (purple) 5 · epic (pink) 1 · jackpot (gold) 3 · trap (red) 45. On average about 38 % of the recipe's worth
   # comes back (core/LuckyTable, LuckyTableTest). /smppolish lucky shows these.
   table:
-    metals: 12           # iron + gold ingots
-    food: 8              # golden carrots + bottles o' enchanting
+    metals: 8            # iron + gold ingots
+    food: 6              # golden carrots + bottles o' enchanting
     diamonds: 3
     books: 2             # enchanted books, level-30 table quality
     pearls: 4            # ender pearls + golden apples
@@ -953,6 +953,8 @@ lucky-blocks:
     tnt: 5               # bad: primed TNT at your feet, real block damage
     netherite: 1         # jackpot
     totem: 1             # jackpot
+    loader: 1            # jackpot: a chunk loader
+    gadget: 5            # a hang glider, a radio or two elevators
   # Plain item outcomes: item -> [min, max]
   loot:
     metals: {iron_ingot: [32, 48], gold_ingot: [24, 40]}
@@ -975,6 +977,7 @@ lucky-blocks:
     seats: 2
     tyres: 2
     repair-kits: 2
+  elevators: 2           # how many the gadget outcome gives
 
 # Mailboxes (owner, 2026-12-21): a crafted mailbox (3 iron on top, iron + barrel + iron, a fence below) placed at your
 # base; others right-click it to leave items + a letter (dialog -> written book); the owner gets a ping and a login line,
@@ -1165,6 +1168,10 @@ messages:
   lucky-cars-part: "<glow>▚ lucky</glow> <text>a car part: <part></text> <iron>· a Car Workshop builds the car</iron>"
   lucky-cars-wheels: "<glow>▚ lucky</glow> <text><n> wheels and <seats> car seats</text>"
   lucky-cars-service: "<glow>▚ lucky</glow> <text><n> tyres and <kits> car repair kits</text>"
+  lucky-gadget-glider: "<glow>▚ lucky</glow> <text>a hang glider</text> <iron>· jump off something high</iron>"
+  lucky-gadget-radio: "<glow>▚ lucky</glow> <text>a two-way radio</text> <iron>· someone else needs one too</iron>"
+  lucky-gadget-elevators: "<glow>▚ lucky</glow> <text>elevators</text> <iron>· one above the other: jump goes up, sneak goes down</iron>"
+  lucky-loader: "<glow>▚ jackpot</glow> <text>a chunk loader</text> <iron>· your farm runs while you're away</iron>"
   lucky-sheep: "<glow>▚ lucky?</glow> <text>a sheep in every colour</text>"
   lucky-confetti: "<glow>▚ lucky?</glow> <text>confetti. that's it. everyone knows</text>"
   lucky-dead-bush: "<glow>▚ lucky?</glow> <text>a chest. with something very special inside</text>"
@@ -1193,6 +1200,7 @@ messages:
   lucky-what-dead-bush: "a chest with one dead bush"
   lucky-what-netherite: "3 netherite ingots"
   lucky-what-totem: "a totem of undying"
+  lucky-what-loader: "a chunk loader"
 
   hint-mailbox: "<glow>✉</glow> <text>craft a mailbox (recipe book) so friends can send you stuff while you're away</text>"
   hint-mailbox-crafted: "<glow>✉</glow> <text>put your mailbox down at your base</text> <iron>· friends right-click it to leave items + a letter</iron>"

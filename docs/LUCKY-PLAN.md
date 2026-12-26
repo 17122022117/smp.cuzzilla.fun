@@ -9,7 +9,7 @@ Tests: `core/LuckyTableTest` (gradle), `client/test/qol/test_lucky.py` (e2e, eve
 in the good outcomes, never a finished gun; chat + Discord hear about jackpots and the odd/funny outcomes only.
 
 ## Philosophy: "addictive but not necessarily worth it, like CS2 cases" (owner 2026-12-21)
-- **A gamble, never an income.** On average about 42 % of the recipe's worth comes back (iron-ingot values, the unit
+- **A gamble, never an income.** On average about 38 % of the recipe's worth comes back (iron-ingot values, the unit
   test keeps it between 35 % and 50 %). Owner 2026-12-26: scary to open (45 % traps, was 24), the good stuff rare, "you
   buy a lot of them for a lot of money not expecting a profit". Nobody gets rich opening them; people open them because opening feels good.
 - **Opening must feel great.** The block rises and spins for ~1.8 s; its glow flickers through the rarity colours with
@@ -31,8 +31,9 @@ only (the smp, not deathmatch, KitPvP or the museum).
 ## Final table (sums to 100; tiers coloured like CS2)
 | Tier (colour) | Chance | Outcome | What |
 |---|---|---|---|
-| **common** (grey `#b0c3d9`) 32 % | 12 % | metals | 32-48 iron + 24-40 gold ingots |
-| | 8 % | food | 48 golden carrots + 24-32 bottles o' enchanting |
+| **common** (grey `#b0c3d9`) 31 % | 8 % | metals | 32-48 iron + 24-40 gold ingots |
+| | 6 % | food | 48 golden carrots + 24-32 bottles o' enchanting |
+| | 5 % | gadget | one of: a hang glider, a two-way radio, 2 elevators (those switched on here) |
 | | 4 % | sheep | a sheep in every colour (16) · *announced* |
 | | 4 % | confetti | confetti and nothing else · *announced* |
 | | 4 % | dead-bush | a chest with one dead bush in it · *announced* |
@@ -43,8 +44,9 @@ only (the smp, not deathmatch, KitPvP or the museum).
 | **rare** (purple `#8847ff`) 5 % | 3 % | diamonds | 10-16 diamonds |
 | | 2 % | books | 3 enchanted books (level-30 table quality) |
 | **epic** (pink `#d32ce6`) 1 % | 1 % | tool | a diamond pickaxe/axe/shovel/sword enchanted at level 30 + 3 diamonds |
-| **jackpot** (gold `#ffd700`) 2 % | 1 % | netherite | 3 netherite ingots · *announced* |
+| **jackpot** (gold `#ffd700`) 3 % | 1 % | netherite | 3 netherite ingots · *announced* |
 | | 1 % | totem | a totem of undying + 2 golden apples · *announced* |
+| | 1 % | loader | a chunk loader (3 diamond blocks + netherite; still 2 placed per player) · *announced* |
 | **trap** (red, brand blood) 45 % | 2 % | coal | your diamonds turned to coal: 2 coal |
 | | 9 % | zombies | 3 zombies in gold leather around you (no burning in daylight) |
 | | 3 % | blind | Blindness + Slowness II for 15 s |

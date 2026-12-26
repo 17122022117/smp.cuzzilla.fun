@@ -277,10 +277,10 @@ general-topics:
     shortText: what a lucky block gives
     permission: bukkit.command.help
     fullText: |
-      common 32%: iron + gold, food + bottles o' enchanting, or something silly
+      common 31%: iron + gold, food + bottles o' enchanting, a gadget or something silly
       uncommon 15%: pearls + golden apples, discs + trims, gun parts, ammo, grenades or car parts
       rare 5%: diamonds or enchanted books
-      epic 1%: an enchanted diamond tool · jackpot 2%: netherite or a totem
+      epic 1%: an enchanted diamond tool · jackpot 3%: netherite, a totem or a chunk loader
       /help traps: trap 45%
   Traps:
     shortText: lucky block traps
