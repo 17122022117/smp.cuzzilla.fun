@@ -39,6 +39,14 @@ sourceSets {
     }
 }
 
+// Test classes run side by side (one JVM each): one at a time took ~29 min, most of it the cars physics and netcode
+// simulators. -PtestForks=1 for a quiet machine-independent run (timing work).
+val testForks = (findProperty("testForks") as String?)?.toInt() ?: (if (System.getenv("CI") != null) Runtime.getRuntime().availableProcessors() else Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
+tasks.withType<Test>().configureEach {
+    maxParallelForks = testForks
+    // read through a provider: with the configuration cache on, a changed path must not run with the old one
+    providers.environmentVariable("SMP_CARS_GEOMETRY").orNull?.let { environment("SMP_CARS_GEOMETRY", it) }
+}
 tasks.test {
     useJUnitPlatform()
     finalizedBy(tasks.jacocoTestReport)
@@ -79,7 +87,11 @@ tasks.register("carsNetSweep") {
     description = "The cars netcode simulator tests on draws 1 to 9"
     dependsOn(carsNetSeeds)
 }
-tasks.processResources { filesMatching("paper-plugin.yml") { expand("version" to project.version) } }
+tasks.processResources {
+    val v = project.version.toString()      // (read now: the configuration cache allows no `project` while a task runs)
+    inputs.property("version", v)
+    filesMatching("paper-plugin.yml") { expand("version" to v) }
+}
 tasks.jar { archiveFileName = "smp-polish.jar" }
 
 // name every deprecated API use (26.x renames things often; we want to see it at build time)

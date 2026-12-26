@@ -1242,3 +1242,11 @@ SmpRecover never saw it.
   wording that fits the 150-px button, measured with the game font), only while in a world and only when the server
   gives less; live (the server's own chunk-radius packet; a new setting is sent at once, not on closing the screen).
   No new plugin channel. `/smppolish view` for ops, the watchdog's `show` and /stats show the cap.
+
+## Faster test runs (owner asked, 2026-12-26)
+- The Java suite ran its classes one at a time (~29 min of cars physics and netcode simulators on one core of 16). Now half
+  the cores run classes side by side and the three draws of the netcode simulator run at once (`smp/polish/gradle.properties`
+  configuration cache): ~8-10 min on the dev PC with other work running, same 1016 tests. `-PtestForks=1` = one at a time (timing work).
+- `tools/heavy.sh`: gradle no longer waits for the single build lock (only client builds need it, for their memory).
+- `tools/e2e.py`: whole browser test files dealt out over several stacks. Files stay whole and in one stack: tests inside a
+  file may build on each other. No skips, no retries.
