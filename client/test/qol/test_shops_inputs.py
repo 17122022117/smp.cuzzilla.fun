@@ -7,6 +7,7 @@ import pytest
 
 from qol_fixtures import GROUND, PLAYERS, VIEW, Driver
 
+from .test_chest_peek import lookat
 from .test_gamepad import A as PAD_A, LT, STUB, Pad
 from .test_mailbox_inputs import wake_cursor
 from .test_shops import (A, B, HOT, ROWS, SHOP, X, Z, close_dialog, displays, find, inv_count, owner_tap,   # noqa: F401
@@ -40,11 +41,11 @@ def sell_shop(qol, pa, logs=64, amount=4, price=2):
     qol.con.run(f"tp {A} {X - 8.5} {GROUND} {Z + 0.5}")
 
 
-def phone(qol, name):
+def phone(qol, name, view=VIEW):
     from conftest import Game
     uid = next(u for u, n in PLAYERS if n == name)
     qol.forget(name)
-    ctx = qol.browser.new_context(viewport={"width": VIEW[0], "height": VIEW[1]}, is_mobile=True, has_touch=True)
+    ctx = qol.browser.new_context(viewport={"width": view[0], "height": view[1]}, is_mobile=True, has_touch=True)
     ctx.add_cookies([qol.stack.cookie(uid)])
     g = Game(ctx.new_page(), qol.stack.base)
     g.open()
@@ -85,6 +86,30 @@ def test_a_phone_buys_with_two_taps(qol, shops):
         assert inv_count(qol, B, "oak_log") == 12 and inv_count(qol, B, "emerald") == 0
         conserved(qol, before)
         assert_displays_match(qol)
+    finally:
+        ctx.close()
+        time.sleep(1.5)
+
+
+def test_the_look_at_panel_stays_out_of_the_way(qol, shops):
+    """A shop's terms make a long panel: under the phone's top buttons, never behind them, and gone while a menu is open
+    (it lay over the dialog's title and the back button)."""
+    pa, _ = shops
+    sell_shop(qol, pa)
+    ctx, g, p, f = phone(qol, B, (844, 390))
+    try:
+        face_shop(qol, p)
+        wait(lambda: any("Shop" in l for l in lookat(p).get("lines", [])) and lookat(p)["box"], f"the panel: {lookat(p)}")
+        x, y, w, h = map(int, lookat(p)["box"].split(","))
+        left, bottom = g.js("""() => { const r = document.querySelector('#smp-touch .st-top').getBoundingClientRect();
+            return [r.left, r.bottom]; }""")
+        right, top = p.gui_xy(x + w, y)
+        p.screenshot("shops-phone-panel")
+        assert right <= left or top >= bottom, f"the panel (right {right:.0f}, top {top:.0f}) lies behind the buttons (left {left:.0f}, bottom {bottom:.0f})"
+        n = len(g.screens)
+        f.tap(*center(g, ".st-use"))
+        wait_screen(p, "Dialog", n, timeout=40)
+        wait(lambda: lookat(p)["box"] == "", f"the panel lies over the dialog: {lookat(p)}")
     finally:
         ctx.close()
         time.sleep(1.5)

@@ -1104,6 +1104,19 @@ final class Shops implements ShopsApi, Listener {
         }
     }
 
+    /** Tests only: is the chunk still in memory? isChunkLoaded is false as soon as its tickets are gone; the server writes
+     *  and drops it seconds later, and only then does loading it again read the disk. */
+    private static Object chunkHeld(World w, int cx, int cz) {
+        try {
+            Object level = w.getClass().getMethod("getHandle").invoke(w);
+            Object scheduler = level.getClass().getMethod("moonrise$getChunkTaskScheduler").invoke(level);
+            Object holders = scheduler.getClass().getField("chunkHolderManager").get(scheduler);
+            return holders.getClass().getMethod("getChunkHolder", int.class, int.class).invoke(holders, cx, cz) != null;
+        } catch (ReflectiveOperationException | RuntimeException ex) {
+            return "? " + ex;
+        }
+    }
+
     private static BlockEdit sourceEdit(String key) {
         String[] p = key.split(":");
         World w = Bukkit.getWorld(p[0]);
@@ -1357,7 +1370,7 @@ final class Shops implements ShopsApi, Listener {
             World w = Bukkit.getWorld(v[0]);
             int cx = Integer.parseInt(v[1]) >> 4, cz = Integer.parseInt(v[2]) >> 4;
             boolean loaded = w != null && w.isChunkLoaded(cx, cz);
-            return Map.of("loaded", loaded, "unsaved", loaded ? chunkUnsaved(w, cx, cz) : "?");
+            return Map.of("loaded", loaded, "unsaved", loaded ? chunkUnsaved(w, cx, cz) : "?", "held", w != null ? chunkHeld(w, cx, cz) : "?");
         });
         state(t, "shop-live-edit", a -> {               // `shop-live-edit <world> x y z <slot>`: Bukkit's live inventory edit
             String[] v = a.trim().split("\\s+");              // (red team #1 evidence: does it mark the chunk?)

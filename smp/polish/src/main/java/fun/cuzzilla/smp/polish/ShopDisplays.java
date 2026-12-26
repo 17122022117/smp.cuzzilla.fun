@@ -192,7 +192,10 @@ final class ShopDisplays implements Listener {
             label = w.spawn(new Location(w, v.x() + 0.5, v.y() + 1.75, v.z() + 0.5), TextDisplay.class, e -> {
                 e.setPersistent(false);
                 e.setBillboard(Display.Billboard.CENTER);
-                e.setViewRange(0.25f);                          // ~16 blocks
+                // small enough to read whole from the counter (the terms are a long line); 0.5 = 16 blocks with our
+                // default graphics preset, which halves entity distances (0.25 vanished at 8: seen 12-26)
+                e.setTransformation(new Transformation(new Vector3f(), new AxisAngle4f(), new Vector3f(0.55f, 0.55f, 0.55f), new AxisAngle4f()));
+                e.setViewRange(0.5f);
                 e.setShadowed(true);
                 e.getPersistentDataContainer().set(LOOK, PersistentDataType.STRING, v.id());
             });

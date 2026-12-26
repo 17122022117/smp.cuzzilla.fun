@@ -5,6 +5,7 @@ the block entity changed. A chunk nothing else marks unsaved then unloads WITHOU
 full from disk while the shop kept the items (every unload/reload, clean restart or kill -9). The tests use a quiet
 stone chunk, bring the hopper to disk full while the shops are frozen (so it can't push), then let it feed, wait until
 the items are stock, and unload / restart / kill the server: hopper + shop must hold exactly what there was.
+Seen red on 12-26 with the old live edits put back: 7 diamonds became 12 after an unload and after a kill -9.
 """
 import json
 import time
@@ -50,6 +51,24 @@ def stock_diamonds(qol, sid):
     return sum(i["amount"] for i in shop(qol, sid)["stock"] if i["type"] == "diamond")
 
 
+def assert_nothing_came_back(qol, sid):
+    """Every diamond of the 7, wherever it is. "arriving" counts too: a hopper that comes back full from disk feeds the
+    shop again within the second, so hopper 0 + stock 7 alone also describes a successful dupe (12 of 7, 12-26)."""
+    s = shop(qol, sid)
+    hop, st, arr = hopper_diamonds(qol), stock_diamonds(qol, sid), s["arriving"]
+    assert (hop, st, arr) == (0, 7, 0), \
+        f"hopper {hop} + stock {st} + arriving {arr}: the hopper came back from disk ({hop + st + arr} of 7)"
+
+
+def unload_for_real(qol, *chunks):
+    """Drop every force-load and wait until the server has written and dropped these chunks (block x, z). Bukkit's
+    isChunkLoaded is false seconds earlier, while the chunk is still in memory: loading it again then reads no disk."""
+    qol.con.run("forceload remove all")                         # (clear_area's own force-loads too)
+    for x, z in chunks:
+        wait_for(lambda: qol.con.test("state", "shop-chunk", "qolworld", x, z)["held"] is False,
+                 f"the chunk at {x} {z} never left memory", timeout=90)
+
+
 def feed_until_stock(qol):
     """A sell shop with 2 diamonds; a hopper on it holding 5, saved to disk while it couldn't push; then it feeds and
     the 5 become stock (3 saves + the time). Returns the shop id."""
@@ -84,13 +103,10 @@ def feed_until_stock(qol):
 
 def test_a_drained_hopper_stays_drained_after_its_chunk_unloads(qol, red):
     sid = feed_until_stock(qol)
-    qol.con.run("forceload remove all")                         # (clear_area's own force-loads too)
-    wait_for(lambda: not qol.con.test("state", "shop-chunk", "qolworld", HOP[0], HOP[2])["loaded"], "the chunk never unloaded",
-             timeout=60)
+    unload_for_real(qol, (HOP[0], HOP[2]))
     qol.con.run(f"forceload add {RX - 24} {RZ - 24} {RX + 24} {RZ + 24}")
     time.sleep(2)
-    hop, st = hopper_diamonds(qol), stock_diamonds(qol, sid)
-    assert (hop, st) == (0, 7), f"hopper {hop} + shop {st}: the hopper came back from disk ({hop + st} of 7)"
+    assert_nothing_came_back(qol, sid)
 
 
 @pytest.mark.parametrize("hard", [False, True], ids=["clean-restart", "kill-9"])
@@ -99,8 +115,7 @@ def test_a_drained_hopper_stays_drained_after_a_restart(qol, red, hard):
     qol.restart_server(hard=hard)
     qol.con.run(f"forceload add {RX - 24} {RZ - 24} {RX + 24} {RZ + 24}")
     time.sleep(2)
-    hop, st = hopper_diamonds(qol), stock_diamonds(qol, sid)
-    assert (hop, st) == (0, 7), f"hopper {hop} + shop {st}: the hopper came back from disk ({hop + st} of 7)"
+    assert_nothing_came_back(qol, sid)
 
 
 def test_settings_reach_every_listener_at_once(qol, red):
@@ -134,9 +149,7 @@ def test_stale_and_unknown_body_ids(qol, red):
     mark = qol.con.mark
     for n in (A, B):
         stand(qol, n, at=FAR)
-    qol.con.run("forceload remove all")                         # (clear_area's own force-loads too)
-    wait_for(lambda: not qol.con.test("state", "shop-chunk", "qolworld", RX, RZ)["loaded"], "the chunk never unloaded",
-             timeout=60)
+    unload_for_real(qol, (RX, RZ))
     qol.con.run(f"forceload add {RX - 24} {RZ - 24} {RX + 24} {RZ + 24}")
     wait_for(lambda: [c for c in qol.con.logs("SMPSHOP", mark) if c.get("event") == "stale-id-stripped" and c.get("shop") == sid],
              "the ended shop's id stayed on its chest", timeout=15)

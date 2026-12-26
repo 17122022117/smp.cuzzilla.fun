@@ -1,10 +1,9 @@
 # Chest shops: plan (2026-12-24)
 
-Status (2026-12-24 evening, paused until next week): BUILT on branches shops-core (e4224468) + shops-ux (a8a08a66);
-all final-red-team findings fixed in code; merged here with main 15ba3492 (6d3acd98); the combined gate (client build, one e2e session) is the
-next step. Checkpoint with exact next steps: ~/webcraft-sites/shops-notes/HANDOVER.md (outside the repo).
-Branch `chest-shops`.
-unique-item display) are the spec; the open points are listed in § 9. **The owner's top rule: no dupes, ever.
+Status (2026-12-26): BUILT on branch `chest-shops` (core, menus, displays, map, hints), not deployed: it waits for the
+owner's review. Every finding of the review of the built code is fixed; its hopper dupe was reproduced end to end with
+the old code (§ 8b). The answers in § 9 (and § 9.2: arriving items, closing a shop, the
+unique-item display) are the spec. **The owner's top rule: no dupes, ever.
 "Avoiding something is better than fixing it later."** So the design starts from item conservation (§ 2) and the
 dupe threat model (§ 5) and the features are fitted around it. Code: smp-polish (`Shops*`, `core/ShopRules`,
 `core/ShopTxn`). Player text through `Messenger`, hints through `Hints`, time through `plugin.clock()`.
@@ -489,6 +488,12 @@ source (#8), the realm id (#9), newest-entry-only restore (#10), missing files /
 closed (#15), the per-tick cap (#16), byte caps (#17), deny in every mode (#18), listing revisions (#19). Verified as
 correct: `saveData` is synchronous and its file falls back to `.dat_old`; `OfflinePlayer#getPersistentDataContainer`
 reads through the join loader; dialog callbacks run on the main thread with uses/lifetime; the facade holds.
+
+**The hopper dupe, reproduced (2026-12-26).** Changing a hopper through Bukkit's live inventory never marks its chunk to be
+written. In a quiet chunk the drained hopper came back full from disk and fed the shop again: 7 diamonds became 12, after a
+chunk unload and after a kill -9. With `Shops.BlockEdit` (snapshot + `update`) it stays 7 in both. The earlier tests could
+not see it: they didn't count "arriving" items, and they reloaded the chunk while it was still in memory
+(`isChunkLoaded` is false seconds before the server writes and drops a chunk). `test_shops_redteam.py` now does both.
 
 ## 9. Owner decisions (answered 2026-12-24)
 1. Hopper feed: "arriving" items become stock after the world save; never doubled (a crash can only lose arriving items).
