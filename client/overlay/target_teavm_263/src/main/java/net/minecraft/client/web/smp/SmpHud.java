@@ -207,6 +207,7 @@ public final class SmpHud {
 					case "skin" -> new net.minecraft.client.gui.screens.options.SkinCustomizationScreen(null, o);
 					case "mouse" -> new net.minecraft.client.gui.screens.options.MouseSettingsScreen(null, o);
 					case "controls" -> new net.minecraft.client.gui.screens.options.controls.ControlsScreen(null, o);
+					case "smp" -> new SmpVoiceScreen.Hub(null);
 					case "video" -> new net.minecraft.client.gui.screens.options.VideoSettingsScreen(null, mc, o);
 					default -> null;
 				});

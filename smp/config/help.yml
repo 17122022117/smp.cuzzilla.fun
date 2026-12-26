@@ -298,6 +298,7 @@ general-topics:
       commands on a phone: tap a suggestion under the chat bar
       the icon before a name: keyboard, pad or phone player
       F11: fullscreen, Ctrl+W is safe there (Chrome, Edge, Brave)
+      as an app: Options, SMP Settings, Install app
 ignore-plugins:
   - Chunky
   - LuckPerms

@@ -17,6 +17,7 @@ import org.teavm.jso.JSBody;
  *   <li>The Ctrl-sprint tip: Ctrl is the sprint key and W is forward, and Ctrl+W closes the tab. The first press of Ctrl
  *       in a window (before W) shows a toast. The page decides whether it may (client/smp-guard.js section 12: a real
  *       key press on a PC, in a window, once per visit, three times ever, never after fullscreen was used).</li>
+ *   <li>"Install app" in SMP Settings, there only while the browser offers it (section 13).</li>
  * </ul>
  */
 final class SmpFullscreen {
@@ -105,4 +106,11 @@ final class SmpFullscreen {
 
 	@JSBody(script = "try { return matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches; } catch (e) { return false; }")
 	static native boolean touchOnly();
+
+	/** The browser offers to install the game as an app right now. */
+	@JSBody(script = "var i = window.__smpInstall; return !!(i && i.ready());")
+	static native boolean canInstall();
+
+	@JSBody(script = "var i = window.__smpInstall; if (i) { i.ask(); }")
+	static native void askInstall();
 }

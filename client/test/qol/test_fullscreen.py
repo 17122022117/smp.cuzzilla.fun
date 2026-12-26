@@ -166,3 +166,61 @@ def test_ctrl_shortcuts_stay_in_the_game_while_the_mouse_is_captured(me):
     me.page.keyboard.press("Control+g")
     me.page.wait_for_timeout(300)
     assert me.g.js("() => window.__kept.KeyG") is False
+
+
+# ---------------------------------------------------------------------------------------------- install
+
+def test_install_button_only_while_the_browser_offers_it(me):
+    """The offer is the browser's own event; here a stand-in, so its prompt() can be counted."""
+    me.g.js("""() => { window.__asked = 0; const e = new Event('beforeinstallprompt');
+        e.prompt = () => { window.__asked++; return Promise.resolve({outcome: 'accepted'}); }; window.dispatchEvent(e); }""")
+    assert me.g.js("() => window.__smpInstall.ready()")
+    me.g.js("() => { window.__smpHudCmd = 'options smp' }")
+    me.page.wait_for_timeout(900)
+    me.screenshot("smp-settings-install")
+    _, _, w, h = me.gui()
+    # the hub with six rows (SmpVoiceScreen.Hub.init): the fifth is Install app
+    credit = 21
+    step = max(21, min(24, (h - 54 - credit) // 6))
+    top = max(28, min(h // 2 - 58, h - 32 - 5 * step - credit))
+    me.click(me.gui_xy(w // 2, top + 4 * step + 10))
+    me.g.wait_until(lambda: me.g.js("() => window.__asked") == 1, "the browser's own install dialog asked for", 4000)
+    me.page.wait_for_timeout(400)
+    assert not me.g.js("() => window.__smpInstall.ready()"), "one offer works once"
+    me.screenshot("smp-settings-installed")
+    me.click(me.gui_xy(w // 2, top + 4 * step + 10))                # gone: nothing there asks again
+    me.page.wait_for_timeout(300)
+    assert me.g.js("() => window.__asked") == 1
+
+
+def test_the_browser_finds_nothing_missing_behind_the_login_wall(qol):
+    """Page.getInstallabilityErrors on a copy that serves nothing without a session, with the production CSP."""
+    port = free_port()
+    wall = subprocess.Popen([sys.executable, str(Path(__file__).parents[1] / "devserver.py"), str(qol.stack.site), str(port),
+                             "--gateway", f"http://127.0.0.1:{qol.stack.ports['gateway']}"], env={**os.environ, "SMP_DEV_AUTH": "1"})
+    base = f"http://127.0.0.1:{port}"
+    ctx = qol.browser.new_context(viewport={"width": VIEW[0], "height": VIEW[1]})
+    try:
+        for _ in range(50):
+            try:
+                urllib.request.urlopen(base + "/__denied", timeout=2)
+                break
+            except OSError:
+                time.sleep(0.2)
+        ctx.add_cookies([qol.stack.cookie(PLAYERS[1][0])])
+        page = ctx.new_page()
+        page.goto(base + "/game/")
+        page.wait_for_timeout(3000)
+        assert page.evaluate("() => !!window.__smpInstall"), page.url
+        cdp = ctx.new_cdp_session(page)
+        got = cdp.send("Page.getAppManifest")
+        assert got["errors"] == [] and json.loads(got["data"])["start_url"] == "/game/", got
+        # headless has no install UI: "in-incognito" is about this test's private window, not about the site
+        missing = [e["errorId"] for e in cdp.send("Page.getInstallabilityErrors")["installabilityErrors"]]
+        assert [m for m in missing if m != "in-incognito"] == [], missing
+        assert json.loads(urllib.request.urlopen(base + "/__denied").read()) == [], "asked for without the session"
+        assert page.evaluate("async () => (await navigator.serviceWorker.getRegistrations()).length") == 0
+    finally:
+        ctx.close()
+        wall.terminate()
+        wall.wait()

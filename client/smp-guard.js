@@ -331,6 +331,22 @@
 		}) });
 	} catch (e) {}
 
+	// 13. "Install app" in SMP Settings (SmpFullscreen): the browser says when it may be installed, and that offer works once.
+	//     Nothing is prevented, so the browser's own install button in the address bar stays. No service worker: Chromium
+	//     asks for none, and a cached client would get past the login and go stale.
+	try {
+		var offer = null;
+		window.addEventListener("beforeinstallprompt", function (e) { offer = e; });
+		window.addEventListener("appinstalled", function () { offer = null; });
+		Object.defineProperty(window, "__smpInstall", { value: Object.freeze({
+			ready: function () { return !!offer; },
+			ask: function () {
+				var e = offer; offer = null;
+				if (e) { try { var p = e.prompt(); if (p && p.catch) { p.catch(function () { offer = e; }); } } catch (x) { offer = e; } }
+			}
+		}) });
+	} catch (e) {}
+
 	// Pointer lock released by the page itself (the game opening a screen, SmpLock, touch controls) is stamped, so the
 	// SDLBrowser "lock lost = the user's Esc" rule (apply_smp.py, port of upstream #8) never mistakes it for an Esc: a
 	// screen that opens and closes again before the browser's unlock event arrives would otherwise pop the pause menu.
