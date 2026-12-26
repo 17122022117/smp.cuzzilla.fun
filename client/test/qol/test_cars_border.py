@@ -26,8 +26,14 @@ def edge_at(q, max_x, size=80):
 @pytest.fixture
 def border(cars):
     q = cars
+    # A inside every border these tests set: left where the last test ended (1400 blocks off), the border itself killed
+    # them, and a dead owner is given their car at the respawn, not now
+    q.con.run(f"tp {A} {X - 30.5} {GROUND} {Z + 5.5}")
+    time.sleep(0.5)
     try:
         yield q
+        for w in (A, B, C):
+            assert not q.con.player(w).get("dead"), f"{w} died in this test (outside the border?)"
     finally:
         q.con.run("worldborder center 0 0")
         q.con.run(f"worldborder set {OPEN}")
@@ -73,7 +79,7 @@ def test_a_border_closing_in_on_parked_cars_puts_them_back_inside(border):
     """Two sleeping cars side by side, one with a passenger, one with things in its trunk: the border jumps past them.
     Both stand inside again, apart, on the ground, the same cars (generation, trunk), the passenger still seated."""
     q = border
-    one, two = spawn(q, X + 8), spawn(q, X + 8, Z + 4)
+    one, two = spawn(q, X + 8, model="cagouille"), spawn(q, X + 8, Z + 4)
     q.con.test("state", "garage-set", two, "trunk", 5)
     seat_in(q, B, one, 1)
     gens = {i: car(q, i)["gen"] for i in (one, two)}
@@ -105,7 +111,7 @@ def test_a_border_that_shrinks_over_time_never_leaves_a_car_behind(border):
     cid = spawn(q, X + 14)
     edge_at(q, X + 20)
     mark = q.con.mark
-    q.con.run("worldborder set 50 15")                        # the +x side moves 15 blocks in 15 s
+    q.con.run("worldborder set 50 15s")                        # the +x side moves 15 blocks in 15 s
     t0, worst = time.time(), -99
     while time.time() - t0 < 18:
         c = car(q, cid)
@@ -114,7 +120,8 @@ def test_a_border_that_shrinks_over_time_never_leaves_a_car_behind(border):
         worst = max(worst, reach_x(c) - now)
         time.sleep(0.1)
     print(f"SHRINK: at most {worst:.2f} past the moving border, moved in {len(events(q, mark, 'border-in'))} times")
-    assert worst < 2.5, f"a second of the border's pace, not more: {worst:.2f}"
+    assert worst < 1.0, f"never far behind the border (a console answer at its pace of 1 block/s): {worst:.2f}"
+    assert len(events(q, mark, "border-in")) >= 3, "it closed in slowly and took the car along step by step"
     c = settled(q, cid, "after the border stopped")
     assert reach_x(c) < X + 5 + 0.26 and not events(q, mark, "given-back"), c
 
@@ -130,6 +137,9 @@ def test_a_car_far_outside_goes_back_to_its_owner_whole(border):
     mark = q.con.mark
     edge_at(q, X + 2)
     ev = wait(lambda: events(q, mark, "given-back"), "given back", timeout=5)[0]
+    st = q.con.player(B)
+    q.con.run(f"tp {B} {X - 30.5} {GROUND} {Z - 3.5}")         # (out there the border itself hurts: that part is vanilla's)
+    assert abs(st["y"] - GROUND) < 3 and abs(st["x"] - X - 30) < 8, f"put out beside it, not thrown: {st}"
     assert ev["why"] == "border" and ev["owner"] == A, ev
     wait(lambda: held_car(q, A), "A has it")
     c = car(q, cid)

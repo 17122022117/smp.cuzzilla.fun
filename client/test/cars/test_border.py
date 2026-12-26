@@ -12,7 +12,7 @@ import pytest
 from qol.test_test_plot import plot
 from qol_fixtures import GROUND, PLAYERS
 
-from .carkit import car_of, get_in, hands_off, place, state, trace_start, trace_take, wait
+from .carkit import car_of, hands_off, place, state, trace_start, trace_take, wait
 
 A, B = PLAYERS[0][1], PLAYERS[1][1]
 RUN = 150                                                    # blocks of run-up
@@ -50,13 +50,13 @@ def nose(body, x, yaw_deg):
 
 
 def at_the_wheel(env, a, x, z, model):
+    place(env, a, x, z + 3.5, yaw=180, pitch=30)             # (first: a car needs its land loaded)
+    a.page.wait_for_timeout(1500)
     cid = env.con.test("state", "garage-spawn", A, model, x, GROUND, z)["id"]
     net = entry(env, cid)["net"]
-    place(env, a, x, z + 3.5, yaw=180, pitch=30)
     wait(lambda: car_of(state(a), net) and car_of(state(a), net)["loaded"], 60, why="the car's files never arrived")
-    get_in(a, net, None)
-    if state(a)["seat"] != 0:
-        env.con.test("state", "garage-seat", A, cid, 0)
+    a.grab()
+    env.con.test("state", "garage-seat", A, cid, 0)          # (getting in by a click: test_get_in.py)
     wait(lambda: state(a)["driving"] == net, why=lambda: f"no wheel: {state(a)}")
     return cid, net
 
@@ -107,13 +107,14 @@ def test_a_border_closing_in_takes_a_driven_car_along(road):
     env.con.run(f"worldborder center {x - 40} {z}")
     env.con.run("worldborder set 100")                       # its +x side 10 blocks ahead
     time.sleep(1)
-    mark = env.con.mark
-    env.con.run("worldborder set 60")                        # jumps to 10 blocks behind the car's middle
+    mark, health, y0 = env.con.mark, entry(env, cid)["health"], entry(env, cid)["ly"]
+    env.con.run("worldborder set 66")                        # jumps to 9 blocks behind the car's middle
     wait(lambda: [e for e in env.con.logs("SMPCAR", mark) if e["event"] == "border-in"], 5, why="never put back inside")
     time.sleep(1.5)
-    c, edge = entry(env, cid), x - 10
+    c, edge = entry(env, cid), x - 7
     assert nose(c["body"], c["lx"], -90) < edge + 0.05, c
     assert c["riders"][0] == A and state(a)["driving"] == net, "the driver came along"
+    assert c["health"] == health and abs(c["ly"] - y0) < 0.3, f"not hurt, not thrown: {c}"
     seen = car_of(state(a), net)
     assert abs(seen["x"] - c["lx"]) < 0.3 and abs(seen["z"] - c["lz"]) < 0.3, f"the client drew it elsewhere: {seen} / {c}"
     a.page.keyboard.down("s")                                # and it still drives (away from the border)

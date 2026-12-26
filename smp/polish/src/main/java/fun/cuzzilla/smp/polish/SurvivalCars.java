@@ -103,6 +103,8 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         Repair repair;
         long portalSaid, burnt;
         double lastX = Double.NaN, lastZ;
+        /** Where it was the last tick it stood inside the border: position, rotation (null: not yet). */
+        double[] inside;
 
         Live(Entry e, CarModels.Model m, CarNet.Body b) {
             this.e = e;
@@ -507,7 +509,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
                 if (net.inBlocks(w, m.spec(), low) >= 0.02) ground = true;
                 else t.setPosition(low.position());
             }
-            return ground && underIt(w, t) && (wet || !liquid(w, t)) && !onAnother(w, m, t, self);
+            return ground && underIt(w, t) && outside(w, m, t) <= 0 && (wet || !liquid(w, t)) && !onAnother(w, m, t, self);
         });
     }
 
@@ -523,15 +525,47 @@ final class SurvivalCars implements Listener, CarNet.Rules {
     }
 
     /**
-     * A border that closed in on a car (once a second; a sleeping one doesn't feel the wall): back inside with whoever sits
-     * in it, else out of the world and back to its owner. Below the world it is the void's ({@link #voided}).
+     * Before the physics steps, every tick: past the border is solid to it, so a car the border jumped past would be deep in
+     * a wall for the first step and be flung out of it (e2e 2026-12-26: 340 blocks up, with its passenger).
+     */
+    @Override
+    public void beforeStep() {
+        for (Live l : List.copyOf(live.values())) if (live.get(l.e.id) == l && l.b.root.isValid()) border(l);
+    }
+
+    /**
+     * A border that closed in on a car (a sleeping one doesn't feel the wall): back inside with whoever sits in it, else out of the world and back to its owner. Below the world it is the void's ({@link #voided}).
      */
     private void border(Live l) {
         World w = l.b.world;
         CarState s = l.state();
-        if (tick < notBefore.getOrDefault(l.e.id, 0L) || s.py < w.getMinHeight() || !nearTheBorder(w, s.px, s.pz, reach(l.m))) return;
-        double past = outside(w, l.m, s);
-        if (past <= OUTSIDE) return;
+        // a driver's packets step the car too, between two of these checks: a border that jumped past it has then thrown it
+        // already (e2e 2026-12-26: 90 blocks up within a tick). So where it last stood inside is what is looked at.
+        if (l.inside != null) {
+            s = s.copy();
+            s.setPosition(new Vec3(l.inside[0], l.inside[1], l.inside[2]));
+            s.qx = l.inside[3];
+            s.qy = l.inside[4];
+            s.qz = l.inside[5];
+            s.qw = l.inside[6];
+        }
+        double past = nearTheBorder(w, s.px, s.pz, reach(l.m)) ? outside(w, l.m, s) : 0;
+        if (past <= OUTSIDE && l.inside != null) {               // the border isn't past where it was: where it is now
+            s = l.state();
+            past = nearTheBorder(w, s.px, s.pz, reach(l.m)) ? outside(w, l.m, s) : 0;
+        }
+        if (past <= OUTSIDE) {
+            if (l.inside == null) l.inside = new double[7];
+            l.inside[0] = s.px;
+            l.inside[1] = s.py;
+            l.inside[2] = s.pz;
+            l.inside[3] = s.qx;
+            l.inside[4] = s.qy;
+            l.inside[5] = s.qz;
+            l.inside[6] = s.qw;
+            return;
+        }
+        if (tick < notBefore.getOrDefault(l.e.id, 0L) || s.py < w.getMinHeight()) return;
         CarState in = backInside(w, l.m, s, l.b);
         if (in == null) {
             if (!mayStillLoad(w, l.m, s)) giveBack(l.e, "border", false, false);
@@ -541,8 +575,14 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         to.px = in.px;
         to.py = in.py;
         to.pz = in.pz;
+        to.qx = in.qx;
+        to.qy = in.qy;
+        to.qz = in.qz;
+        to.qw = in.qw;
         to.vx = to.vy = to.vz = to.wx = to.wy = to.wz = 0;
         net.jump(l.b, to);
+        l.b.sim.takeImpact(new double[3]);                       // (the wall's push is no crash: no damage)
+        l.inside = null;
         net.wake(l.b);                                           // (it settles onto its springs where it is now)
         saveLater();
         tellOwner(l, true);
@@ -1442,7 +1482,6 @@ final class SurvivalCars implements Listener, CarNet.Rules {
                 driverHints(l);
             }
             if (tick % 10 == l.e.id % 10) burn(l);
-            if (tick % 20 == l.e.id % 20 && live.get(l.e.id) == l) border(l);
         }
         pushing();
         menus.tick();

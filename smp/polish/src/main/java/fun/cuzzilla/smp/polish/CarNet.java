@@ -167,6 +167,10 @@ final class CarNet implements Listener, PluginMessageListener {
         default void fluid(Body car, boolean lava, boolean entered) {
         }
 
+        /** Once a tick, before any car is stepped: the world as this tick's physics will see it. */
+        default void beforeStep() {
+        }
+
         /** The car is below the world. */
         default void voided(Body car) {
         }
@@ -1035,6 +1039,7 @@ final class CarNet implements Listener, PluginMessageListener {
 
     private void tickInner() {
         long now = now();
+        rules.beforeStep();
         server.tick(now);
         for (Body b : new ArrayList<>(cars.values())) {     // (a rule may take a car away)
             if (!cars.containsKey(b.id)) {
