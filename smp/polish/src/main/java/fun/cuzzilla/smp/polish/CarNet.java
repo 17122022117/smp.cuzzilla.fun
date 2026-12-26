@@ -767,6 +767,11 @@ final class CarNet implements Listener, PluginMessageListener {
         server.teleport(b.id, to, now());
     }
 
+    /** Something about where it stands changed: a sleeping car looks again. */
+    void wake(Body b) {
+        server.wake(b.id, now());
+    }
+
     /** People push a car nobody drives: the force (N, world axes) for the coming tick; zero ends it. */
     void push(Body b, double x, double z) {
         b.sim.push(x, 0, z);
