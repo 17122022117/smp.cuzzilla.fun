@@ -1352,6 +1352,7 @@ messages:
   car-returned: "<glow>▚</glow> <text>your <car> is back in your inventory</text>"
   car-letter-void: "Your <car> fell out of the world. Here it is, wrecked but whole: a repair kit gets it going."
   car-letter-buried: "Your <car> was walled in where you left it, so here it is."
+  car-letter-border: "The world border closed in on your <car>, so here it is."
   car-letter-restored: "An admin brought your <car> back. Here it is."
   car-tank-full: "<text>the tank is full</text>"
   car-tank-empty: "<text>the tank is empty</text> <iron>· get out and right-click the car with coal or charcoal</iron>"
