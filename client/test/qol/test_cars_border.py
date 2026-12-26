@@ -26,6 +26,9 @@ def edge_at(q, max_x, size=80):
 @pytest.fixture
 def border(cars):
     q = cars
+    # A's mailbox from the mail test: its block is cleared, but until its chunk loads again it still counts, and the next
+    # test's car went into it instead of A's hands
+    q.con.test("reset", "mailboxes")
     # A inside every border these tests set: left where the last test ended (1400 blocks off), the border itself killed
     # them, and a dead owner is given their car at the respawn, not now
     q.con.run(f"tp {A} {X - 30.5} {GROUND} {Z + 5.5}")
