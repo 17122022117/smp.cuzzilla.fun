@@ -77,6 +77,7 @@ def signal_drop(event: str, x: int, z: int, unlock: int = 0, player: str | None 
 _LUCKY = {
     "netherite": "▚▚ **JACKPOT** ▚▚ **{p}** opened a lucky block · 3 netherite ingots",
     "totem": "▚▚ **JACKPOT** ▚▚ **{p}** opened a lucky block · a totem of undying",
+    "loader": "▚▚ **JACKPOT** ▚▚ **{p}** opened a lucky block · a chunk loader",
     "sheep": "▚ **{p}** opened a lucky block · it was sheep. sixteen of them, every colour",
     "confetti": "▚ **{p}** opened a lucky block · confetti. just confetti",
     "dead-bush": "▚ **{p}** opened a lucky block · a chest with one dead bush in it",

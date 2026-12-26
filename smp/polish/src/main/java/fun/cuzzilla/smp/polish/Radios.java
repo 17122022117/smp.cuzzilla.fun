@@ -99,7 +99,7 @@ final class Radios implements Listener {
         return c == null ? "" : net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(c);
     }
 
-    private boolean on() {
+    boolean on() {
         return plugin.settings().on("radio.enabled") && !plugin.settings().qolWorlds().isEmpty();
     }
 

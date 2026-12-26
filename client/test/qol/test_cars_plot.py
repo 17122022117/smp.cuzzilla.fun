@@ -10,7 +10,7 @@ import re
 import time
 
 from qol.test_test_plot import plot
-from .test_cars import A, GROUND, X, Z, build, car, cars, events, garage, held_car, park, seat_in, drive, wait   # noqa: F401
+from .test_cars import A, GROUND, X, Z, build, car, cars, events, garage, held_car, msgs, park, seat_in, drive, wait   # noqa: F401
 
 WX, WZ = X + 12, Z - 12                 # the workshop's spot
 
@@ -120,4 +120,68 @@ def test_a_car_on_the_creative_test_plot_parks_drives_and_survives_a_relog(cars)
         back = wait(lambda: (c := car(q, cid))["state"] == "PLACED" and "lx" in c and c, "the car stands again", timeout=20)
         moved_since = ((back["x"] - at["x"]) ** 2 + (back["z"] - at["z"]) ** 2) ** 0.5
         assert moved_since < 0.5, f"the car stands where it was driven to: {at['x']:.1f},{at['z']:.1f} -> {back['x']:.1f},{back['z']:.1f}"
+        q.con.run(f"gamemode survival {A}")
+
+
+def _car_slots(q, cid):
+    return {s: g for s, (i, g) in held_car(q, A).items() if i == cid}
+
+
+def test_a_car_item_is_never_copied_in_creative_and_a_stale_copy_says_so(cars):
+    """Owner 12-24: the creative screen cloned car items, and placing the older copy left the player with wreckage and
+    no idea why. A middle-click copy put in a slot is gone on the next tick, one thrown out of the window never lands,
+    with the line; the real item stays. A copy from before (an older generation) turns to wreckage when it is placed and
+    says what happened, and the car that is out isn't touched."""
+    q = cars
+    with plot(q):
+        q.con.run(f"gamemode creative {A}")
+        wait(lambda: q.con.player(A)["gamemode"].lower() == "creative", "A in creative on the plot")
+        p = q.player(A)
+        cid = build(q)
+        src = next(iter(_car_slots(q, cid)))
+        if src != 0:
+            q.con.run(f"item replace entity {A} hotbar.0 from entity {A} container.{src}")
+            q.con.run(f"item replace entity {A} container.{src} with air")
+        gen = _car_slots(q, cid)[0]
+
+        # middle-click = a copy on the cursor; into an empty slot
+        mark = q.con.mark
+        p.open_screen(lambda: p.key("e"), name="CreativeModeInventoryScreen")
+        p.click(_creative_hotbar(p, 0), button="middle")
+        p.click(_creative_hotbar(p, 3))
+        ev = wait(lambda: events(q, mark, "creative-copy"), "the copy put in slot 3 is seen")[0]
+        assert ev["car"] == cid and ev["gen"] == gen, ev
+        wait(lambda: msgs(q, mark, A, "car-copy-refused"), "with its line")
+        assert _car_slots(q, cid) == {0: gen}, "the real one, and only that"
+
+        # another copy, thrown out of the window
+        mark = q.con.mark
+        p.click(_creative_hotbar(p, 0), button="middle")
+        p.click((40, 360))
+        wait(lambda: msgs(q, mark, A, "car-copy-refused"), "a thrown copy refused")
+        time.sleep(0.5)
+        lying = q.con.run(f"execute if entity @e[type=item,x={X - 40},y={GROUND - 3},z={Z - 40},dx=80,dy=20,dz=80]", expect=r"(?i)test (passed|failed)")
+        assert "failed" in lying.group(0).lower(), "nothing on the ground"
+        p.close_screen()
+        assert _car_slots(q, cid) == {0: gen}
+
+        # the real one goes out; a copy of the generation it had as an item is placed
+        placed = park(q)
+        assert placed["car"] == cid
+        assert q.con.test("state", "garage-copy", A, cid, gen)["given"]
+        s = next(iter(_car_slots(q, cid)))
+        if s != 0:
+            q.con.run(f"item replace entity {A} hotbar.0 from entity {A} container.{s}")
+            q.con.run(f"item replace entity {A} container.{s} with air")
+        p.key("1")
+        p.aim(X - 4, GROUND, Z + 10, at=(X - 2, GROUND - 1, Z + 10), dy=1.0)
+        mark = q.con.mark
+        p.use()
+        stale = wait(lambda: events(q, mark, "stale"), "the copy is judged")[0]
+        assert stale["car"] == cid and stale["gen"] == gen, stale
+        wait(lambda: msgs(q, mark, A, "car-wreckage"), "it says what happened")
+        assert not events(q, mark, "placed")
+        assert "wreck" in q.con.inv(A)["slots"]["0"]["components"].lower(), "wreckage in the hand"
+        c = car(q, cid)
+        assert c["state"] == "PLACED" and c["live"] and c["gen"] == placed["gen"], "the car that is out isn't touched"
         q.con.run(f"gamemode survival {A}")

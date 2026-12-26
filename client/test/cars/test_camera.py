@@ -32,6 +32,18 @@ def scene(cars):
     wait(lambda: state(a) and state(a)["hello"], why="the car channel never came up")
     a.grab()
     yield env, a
+    # back to the seat's view: the game keeps the view for the next car, and the files after this one start from the seat
+    # (test_driving's first F5 went to the front view, red whenever this file ran before it)
+    if not state(a)["car"]:
+        seated(env, a)
+    for _ in range(3):
+        if state(a)["cam"]["mode"] == "seat":
+            break
+        a.key("F5")
+        a.page.wait_for_timeout(400)
+    left_in = state(a)["cam"]["mode"]
+    get_out(a)
+    assert left_in == "seat", f"left in the {left_in} view"
     (STACK / "car-camera.json").write_text(json.dumps(REPORT, indent=1))
     print("\nCAR CAMERA " + json.dumps(REPORT, indent=1))
 
