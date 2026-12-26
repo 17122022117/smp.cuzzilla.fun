@@ -205,6 +205,8 @@ def place_chest(qol, p, at=SHOP, block="chest"):
         if wait(lambda: qol.con.block(x, y, z).get("type", "").endswith(block), "placed", timeout=5):
             break
     assert qol.con.block(x, y, z)["type"].endswith(block), qol.con.block(x, y, z)
+    # a slow client can hold the click long enough to repeat it (vanilla): with an empty hand that opens the new chest
+    p.close_any_screen()
 
 
 def right_click(qol, p, at=SHOP, from_east=None):

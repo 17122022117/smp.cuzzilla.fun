@@ -757,6 +757,67 @@ class ShopTxnTest {
         assertTrue(txn.get(id).ended);
     }
 
+    /** Whatever was going on when a shop is marked lost (op /setblock today; a base owner sending a stranger's shop
+     *  back later), its contents stay whole and only its owner gets them. */
+    @Test
+    void aLiveShopMarkedLostKeepsEverythingForItsOwner() {
+        String id = sellShop();
+        assertTrue(go(buyer, buy(buyer, id, 2)).ok());                 // confirmed in memory, not yet on disk
+        Req open = buy(buyer, id, 3);                                  // the buyer's dialog is open on it
+        assertTrue(txn.credit(id, NETHERITE, 5, "world:1:65:0"));      // a hopper is feeding it
+        start = ShopFakes.tally(players, false, txn.shops());
+        // frozen (a backup is running): refused, nothing changes, works after the thaw
+        txn.freeze("backup");
+        assertFalse(txn.markLost(id));
+        assertFalse(txn.get(id).lost);
+        txn.thaw("backup");
+        assertTrue(txn.markLost(id));
+        invariant();
+        assertEquals(ShopTxn.GONE, go(buyer, open).key(), "the open dialog buys nothing");
+        assertEquals(0, txn.feedRoom(id, NETHERITE), "hoppers feed it no more");
+        assertFalse(txn.credit(id, NETHERITE, 1, "world:1:65:0"));
+        // what was arriving isn't handed out before its time: the shop stays open for collecting until it landed
+        assertTrue(go(owner, req(owner, Op.COLLECT_LOST, id)).ok());
+        assertFalse(txn.get(id).ended);
+        assertEquals(5, txn.get(id).arrivingCount());
+        for (int i = 0; i < 3; i++) txn.worldSaved("world");
+        invariant();
+        assertTrue(go(owner, req(owner, Op.COLLECT_LOST, id)).ok());
+        assertTrue(txn.get(id).ended);
+        assertEquals(20 - 2 + 5, ShopItems.count(owner.inv, NETHERITE.kind()));
+        assertEquals(64 + 24, ShopItems.count(owner.inv, DIAMOND.kind()));
+        assertEquals(3, ShopItems.count(owner.inv, SIGN.kind()));
+    }
+
+    /** kill -9 right after a shop was marked lost: still lost, and the last sale stays exactly once. */
+    @Test
+    void aShopMarkedLostRightAfterASaleSurvivesACrash() {
+        String id = sellShop();
+        assertTrue(go(buyer, buy(buyer, id, 2)).ok());
+        assertTrue(txn.markLost(id));
+        ShopTxn.Report r = restart();
+        assertEquals(0, r.restored());
+        assertTrue(txn.get(id).lost);
+        assertEquals(start, ShopFakes.tally(players, false, txn.shops()));
+        assertTrue(go(owner, req(owner, Op.COLLECT_LOST, id)).ok());
+        assertTrue(txn.get(id).ended);
+    }
+
+    /** A lost shop has no place any more: a new shop can stand where it stood while its owner hasn't collected yet. */
+    @Test
+    void aLostShopDoesNotBlockItsOldPlace() {
+        String id = sellShop();
+        assertTrue(txn.markLost(id));
+        ShopState was = txn.get(id);
+        long n = txn.issueNonce(owner.id, "setup");
+        Outcome o = go(owner, new Req(Op.SETUP, null, n, 0, null, 0, 0, 0, -1, -1, false,
+                new ShopTxn.Setup(was.world, was.x, was.y, was.z, "CHEST", ShopState.Kind.SELL, NETHERITE, DIAMOND, 1, 1, true, SIGN.kind(), "owner"), null));
+        assertTrue(o.ok(), o.key());
+        assertTrue(go(owner, req(owner, Op.COLLECT_LOST, id)).ok());
+        assertTrue(txn.get(id).ended);
+        assertFalse(txn.get(o.after().id).ended);
+    }
+
     @Test
     void ledgerLinesAndRestartKeepsCounters() {
         String id = sellShop();

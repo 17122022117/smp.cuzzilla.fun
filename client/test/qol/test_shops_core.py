@@ -290,14 +290,20 @@ def test_breaking(qol, sh):
         assert msgs(qol, mark, who), "a refusal says why"
     conserved(qol, before)
     assert run(qol, A, kind="STOCK_OUT", shop=sid, shopSlot=0)["ok"]
+    x, y, z = BODY
+    around = qol.ledger(Box(x - 8, y - 2, z - 8, x + 8, y + 6, z + 8))          # players, containers and the ground
+    chests = around.totals().get("chest", 0)
     r = qol.con.test("break", A, *BODY)
     assert r["broke"], r
     s = shop(qol, sid)
     assert s["ended"] and s["sign"] == 0
-    time.sleep(0.5)
-    # the chest itself drops as a block (vanilla), the sign went straight into the owner's inventory
+    # the chest itself drops as a block (vanilla): exactly one, on the ground or already picked up (whether A stands
+    # close enough to pick it up depends on how it bounces, so nothing here waits for that)
+    assert around.totals().get("chest", 0) == chests + 1
+    # the sign went straight into the owner's inventory
     assert sum(1 for v in qol.con.inv(A)["slots"].values() if "sign" in v["type"]) == 1
-    conserved(qol, before, allowed={"chest": 1})
+    qol.con.run(f"kill @e[type=item,x={x},y={y},z={z},distance=..12]")          # a chest still lying there
+    conserved(qol, before, allowed={"chest": held(qol, A, "chest") + held(qol, B, "chest")})
 
 
 def test_blasts_pistons_and_fire_leave_it_alone(qol, sh):

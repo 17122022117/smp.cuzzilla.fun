@@ -187,7 +187,6 @@ public final class ShopTxn {
         if (frozen.add(reason)) events.frozen(reason);
     }
 
-    /** Lifts one freeze reason. Refused (false) while a failed write/read-back still needs a recovery. */
     /** Lifts one freeze reason. The hard freeze after a failed write/read-back ("needs-recovery") only goes through
      *  {@link #clearRecovery}; every other reason (a backup's, an op's) can always be lifted, also meanwhile, so a
      *  backup's thaw never leaves its own freeze behind. */
@@ -314,7 +313,7 @@ public final class ShopTxn {
             if (tooBig(su.sell()) || tooBig(su.pay())) return Outcome.no(ShopRules.TOO_BIG, null);
             if (owned(p.id(), su.world()) >= cfg.perPlayer()) return Outcome.no(LIMIT, null);
             for (ShopState o : shops.values())
-                if (!o.ended && o.world.equals(su.world()) && o.x == su.x() && o.y == su.y() && o.z == su.z()) return Outcome.no(GONE, null);
+                if (!o.ended && !o.lost && o.world.equals(su.world()) && o.x == su.x() && o.y == su.y() && o.z == su.z()) return Outcome.no(GONE, null);
             plan = ShopRules.signIn(before, su.signKind(), p.heldSlot());
             newId = newId();
             base = new ShopState();
