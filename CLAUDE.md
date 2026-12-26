@@ -16,7 +16,7 @@ Where we are + what's open: `docs/STATUS.md` "NEXT SESSION". 1.8 combat (LIVE ev
 Tests: `client/test` (QoL e2e `qol/`, `test_launch.py`, `test_watchdog.py`, `test_configs.py`), `gateway/tests`,
 `bot/tests`, `smp/polish` (gradle check), `teaser` (npm test). Every suite: **`tools/test-all.sh`** (fast, ~1 min) / `tools/test-all.sh --slow` (+ real-server e2e, ≈ 25 min).
 Client lockdown (done): `docs/CLIENT-LOCKDOWN-PLAN.md`, `client/UPSTREAM.md` (how our layer sits on upstream webcraft). Lockdown tests: `cd client/test && .venv/bin/python -m pytest -v`
-(build with `PACKS_DIR=~/smp/client/test/packs client/build.sh` first).
+(build with `PACKS_DIR=$PWD/client/test/packs client/build.sh` first, from the repo root).
 The full original plan is in `docs/PLAN.md`.
 Teaser site (live on https://smp.cuzzilla.fun, Cloudflare Worker): `teaser/` — see `teaser/README.md`. **Player list, reveal
 schedule and media live only in gitignored `teaser/private/` (NOTES.md has every owner instruction). Never commit them,
@@ -113,6 +113,14 @@ brand/               login + error pages (the gateway serves them)      .github/
   Build: `./ops.sh build-return` (homelab) or `cd velocity-return && JAVA_HOME=/usr/lib/jvm/java-25-openjdk ./gradlew test jar`.
   Velocity 4.3 API needs Java 25. No commands registered. Also does "newest tab wins" (PreLoginEvent kicks the old
   session with the same name): Velocity's kick-existing-players is online-mode only.
+
+## Work folder (local machine)
+- Everything local sits in ONE work folder (the main checkout's parent; exact path in CLAUDE.local.md): the main
+  checkout `smp/`, its `smp-*` git worktrees, `webcraft-build*` / `webcraft-next` / `webcraft-upstream-ab` (webcraft
+  clones), `webcraft-sites/` (test/trial client builds) and `misc/`. Scripts find the siblings with `tools/workdir.sh`
+  (python: `client/test/workdir.py`; override `SMP_WORKDIR`), never `$HOME`. New worktrees and clones go in the work
+  folder too, not in `~`. Moved out of `~` on 2026-12-24 (`git worktree repair` + venv shebangs fixed).
+  `~/smp` in docs/ops commands run over `ssh homelab` is the HOMELAB checkout, unrelated.
 
 ## Client build
 - Overlay classes (client/overlay/…/web/smp/): SmpLock (lockdown + frame hooks), SmpHud/SmpMinimap/SmpWorldMap/SmpMapScreen/

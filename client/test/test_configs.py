@@ -1272,7 +1272,10 @@ def test_pinned_vanilla_keys_match_the_port():
     import os
     import re
     import pytest
-    tree = Path(os.environ.get("SMP_WEBCRAFT_TREE", Path.home() / "webcraft-build"))
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from workdir import WEBCRAFT_BUILD
+    tree = Path(os.environ.get("SMP_WEBCRAFT_TREE", WEBCRAFT_BUILD))
     opts = tree / "build" / "raw" / "net" / "minecraft" / "client" / "Options.java"
     if not opts.is_file():
         pytest.skip(f"no webcraft checkout at {tree}")

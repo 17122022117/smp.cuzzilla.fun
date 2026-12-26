@@ -58,7 +58,7 @@ def test_the_own_body_is_whole_after_every_change_of_seat(cars):
     ask(a, f"enter {car} 1")                                   # to the passenger seat
     wait(lambda: state(a)["seat"] == 1, 5, why=lambda: f"no seat change: {state(a)}")
     a.page.wait_for_timeout(800)
-    assert posed(a).get(me) is not True, f"a passenger in first person isn't the driver's arms: {posed(a)}"
+    assert posed(a).get(me) is not True, f"a passenger in first person isn't the driver's arms: {posed(a)} me {me} car {car_of(state(a), car)} self {state(a)['self']} seat {state(a)['seat']}"
     whole(a, b, "passenger", me)
     ask(a, f"enter {car} 0")                                   # back at the wheel
     wait(lambda: state(a)["seat"] == 0, 5, why=lambda: f"no seat change: {state(a)}")

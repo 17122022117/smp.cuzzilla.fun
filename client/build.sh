@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Reproducible SMP client build:
 #   pinned upstream webcraft → TeaVM fixes → SMP lockdown (overlay + anchored edits) → build.py → post-stage
-#   client/build.sh [webcraft-build dir]   (default ~/webcraft-build)
+#   client/build.sh [webcraft-build dir]   (default: webcraft-build beside the main checkout, tools/workdir.sh)
 set -euo pipefail
 WEBCRAFT_COMMIT="${WEBCRAFT_COMMIT:-7852f0e72294c99cf772c73f90d1de1174e4d26f}"   # bump per client/UPSTREAM.md (env override: pin-move trials in a second checkout)
 
-W="${1:-$HOME/webcraft-build}"
-P="${PRISM_DIR:-$HOME/.local/share/PrismLauncher}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
+W="${1:-$("$HERE/../tools/workdir.sh")/webcraft-build}"
+P="${PRISM_DIR:-$HOME/.local/share/PrismLauncher}"
 JDK17=/usr/lib/jvm/java-17-openjdk JDK25=/usr/lib/jvm/java-25-openjdk
 MC="$W/mc-official"   # official-launcher-style view over Prism's files (stage_site needs versions/26.3/26.3.json)
 ARGS=(--minecraft-dir "$MC" --jdk17 "$JDK17" --jdk25 "$JDK25" --no-relays)

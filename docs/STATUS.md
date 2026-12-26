@@ -3,12 +3,18 @@ _Short current state, overwritten each session (not appended). The dated history
 why things are the way they are: docs/DECISIONS.md._
 
 ## NEXT SESSION
-- **Paused 2026-12-24 evening (usage limit) until the week of 12-28.** Live: main 15ba349 = cars + racing + the
-  owner's race fixes (grid creep, finished car leaves the track, driver arms, own body after leaving a car). Next, in
-  order: race-fixes leftovers (seat-change e2e, gradle check, skin library keeps the worn skin), chest shops (branches
-  chest-shops / shops-core / shops-ux: merge main, merge both, full gate, owner review), 4-car pile perf on the homelab
-  CPU, touch controls (one touch at a time), racing phase 2. Deploys: `up -d --build gateway bot` when they change;
-  homelab plugin jar via `gradlew jar` after the local gate (homelab test run takes ~1 h).
+- **Local files moved 2026-12-24:** the repo, every smp-* worktree and all webcraft-* folders now live in one work folder
+  (CLAUDE.md § Work folder; path in CLAUDE.local.md), no longer in `~`. Start Claude Code there.
+- **Resumed 2026-12-26.** Live: main bb5c5259 = cars + racing + all race fixes (menu item at the wheel, world border
+  wall, skin library, no creative car copies). Owner-approved order: **wave 1** race-fix leftovers (cars left outside a
+  shrinking border, border + creative-copy e2e, full gate), chest shops (gate, owner review, deploy), 4-car pile cost,
+  touch move + look; **wave 2** playtest fixes (car HUD food row, inventory buttons, typing bubble, smooth GIFs, F11,
+  install as app, race cars x1.2, menu background, Complementary error text); **wave 3** friends + bases (plan doc for
+  the owner first); **wave 4** alarm, turrets, vein preview, lucky reel, animal stacking, Server Links gallery;
+  **wave 5** drift mode, plotworld. The owner approves every deploy.
+- Heavy jobs (gradle, client builds, browser tests) go through `tools/heavy.sh` (3 slots; `--build` = one build at a time).
+- Deploys: `up -d --build gateway bot` when they change; homelab plugin jar via `gradlew jar` after the local gate
+  (a homelab test run takes ~1 h).
 - **LIVE 2026-12-24 ~15:15 (main ad58ee1 + nginx fix, nobody online): RACING** (RACE_LIVE=1). Race server up, 4 tracks
   x 4 copies built; Server Link "racing" on every server -> /race/; velocity-return rebuilt; watchdog 40/40.
   test_race 9/10 (corner-cut e2e known open). Race HUD on vanilla bars (SmpHudKit RACE slot = phase 2).
@@ -38,8 +44,9 @@ why things are the way they are: docs/DECISIONS.md._
   (docs/ENGAGEMENT-PLAN.md), chest shops brainstorm, TV step 2 (needs the vault iframe exception).
 - **Known open (skeptics):** no GPU context-loss handling upstream; aiming flag trusted by the server; eye tolerance 1.5 vs
   passengers shooting from fast cars (revisit with cars); iPhone/Safari, real lag and real mics untested by agents.
-- **TV:** spike works without shader packs (docs/TV-PLAN.md § Steps); step 2a (shader packs, leaks, edge cases) in
-  progress; the full build (plastic, screens, cable, YouTube/Twitch) only once 2a is clean.
+- **TV:** spike works without shader packs (docs/TV-PLAN.md § Steps); step 2a (shader packs, leaks, edge cases)
+  done and in main, switched off; the full build (plastic, screens, cable, YouTube/Twitch) not started, needs the
+  owner's go-ahead (vault iframe exception + CSP).
 - **Cars (owner 12-21, later):** research done (docs/CARS-RESEARCH.md): no mod can be reused like TaCZ (all assets reserved), so our own engine with Ultimate Car Mod-style survival; owner chose the detailed Immersive Vehicles look (permission granted, private pack only), simple fuel, tyre wear + repairs, elytra-cruise top speed, faster on roads.
 - **Racing mode (owner 12-22, after the cars are finished):** a side server with tracks, a car selection menu, time trials,
   sprints and circuits. Also a proving ground for tuning the cars. Not started; idea only.
@@ -150,8 +157,8 @@ why things are the way they are: docs/DECISIONS.md._
 - [ ] Optional: inside-joke lines in `smp/private/polish.yml`; NanoLimbo waiting-room text in the brand voice
 
 ## Gotchas
-- `~/webcraft-build/site` holds whichever build ran last. The production build is `client/build.sh` WITHOUT PACKS_DIR;
-  the lockdown/QoL e2e need `PACKS_DIR=~/smp/client/test/packs client/build.sh`. Rebuild production before `push-client`.
+- `<workdir>/webcraft-build/site` (workdir = the main checkout's parent, `tools/workdir.sh`) holds whichever build ran last. The production build is `client/build.sh` WITHOUT PACKS_DIR;
+  the lockdown/QoL e2e need `PACKS_DIR=$PWD/client/test/packs client/build.sh`. Rebuild production before `push-client`.
 - 26.x gamerules are snake_case (`advance_time`, `spawn_mobs`, …). `rcon()` in ops.sh sends one command per argument.
 - Restarting `smp` kicks everyone for ~30 s; restarting `velocity` kicks everyone. Check `rcon-cli list` first.
 - The homelab's `/` is small (Docker images live there): world + backups go on the data disk.

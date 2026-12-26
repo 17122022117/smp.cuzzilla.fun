@@ -71,6 +71,13 @@ final class Racing implements Listener {
 
     private final SmpPolish plugin;
     private final NamespacedKey menuKey;
+    /**
+     * Marks an item a driver may use at the wheel (owner 12-24: the race menu did nothing while seated). Our client
+     * swallows every use click of whoever has the wheel (SmpCarNet: both hands on the wheel) but for an item carrying
+     * this (custom_data PublicBukkitValues "smppolish:wheel-use"), which it uses as a plain item use, never on what the
+     * crosshair points at. Only the race menu and the restart item have it.
+     */
+    private final NamespacedKey wheelKey;
     private Location lobby;
     /** Last "fell off" note per player (the void rescue can fire on consecutive moves). */
     private final Map<UUID, Long> lastNag = new HashMap<>();
@@ -104,6 +111,7 @@ final class Racing implements Listener {
     Racing(SmpPolish plugin) {
         this.plugin = plugin;
         this.menuKey = new NamespacedKey(plugin, "race-menu");
+        this.wheelKey = new NamespacedKey(plugin, "wheel-use");
         if (!active()) return;
         // the race cars' rules, now (onEnable): before any car can exist, so CarNet's placeholder never governs one here
         if (plugin.carNet().on()) {
@@ -387,6 +395,7 @@ final class Racing implements Listener {
         Component name = plugin.messenger().render("race-menu-item", Messenger.Channel.ACTIONBAR);
         meta.displayName((name == null ? Component.text("race menu") : name).decoration(TextDecoration.ITALIC, false));
         meta.getPersistentDataContainer().set(menuKey, PersistentDataType.BYTE, (byte) 1);
+        meta.getPersistentDataContainer().set(wheelKey, PersistentDataType.BYTE, (byte) 1);
         it.setItemMeta(meta);
         p.getInventory().setItem(MENU_SLOT, it);
         p.getInventory().setHeldItemSlot(MENU_SLOT);
@@ -404,6 +413,7 @@ final class Racing implements Listener {
         Component name = plugin.messenger().render("race-restart-item", Messenger.Channel.ACTIONBAR);
         meta.displayName((name == null ? Component.text("restart lap") : name).decoration(TextDecoration.ITALIC, false));
         meta.getPersistentDataContainer().set(menuKey, PersistentDataType.BYTE, (byte) 2);
+        meta.getPersistentDataContainer().set(wheelKey, PersistentDataType.BYTE, (byte) 1);
         it.setItemMeta(meta);
         p.getInventory().setItem(RESTART_SLOT, it);
     }
