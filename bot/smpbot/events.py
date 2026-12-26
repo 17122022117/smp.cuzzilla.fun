@@ -68,7 +68,7 @@ RETRY_DELAYS = (10, 60, 300)   # seconds between tries of a recap / drop post (a
 GALLERY_PER_NAME, GALLERY_PER_HOUR = 3, 12
 # lucky blocks: jackpots always post; the odd (funny) results at most this often (a 10 s cooldown is no cap on its own)
 LUCKY_ODD_PER_NAME, LUCKY_ODD_PER_HOUR = 2, 8
-LUCKY_JACKPOTS = {"netherite", "totem"}
+LUCKY_JACKPOTS = {"netherite", "totem", "loader"}
 LUCKY_ODD = {"sheep", "confetti", "dead-bush"}
 # racing (race/): a new track record posts one line (owner 12-23, records only); the plugin only sends a record that beats
 # the old one by the server's clock, this is the backstop against a flood (per driver / in all, per hour)

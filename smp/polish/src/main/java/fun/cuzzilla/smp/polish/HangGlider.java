@@ -63,7 +63,7 @@ final class HangGlider implements Listener {
         });
     }
 
-    private boolean on() {
+    boolean on() {
         return plugin.settings().on("mods.glider.enabled") && !plugin.settings().qolWorlds().isEmpty();
     }
 

@@ -155,7 +155,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         HangGlider glider = new HangGlider(this);
         getServer().getPluginManager().registerEvents(elevators, this);
         getServer().getPluginManager().registerEvents(glider, this);
-        lucky = new LuckyBlocks(this);                         // owner 2026-12-21: crafted gamble, CS2-case style
+        lucky = new LuckyBlocks(this, elevators, glider);                         // owner 2026-12-21: crafted gamble, CS2-case style
         getServer().getPluginManager().registerEvents(lucky, this);
         radios = new Radios(this);
         getServer().getPluginManager().registerEvents(radios, this);
