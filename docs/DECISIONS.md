@@ -1295,7 +1295,7 @@ proportion. The cars on the smp stay exactly as they are. All of it is `core/rac
   So thunderclap and vandal ×1.30, highwayman ×1.28, diplomat ×1.22, estate ×1.17, cagouille ×1.15; quad, crocodile, prospector,
   hippo and longhauler ×1.00. Those five brake and corner as before and need 1.4 times the road to stop from their new top speed.
 - **Steering rate ×0.7:** at speed a key tap swings a faster car further. Keyboard laps: 98 of 110 clean before, 102 with
-  this (×0.83: 96); every car within 4.5 % of the analog lap (bar 5 %).
+  this (×0.83: 93); every car within 4.5 % of the analog lap (bar 5 %).
 - **Not kept:** a handbrake pull from the same 50 km/h turns the two sport cars 75-81° instead of 100-113° (more grip stops them
   sooner). From the same share of their top speed they turn as they did.
 - **Records:** the layout key holds the spec's bytes, so the first start archives every board that has laps (kept in the records file with
