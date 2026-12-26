@@ -43,6 +43,13 @@ def skins_screen(d) -> dict:
     return json.loads(s)
 
 
+def leave_skins(d):
+    """Closes the Skins screen. The server never knows about it, so close_any_screen() (which asks the server) does
+    nothing here and the screen stayed open for the next file: test_sorting's clicks went into it."""
+    d.close_screen()
+    wait(lambda: d.g.screens[-1] == "-", "the Skins screen closed", 5)
+
+
 def post(d, method, png=None, model="slim"):
     return d.g.js("""async ([m, b64, model]) => { const body = b64 ? Uint8Array.from(atob(b64), c => c.charCodeAt(0)) : undefined;
         const r = await fetch('/skin', { method: m, credentials: 'same-origin', headers: b64 ? { 'Content-Type': 'image/png', 'X-Skin-Model': model } : {}, body });
@@ -67,10 +74,10 @@ def test_the_worn_skin_comes_back_after_the_browser_forgot_it(qol):
     assert len(got["files"]) == 1, got
     if os.environ.get("SMP_SKIN_SHOTS"):
         a.page.screenshot(path=os.path.join(os.environ["SMP_SKIN_SHOTS"], "skins-recovered.png"))
-    a.close_any_screen()
+    leave_skins(a)
     again = skins_screen(a)                                 # opened again: found, not added twice
     assert again["files"] == got["files"] and again["worn"] == got["worn"], (got, again)
-    a.close_any_screen()
+    leave_skins(a)
     # durable: the entry survives a reload right away (flushed, not left to the 2 s save timer)
     a.g.in_world = False
     a.g.open()
@@ -78,7 +85,7 @@ def test_the_worn_skin_comes_back_after_the_browser_forgot_it(qol):
     post(a, "DELETE")                                       # (no worn skin now: the entry must still be in the library)
     kept = skins_screen(a)
     assert got["worn"] in kept["files"] and kept["worn"] is None, kept
-    a.close_any_screen()
+    leave_skins(a)
 
 
 def test_no_worn_skin_no_phantom_entry(qol):
@@ -87,4 +94,4 @@ def test_no_worn_skin_no_phantom_entry(qol):
     post(b, "DELETE")
     got = skins_screen(b)
     assert got == {"worn": None, "files": []}, got
-    b.close_any_screen()
+    leave_skins(b)
