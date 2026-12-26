@@ -298,17 +298,13 @@
 	// 12. Ctrl is the sprint key (owner 12-26). Fullscreen needs nothing here: its keyboard lock gives the game every key.
 	//     In a window, with the mouse in the game, a Ctrl shortcut the page may stop never reaches the
 	//     browser: sprinting with S or D held doesn't open "save page" or a bookmark. In a tab the browser keeps
-	//     Ctrl+W/T/N for itself; the installed app's window has no such keys, so there every one of them is the game's.
-	//     In a tab the first real Ctrl press asks SmpFullscreen for a tip that names the fullscreen key: before W, once per
+	//     Ctrl+W/T/N for itself; the installed app gives the game Ctrl+T/N but closes on Ctrl+W all the same (tried 12-26).
+	//     The first real Ctrl press in a window asks SmpFullscreen for a tip that names the fullscreen key: before W, once per
 	//     visit, three times ever, never again after fullscreen was used once. Not on a Mac (Cmd+W closes tabs there,
 	//     Ctrl+W does nothing).
 	try {
 		var TIP = "smp.ctrl-tip", ctrlSeen = false, tipped = false;
 		var mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
-		var inApp = function () {
-			try { return ["standalone", "fullscreen", "minimal-ui", "window-controls-overlay"].some(function (m) { return matchMedia("(display-mode: " + m + ")").matches; }); }
-			catch (e) { return false; }
-		};
 		window.addEventListener("keydown", function (e) {
 			if (!e.isTrusted) { return; }
 			if (e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && document.pointerLockElement && !document.fullscreenElement) { e.preventDefault(); }
@@ -320,7 +316,7 @@
 		Object.defineProperty(window, "__smpTip", { value: Object.freeze({
 			pressed: function () { var s = ctrlSeen; ctrlSeen = false; return s; },
 			take: function () {
-				if (tipped || mac || document.fullscreenElement || inApp()) { return ""; }
+				if (tipped || mac || document.fullscreenElement) { return ""; }
 				var n;
 				try { n = localStorage.getItem(TIP) || "0"; } catch (e) { return ""; }
 				if (n === "done" || (n | 0) >= 3) { return ""; }

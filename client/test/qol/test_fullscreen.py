@@ -1,8 +1,8 @@
 """Fullscreen, the Ctrl-sprint tip and "Install app" (owner 2026-12-26; overlay SmpFullscreen, smp-guard.js sections 12 and 13).
 
 F11 toggles fullscreen everywhere in the game and Video Settings names the key; the first Ctrl press in a window says why
-fullscreen matters (Ctrl+W closes the tab), once per visit, three times ever, never after fullscreen was used; the
-installed app keeps those keys by itself; the browser finds nothing missing to install the game, behind the login wall
+fullscreen matters (Ctrl+W closes the tab), once per visit, three times ever, never after fullscreen was used; in the
+installed app too (Ctrl+W closes that as well); the browser finds nothing missing to install the game, behind the login wall
 and the production CSP too."""
 import json
 import os
@@ -125,6 +125,15 @@ def test_ctrl_in_a_window_names_the_fullscreen_key_before_w(qol, me):
     p.screenshot("ctrl-tip")
     assert p.g.js("(k) => localStorage.getItem(k)", TIP) == "1"
     assert ctrl(p) is None, "twice in one visit"
+
+
+def test_the_installed_app_gets_the_tip_too(qol, me):
+    """Ctrl+W closes the installed app's window too, whatever the page prevents (tried in Chromium, 2026-12-26)."""
+    p = visit(qol)
+    p.g.js("""() => { const real = window.matchMedia.bind(window);
+        window.matchMedia = q => q === '(display-mode: standalone)' ? { matches: true, media: q } : real(q); }""")
+    said = ctrl(p)
+    assert said and "F11" in said, said
 
 
 def test_ctrl_tip_three_times_ever_and_never_after_fullscreen(qol, me):

@@ -14,7 +14,7 @@ import org.teavm.jso.JSBody;
  * Fullscreen is what gives the game the browser's own keys (Ctrl+W, Ctrl+T...; the keyboard lock in SDLBrowser).
  * <ul>
  *   <li>Options › Video Settings: the Fullscreen button names the bound key, "Fullscreen: OFF (F11)" (owner 2026-12-26).</li>
- *   <li>The Ctrl-sprint tip: Ctrl is the sprint key and W is forward, and Ctrl+W closes the tab. The first press of Ctrl
+ *   <li>The Ctrl-sprint tip: Ctrl is the sprint key and W is forward, and Ctrl+W closes the tab (and the installed app). The first press of Ctrl
  *       in a window (before W) shows a toast. The page decides whether it may (client/smp-guard.js section 12: a real
  *       key press on a PC, in a window, once per visit, three times ever, never after fullscreen was used).</li>
  *   <li>"Install app" in SMP Settings, there only while the browser offers it (section 13).</li>
@@ -82,9 +82,9 @@ final class SmpFullscreen {
 		}
 		String key = keyName(mc);
 		String[] lines = kind.equals("lock")
-			? new String[] {"sprinting with ctrl?", "ctrl+w closes the tab. safe in fullscreen: "
+			? new String[] {"sprinting with ctrl?", "ctrl+w closes the game. safe in fullscreen: "
 				+ (key.isEmpty() ? "options, video settings" : "press " + key)}
-			: new String[] {"sprinting with ctrl?", "ctrl+w closes the tab. pick another sprint key: options, controls"};
+			: new String[] {"sprinting with ctrl?", "ctrl+w closes the game. pick another sprint key: options, controls"};
 		mc.gui.toastManager().addToast(new SmpVoiceHud.HintToast(mc.font, lines, CORNERS, 9000));
 		shown(String.join("\n", lines));
 	}

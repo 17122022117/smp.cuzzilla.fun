@@ -1252,7 +1252,8 @@ SmpRecover never saw it.
   renderer of ours. One texture at a time, freed on change and on close. The list shows as many rows as fit.
 - **Fullscreen:** F11 always worked; the button in Video Settings now says so. The Ctrl tip counts in the browser
   (`smp.ctrl-tip`): once per visit, three times ever, never after fullscreen was used once. No tip on a Mac (Ctrl+W closes
-  nothing there) or in the installed app. While the mouse is captured the page keeps every Ctrl shortcut it is allowed to
+  nothing there). The installed app gets it too: Ctrl+T reaches the game there, but Ctrl+W closes the window even though
+  the page prevents it (tried in Chromium with the app really installed). While the mouse is captured the page keeps every Ctrl shortcut it is allowed to
   (Ctrl+S, Ctrl+D...); a tab's Ctrl+W/T/N stay the browser's.
 - **Installing as an app:** Chromium reports nothing missing, behind the login wall and the production CSP too, so the
   manifest is unchanged. "Install app..." in SMP Settings shows while the browser offers it. No service worker: nothing may be
