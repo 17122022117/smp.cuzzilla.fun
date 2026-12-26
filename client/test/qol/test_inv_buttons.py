@@ -11,17 +11,16 @@ import shutil
 import struct
 import time
 from collections import Counter
-from pathlib import Path
 
 import pytest
 
-from qol_fixtures import GROUND, PLAYERS, VIEW, Box, gui_geometry
+from qol_fixtures import GROUND, PLAYERS, VIEW, Box, gui_geometry, stack_mod
 
 X, Z = 5600, 1200                     # its own chunks, far from every other QoL scene
 STAND = (X, GROUND, Z)
 AREA = Box(X - 10, GROUND - 2, Z - 10, X + 10, GROUND + 6, Z + 10)
 ME = "smptester"
-SHOTS = Path("/tmp/claude-1000/s/962768514991/scratchpad/qol4-shots")
+SHOTS = stack_mod.STACK / "shots" / "inv-buttons"
 
 
 # ---------------------------------------------------------------------------------------------- helpers
@@ -262,6 +261,105 @@ def test_sort_button_works_in_the_creative_inventory(qol, me):
     assert Counter({"stone": 70, "dirt": 7}) == kinds(main) and sorted(int(k) for k in main) == [9, 10, 11], main
     assert "trash" not in {x["id"] for x in b["buttons"]}, "creative has its own destroy slot"
     me.close_screen()
+
+
+# ---------------------------------------------------------------------------------------------- where they sit
+
+def gap(a, b):
+    """Free pixels between two [x, y, w, h] boxes; 0 = they touch, negative = they overlap."""
+    dx = max(a[0] - (b[0] + b[2]), b[0] - (a[0] + a[2]))
+    dy = max(a[1] - (b[1] + b[3]), b[1] - (a[1] + a[3]))
+    return max(dx, dy)
+
+
+def check_layout(b, where):
+    """No button touches another button, a slot or the recipe book button; all stay inside the panel, have one size
+    (the trash is a slot), and every group ends flush with the right edge of the slots."""
+    box = {x["id"]: [x["x"], x["y"], x["w"], x["h"]] for x in b["buttons"]}
+    assert box and b["slots"], (where, b)
+    px, py, pw, ph = b["panel"]
+    for id_, r in box.items():
+        assert r[2:] == ([18, 18] if id_ == "trash" else [10, 10]), (where, id_, r)
+        assert px + 4 <= r[0] and py + 4 <= r[1] and r[0] + r[2] <= px + pw - 4 and r[1] + r[3] <= py + ph - 4, (where, id_, "leaves the panel", r)
+        for other, o in box.items():
+            assert other == id_ or gap(r, o) >= 2, f"{where}: {id_} {r} and {other} {o} are {gap(r, o)} px apart"
+        for sl in b["slots"]:
+            assert gap(r, sl) >= 1, f"{where}: {id_} {r} touches the slot {sl}"
+        if "book" in b:
+            assert gap(r, b["book"]) >= 2, f"{where}: {id_} {r} touches the recipe book button {b['book']}"
+    right = max(r[0] + r[2] for r in box.values())
+    main = sorted(b["slots"], key=lambda q: q[1])[-1]                        # the hotbar row
+    edge = max(q[0] + q[2] for q in b["slots"] if q[1] == main[1] and q[0] < px + 172)
+    assert right == edge, f"{where}: the buttons end at {right}, the slots at {edge}"
+
+
+def at_scale(p, n):
+    p.g.js("(n) => { window.__smpHudCmd = 'guiscale ' + n }", n)
+    p.page.wait_for_timeout(700)
+
+
+def scaled(p, n, gx, gy):
+    """gui_xy for a GUI scale set by hand."""
+    k = p.g.js("() => { const c = document.getElementById('game_frame'); return c.width / c.clientWidth }")
+    return gx * n / k, gy * n / k
+
+
+KINDS = [("chest", "container"), ("barrel", "container"), ("shulker_box", "shulker"), ("ender_chest", "container"),
+         ("crafting_table", "crafting")]
+
+
+@pytest.mark.parametrize("scale", [3, 2, 1])
+def test_no_button_touches_anything_on_any_screen(qol, me, scale):
+    try:
+        for i, (block, _) in enumerate(KINDS):
+            qol.scene.set(X - 4 + 2 * i, GROUND, Z + 2, block)
+        qol.scene.set(X + 6, GROUND, Z + 2, "chest[type=left,facing=north]")
+        qol.scene.set(X + 7, GROUND, Z + 2, "chest[type=right,facing=north]")
+        at_scale(me, scale)
+        spots = [(X - 4 + 2 * i, n, k) for i, (n, k) in enumerate(KINDS)] + [(X + 6, "double chest", "container")]
+        for x, name, kind in spots:
+            back_to_world(me)
+            me.aim(x, GROUND, Z, at=(x, GROUND, Z + 2))
+            me.use()
+            need = ["rotate", "spread", "clear"] if kind == "crafting" else ["sort-top", "sort-main"]
+            b = wait_bar(me, kind, need)
+            check_layout(b, f"{name} at scale {scale}")
+            assert len(b["slots"]) == {"double chest": 90, "crafting_table": 46}.get(name, 63), (name, len(b["slots"]))
+            shot(me, f"s{scale}-{name.replace(' ', '-')}")
+        for name in ("InventoryScreen", "CraftingScreen"):                       # the recipe book open (then closed again)
+            back_to_world(me)
+            if name == "InventoryScreen":
+                open_inventory(me)
+                b = wait_bar(me, "inventory", ["rotate", "spread", "clear", "quick", "sort-main", "trash"])
+                check_layout(b, f"inventory at scale {scale}")
+                shot(me, f"s{scale}-inventory")
+            else:
+                me.aim(X + 4, GROUND, Z, at=(X + 4, GROUND, Z + 2))
+                me.use()
+                b = wait_bar(me, "crafting", ["rotate"])
+            was = b["panel"][0]
+            for want_moved in (True, False):
+                k = bar(me)["book"]
+                me.click(scaled(me, scale, k[0] + 10, k[1] + 9))
+                me.page.mouse.move(5, 5)
+                me.g.wait_until(lambda: (bar(me)["panel"][0] != was) == want_moved, f"{name}: the book open = {want_moved}", 5000)
+                check_layout(bar(me), f"{name} with the recipe book {'open' if want_moved else 'closed'} at scale {scale}")
+                if want_moved:
+                    shot(me, f"s{scale}-{name}-book")
+        back_to_world(me)
+        qol.con.run(f"gamemode creative {ME}")
+        me.page.wait_for_timeout(500)
+        me.grab()
+        me.open_screen(lambda: me.key("e"), name="CreativeModeInventoryScreen")
+        css = me.g.js("() => { const c = document.getElementById('game_frame'); return [c.width, c.height] }")
+        left, top = (-(-css[0] // scale) - 195) // 2, (-(-css[1] // scale) - 136) // 2
+        me.click(scaled(me, scale, left + 182, top + 152))
+        me.page.mouse.move(5, 5)
+        check_layout(wait_bar(me, "creative", ["quick", "sort-main"]), f"creative at scale {scale}")
+        shot(me, f"s{scale}-creative")
+    finally:
+        back_to_world(me)
+        at_scale(me, 0)
 
 
 # ---------------------------------------------------------------------------------------------- 7. quick-stack

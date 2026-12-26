@@ -221,7 +221,7 @@ general-topics:
     fullText: |
       zoom: hold C, scroll to zoom more · O pings a spot for friends
       top-left panel: what you look at (animals: breeding, owner)
-      food bar: saturation in gold + what your food would restore
+      food bar: hold food to see what eating it gives back
       look at a horse, donkey or llama to see its speed, jump and health; hover a shulker box to see what's inside
       what you pick up shows on the right for a moment
       render distance: 8-16 chunks by server load (Video Settings)
@@ -297,7 +297,8 @@ general-topics:
       phones + tablets: on-screen controls (stick, drag to look, Attack + Use); the ... button has the rest + its settings
       commands on a phone: tap a suggestion under the chat bar
       the icon before a name: keyboard, pad or phone player
-      browser keys in the way (Ctrl+W)? Options, Video Settings, Fullscreen (Chrome, Edge, Brave)
+      F11: fullscreen, Ctrl+W is safe there (Chrome, Edge, Brave)
+      as an app: Options, SMP Settings, Install app
 ignore-plugins:
   - Chunky
   - LuckPerms

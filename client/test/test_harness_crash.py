@@ -30,7 +30,8 @@ def test_a_tab_that_dies_is_recorded(browser, server):
         ctx.close()
 
 
-def test_a_failure_after_a_dead_tab_says_so(pytester):
+def test_a_failure_after_a_dead_tab_says_so(pytester, monkeypatch):
+    monkeypatch.setenv("PYTHONPATH", str(conftest.HERE))     # the copied conftest imports workdir.py from here
     pytester.makeconftest((conftest.HERE / "conftest.py").read_text())    # the real hook, in a scratch run
     pytester.makepyfile("""
 import time, conftest

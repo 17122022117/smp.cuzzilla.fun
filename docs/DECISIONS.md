@@ -646,8 +646,8 @@ saving from the world, pasting). Config `mods:` (each has `enabled`). Season wor
 - **Look-at panel** (SmpLookAt, Jade-like, top-left: boss bars from signal drops / the finale own the top centre): block
   or mob + icon + only what the client already knows (growth %, composter/honey/cake/anchor levels, redstone power, note,
   your tool gets the drop or not; mob health but not players' — no PvP edge; baby).
-- **Food bar** (SmpFood, AppleSkin-like): saturation as gold frames over the hunger icons, holding food flashes what it
-  restores (+ saturation). Hud.webFoodOverlay right after vanilla's extractFood, same icon layout.
+- **Food bar** (SmpFood, AppleSkin-like): holding food flashes the hunger it restores and, as gold outlines, the
+  saturation it adds (since 2026-12-26 never what you already have). Hud.webFoodOverlay right after vanilla's extractFood, same icon layout.
 - **Minimap** (SmpMinimap; owner: "make sure players can't use the minimap as ESP"): north-up, top-right, one pixel per block, vanilla map colours + height/water shading from the
   client's loaded chunks (DynamicTexture, 8 rows a frame). Not ESP: reads only the top block of a column
   (WORLD_SURFACE) and the water under a water top, never entities (test_configs.py checks the source; test_client_mods
@@ -1099,10 +1099,12 @@ time). Button menus cancel every click and hold no items. e2e: `test_menu_reopen
   multiset never changes). InvButtons counts every touched slot by `isSimilar` kinds before and after it writes, and
   puts everything back if a total moved (never seen; the belt to the planner's braces).
 - **Where the buttons sit:** the right side of the inventory is the status effects' column (vanilla draws them there,
-  down the whole height), and the left is the recipe book. So the inventory buttons use the free corner inside the panel
-  right of the recipe-book button (crafting row and inventory row), and the trash slot hangs under the panel as a
-  small tab (or left of the hotbar if the screen is too short). Chests: the title row and the "Inventory" label row.
-  Crafting table: a column right of the result. Creative inventory tab: the space right of the armour.
+  down the whole height), and the left is the recipe book. So the inventory buttons use the free corner inside the panel:
+  the crafting row under the result slot, then the trash slot beside the recipe-book button, quick-stack and sort.
+  Chests: the title row and the "Inventory" label row. Crafting table: a column right of the result. Creative inventory
+  tab: the space right of the armour. One grid since 2026-12-26 (owner: "kind of ugly, misaligned, some touch each other"):
+  10x10 sprites of our own (`client/icons/make_inv_buttons.py`), 2 px apart, every group flush with the right edge of the
+  slots; `test_inv_buttons.py` fails when a button touches a slot, the recipe-book button or another one.
 - **A click on a button never reaches the slot logic**, and neither does its release: AbstractContainerScreen hook.
   A release outside the panel with an item on the cursor would otherwise throw the item.
 - **Sort button:** the same Sorting.sort and the same 250 ms gap as the right-click (one shared timer). It shows on a
@@ -1260,6 +1262,23 @@ SmpRecover never saw it.
   wording that fits the 150-px button, measured with the game font), only while in a world and only when the server
   gives less; live (the server's own chunk-radius packet; a new setting is sent at once, not on closing the screen).
   No new plugin channel. `/smppolish view` for ops, the watchdog's `show` and /stats show the cap.
+
+## Playtest fixes in the client's UI (owner, 2026-12-26)
+- **Gold in the food bar** only previews what eating would give back: the saturation you would gain, flashing, while you hold food
+  you can eat. The steady outline for the saturation you already have is gone (it read as "why are three hunger icons
+  highlighted?"). Same in a car as on foot; hiding the row in cars was tried and dropped the same day.
+- **Skins screen:** the selected skin on the game's own player model and skin renderer (`GuiGraphicsExtractor.skin`), not a
+  renderer of ours. One texture at a time, freed on change and on close. The list shows as many rows as fit.
+- **Fullscreen:** F11 always worked; the button in Video Settings now says so. The Ctrl tip counts in the browser
+  (`smp.ctrl-tip`): once per visit, three times ever, never after fullscreen was used once. No tip on a Mac (Ctrl+W closes
+  nothing there). The installed app gets it too: Ctrl+T reaches the game there, but Ctrl+W closes the window even though
+  the page prevents it (tried in Chromium with the app really installed). While the mouse is captured the page keeps every Ctrl shortcut it is allowed to
+  (Ctrl+S, Ctrl+D...); a tab's Ctrl+W/T/N stay the browser's.
+- **Installing as an app:** Chromium reports nothing missing, behind the login wall and the production CSP too, so the
+  manifest is unchanged. "Install app..." in SMP Settings shows while the browser offers it. No service worker: nothing may be
+  cached past the login or go stale.
+- **Shader packs:** Complementary's coloured lighting and world-space reflections need Iris's custom images, so both options
+  are pinned to off for any pack that has them, whatever a profile or saved options say.
 
 ## Faster test runs (owner asked, 2026-12-26)
 - The Java suite ran its classes one at a time (~29 min of cars physics and netcode simulators on one core of 16). Now half
