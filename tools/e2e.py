@@ -42,7 +42,7 @@ def main():
     # jars, copied from any other test stack instead of downloaded (stack.py checks the pinned ones' sums)
     for d in ("smp/polish", "velocity-return"):
         subprocess.run(["./gradlew", "-q", "jar"], cwd=ROOT / d, check=True,
-                       env={**os.environ, "JAVA_HOME": os.environ.get("JAVA_HOME", "/usr/lib/jvm/java-25-openjdk")})
+                       env={"JAVA_HOME": "/usr/lib/jvm/java-25-openjdk", **os.environ})
     old = sorted(WORK.glob("smp*/client/test/stack*/jars/paper.jar"), key=lambda f: f.stat().st_mtime, reverse=True)
     for i in range(1, len(shards) + 1):
         jars = TEST / f"stack-{a.name}{i}" / "jars"
