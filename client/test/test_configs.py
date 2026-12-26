@@ -792,13 +792,23 @@ def test_inlined_scripts_lose_their_comments_and_stay_valid(tmp_path):
 def test_voice_tag_font_matches_the_hud_badge_grids():
     """The mic beside name tags (font smp:voice, client/icons) is generated from SmpVoiceHud's grids: regenerating it
     must change nothing, so the in-world icon and the HUD badge never drift apart."""
-    import hashlib
     import runpy
+    from PIL import Image
     icons = SMP / "client" / "icons"
-    files = [icons / "assets/smp/textures/font/voice_tags.png", icons / "assets/smp/font/voice.json"]
-    before = [hashlib.sha1(f.read_bytes()).hexdigest() for f in files]
-    runpy.run_path(str(icons / "make_voice_tags.py"), run_name="__main__")
-    assert [hashlib.sha1(f.read_bytes()).hexdigest() for f in files] == before, "run client/icons/make_voice_tags.py and commit"
+    png, font = icons / "assets/smp/textures/font/voice_tags.png", icons / "assets/smp/font/voice.json"
+
+    def look():
+        # the picture, not the file: the same pixels can compress to other bytes on another machine (red on GitHub only)
+        with Image.open(png) as im:
+            return im.mode, im.size, im.tobytes(), font.read_bytes()
+    committed, before = {f: f.read_bytes() for f in (png, font)}, look()
+    try:
+        runpy.run_path(str(icons / "make_voice_tags.py"), run_name="__main__")
+        same = look() == before
+    finally:
+        for f, data in committed.items():
+            f.write_bytes(data)     # the check never leaves a changed file behind
+    assert same, "run client/icons/make_voice_tags.py and commit"
 
 
 def test_schematic_ghosts_never_glow_through_walls():

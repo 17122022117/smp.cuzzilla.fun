@@ -5,6 +5,10 @@ name: tests
 on: [push, pull_request]
 permissions:
   contents: read
+# a newer push to the same branch replaces the run still going
+concurrency:
+  group: tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   python:
     runs-on: ubuntu-24.04
