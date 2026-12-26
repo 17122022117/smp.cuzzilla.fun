@@ -2,6 +2,12 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-26: the client UI fixes from the owner's playtest (wave2-ui, not deployed)
+- Gold in the food bar only previews what eating would give back; inventory buttons on one grid with our own sprites; the skins screen
+  shows the selected skin on a turning player; Video Settings names the fullscreen key; a Ctrl-sprint tip; "Install app..." in
+  SMP Settings; Complementary no longer prints "Important Error". Why: DECISIONS.md § Playtest fixes in the client's UI.
+- Found on the way: F11 already worked everywhere, Chromium already found the game installable, and Ctrl+W closes the installed
+  app's window too, whatever the page prevents.
 ## 2026-12-26 (evening): touch and 4-car pile LIVE
 - Deployed main 20cd9d93 ~22:07 with the owner's yes, nobody online: backup, pull, `gradlew jar`, client pushed, smp, race,
   fps, kitpvp and museum restarted; all healthy, watchdog ok.

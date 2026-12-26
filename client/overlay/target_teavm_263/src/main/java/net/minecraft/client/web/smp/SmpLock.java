@@ -149,6 +149,11 @@ public final class SmpLock {
 			System.out.println("[smp] qol: " + t);
 		}
 		try {
+			SmpFullscreen.frame();   // the Ctrl-sprint tip
+		} catch (Throwable t) {
+			System.out.println("[smp] ctrl tip: " + t);
+		}
+		try {
 			net.minecraft.client.SmpViewLabel.frame();   // Render Distance: "(actual: N)" (smp-polish ViewDistance)
 		} catch (Throwable t) {
 			System.out.println("[smp] view label: " + t);
@@ -176,6 +181,7 @@ public final class SmpLock {
 		net.minecraft.client.gui.screens.inventory.SmpInvBar.install();   // inventory buttons (sort, stack, grid, trash)
 		net.minecraft.client.gui.screens.inventory.SmpMouseTweaks.install();   // scroll a stack across, shift-drag (QoL batch 4 #9)
 		SmpLadders.install();                                                  // faster ladder climbing (QoL batch 4 #21)
+		SmpFullscreen.install();                       // Video Settings: "Fullscreen: OFF (F11)"
 		net.minecraft.client.SmpViewLabel.install();   // Render Distance shows what the server gives (actual: N)
 		net.minecraft.client.multiplayer.ClientPacketListener.webEffectFilter =   // 1.8 combat: no modern swing sounds
 				a -> SmpCombat.drop((String) a[0], (Double) a[1], (Double) a[2], (Double) a[3]);

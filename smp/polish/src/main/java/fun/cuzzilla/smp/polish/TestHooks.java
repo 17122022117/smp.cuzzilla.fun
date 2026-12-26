@@ -56,7 +56,7 @@ import static com.mojang.brigadier.Command.SINGLE_SUCCESS;
  * smppolish test view  &lt;id&gt; &lt;player&gt;                         the open screen: title + each item's name and lore (plain)
  * smppolish test player &lt;id&gt; &lt;player&gt;                        position, food, exhaustion, xp, sneaking, open GUI
  * smppolish test world &lt;id&gt; &lt;world&gt;                          time of day, full time, players
- * smppolish test food  &lt;id&gt; &lt;player&gt; &lt;0-20&gt;                  set food, full health, saturation + exhaustion 0
+ * smppolish test food  &lt;id&gt; &lt;player&gt; &lt;0-20&gt; [saturation]     set food, full health, saturation (0) + exhaustion 0
  * smppolish test count &lt;id&gt; &lt;world&gt; x1 y1 z1 x2 y2 z2 &lt;match&gt; count blocks: key, *suffix, prefix*, *
  * smppolish test reset &lt;id&gt; &lt;name&gt;                           a feature forgets its state (test isolation)
  * smppolish test tree  &lt;id&gt; &lt;player&gt;                         the command names the server sends that player
@@ -265,17 +265,9 @@ final class TestHooks implements org.bukkit.event.Listener {
                                     "players", w.getPlayers().size()));
                         }))))
                 .then(Commands.literal("food").then(id().then(Commands.argument("player", StringArgumentType.word())
-                        .then(Commands.argument("level", IntegerArgumentType.integer(0, 20)).executes(c -> {
-                            Player p = Bukkit.getPlayerExact(StringArgumentType.getString(c, "player"));
-                            if (p == null) return answer(c, Map.of("error", "no such player"));
-                            // full health too: healing (natural regeneration) costs exhaustion and would skew hunger tests
-                            var maxHp = p.getAttribute(org.bukkit.attribute.Attribute.MAX_HEALTH);
-                            if (maxHp != null) p.setHealth(maxHp.getValue());
-                            p.setFoodLevel(IntegerArgumentType.getInteger(c, "level"));
-                            p.setSaturation(0f);
-                            p.setExhaustion(0f);
-                            return answer(c, Map.of("food", p.getFoodLevel()));
-                        })))))
+                        .then(Commands.argument("level", IntegerArgumentType.integer(0, 20)).executes(c -> food(c, 0))
+                        .then(Commands.argument("saturation", IntegerArgumentType.integer(0, 20))
+                                .executes(c -> food(c, IntegerArgumentType.getInteger(c, "saturation"))))))))
                 .then(Commands.literal("count").then(id().then(Commands.argument("world", StringArgumentType.word())
                         .then(xyz("1", xyz("2", Commands.argument("match", StringArgumentType.greedyString()).executes(c -> {
                             World w = Bukkit.getWorld(StringArgumentType.getString(c, "world"));
@@ -382,6 +374,18 @@ final class TestHooks implements org.bukkit.event.Listener {
     private int answer(CommandContext<CommandSourceStack> c, Object data) {
         plugin.getLogger().info("SMPTEST " + StringArgumentType.getString(c, "id") + " " + gson.toJson(data));
         return SINGLE_SUCCESS;
+    }
+
+    private int food(CommandContext<CommandSourceStack> c, int saturation) {
+        Player p = Bukkit.getPlayerExact(StringArgumentType.getString(c, "player"));
+        if (p == null) return answer(c, Map.of("error", "no such player"));
+        // full health too: healing (natural regeneration) costs exhaustion and would skew hunger tests
+        var maxHp = p.getAttribute(org.bukkit.attribute.Attribute.MAX_HEALTH);
+        if (maxHp != null) p.setHealth(maxHp.getValue());
+        p.setFoodLevel(IntegerArgumentType.getInteger(c, "level"));
+        p.setSaturation(saturation);
+        p.setExhaustion(0f);
+        return answer(c, Map.of("food", p.getFoodLevel()));
     }
 
     private int state(CommandContext<CommandSourceStack> c, String arg) {
