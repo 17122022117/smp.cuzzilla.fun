@@ -8,6 +8,16 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
   SMP Settings; Complementary no longer prints "Important Error". Why: DECISIONS.md § Playtest fixes in the client's UI.
 - Found on the way: F11 already worked everywhere, Chromium already found the game installable, and Ctrl+W closes the installed
   app's window too, whatever the page prevents.
+## 2026-12-26 (evening): touch and 4-car pile LIVE
+- Deployed main 20cd9d93 ~22:07 with the owner's yes, nobody online: backup, pull, `gradlew jar`, client pushed, smp, race,
+  fps, kitpvp and museum restarted; all healthy, watchdog ok.
+- Touch: every finger tracked on its own, Safari's pinch kept off the controls, the stick zone clear of the notch, a
+  "Touch test" readout. The bug never reproduced in Chromium; the owner's iPhone confirms: move + look YES 4.8 s, 6 pinch
+  starts seen, no finger cancelled.
+- 4-car pile: a pair's contact geometry once per pose; 4734 -> 1849 us a tick on the homelab, bits unchanged (10,000 random
+  piles, browser = JVM).
+- Tests: Java suite 29 -> 8-10 min here, also on the second PC; cars/ and qol/ no longer leak the car geometry into each other.
+- Lucky block odds redone by the owner's wish (traps 24 -> 45 %, diamonds and better 21 -> 8 %): branch `lucky-odds`, not live.
 
 ## 2026-12-24 (night): local files moved into one work folder
 - Owner asked to declutter `~`: the main checkout, its 25 smp-* worktrees (+ agent worktrees), 29 webcraft clones,
