@@ -59,6 +59,13 @@ def cmd(p, c):
     p.g.js("(c) => { window.__smpHudCmd = c; }", c)
 
 
+def leave(p):
+    """Out of the page with Escape (the server knows nothing of it, so close_any_screen leaves it open)."""
+    if hud(p).get("widgets"):
+        p.close_screen()
+    assert not hud(p).get("widgets"), "Escape closes the page"
+
+
 def book(qol):
     return qol.con.test("state", "friends")
 
@@ -76,6 +83,7 @@ def two(qol):
     time.sleep(0.8)
     yield a, b
     for p in (a, b):
+        leave(p)
         p.close_any_screen()
 
 
@@ -108,7 +116,7 @@ def test_the_page_from_the_settings_menu_to_a_friendship(qol, two):
     shot(b, "friends-request")
     press(b, "Accept")
     wait(b, lambda: [f["name"] for f in fr(b)["friends"]] == [A], "friends on B's page")
-    b.close_any_screen()
+    leave(b)
     wait(a, lambda: [f["name"] for f in fr(a)["friends"]] == [B, "someone_else"] and fr(a)["friends"][0]["here"], "and on A's, without touching it")
     a.page.wait_for_timeout(400)
     shot(a, "friends-list")
