@@ -2,6 +2,13 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-26: the client UI fixes from the owner's playtest (wave2-ui, not deployed)
+- No hunger row in a car (driver, passengers, race server); inventory buttons on one grid with our own sprites; the skins screen
+  shows the selected skin on a turning player; Video Settings names the fullscreen key; a Ctrl-sprint tip; "Install app..." in
+  SMP Settings; Complementary no longer prints "Important Error". Why: DECISIONS.md § Playtest fixes in the client's UI.
+- Found on the way: F11 already worked everywhere, Chromium already found the game installable, and Ctrl+W closes the installed
+  app's window too, whatever the page prevents.
+
 ## 2026-12-24 (night): local files moved into one work folder
 - Owner asked to declutter `~`: the main checkout, its 25 smp-* worktrees (+ agent worktrees), 29 webcraft clones,
   webcraft-sites and two loose files (misc/) moved into one work folder (path: CLAUDE.local.md). `git worktree repair`,
