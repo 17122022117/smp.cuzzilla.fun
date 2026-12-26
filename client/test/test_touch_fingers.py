@@ -190,6 +190,7 @@ def test_a_vanished_finger_lets_go_at_the_next_touch_anywhere(h):
     h.f.end(1)
     h.lose()
     h.f.start(2, *LOOK)
+    h.read()                                                 # (the press itself still counts once: a tap is a click)
     s = h.read()
     assert s[MY] == 0 and s[ATTACK] == 0, s
 
@@ -219,6 +220,7 @@ def test_a_cancelled_pointer_without_any_more_touch_events_lets_go_by_itself(h):
     h.page.evaluate("() => { window.__down = []; window.addEventListener('pointerdown', e => window.__down.push([e.pointerId, e.target]), true); }")
     push(h)
     h.f.start(3, *h.at(".st-attack"))
+    h.read()
     h.page.evaluate(CANCEL)
     h.page.wait_for_timeout(1000)
     assert still(h.read())
@@ -429,3 +431,29 @@ def test_hand_made_webkit_shapes(made, order):
     assert made.read()[MY] < -0.6
     js("() => hand.end(14)")
     assert still(made.read())
+
+
+# ---- the touch test panel ----------------------------------------------------------------------------------------------------------
+def test_the_touch_test_is_off_until_asked_for_and_sends_nothing(h):
+    h.mode(True)
+    assert h.page.evaluate("() => !document.querySelector('.st-test')"), "it shows without being asked for"
+    asked = []
+    h.page.on("request", lambda r: asked.append(r.url))
+    before = h.page.evaluate("() => { try { return JSON.stringify(localStorage); } catch (e) { return ''; } }")
+    h.page.evaluate("() => document.querySelector('.st-settings').classList.add('open')")
+    h.page.evaluate("() => document.querySelector('.st-testrow').scrollIntoView()")
+    h.f.tap(*h.at(".st-testrow"))
+    h.page.evaluate("() => document.querySelector('.st-settings').classList.remove('open')")
+    h.f.start(1, *STICK)
+    h.f.start(2, *LOOK)
+    for k in range(4):
+        h.f.move_all({1: (150, 215 + k), 2: (520 + 40 * k, 180)}, steps=4, ms=400)
+    text = h.page.evaluate("() => document.querySelector('.st-test').textContent")
+    assert "together: YES" in text and "> stick" in text and "> look" in text and "fingers now 2" in text, text
+    for i in (1, 2):
+        h.f.end(i)
+    assert h.page.evaluate("() => getComputedStyle(document.querySelector('.st-test')).pointerEvents") == "none"
+    h.page.evaluate("() => document.querySelector('.st-settings').classList.add('open')")
+    h.f.tap(*h.at(".st-testrow"))
+    assert h.page.evaluate("() => !document.querySelector('.st-test')")
+    assert asked == [] and h.page.evaluate("() => { try { return JSON.stringify(localStorage); } catch (e) { return ''; } }") == before
