@@ -579,6 +579,35 @@ class NetSimGroupTest {
         out("");
     }
 
+    /**
+     * One simulated run, its server work measured from 7.2 to 8.7 s (30 ticks): {µs of this thread's CPU per tick,
+     * physics steps per tick}. Kind 0: four cars driving on their own, 20 blocks apart side by side; 1: the pile of four.
+     */
+    static double[] groupCost(int kind) {
+        final Scene sc;
+        if (kind == 0) {
+            double[][] place = {{0, 0, 0}, {20, 0, 0}, {40, 0, 0}, {60, 0, 0}};
+            DoubleToIntFunction go = t -> t < 2 || t > 11 ? 0 : pedal(1);
+            sc = new Scene(new double[] {60, 60, 60, 60}, place, new DoubleToIntFunction[] {go, go, go, go});
+        } else {
+            sc = pile(new double[] {60, 60, 60, 60}, FOURTH);
+        }
+        long[] n0 = new long[2];
+        sc.rig.net.at(7.2, () -> {
+            n0[0] = sc.rig.serverNanos;
+            n0[1] = sc.rig.server.resimSteps;
+        });
+        sc.rig.net.at(8.7, () -> {
+            n0[0] = sc.rig.serverNanos - n0[0];
+            n0[1] = sc.rig.server.resimSteps - n0[1];
+        });
+        sc.run(9);
+        if (kind == 1) {
+            assertEquals(4, sc.sizes.get(700)[0], "the pile is four in one simulation while it is measured");
+        }
+        return new double[] {n0[0] / 1000.0 / 30, n0[1] / 30.0};
+    }
+
     @Test void costOfAGroupOfFour() {
         out("### What a group of four costs the server (ping 60, the pile of four; the server's whole car work, messages and ticks, per 50 ms tick)");
         out("");
@@ -587,31 +616,9 @@ class NetSimGroupTest {
         double[] per = new double[2], steps = new double[2];
         for (int pass = 0; pass < 3; pass++) {               // (the first pass warms the JIT; the last one is reported)
             for (int kind = 0; kind < 2; kind++) {
-                // 0: four cars driving on their own, 20 blocks apart side by side; 1: the pile of four
-                Scene sc;
-                if (kind == 0) {
-                    double[][] place = {{0, 0, 0}, {20, 0, 0}, {40, 0, 0}, {60, 0, 0}};
-                    DoubleToIntFunction go = t -> t < 2 || t > 11 ? 0 : pedal(1);
-                    sc = new Scene(new double[] {60, 60, 60, 60}, place, new DoubleToIntFunction[] {go, go, go, go});
-                } else {
-                    sc = pile(new double[] {60, 60, 60, 60}, FOURTH);
-                }
-                Scene s = sc;
-                long[] n0 = new long[3];
-                sc.rig.net.at(7.2, () -> {
-                    n0[0] = s.rig.serverNanos;
-                    n0[1] = s.rig.server.resimSteps;
-                });
-                sc.rig.net.at(8.7, () -> {
-                    n0[0] = s.rig.serverNanos - n0[0];
-                    n0[1] = s.rig.server.resimSteps - n0[1];
-                });
-                sc.run(9);
-                per[kind] = n0[0] / 1000.0 / 30;
-                steps[kind] = n0[1] / 30.0;
-                if (kind == 1) {
-                    assertEquals(4, sc.sizes.get(700)[0], "the pile is four in one simulation while it is measured");
-                }
+                double[] c = groupCost(kind);
+                per[kind] = c[0];
+                steps[kind] = c[1];
             }
         }
         out(f("| four cars driven apart from each other | %.0f | %.0f |", per[0], steps[0]));
