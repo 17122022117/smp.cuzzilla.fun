@@ -20,6 +20,9 @@ ME, FRIEND = "smptester", "smpalt"
 FRAMES = 20                                   # 100 ms each: a 2 s loop
 
 HOOK = """(() => { try { localStorage.setItem('smp.hud', JSON.stringify({minimap: false})); } catch (e) {}
+  window.__gifStall = 0; let rl = performance.now();           // the page's own longest pause between two frames
+  const tick = () => { const n = performance.now(); window.__gifStall = Math.max(window.__gifStall, n - rl); rl = n; requestAnimationFrame(tick); };
+  requestAnimationFrame(tick);
   const U = window.__gifUp = []; const P = WebGL2RenderingContext.prototype;
   const read = (d, off) => { let ok = true;
     const at = (x, y) => { const i = off + (y * 128 + x) * 4; if (Math.abs(d[i + 2] - d[i]) < 60) ok = false; return d[i + 2] > d[i] ? 1 : 0; };
@@ -125,9 +128,14 @@ def hang(qol, p, url, x=X, top=TOP, size="2 2"):
     return ev
 
 
+stall = 0.0
+
+
 def uploads(p, seconds):
-    p.g.js("() => { window.__gifUp.length = 0; }")
+    global stall
+    p.g.js("() => { window.__gifUp.length = 0; window.__gifStall = 0; }")
     p.page.wait_for_timeout(int(seconds * 1000))
+    stall = p.g.js("() => window.__gifStall")
     return p.g.js("() => window.__gifUp.slice()")
 
 
@@ -166,10 +174,12 @@ def only(ups, pic):
 
 
 def check_smooth(ups, pic=0):
+    """Every frame, on time, all tiles at once. On time = a picture stands still for its 100 ms plus at most the page's own
+    longest pause in that time (a busy machine draws the whole game late; that isn't the picture's doing)."""
     t, torn = timing(only(ups, pic)), torn_share(only(ups, pic))
     assert set(t) == {pic * 4 + i for i in range(4)}, t
     for v in t.values():
-        assert v["per_s"] >= 9.5 and v["longest_ms"] <= 200 and v["skipped"] <= 1, t
+        assert v["per_s"] >= 9.5 and v["longest_ms"] <= 125 + stall and v["skipped"] <= 1, (t, stall)
     assert torn == 0, torn
 
 
@@ -329,7 +339,7 @@ def test_in_the_hand_and_taken_off_the_wall_it_still_moves(qol, me, site):
     me.key("1")
     me.page.wait_for_timeout(3000)
     t = timing(only(uploads(me, 6), 0))
-    assert set(t) == {0} and t[0]["per_s"] >= 9.5 and t[0]["longest_ms"] <= 200, t
+    assert set(t) == {0} and t[0]["per_s"] >= 9.5 and t[0]["longest_ms"] <= 125 + stall, (t, stall)
 
 
 def test_sending_stays_within_its_bandwidth(qol, me, site):

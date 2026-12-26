@@ -7,6 +7,7 @@ items gone while it downloads → nothing placed; no overlap with existing frame
 header-size cap before decoding; the picture survives a restart; the console can blank any picture.
 """
 import http.server
+import json
 import struct
 import threading
 import time
@@ -485,7 +486,7 @@ def test_shears_hide_a_whole_picture_and_it_keeps_rendering_and_animating(qol, m
     for mid in still["maps"]:
         m = qol.con.test("state", "image-map", mid)
         assert m["renderer"] and m["top"] == red, m
-    # the moving picture, hidden, still gets its frame changes pushed
+    # the moving picture, hidden, still moves: played by the browser, and pushed by the server for one that can't
     af = {f["map"]: f for f in frames(qol)}[anim["maps"][0]]
     mark = qol.con.mark
     # straight in front of where /image really put it, a step closer: a top tile from back there is 3.3 blocks from
@@ -495,10 +496,18 @@ def test_shears_hide_a_whole_picture_and_it_keeps_rendering_and_animating(qol, m
     af = {f["map"]: f for f in frames(qol)}[anim["maps"][0]]
     assert af["visible"] is False, (af, qol.con.logs("SMPFRAME", mark))
     me.aim(X, GROUND, Z, at=(af["x"], af["y"], WALL_Z))
-    before, t0 = qol.con.test("state", "image-anim", anim["maps"][0])["pushes"], time.time()
-    time.sleep(3)
-    rate = (qol.con.test("state", "image-anim", anim["maps"][0])["pushes"] - before) / (time.time() - t0)
-    assert rate >= 3.5, f"{rate:.1f} pushes/s on a hidden moving picture"
+    pics = lambda: json.loads(me.g.js("() => window.__smpHud"))["pictures"]
+    assert [h["key"] for h in pics()["held"] if h["ready"]] == anim["maps"], pics()
+    before, t0 = pics()["shows"], time.time()
+    me.page.wait_for_timeout(3000)
+    rate = (pics()["shows"] - before) / (time.time() - t0)
+    assert rate >= 3.5, f"{rate:.1f} frames/s played on a hidden moving picture"
+    with qol.override({"image.cooldown-seconds": 0, "image.client-playback": False}):
+        me.page.wait_for_timeout(1500)
+        before, t0 = qol.con.test("state", "image-anim", anim["maps"][0])["pushes"], time.time()
+        time.sleep(3)
+        rate = (qol.con.test("state", "image-anim", anim["maps"][0])["pushes"] - before) / (time.time() - t0)
+        assert rate >= 3.5, f"{rate:.1f} pushes/s on a hidden moving picture"
     me.screenshot("qol4-invisible-picture")
     # taking a map out of a hidden tile: that frame shows again, the rest stay hidden
     me.aim(X, GROUND, Z, at=(X, TOP, WALL_Z))
