@@ -60,10 +60,14 @@ def cmd(p, c):
 
 
 def leave(p):
-    """Out of the page with Escape (the server knows nothing of it, so close_any_screen leaves it open)."""
-    if hud(p).get("widgets"):
-        p.close_screen()
-    assert not hud(p).get("widgets"), "Escape closes the page"
+    """Back to the game with Escape, page by page (the server knows nothing of them: close_any_screen leaves them open)."""
+    for _ in range(6):                                       # friends, SMP Settings, Options, the pause menu
+        if p.g.screens[-1] == "-":
+            return
+        n = len(p.g.screens)
+        p.page.keyboard.press("Escape")
+        p.g.wait_until(lambda: len(p.g.screens) > n, f"Escape leaves {p.g.screens[-1]}", 5000)
+    raise AssertionError(f"Escape doesn't get out: {p.g.screens[-6:]}")
 
 
 def book(qol):

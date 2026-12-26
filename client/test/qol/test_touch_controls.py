@@ -200,6 +200,7 @@ def test_breaking_a_block_while_walking_into_it_and_looking(qol, phone, f):
 
 def center(g, sel, text=None):
     return g.js("""([s, t]) => { const b = [...document.querySelectorAll(s)].find(e => !t || e.textContent.startsWith(t));
+        if (b.closest('.st-panel')) { b.scrollIntoView({block: 'nearest'}); }      // the "…" menu is taller than the screen
         const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }""", [sel, text])
 
 
