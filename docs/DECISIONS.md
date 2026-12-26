@@ -649,7 +649,7 @@ saving from the world, pasting). Config `mods:` (each has `enabled`). Season wor
 - **Food bar** (SmpFood, AppleSkin-like): holding food flashes the hunger it restores and, as gold outlines, the
   saturation it adds (since 2026-12-26 never what you already have). Hud.webFoodOverlay right after vanilla's extractFood, same icon layout.
 - **Minimap** (SmpMinimap; owner: "make sure players can't use the minimap as ESP"): north-up, top-right, one pixel per block, vanilla map colours + height/water shading from the
-  client's loaded chunks (DynamicTexture, 8 rows a frame). Not ESP: reads only the top block of a column
+  client's loaded chunks (DynamicTexture, 8 rows a frame). Not ESP (one exception, made by the server: § Friends): reads only the top block of a column
   (WORLD_SURFACE) and the water under a water top, never entities (test_configs.py checks the source; test_client_mods
   checks a roofed diamond shows as roof and mobs/players leave no trace); a ceiling (nether) = "no map here". Waypoint dots, your arrow, coordinates.
 - **Waypoints** (SmpWaypoints): per server + dimension in localStorage; B / U / death point (DeathScreen seen); drawn on
@@ -1287,3 +1287,26 @@ SmpRecover never saw it.
 - `tools/heavy.sh`: gradle no longer waits for the single build lock (only client builds need it, for their memory).
 - `tools/e2e.py`: whole browser test files dealt out over several stacks. Files stay whole and in one stack: tests inside a
   file may build on each other. No skips, no retries.
+
+## Friends (owner-approved plan 2026-12-26; docs/FRIENDS-BASES-PLAN.md § 1-2)
+Rules: core/FriendBook (pure). Friends = store (`friends.yml`), `/friend`, sneak + right-click, join pings; FriendNet = the
+page + map heads (smp:qol 9 in, 8 out, feature 2048); FriendFire = no damage. Other features ask `plugin.friends()`:
+`areFriends(a, b)`, `friendsOf(a)`, `onChange(...)`. The client: SmpFriends, SmpFriendsScreen.
+- **Positions: the one exception to "no players on the map"** (§ Client mods round). The server decides each second, per
+  pair: mutual friends, same world, and the friend isn't hiding, a spectator, invisible, dead or hidden from the viewer.
+  Whatever fails is never written to a connection (test_friends.py checks the bytes). "Hide me" hides only you. AFK friends
+  stay, greyed. Entity tracking is vanilla's and unchanged. The web map still shows nobody.
+- **Friendly fire** is cancelled at LOWEST with its push, fire and harmful potions, before combat tags see a fight. The
+  attacker is whoever is behind it (shooter, who lit the TNT, the tamer, even offline). Bed and anchor blasts name nobody:
+  they belong to whoever clicked one in that tick. Redstone-lit TNT, lava and falling blocks stay nobody's and hurt.
+  A bullet stops at a friend. Your own TNT and wind charges still move you. Riding with a friend who hits a wall hurts.
+- **Details the plan left open** (the owner can overrule): the 10 s also hold when the second switch goes on; two who
+  had friendly fire on for each other get no 10 s when they unfriend (it would be a way out of a fight); switching it off
+  counts at once, as the plan says.
+- **Elevators**: friends' link only for a rider who is, to both placers, that placer or a friend. Otherwise anyone stepping
+  on a friend's elevator above a sealed base would be let in.
+- **Join pings** go to friends who are on the smp; `friends.yml` lives there. Who is on a side server comes from smp-return
+  on `smp:network` (version 2), a channel Velocity never takes from a client. Racing is unnamed until RACE_LIVE.
+- **The click needs both hands empty**: with a shield in the off hand the same click raises it.
+- **Season end**: `friends.yml` is wiped at launch (tools/launch.py TEST_DATA). It is not in the world download
+  (archive_world.py zips world folders only): who was friends with whom is nobody else's business. It stays in the private backups.

@@ -262,6 +262,16 @@ public final class SmpReturn {
         for (RegisteredServer s : proxy.getAllServers()) {
             if (!s.getPlayersConnected().isEmpty() && !s.getServerInfo().getName().equals(limboName)) s.sendPluginMessage(NETWORK, data);
         }
+        // who is on which side server, to the smp alone (friends' join pings; the waiting room is nowhere)
+        proxy.getServer(smpName).filter(s -> !s.getPlayersConnected().isEmpty()).ifPresent(smp -> {
+            Map<UUID, String> where = new java.util.LinkedHashMap<>();
+            for (RegisteredServer s : proxy.getAllServers()) {
+                String name = s.getServerInfo().getName();
+                if (name.equals(smpName) || name.equals(limboName)) continue;
+                for (Player p : s.getPlayersConnected()) where.put(p.getUniqueId(), name);
+            }
+            smp.sendPluginMessage(NETWORK, NetworkCounts.encodeWhere(where));
+        });
     }
 
     private void tick() {

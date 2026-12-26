@@ -1,0 +1,244 @@
+package fun.cuzzilla.smp.polish;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.UUID;
+import java.util.HashMap;
+import org.bukkit.Bukkit;
+import org.bukkit.Color;
+import org.bukkit.FireworkEffect;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.World;
+import org.bukkit.damage.DamageSource;
+import org.bukkit.damage.DamageType;
+import org.bukkit.enchantments.Enchantment;
+import org.bukkit.entity.AreaEffectCloud;
+import org.bukkit.entity.Arrow;
+import org.bukkit.entity.EnderCrystal;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.Firework;
+import org.bukkit.entity.LightningStrike;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Player;
+import org.bukkit.entity.Projectile;
+import org.bukkit.entity.TNTPrimed;
+import org.bukkit.entity.Trident;
+import org.bukkit.entity.WindCharge;
+import org.bukkit.entity.Wolf;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.entity.EntityCombustEvent;
+import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.entity.EntityPotionEffectEvent;
+import org.bukkit.event.player.PlayerVelocityEvent;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.FireworkMeta;
+import org.bukkit.inventory.meta.PotionMeta;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
+import org.bukkit.util.Vector;
+
+/**
+ * Test mode only (TestHooks): one player hits another in every way the game knows, through the game's own code (the real
+ * attack, a real arrow, a real blast), and what reached the victim is written down at MONITOR.
+ * {@code state friend-hit <how> <by> <victim> [x]}, {@code state friend-took <victim>} (and forgets it).
+ */
+final class FriendBot implements Listener {
+    private final SmpPolish plugin;
+    private final Map<UUID, Map<String, Double>> took = new HashMap<>();
+
+    FriendBot(SmpPolish plugin) {
+        this.plugin = plugin;
+        Bukkit.getPluginManager().registerEvents(this, plugin);
+        plugin.testHooks().state("friend-hit", a -> {
+            String[] v = a.trim().split("\\s+");
+            Player by = Bukkit.getPlayerExact(v[1]), to = Bukkit.getPlayerExact(v[2]);
+            to.setNoDamageTicks(0);
+            to.setFireTicks(0);                                   // (the last hit's fire is not this one's)
+            took.remove(to.getUniqueId());
+            hit(v[0], by, to, v.length > 3 ? Integer.parseInt(v[3]) : 0);
+            return Map.of("ok", true);
+        });
+        plugin.testHooks().state("friends-sneak", a -> {
+            String[] v = a.trim().split("\\s+");
+            Bukkit.getPlayerExact(v[0]).setSneaking(v[1].equals("on"));
+            return Map.of("ok", true);
+        });
+        plugin.testHooks().state("friend-took", a -> {
+            Player p = Bukkit.getPlayerExact(a.trim());
+            Map<String, Double> m = took.remove(p.getUniqueId());
+            Map<String, Object> out = new LinkedHashMap<>(m == null ? Map.of() : new TreeMap<>(m));
+            out.put("shield-down", p.hasCooldown(Material.SHIELD) ? 1 : 0);
+            return out;
+        });
+    }
+
+    private void note(Entity e, String what, double n) {
+        if (e instanceof Player p) took.computeIfAbsent(p.getUniqueId(), u -> new HashMap<>()).merge(what, n, Double::sum);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void onDamage(EntityDamageEvent e) { note(e.getEntity(), "damage", e.getFinalDamage()); }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void onPush(io.papermc.paper.event.entity.EntityKnockbackEvent e) {
+        if (e.getKnockback().lengthSquared() > 1e-6) note(e.getEntity(), "push", e.getKnockback().length());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void onVelocity(PlayerVelocityEvent e) {
+        if (e.getVelocity().length() > 0.12) note(e.getPlayer(), "velocity", e.getVelocity().length());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void onBurn(EntityCombustEvent e) { note(e.getEntity(), "burn", e.getDuration()); }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void onEffect(EntityPotionEffectEvent e) {
+        if (e.getNewEffect() != null) note(e.getEntity(), "effect-" + e.getNewEffect().getType().getKey().getKey(), 1);
+    }
+
+    private static ItemStack item(Material m, Enchantment en, int level) {
+        ItemStack it = new ItemStack(m);
+        if (en != null) it.addUnsafeEnchantment(en, level);
+        return it;
+    }
+
+    private <T extends Projectile> T shoot(Class<T> type, Player by, Player to) {
+        Location mid = to.getLocation().add(0, 1, 0);
+        Vector dir = mid.toVector().subtract(by.getEyeLocation().toVector()).normalize();
+        Location from = mid.clone().subtract(dir.clone().multiply(1.5));
+        return to.getWorld().spawn(from, type, p -> {
+            p.setShooter(by);
+            p.setVelocity(dir.clone().multiply(1.2));
+        });
+    }
+
+    private static final List<PotionEffect> BAD = List.of(new PotionEffect(PotionEffectType.POISON, 100, 0),
+            new PotionEffect(PotionEffectType.INSTANT_DAMAGE, 1, 0)),
+            MIXED = List.of(new PotionEffect(PotionEffectType.SLOWNESS, 100, 3), new PotionEffect(PotionEffectType.RESISTANCE, 100, 2));
+
+    private void hit(String how, Player by, Player to, int car) {
+        World w = to.getWorld();
+        Location at = to.getLocation(), near = at.clone().add(0.8, 0, 0);
+        switch (how) {
+            case "melee" -> {
+                by.getInventory().setItemInMainHand(item(Material.IRON_SWORD, Enchantment.FIRE_ASPECT, 1));
+                by.attack(to);
+            }
+            case "sweep" -> to.damage(2, DamageSource.builder(DamageType.PLAYER_ATTACK).withCausingEntity(by).withDirectEntity(by).build());
+            case "axe-on-shield" -> {
+                to.getInventory().setItemInOffHand(new ItemStack(Material.SHIELD));
+                to.setCooldown(Material.SHIELD, 0);
+                to.startUsingItem(EquipmentSlot.OFF_HAND);
+                by.getInventory().setItemInMainHand(new ItemStack(Material.IRON_AXE));
+                Bukkit.getScheduler().runTaskLater(plugin, () -> by.attack(to), 10);
+            }
+            case "mace" -> {
+                ItemStack m = item(Material.MACE, Enchantment.WIND_BURST, 1);
+                by.getInventory().setItemInMainHand(m);
+                by.setFallDistance(3);
+                by.attack(to);
+            }
+            case "mace-beside" -> {                                 // the smash lands on something else, right next to them
+                by.getInventory().setItemInMainHand(item(Material.MACE, Enchantment.WIND_BURST, 1));
+                by.setFallDistance(3);
+                LivingEntity husk = w.spawn(near, org.bukkit.entity.Husk.class, h -> h.setAI(false));
+                by.attack(husk);
+                husk.remove();
+            }
+            case "arrow" -> shoot(Arrow.class, by, to).setFireTicks(200);
+            case "trident" -> shoot(Trident.class, by, to);
+            case "rod" -> {
+                by.getInventory().setItemInMainHand(new ItemStack(Material.FISHING_ROD));   // (without one the hook is gone next tick)
+                org.bukkit.entity.FishHook h = by.launchProjectile(org.bukkit.entity.FishHook.class);
+                h.teleport(at.clone().add(-1.5, 1, 0));
+                h.setVelocity(new Vector(1, 0, 0));
+            }
+            case "wind" -> shoot(WindCharge.class, by, to);
+            case "wind-feet" -> w.spawn(near.clone().add(0, 1, 0), WindCharge.class, c -> {
+                c.setShooter(by);
+                c.setVelocity(new Vector(0, -1.2, 0));
+            });
+            case "firework" -> w.spawn(at.clone().add(0, 1, 0), Firework.class, f -> {
+                FireworkMeta m = f.getFireworkMeta();
+                m.addEffect(FireworkEffect.builder().withColor(Color.RED).build());
+                f.setFireworkMeta(m);
+                f.setShooter(by);
+            }).detonate();
+            case "splash", "splash-mixed" -> {
+                ItemStack it = new ItemStack(Material.SPLASH_POTION);
+                PotionMeta m = (PotionMeta) it.getItemMeta();
+                (how.equals("splash") ? BAD : MIXED).forEach(e -> m.addCustomEffect(e, true));
+                it.setItemMeta(m);
+                shoot(org.bukkit.entity.SplashPotion.class, by, to).setItem(it);
+            }
+            case "cloud" -> w.spawn(at, AreaEffectCloud.class, c -> {
+                c.setSource(by);
+                c.setOwnerUniqueId(by.getUniqueId());
+                c.setRadius(2);
+                c.setWaitTime(0);
+                c.setDuration(20);
+                BAD.forEach(e -> c.addCustomEffect(e, true));
+            });
+            case "tnt" -> w.spawn(near, TNTPrimed.class, t -> {
+                t.setSource(by);
+                t.setFuseTicks(1);
+            });
+            case "tnt-nobody" -> w.spawn(near, TNTPrimed.class, t -> t.setFuseTicks(1));
+            case "crystal" -> by.attack(w.spawn(near, EnderCrystal.class));
+            case "crystal-arrow" -> {
+                w.spawn(near, EnderCrystal.class);
+                w.spawn(near.clone().add(0, 4, 0), Arrow.class, x -> {
+                    x.setShooter(by);
+                    x.setVelocity(new Vector(0, -1, 0));            // (at 2 a step begins inside the crystal and misses it)
+                });
+            }
+            case "lightning" -> {
+                LightningStrike l = w.strikeLightning(at);
+                l.setCausingPlayer(by);
+            }
+            case "wolf" -> {
+                Wolf wolf = w.spawn(near, Wolf.class, x -> x.setOwner(by));
+                by.getInventory().setItemInMainHand(null);
+                by.attack(to);                                      // (what sends a wolf after somebody)
+                Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                    if (to.equals(wolf.getTarget())) note(to, "targeted", 1);
+                    to.setNoDamageTicks(0);
+                    wolf.attack(to);
+                    wolf.remove();
+                }, 40);
+            }
+            case "rocket", "frag" -> plugin.grenades().blast(by, near.add(0, 0.5, 0), 5, 6, 0.5);
+            case "flash" -> plugin.grenades().flash(by, to.getEyeLocation().add(to.getEyeLocation().getDirection().multiply(2)),
+                    plugin.settings().merged().getConfigurationSection("guns.grenades.flash"));
+            case "ram" -> plugin.cars().ram(car(car), to, by, new Vector(14, 0, 0));
+            case "crash" -> {                                       // by drives `car`; the victim sits in the other one
+                CarNet.Body mine = car(car), theirs = null;
+                for (SurvivalCars.Live l : plugin.cars().live()) if (l.b != mine) theirs = l.b;
+                Player a = mine.riders[0], b = theirs.riders[0];
+                mine.riders[0] = by;
+                theirs.riders[0] = to;
+                try {
+                    plugin.cars().crash(mine, theirs, 25 * theirs.spec.mass, 25);
+                } finally {
+                    mine.riders[0] = a;
+                    theirs.riders[0] = b;
+                }
+            }
+            case "lava" -> to.damage(2, DamageSource.builder(DamageType.LAVA).build());
+            case "falling-block" -> to.damage(2, DamageSource.builder(DamageType.FALLING_ANVIL).build());
+            default -> throw new IllegalArgumentException(how);
+        }
+    }
+
+    private CarNet.Body car(int id) {
+        for (SurvivalCars.Live l : plugin.cars().live()) if (l.e.id == id) return l.b;
+        throw new IllegalArgumentException("no car " + id);
+    }
+}

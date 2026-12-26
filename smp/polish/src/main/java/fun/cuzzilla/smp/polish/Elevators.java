@@ -102,6 +102,15 @@ final class Elevators implements Listener {
             save();
             return Map.of("ok", true);
         });
+        plugin.testHooks().state("elevator-ride", a -> {          // `state elevator-ride <player> up|down`: the ride itself, no key
+            String[] v = a.trim().split("\\s+");
+            org.bukkit.entity.Player p = Bukkit.getPlayerExact(v[0]);
+            lastRide.remove(p.getUniqueId());
+            lastPvp.remove(p.getUniqueId());
+            Map<String, Object> m = new java.util.LinkedHashMap<>();
+            m.put("to", ride(p, v[1].equals("up")) ? lastTo : null);
+            return m;
+        });
         plugin.testHooks().reset("elevators", () -> {
             for (String k : List.copyOf(elevators)) removeLook(k);
             elevators.clear();
@@ -239,6 +248,8 @@ final class Elevators implements Listener {
         if (e.isSneaking()) ride(e.getPlayer(), false);
     }
 
+    private int lastTo;                                     // (test hook)
+
     private boolean ride(Player p, boolean up) {
         if (!on() || p.isFlying() || p.isInsideVehicle()) return false;
         Block under = p.getLocation().subtract(0, 0.2, 0).getBlock();
@@ -259,7 +270,8 @@ final class Elevators implements Listener {
             if (!k.startsWith(prefix) || !k.endsWith(suffix)) continue;
             Block b = block(k);
             if (b == null || b.getType() != BASE) continue;
-            column.add(new ElevatorRules.Stop(b.getY(), safeOnTop(b), ElevatorRules.linked(mine, owners.get(k))));
+            column.add(new ElevatorRules.Stop(b.getY(), safeOnTop(b), ElevatorRules.linked(mine, owners.get(k),
+                    p.getUniqueId().toString(), this::friends)));
         }
         List<Integer> walls = new ArrayList<>();                        // bedrock (the Nether roof) is never ridden through
         int gap = maxGap(), y0 = under.getY();
@@ -268,6 +280,7 @@ final class Elevators implements Listener {
         int to = ElevatorRules.next(column, y0, up, gap, walls);
         if (to == Integer.MIN_VALUE) return false;
         lastRide.put(p.getUniqueId(), now);
+        lastTo = to;
         Location dest = p.getLocation().clone();
         dest.setY(to + 1);
         Bukkit.getScheduler().runTask(plugin, () -> {                  // next tick: after the jump's own movement
@@ -281,6 +294,15 @@ final class Elevators implements Listener {
         });
         plugin.testHooks().log("SMPELEVATOR", Map.of("event", up ? "up" : "down", "player", p.getName(), "from", under.getY(), "to", to));
         return true;
+    }
+
+    /** Two placers are friends now (docs/FRIENDS-BASES-PLAN.md § 2: asked at every ride, so a split counts at once). */
+    private boolean friends(String a, String b) {
+        try {
+            return plugin.friends() != null && plugin.friends().areFriends(UUID.fromString(a), UUID.fromString(b));
+        } catch (IllegalArgumentException e) {
+            return false;                                            // an odd id in elevators.yml
+        }
     }
 
     private static boolean safeOnTop(Block b) {

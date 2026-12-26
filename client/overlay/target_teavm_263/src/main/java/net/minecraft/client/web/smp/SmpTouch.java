@@ -121,6 +121,14 @@ public final class SmpTouch {
 	private static String lastFields = "";
 
 	/**
+	 * GUI px from the top a page with a text box keeps free of its own controls on a touch screen: the bar one types in
+	 * lies there (smp-guard.js § 8, 8 + 40 CSS px), and the browser gives it taps that land close beside it as well. 0 without touch.
+	 */
+	static int underTextBar() {
+		return present() ? (int) Math.ceil(64 / (canvasWidth() / Math.max(1.0, Minecraft.getInstance().getWindow().getGuiScaledWidth()))) : 0;
+	}
+
+	/**
 	 * Where the open screen's text boxes are, in CSS px from the canvas corner ("x,y,w,h;…"): iOS only opens the
 	 * keyboard when a page field is focused inside the tap itself, so smp-guard.js focuses the hidden field in the
 	 * touchend of a tap on one (owner 2026-12-14: the screenshot caption box didn't bring up the keyboard).

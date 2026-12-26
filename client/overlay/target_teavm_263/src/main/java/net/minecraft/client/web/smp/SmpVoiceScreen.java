@@ -41,9 +41,9 @@ public final class SmpVoiceScreen extends Screen {
 			int x = this.width / 2 - 100;
 			// on a short GUI (phones at GUI scale 3) the column moves up and tightens, never over the title (COVL-14)
 			this.install = SmpFullscreen.canInstall();             // one row more while the browser offers the app
-			int rows = this.install ? 6 : 5, credit = this.install && SmpCarPack.present() ? 21 : 0;
+			int rows = this.install ? 7 : 6, credit = this.install && SmpCarPack.present() ? 21 : 0;
 			int step = Math.max(21, Math.min(24, (this.height - 30 - 24 - credit) / rows));
-			int top = Math.max(28, Math.min(this.height / 2 - (this.install ? 58 : 46), this.height - 26 - (rows - 1) * step - 6 - credit));
+			int top = Math.max(28, Math.min(this.height / 2 - (this.install ? 70 : 58), this.height - 26 - (rows - 1) * step - 6 - credit));
 			this.addRenderableWidget(Button.builder(Component.literal("Skins..."),
 				b -> this.minecraft.gui.setScreen(new SmpSkinScreen(this))).bounds(x, top, 200, 20).build());
 			this.addRenderableWidget(Button.builder(Component.literal("Voice..."),
@@ -53,10 +53,13 @@ public final class SmpVoiceScreen extends Screen {
 			schem.active = this.minecraft.level != null;            // a guide needs a world to stand in
 			this.addRenderableWidget(Button.builder(Component.literal("Map, waypoints & HUD..."),
 				b -> this.minecraft.gui.setScreen(new SmpHudScreen(this))).bounds(x, top + 3 * step, 200, 20).build());
+			Button friends = this.addRenderableWidget(Button.builder(Component.literal("Friends..."),
+				b -> this.minecraft.gui.setScreen(new SmpFriendsScreen(this))).bounds(x, top + 4 * step, 200, 20).build());
+			friends.active = SmpFriends.on();                        // the season worlds only
 			if (this.install) {
 				this.addRenderableWidget(Button.builder(Component.literal("Install app..."), b -> SmpFullscreen.askInstall())
 					.tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("smp.cuzzilla.fun in its own window, with its own icon")))
-					.bounds(x, top + 4 * step, 200, 20).build());
+					.bounds(x, top + 5 * step, 200, 20).build());
 			}
 			this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose())
 				.bounds(x, top + (rows - 1) * step + 6, 200, 20).build());

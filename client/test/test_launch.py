@@ -354,7 +354,7 @@ def test_what_the_test_plot_keeps_for_players_is_wiped_at_the_launch():
     and elevators made there exist in the plugin's files. None of it may reach the season (creative items in a vault or
     a mailbox would be free loot): each is in TEST_DATA, which the preparation step deletes (test above)."""
     for f in ("mailboxes.yml", "vaults.yml", "warps.yml", "lucky.yml", "graves.yml", "loaders.yml", "elevators.yml",
-              "drops.yml", "images.yml", "images"):
+              "drops.yml", "images.yml", "images", "friends.yml"):
         assert f in launch.TEST_DATA, f
     assert "hints" not in yaml.safe_dump(launch.KEPT_DATA), "hints seen on the plot are shown again in the season"
 

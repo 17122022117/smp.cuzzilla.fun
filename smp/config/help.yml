@@ -127,7 +127,7 @@ general-topics:
       /help lucky: lucky blocks (recipe, how to open, real odds)
       /help building: sit, glider, cars, elevators, lights, chunk loader
       /help map: minimap, world map, waypoints, zoom, look-at
-      /help social: warps, vault, mailbox, shops, trades, voice chat
+      /help social: friends, warps, vault, mail, shops, trades, voice
       /help devices: controllers and phones
       /help inventory: sort, stack, trash, scroll, chest peek
       /help combat: 1.8 combat · /help guns: bench, ammo
@@ -231,13 +231,23 @@ general-topics:
     permission: bukkit.command.help
     fullText: |
       /warp set gives a spot a secret code to share
-      /vault keeps 9 slots safe forever, even when you die
-      /trade name swaps items safely, both have to confirm
+      /help friends: on your map, no friendly fire, pings
+      /vault: 9 slots kept forever · /trade name swaps items safely
       an icon by a name: typing, in a chest, reading, away
       /image link hangs a picture (GIFs move) · F2: a screenshot
       /help mailbox: mail while you're away, chest shops
       /help voice: voice chat, hand radios
       /help servers: map, stats, gallery, season 0, arenas
+  Friends:
+    shortText: friends and what they get
+    permission: bukkit.command.help
+    fullText: |
+      ask: sneak + right-click a player with empty hands, or /friend name
+      list, requests, switches: Options, SMP Settings, Friends
+      friends see each other on the minimap and world map (or hide)
+      friends can't hurt each other, unless both switch it on
+      your elevators and theirs link · a ping when they join
+      /friend remove name ends it, 10 s later you can fight
   Mailbox:
     shortText: items + letters while you're away
     permission: bukkit.command.help

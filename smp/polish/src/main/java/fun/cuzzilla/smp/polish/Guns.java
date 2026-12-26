@@ -819,6 +819,7 @@ final class Guns implements Listener, PluginMessageListener {
                 impact(eye, dir, s.range());
                 continue;
             }
+            if (plugin.friendFire().stops(h.victim, p.getUniqueId(), "gun")) continue;   // a friend: the bullet stops there, nothing else
             blood(eye.clone().add(dir.clone().multiply(h.dist)));
             Target t = target(h.victim);
             double dmg = GunMath.damage(s, armour, t, h.dist, h.head, bossMult);

@@ -10,6 +10,9 @@ why things are the way they are: docs/DECISIONS.md._
   (12-26). Rollback jar on the homelab: `smp/polish/build/rollback-20cd9d93.jar`.
 - **Next:** `chest-shops` (gate green; owner decides: before or after bases), `wave2-ui` (done; full browser gate once more
   before its deploy, needs a client push), `friends` (final gate), `bubble-gifs` and `race-speed` (being built).
+- **Friends: built on branch `friends`, not deployed** (FRIENDS-BASES-PLAN §§ 1-2): /friend, sneak + right-click, the Friends
+  page, heads on the minimap + world map, no friendly fire, join pings, linked elevators. A deploy needs all three: the
+  polish jar, velocity-return (friends on the side servers) and the client. The base block builds on `Friends.areFriends/friendsOf/onChange`.
 - **Resumed 2026-12-26.** Owner-approved order: **wave 1** race-fix leftovers (cars left outside a
   shrinking border, border + creative-copy e2e, full gate), chest shops (gate, owner review, deploy), 4-car pile cost (done),
   touch move + look (done); **wave 2** playtest fixes (food bar gold only as an eating preview, inventory buttons, typing bubble, smooth GIFs, F11 + a Ctrl-sprint fullscreen tip,

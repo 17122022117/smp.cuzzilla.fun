@@ -21,7 +21,7 @@ import net.minecraft.world.level.material.MapColor;
  * zoom around the cursor, Space or "Me" to come back to yourself, right-click to drop a waypoint there. Your
  * waypoints (name, colour; off-screen ones pinned to the edge pointing their way), your arrow, the coordinates under
  * the cursor. Same fairness as the minimap: it only shows what SmpWorldMap remembered (surface you've seen), no
- * players, no mobs. Not a pause screen (multiplayer never pauses anyway): close it with J or Esc.
+ * players, no mobs, except friends whose position the server sent (SmpFriends). Not a pause screen (multiplayer never pauses anyway): close it with J or Esc.
  */
 public final class SmpMapScreen extends Screen {
 	private static final Identifier ID = Identifier.fromNamespaceAndPath("smp", "worldmap");
@@ -325,6 +325,7 @@ public final class SmpMapScreen extends Screen {
 				g.centeredText(this.font, c.name, x, y - 15, 0xFFC8A24A);
 			}
 		}
+		String friend = SmpFriends.drawOnWorldMap(g, this.font, this::screenX, this::screenY, this.width, this.height, mouseX, mouseY);
 		SmpPings.drawOnWorldMap(g, this.font, this::screenX, this::screenY, this.width, this.height);   // QoL batch 4 #14
 		// you: an arrow pointing where you look
 		double px = this.screenX(mc.player.getX()), pz = this.screenY(mc.player.getZ());
@@ -344,7 +345,7 @@ public final class SmpMapScreen extends Screen {
 		String z = this.zoom() >= 1 ? "1:" + (int) this.zoom() : (int) (1 / this.zoom()) + ":1";
 		g.text(this.font, z, this.width - 4 - this.font.width(z), 3, GREY);
 		g.centeredText(this.font, "N ↑", this.width / 2, 3, GREY);
-		String hover = null;
+		String hover = friend;
 		for (SmpWaypoints.Wp w : SmpWaypoints.list()) {
 			if (w.on && Math.abs(this.screenX(w.x + 0.5) - mouseX) <= 4 && Math.abs(this.screenY(w.z + 0.5) - mouseY) <= 4) {
 				double d = Math.sqrt(Math.pow(w.x + 0.5 - mc.player.getX(), 2) + Math.pow(w.z + 0.5 - mc.player.getZ(), 2));
