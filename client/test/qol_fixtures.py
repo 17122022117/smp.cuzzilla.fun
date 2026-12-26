@@ -558,6 +558,11 @@ class Console:
         return self.test("player", player)
 
     def food(self, player, level: int, saturation: int = 0) -> dict:
+        """Vanilla tells the client its saturation only when hunger or health changes (or it reaches 0): with a saturation
+        given, hunger moves first, so the client has the new number."""
+        if saturation:
+            self.test("food", player, level - 1 if level else 1)
+            time.sleep(0.2)
         return self.test("food", player, level, saturation)
 
     def count(self, box: "Box", match: str) -> int:
