@@ -295,6 +295,42 @@
 		}, 1000);
 	} catch (e) {}
 
+	// 12. Ctrl is the sprint key (owner 12-26). Fullscreen needs nothing here: its keyboard lock gives the game every key.
+	//     In a window, with the mouse in the game, a Ctrl shortcut the page may stop never reaches the
+	//     browser: sprinting with S or D held doesn't open "save page" or a bookmark. In a tab the browser keeps
+	//     Ctrl+W/T/N for itself; the installed app's window has no such keys, so there every one of them is the game's.
+	//     In a tab the first real Ctrl press asks SmpFullscreen for a tip that names the fullscreen key: before W, once per
+	//     visit, three times ever, never again after fullscreen was used once. Not on a Mac (Cmd+W closes tabs there,
+	//     Ctrl+W does nothing).
+	try {
+		var TIP = "smp.ctrl-tip", ctrlSeen = false, tipped = false;
+		var mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+		var inApp = function () {
+			try { return ["standalone", "fullscreen", "minimal-ui", "window-controls-overlay"].some(function (m) { return matchMedia("(display-mode: " + m + ")").matches; }); }
+			catch (e) { return false; }
+		};
+		window.addEventListener("keydown", function (e) {
+			if (!e.isTrusted) { return; }
+			if (e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && document.pointerLockElement && !document.fullscreenElement) { e.preventDefault(); }
+			if ((e.code === "ControlLeft" || e.code === "ControlRight") && !e.repeat && cur === "kbm") { ctrlSeen = true; }
+		}, true);
+		document.addEventListener("fullscreenchange", function () {
+			if (document.fullscreenElement) { try { localStorage.setItem(TIP, "done"); } catch (e) {} }
+		});
+		Object.defineProperty(window, "__smpTip", { value: Object.freeze({
+			pressed: function () { var s = ctrlSeen; ctrlSeen = false; return s; },
+			take: function () {
+				if (tipped || mac || document.fullscreenElement || inApp()) { return ""; }
+				var n;
+				try { n = localStorage.getItem(TIP) || "0"; } catch (e) { return ""; }
+				if (n === "done" || (n | 0) >= 3) { return ""; }
+				tipped = true;
+				try { localStorage.setItem(TIP, String((n | 0) + 1)); } catch (e) {}
+				return navigator.keyboard && navigator.keyboard.lock ? "lock" : "nolock";
+			}
+		}) });
+	} catch (e) {}
+
 	// Pointer lock released by the page itself (the game opening a screen, SmpLock, touch controls) is stamped, so the
 	// SDLBrowser "lock lost = the user's Esc" rule (apply_smp.py, port of upstream #8) never mistakes it for an Esc: a
 	// screen that opens and closes again before the browser's unlock event arrives would otherwise pop the pause menu.

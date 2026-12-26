@@ -89,3 +89,80 @@ def test_the_fullscreen_button_names_the_bound_key_and_follows(me):
     me.g.wait_until(lambda: label() == "Fullscreen: ON (F11)", "the button follows", 5000)
     f11(me, False, "Video Settings")
     me.g.wait_until(lambda: label() == "Fullscreen: OFF (F11)", "the button follows", 5000)
+
+
+# ---------------------------------------------------------------------------------------------- the Ctrl tip
+
+def ctrl(p):
+    p.g.js("() => { window.__smpTipShown = null }")
+    p.grab()
+    p.page.keyboard.press("Control", delay=120)
+    p.page.wait_for_timeout(700)
+    return p.g.js("() => window.__smpTipShown")
+
+
+def visit(qol, count=None):
+    """A new visit (the page loads again) with the counter as given."""
+    p = qol.player(ME)
+    p.g.js("([k, v]) => v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v)", [TIP, count])
+    p.g.in_world = False
+    p.g.open()
+    p.g.wait_until(lambda: p.g.in_world, "in the world again", 240000)
+    p.page.wait_for_timeout(1500)
+    return p
+
+
+def test_ctrl_in_a_window_names_the_fullscreen_key_before_w(qol, me):
+    p = visit(qol)
+    p.open_screen(lambda: (p.grab(), p.key("e")), name="InventoryScreen")
+    p.page.keyboard.press("Control", delay=120)                    # in a menu: nobody is sprinting
+    p.page.wait_for_timeout(500)
+    assert p.g.js("() => window.__smpTipShown || null") is None
+    p.close_screen()
+    said = ctrl(p)
+    assert said and "F11" in said and "ctrl+w" in said, said
+    p.page.wait_for_timeout(600)
+    p.screenshot("ctrl-tip")
+    assert p.g.js("(k) => localStorage.getItem(k)", TIP) == "1"
+    assert ctrl(p) is None, "twice in one visit"
+
+
+def test_ctrl_tip_three_times_ever_and_never_after_fullscreen(qol, me):
+    assert ctrl(visit(qol, "2")), "the third visit still says it"
+    assert ctrl(visit(qol, "3")) is None, "a fourth time"
+    p = visit(qol)
+    p.grab()
+    f11(p, True, "world")
+    f11(p, False, "world")
+    assert ctrl(p) is None, "said although they used fullscreen"
+    assert p.g.js("(k) => localStorage.getItem(k)", TIP) == "done"
+
+
+def test_ctrl_tip_needs_ctrl_as_the_sprint_key(qol, me):
+    p = visit(qol)
+    key = "mc:/options.txt"
+    was = p.g.js("(k) => localStorage.getItem(k)", key)
+    try:
+        p.g.js("""(k) => { const t = localStorage.getItem(k).split('\\n').filter(l => !l.startsWith('key_key.sprint:'));
+            localStorage.setItem('smp.sprint-key', 'own'); window.__opts = t.concat('key_key.sprint:key.keyboard.x').join('\\n');
+            addEventListener('pagehide', () => localStorage.setItem(k, window.__opts)); }""", key)
+        p = visit(qol)
+        assert ctrl(p) is None, "their sprint key is X"
+    finally:
+        p.g.js("""([k, v]) => { localStorage.setItem('smp.sprint-key', 'key.keyboard.left.control');
+            addEventListener('pagehide', () => { localStorage.setItem(k, v); localStorage.removeItem('smp.sprint-key'); }); }""", [key, was])
+        visit(qol, "done")
+
+
+def test_ctrl_shortcuts_stay_in_the_game_while_the_mouse_is_captured(me):
+    """Sprinting (Ctrl) with S or D held must not open "save page" or a bookmark; with a menu open the browser keeps them."""
+    me.g.js("""() => { window.__kept = {}; window.addEventListener('keydown', e => {
+        if (e.ctrlKey && e.code.startsWith('Key')) { setTimeout(() => { window.__kept[e.code] = e.defaultPrevented; }, 0); } }); }""")
+    me.grab()
+    me.page.keyboard.press("Control+s")
+    me.page.wait_for_timeout(300)
+    assert me.g.js("() => window.__kept.KeyS") is True
+    me.open_screen(lambda: me.key("e"), name="InventoryScreen")
+    me.page.keyboard.press("Control+g")
+    me.page.wait_for_timeout(300)
+    assert me.g.js("() => window.__kept.KeyG") is False
