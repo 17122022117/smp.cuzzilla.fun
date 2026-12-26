@@ -1,18 +1,18 @@
-# Friends + bases (DRAFT for the owner, 2026-12-26; nothing built)
+# Friends + bases (approved by the owner 2026-12-26; not built yet)
 
 Decided by the owner 12-26: mutual friends; perks = base access, seeing each other on the map, no friendly fire, join
 pings + shared elevators. A base = a base block; it decides who may put shops, mailboxes and turrets there and where the
 alarm watches. Blocks and chests stay breakable (still no land claims). Shops at spawn: only their owner can remove them.
-A base block can be raided, slowly, and only while its owner or one of their friends is online. Everything marked
-**(proposal)** below is open.
+A base block can be raided, slowly, and only while its owner or one of their friends is online. The owner
+said yes to every proposal, with one change: breaking a base block takes 8 minutes, not 2.
 
 ## 1. Friends
 - **Adding someone.** Sneak + right-click a player with an empty hand, or the Friends page in SMP Settings (list, requests,
   add by name; same page on phone and controller). `/friend <name>` works too, hidden like `/trade`.
-- A request waits 7 days, also for someone offline (they see it at login). **(proposal)** Refused = that person can't ask
+- A request waits 7 days, also for someone offline (they see it at login). Refused = that person can't ask
   again for 24 h. If both ask, they're friends at once.
 - **Ending it** needs no consent. Both see one line. Friendly fire comes back **10 s later**, so nobody can unfriend and
-  hit in the same second. **(proposal)**
+  hit in the same second.
 - No limit on friends. Friends of friends get nothing.
 - Friendship belongs to the season worlds. Deathmatch, the KitPvP arena and racing ignore it (you must be able to shoot friends).
 - Stored in `friends.yml` through SafeYaml; every rule is decided on the server.
@@ -27,12 +27,12 @@ A base block can be raided, slowly, and only while its owner or one of their fri
 - **Elevators:** yours link with friends' elevators in the same column. Unfriending splits them at once.
 
 ## 3. The base block
-- Crafted, one per player. **(proposal)** Recipe: 4 iron blocks, 4 obsidian, 1 ender pearl.
+- Crafted, one per player. Recipe: 4 iron blocks, 4 obsidian, 1 ender pearl.
 - Its area is a square around the block, full height: 48 blocks each way (97 x 97). Holding or clicking it shows the border.
-- **Not** within 150 blocks of spawn **(proposal)**, and not overlapping another base. Bases of friends may touch.
-- **Bigger base:** right-click with materials. 48 → 64 for 16 diamonds; 64 → 96 for 4 netherite ingots **(proposal)**. An
+- **Not** within 150 blocks of spawn, and not overlapping another base. Bases of friends may touch.
+- **Bigger base:** right-click with materials. 48 → 64 for 16 diamonds; 64 → 96 for 4 netherite ingots. An
   upgrade that would overlap another base is refused before anything is taken. A taken-down block keeps its level.
-- **Against trolls:** you can't start a base within 48 blocks of a non-friend's bed. **(proposal)** Otherwise someone could
+- **Against trolls:** you can't start a base within 48 blocks of a non-friend's bed. Otherwise someone could
   plant a base in the home of a player who hasn't made theirs yet, and lock them out of their own base.
 - Group bases: one friend owns the block, the others get access as friends. Or several bases side by side form a town.
 
@@ -44,13 +44,14 @@ A base block can be raided, slowly, and only while its owner or one of their fri
 - No base (never made, or raided): vanilla rules, and nothing can be sent back.
 
 ## 5. Raiding a base block
-- Breaking takes 2 minutes within reach, whatever the tool. Progress shows to everyone near and falls back when you stop.
+- Breaking takes 8 minutes within reach, whatever the tool; more raiders don't make it faster. Progress shows to everyone
+  near. Stopping keeps it for 30 s, then it falls back slowly.
 - The first hit sets off the alarm: a line in game to the owner and online friends, a Discord DM to the owner.
-- Only while the owner or a friend is online **and not AFK**. **(proposal)** If the last of them logs off during a raid, it
-  can still be finished for 5 minutes, so logging off is no defence.
+- Only while the owner or a friend is online **and not AFK**. If the last of them logs off during a raid, it
+  can still be finished for 10 minutes (longer than the 8 it takes), so logging off is no defence.
 - Explosions, pistons, fire and mobs can't touch it.
 - When it falls, turrets and alarm switch off, and the block goes back to its owner by mail. No new base within 1 h.
-  **(proposal)** Shops and mailboxes stay where they are.
+  Shops and mailboxes stay where they are.
 
 ## 6. Guidance
 Recipe book + lore; one-time hints: near your bed after 30 min of play, first time a stranger's shop is refused, first
@@ -62,10 +63,6 @@ with friends, strangers and switched off; place/upgrade/overlap at the exact edg
 (disconnect, kill -9); send-back during a purchase and with hopper items arriving (item count before = after); raid with
 the owner logging off; launch wipes test friends and bases (`TEST_DATA`).
 
-## 8. Questions for the owner
-1. Are 150 blocks around spawn right for the market, or bigger?
-2. Costs: recipe, 16 diamonds, 4 netherite ingots: fine, or should 96 cost more?
-3. The bed rule (no base within 48 blocks of a stranger's bed): yes?
-4. Raid rules: 2 minutes, AFK doesn't count as online, 5 minutes to finish after a logout, 1 h before a new base: yes?
-5. Should people see whose base they walk into (one small line at the border), or stay unaware until they hit the alarm?
-   Recommendation: no line, so hidden bases stay hidden.
+## 8. Owner answers (12-26)
+150 blocks around spawn; 16 diamonds (48 → 64) and 4 netherite ingots (64 → 96) to enlarge a base; the bed rule; the raid
+rules with 8 minutes of breaking; no message when walking into someone's base (hidden bases stay hidden).
