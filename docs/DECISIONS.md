@@ -458,6 +458,24 @@
   fingers' moves to the canvas). On a touchscreen laptop it stays off until a finger touches the screen and hides
   again when the mouse is used, so a mouse always reaches the game.
 
+## Several fingers at once on the touch controls (2026-12-26, owner's iPhone report of 12-24)
+- Report: moving with the stick and looking with the other thumb didn't work together. The cause on the iPhone is NOT
+  proven: in Chromium the old code did both at once. Two things in it could cause exactly that, both fixed: (1) WebKit's
+  source cancels the pointers of every finger when it takes two of them for a pinch, and a cancelled stick stayed dead
+  until re-touched; (2) the stick zone started after the notch's safe area, so a thumb 16-75 px from the edge turned the
+  camera, and the finger that should look was ignored because the camera was "taken".
+- `client/smp-touch.js` tracks each finger by its pointer AND its touch events. A cancelled pointer doesn't end a finger
+  whose touch events go on; a finger missing from a touch event's list is over, whatever end event got lost; a cancelled
+  pointer without any touch event for 0.6 s lets go. Limit: a finger whose every end event is lost lets go at the next
+  touch, menu, app switch or rotation, not before (a resting finger looks the same to the page).
+- World controls prevent touchstart / touchmove (no browser pinch, swipe or long-press); menus and the top bar don't (the
+  iOS keyboard needs the tap's own focus). A second finger never steals the stick or the camera; it gets the other one if
+  that's free, else it waits its turn.
+- "Touch test" in "…" → Touch settings: shows fingers, cancels and pinches on screen. Off after every load, sends nothing.
+  A row in the panel instead of a URL flag: the lockdown strips URL parameters, and the home-screen app has no URL.
+- Tests: the DevTools touchEnd LIFTS the points it names. The old helpers named the fingers that stay, so "lift one finger"
+  lifted the wrong one; `client/test/fingers.py` is the one helper now.
+
 ## Phones switch game pages cleanly (owner, iPhone, 2026-12-08)
 - Server Links to kitpvp / season 0 joined, then iOS reloaded the page by itself: the old game (engine + loaded world)
   was still in memory while the new one loaded, and location.assign kept the old page for "back". A phone hop now
