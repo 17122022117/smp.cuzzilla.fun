@@ -19,7 +19,7 @@ CB = {"add_entity": 1, "chunk_batch_finished": 11, "custom_payload": 24, "discon
       "keep_alive": 45, "move_entity_pos": 54, "move_entity_pos_rot": 55, "ping": 62, "player_position": 73,
       "remove_entities": 78, "set_entity_data": 101, "set_passengers": 109, "start_configuration": 120, "teleport_entity": 128}
 SB = {"accept_teleportation": 0, "chunk_batch_received": 11, "configuration_acknowledged": 16, "custom_payload": 22,
-      "keep_alive": 28, "player_loaded": 44, "pong": 45}
+      "keep_alive": 28, "player_loaded": 44, "pong": 45, "use_item_on": 66}
 ENTITY_TYPES = {70: "interaction", 73: "item_display", 159: "player"}
 CB_NAMES = {v: k for k, v in CB.items()}
 

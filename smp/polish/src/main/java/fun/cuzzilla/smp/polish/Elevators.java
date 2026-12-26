@@ -102,6 +102,15 @@ final class Elevators implements Listener {
             save();
             return Map.of("ok", true);
         });
+        plugin.testHooks().state("elevator-ride", a -> {          // `state elevator-ride <player> up|down`: the ride itself, no key
+            String[] v = a.trim().split("\\s+");
+            org.bukkit.entity.Player p = Bukkit.getPlayerExact(v[0]);
+            lastRide.remove(p.getUniqueId());
+            lastPvp.remove(p.getUniqueId());
+            Map<String, Object> m = new java.util.LinkedHashMap<>();
+            m.put("to", ride(p, v[1].equals("up")) ? lastTo : null);
+            return m;
+        });
         plugin.testHooks().reset("elevators", () -> {
             for (String k : List.copyOf(elevators)) removeLook(k);
             elevators.clear();
@@ -239,6 +248,8 @@ final class Elevators implements Listener {
         if (e.isSneaking()) ride(e.getPlayer(), false);
     }
 
+    private int lastTo;                                     // (test hook)
+
     private boolean ride(Player p, boolean up) {
         if (!on() || p.isFlying() || p.isInsideVehicle()) return false;
         Block under = p.getLocation().subtract(0, 0.2, 0).getBlock();
@@ -269,6 +280,7 @@ final class Elevators implements Listener {
         int to = ElevatorRules.next(column, y0, up, gap, walls);
         if (to == Integer.MIN_VALUE) return false;
         lastRide.put(p.getUniqueId(), now);
+        lastTo = to;
         Location dest = p.getLocation().clone();
         dest.setY(to + 1);
         Bukkit.getScheduler().runTask(plugin, () -> {                  // next tick: after the jump's own movement

@@ -241,7 +241,7 @@ final class Grenades implements Listener {
         return hit;
     }
 
-    private void flash(Player thrower, Location at, ConfigurationSection c) {
+    void flash(Player thrower, Location at, ConfigurationSection c) {
         World w = at.getWorld();
         double r = c.getDouble("radius", 18);
         w.spawnParticle(Particle.FLASH, at, 2, 0, 0, 0, 0, org.bukkit.Color.WHITE);

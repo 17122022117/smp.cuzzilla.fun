@@ -129,6 +129,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(friendFire, this);
         friendNet = new FriendNet(this, friends);
         getServer().getPluginManager().registerEvents(friendNet, this);
+        if (testHooks().active()) new FriendBot(this);         // e2e: every way to hurt somebody, really done
         new PingNet(this);                                    // ping a spot (key O): a marker for friends nearby
         new ActivityNet(this);                                // typing / chest / book... icons by name tags nearby
         getServer().getPluginManager().registerEvents(invButtons, this);
