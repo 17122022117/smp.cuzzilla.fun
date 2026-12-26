@@ -712,7 +712,8 @@ full throttle under 3°; the slalom, the golden scripts and the honest drives ne
   3.01 → 0.125 block (quad × 4: 0.97 → 0.026; hippo among trucks 3.01 → 0.017); no pair more than 0.021 above
   f4ca41eb (supervisor's written bar: +0.025, and 0.10 for a pair that got worse). Pin `GroupWedgeTest` (the
   f4ca41eb matrix inside; no car deeper than 0.05 in the wall: 0.010). Solo cars, climb tables and terrain pins are
-  untouched; server time +1.6 %.
+  untouched; server time for cars on their own +1.6 % (a pile of four: 5 times as much, found 2026-12-26: § Netcode,
+  "What a group of four costs").
 - Slopes a parked car holds (smooth plane, nose up / down / across), f4ca41eb → now: every car the same or steeper
   (sedan 30/24/30 → 32/26/32, quad 30/20/26 → 32/22/26, vandal 54/38/50 → 54/48/52), except a chaotic band of the
   cagouille across (old held 22°, not 23°, then 24°; now 22°: it already failed 24° before this change).
@@ -1443,6 +1444,21 @@ Cells that miss their bar:
 |---|---|---|
 | four cars driven apart from each other | 197 | 24 |
 | four cars in one simulation | 341 | 24 |
+
+**Corrected 2026-12-26.** The table is from before the joint contact solve (e458c18e, 2026-12-23): 8 rounds of every pair,
+each finding its contacts again, took the pile from 227 to 1218 µs on this PC, which the "+1.6 %" noted then (cars on
+their own) did not show. The homelab's 7.1 ms was therefore real work, about 1.6 times inflated by the JaCoCo agent
+gradle runs the tests with; no JIT warm-up, GC or load needed to explain it. Now, same PC, without the agent:
+
+| | pile of four, steady (µs per tick) |
+|---|---|
+| as it was | 1240 |
+| contact geometry, separating axes and normal masses once per pose instead of once per round (`CarPair`) | 551 |
+| the push-out's terrain check asks only for blocks around the body boxes (`CarSim.terrainDepth`) | 508 |
+
+Every bit the same (`PileBitsTest`). Tried and dropped: no `Collide.overlap` for the test counters (1.5 %); block
+shapes kept per state in `CarNet.PaperWorld` (nothing: Paper keeps them itself, 26 ns a question against 31).
+Measure without the suite, here or on another machine: `tools/pile-cost.sh`.
 
 ### Cells that miss their bar (groups)
 
