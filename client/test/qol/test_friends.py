@@ -442,6 +442,7 @@ def test_a_friends_bed_and_anchor_in_the_wrong_dimension(qol, three):
 
     def boom(block, world):
         ow = f"execute in minecraft:{world} run "
+        con.run(ow + "forceload add 180 180 224 224", expect=r"(?i)chunk|force")   # (fill does nothing in unloaded chunks)
         con.run(ow + "fill 196 98 196 208 106 208 air")
         con.run(ow + "fill 196 97 196 208 97 208 bedrock")
         con.run(ow + f"tp {A} 200.5 98 200.5")
