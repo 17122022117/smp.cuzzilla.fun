@@ -8,6 +8,9 @@ why things are the way they are: docs/DECISIONS.md._
 - **LIVE 2026-12-26 ~22:07: main 20cd9d93** (nobody online, backup first): touch move + look (owner's iPhone: YES 4.8 s)
   and the cheaper 4-car pile (4.7 -> 1.8 ms on the homelab), on top of cars + racing + the race fixes. Waiting for the next
   deploy: branch `lucky-odds` (45 % traps, the good stuff rare). Running: race leftovers, chest shops, friends, wave 2 UI.
+- **Branch `bubble-gifs` (2026-12-27, not merged, not deployed):** typing bubble over heads (never commands; ON/READ/OFF) and GIFs
+  the browser plays itself. Needs the plugin on smp, fps, kitpvp and museum plus the client; `smp:qol` numbers in QolNet.java
+  (client -> server 10 is new, besides the reserved ones). Why: DECISIONS.md § Typing bubble, § Moving pictures play in the browser.
 - **Resumed 2026-12-26.** Owner-approved order: **wave 1** race-fix leftovers (cars left outside a
   shrinking border, border + creative-copy e2e, full gate), chest shops (gate, owner review, deploy), 4-car pile cost (done),
   touch move + look (done); **wave 2** playtest fixes (car HUD food row, inventory buttons, typing bubble, smooth GIFs, F11 + a Ctrl-sprint fullscreen tip,

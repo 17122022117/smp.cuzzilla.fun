@@ -826,13 +826,14 @@ final class ImageMaps implements Listener {
     private void findWatched() {
         watched.clear();
         net.tidy();
-        if (animations.isEmpty()) return;
         for (Player p : Bukkit.getOnlinePlayers()) {
             Map<PictureNet.Picture, Double> near = new LinkedHashMap<>();
-            for (var e : p.getNearbyEntities(WATCH_RANGE, WATCH_RANGE, WATCH_RANGE))
-                if (e instanceof ItemFrame f) watch(near, f.getItem(), f.getLocation().distance(p.getLocation()));
-            watch(near, p.getInventory().getItemInMainHand(), 0);
-            watch(near, p.getInventory().getItemInOffHand(), 0);
+            if (!animations.isEmpty()) {
+                for (var e : p.getNearbyEntities(WATCH_RANGE, WATCH_RANGE, WATCH_RANGE))
+                    if (e instanceof ItemFrame f) watch(near, f.getItem(), f.getLocation().distance(p.getLocation()));
+                watch(near, p.getInventory().getItemInMainHand(), 0);
+                watch(near, p.getInventory().getItemInOffHand(), 0);
+            }
             net.look(p, near);                          // also with nothing near: what the client holds ages there
             if (!near.isEmpty()) watched.put(p.getUniqueId(), Set.copyOf(near.keySet()));
         }

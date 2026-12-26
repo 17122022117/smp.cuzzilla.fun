@@ -103,8 +103,12 @@ def boot(qol, name, init=(), **ctx_args):
 
 
 def wall(qol, x=X):
-    # frames survive a wall that is replaced within a tick: without this the last test's pictures keep hanging here
+    # frames survive a wall that is replaced within a tick: without this the last test's pictures keep hanging here.
+    # Killed frames drop their maps, and one picked up into the hand is a picture in view too.
     qol.con.run(f"kill @e[type=item_frame,x={x},y={GROUND},z={Z},distance=..40]")
+    qol.con.run("kill @e[type=item]")
+    for name in (ME, FRIEND):
+        qol.con.run(f"clear {name}")
     qol.scene.clear_area(x, Z, r=10)
     qol.scene.fill(x - 8, GROUND, WALL_Z, x + 8, GROUND + 7, WALL_Z, "stone")
 
@@ -303,8 +307,12 @@ def test_a_late_joiner_gets_it_and_sees_the_same_frame(qol, me, site):
 def test_a_deleted_picture_goes_blank_at_once_and_frees_its_memory(qol, me, site):
     ev = hang(qol, me, f"{site}/0.gif")
     plays(qol, me, ev)
+    key, used = ev["maps"][0], server(qol)["used"]
+    size = next(h["bytes"] for h in client(me)["held"] if h["key"] == key)
+    assert size == FRAMES * 4 * 16384
     qol.con.run(f"smppolish image delete {ev['n']}", expect="blanked")
-    wait(lambda: client(me)["held"] == [] and server(qol)["used"] == 0, "let go of", 5)
+    # (another picture may still be held: the last test's, seen while this page loaded, stays for two minutes)
+    wait(lambda: key not in [h["key"] for h in client(me)["held"]] and server(qol)["used"] == used - size, lambda: f"let go of {ev['maps']}: {server(qol)} {client(me)}", 5)
     me.page.wait_for_timeout(700)
     assert uploads(me, 3) == [], "still moving"
     assert me.g.js("() => window.__gifBlank || 0") > 0, "blank tiles were uploaded"
@@ -337,7 +345,8 @@ def test_sending_stays_within_its_bandwidth(qol, me, site):
         print("STREAM", round(rate), "KB/s of", s["packed"])
         qol.scene.clear_area(X + 200, Z, r=4)
         qol.con.run(f"tp {ME} {X + 200.5} {GROUND} {Z + 0.5}")    # walks away in the middle of it
-        wait(lambda: server(qol)["sending"] == -1 and client(me)["held"] == [], "it stops", 10)
+        wait(lambda: server(qol)["sending"] == -1 and ev["maps"][0] not in server(qol)["held"]
+             and ev["maps"][0] not in [h["key"] for h in client(me)["held"]], lambda: f"it stops: {server(qol)} {client(me)}", 10)
 
 
 def test_forged_picture_messages_change_nothing(qol, me, site):
