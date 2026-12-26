@@ -205,8 +205,8 @@ general-topics:
     fullText: |
       chunk loader: craft one (recipe book: obsidian, eye of ender, 3 diamond blocks, netherite ingot); 2 per player
       its chunk keeps running while you're away: furnaces, hoppers, redstone, animals (crops only grow with someone near)
-      schematics: upload a .litematic on the site (pause menu, Server Links), then Options, SMP Settings, Schematics
-      it shows a see-through guide, layer by layer, the blocks you still need, and an arrow to the next missing block
+      schematics: Options, SMP Settings, Schematics: add a .litematic, see it in 3D, Place here, or save it as a file again
+      placed, it shows a see-through guide, layer by layer, the blocks you still need, and an arrow to the next missing block
   Map:
     shortText: minimap, world map, waypoints
     permission: bukkit.command.help

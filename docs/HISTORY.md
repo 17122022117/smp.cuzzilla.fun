@@ -2,6 +2,10 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-27: schematics moved into the game (schem-ui, not deployed)
+- Options › SMP Settings › Schematics: add, pick, see in 3D, place, save as a real .litematic, delete. The website page and its Server
+  Link are gone. Why and how: DECISIONS.md § Schematics in the game.
+
 ## 2026-12-26: the client UI fixes from the owner's playtest (wave2-ui, not deployed)
 - Gold in the food bar only previews what eating would give back; inventory buttons on one grid with our own sprites; the skins screen
   shows the selected skin on a turning player; Video Settings names the fullscreen key; a Ctrl-sprint tip; "Install app..." in

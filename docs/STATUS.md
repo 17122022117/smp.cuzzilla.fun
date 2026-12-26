@@ -124,7 +124,7 @@ why things are the way they are: docs/DECISIONS.md._
 - [ ] 12-13 a 1v1 (victims lift again with 1.8 knockback), a bow boost, an elevator column that includes a friend's elevator
 - [ ] 12-13 #general while someone is in game: a reply, a `||spoiler||`, a forward; `/online` while someone is in the arena
 - [ ] 12-10 /help; craft a hang glider + elevators; sit on stairs; a torch in a cave (with/without Complementary); upload a
-      .litematic at /schematics → Options › Skins & Voice › Schematics…
+      .litematic in Options › SMP Settings › Schematics…
 - [ ] 12-10 reload the page, MakeUp on, mace kit (enchant shimmer under shader packs)
 - [ ] 12-10 the season-end preview (docs/FINALE.local.md); `/smppolish drop now` near you, then `/smppolish drop cancel`;
       voice in a cave / underwater / behind a wall with a friend

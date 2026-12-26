@@ -611,10 +611,10 @@ saving from the world, pasting). Config `mods:` (each has `enabled`). Season wor
   GuiGraphicsExtractor (already patched by webcraft): `webItemTooltipImage` in the ItemStack overload, and for container
   screens (they pass lines + image, not the stack) the hovered slot's item via `webHoveredStack` (SmpSlots, which can see
   the protected hoveredSlot). ItemStack/ClientTooltipComponent aren't in webcraft's patch manifest, so not hooked there.
-- **Schematics** (gateway `schematics.py` + `nbt.py`, client `SmpSchematics` + `SmpSchematicScreen`): uploads on the
-  site (/schematics, also a pause-menu Server Link), per player, ≤ 4 MB / 128³ / 4 regions / 50 each, vanilla block
-  names only, stored as our own re-encoded NBT (no tile entities/entities). In the game: Options › Skins & Voice ›
-  Schematics…: load, "Place here" (corner at your feet), nudge, rotate, mirror, all layers / one, hide; ghosts are
+- **Schematics** (gateway `schematics.py` + `nbt.py`, client `SmpSchematics` + `SmpSchematicScreen`): the
+  player's own files (in the game since 2026-12-27, see § Schematics in the game), per player, ≤ 4 MB / 128³ / 4 regions / 50 each, vanilla block
+  names only, stored as our own re-encoded NBT (no tile entities/entities). In the game: Options › SMP Settings ›
+  Schematics…: "Place here" (corner at the block you look at), nudge, rotate, mirror, all layers / one, hide; ghosts are
   client-only block displays at 0.6 scale (Display setters are private: built through Entity.load from NBT) for missing
   blocks, red glow for wrong ones, right ones vanish; ≤ 2048 nearest within 24 blocks, re-checked ~6×/s; the material
   list (needed, carried, missing; whole build or this layer). Full-size translucent ghosts (Litematica's look) would need a
@@ -678,6 +678,22 @@ saving from the world, pasting). Config `mods:` (each has `enabled`). Season wor
   from them, never announcements/@everyone, drops, recaps or gallery posts (403). The bot already holds RCON for every
   server, so knowing the side secrets adds nothing it couldn't do.
 
+
+## Schematics in the game, no website page (2026-12-27)
+- Owner: "schematic uploading the same as the skins page, no separate tab in the website. with 3d spinning preview of selected schematic etc".
+- The page is gone; `/schematics` sends a member into the game (a note instead when it is clicked inside a running game:
+  a second game tab would kick the first). `POST /schematics/upload` (raw file, `X-Schem-Name`), `DELETE /schematics/<id>`,
+  `mine.json` and `file/<id>.nbt` answer JSON or files, with the guards the page had. The upload path stayed, so nginx's
+  5 MB rule for it did not change. A tab with the older client keeps listing and loading.
+- "Save as file": `file/<id>.litematic` is made on request from the stored NBT as a Litematica version 6 file (newer
+  Litematica reads older versions, not the other way round). What an upload lost (chest contents, sign texts, entities) is not in it.
+- Picking a file only previews it; the placed guide stays until "Place here".
+- The preview (`SmpSchemView`) uses the game's own block, fluid and block entity models, made once in 4 ms slices and
+  kept on the graphics card. A flood fill from the box's edge leaves out what is sealed in. The size is counted before
+  building: over 32 MB (8 MB on phones) it is built in half, quarter or eighth detail (n×n×n blocks as one big block, the most
+  common one) and says so on screen. A coarser whole build tells more than an exact piece of one. See-through faces are
+  ordered per 16-block section as it turns. Everything is freed when the pick changes or the screen closes.
+- No drag and drop: the client blocks dropped files on purpose (lockdown), the Skins screen has none either.
 
 ## Member uploads: own worker, one at a time, files kept through restores (2026-12-13)
 - Screenshot and schematic decoding runs on one dedicated worker thread (`smpgate/uploads.py`), never asyncio's default
