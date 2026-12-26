@@ -667,9 +667,17 @@ def test_a_hopper_fed_shop_never_floods_three_open_directories(qol, shops):
 
 def test_hints_show_once_and_help_has_a_shops_page(qol, shops):
     pa, pb = shops
+    # a player who never had a hint: the mailbox tests give C 26 minutes of playtime, so after them the hint had already
+    # come by itself on the way here (2026-12-27)
+    qol.con.test("state", "shops-hint-clock", C, 0)
+    qol.con.test("hints", C)
     mark = qol.con.mark
+    qol.con.test("state", "shops-hint-clock", C, 29)
+    assert not msgs(qol, mark, C, "hint-shops"), "before half an hour"
     qol.con.test("state", "shops-hint-clock", C, 31)
     qol.con.test("state", "shops-hint-clock", C, 61)
+    wait(lambda: msgs(qol, mark, C, "hint-shops"), "the shops hint (3 s later when another one is up)")
+    time.sleep(3.5)                                       # (a second one would have waited its turn)
     got = msgs(qol, mark, C, "hint-shops")
     assert len(got) == 1, got
     since = len(pb.g.console)

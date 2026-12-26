@@ -194,9 +194,14 @@ def test_each_hint_comes_once_at_its_moment(qol, opener):
     assert len(hints(qol, mark, "hint-lucky-block", p.name)) == 1, \
         f"block there: {qol.con.block(bx, y, bz + 3)}; to them since: {[m['key'] for m in qol.con.logs('SMPMSG', mark) if m['to'] == p.name]}"
     open_it(qol, p, bx, y, bz, "coal")
-    time.sleep(4.5)
+    # 4 s after the opening, up to 3 s later when another hint is up (the shops one at half an hour of playtime, which the
+    # mailbox tests give this player: 2026-12-27)
+    deadline = time.time() + 10
+    while time.time() < deadline and not hints(qol, mark, "hint-lucky-after", p.name):
+        time.sleep(0.25)
     after = hints(qol, mark, "hint-lucky-after", p.name)
-    assert len(after) == 1 and "/help lucky" in after[0]["plain"], after
+    assert len(after) == 1 and "/help lucky" in after[0]["plain"], \
+        f"{after}; to them since: {[(m['key'], m['channel']) for m in qol.con.logs('SMPMSG', mark) if m['to'] == p.name]}"
     qol.con.clock(11)
     open_it(qol, p, bx, y, bz + 3, "coal")
     time.sleep(4.5)
