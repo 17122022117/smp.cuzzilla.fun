@@ -1,0 +1,230 @@
+package fun.cuzzilla.smp.cars.net;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import fun.cuzzilla.smp.cars.physics.CarPair;
+import fun.cuzzilla.smp.cars.physics.CarState;
+import fun.cuzzilla.smp.cars.physics.Cars;
+import fun.cuzzilla.smp.cars.physics.Quat;
+import fun.cuzzilla.smp.cars.physics.Shapes;
+import fun.cuzzilla.smp.cars.physics.Vec3;
+import java.util.Random;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Piles of two to four mixed cars on uneven ground, and pairs in poses no drive reaches, bit for bit: every number the
+ * contact solver gives, hashed, against the hashes of the solver as it was before it was made cheaper (2026-12-26,
+ * commit 46cc3def). The goldens of the physics core drive one car and the browser check two; the server and the
+ * drivers' clients run piles, and a faster solver may not change one bit of them. A change that is meant to change the
+ * physics records them again: run {@link #main} with "record".
+ */
+class PileBitsTest {
+    private static final long FNV = 0xcbf29ce484222325L;
+    /** One hash per {@link #BLOCK} seeds. */
+    private static final int BLOCK = 25;
+    private static final long[] PILES = {
+            0x7e30e9c190b7b634L, 0xc15c3a0c1d5b8254L, 0xc0703d23ec555d33L, 0xf24d7f847bd5c2bL,
+            0x9ac26e9279f5cfffL, 0xf27b3413c4eb164fL, 0xd30916b5cf5dfd73L, 0x9b60ae626facc5d4L,
+            0x2ae0586a5db19c89L, 0x36e949da22808b6cL, 0x8ace1768a8bb2045L, 0x32be57274b8aba44L,
+            0x1c91b4e9f9b1d9adL, 0xb626b2e624fe76efL, 0x1ada3408d9da489aL, 0x143fad2080bb88d1L
+    };
+    private static final long[] PAIRS = {
+            0x646782458fc5638bL, 0xec21225db45a13ddL, 0x8500c513281ede53L, 0x834ce4143d66c87dL,
+            0x18329a2970b4453bL, 0x7908e96d9a34b3dbL, 0x65fa0054eec6980dL, 0xe21de9ff89845fabL,
+            0x98435c6213d5644aL, 0xec696fbc76a1abdaL, 0x8b691d927e221267L, 0x6904a669de02eb19L,
+            0xea0e14f75008ec97L, 0xaca03355e477971bL, 0x8396ee817f827c12L, 0xf23ebc7f1de5aea1L
+    };
+
+    /** What the scenes met, so equal hashes mean something. */
+    static final class Met {
+        int steps, touching, pairs, crowded, impacts, airborne, hits, fixed;
+    }
+
+    private static long mix(long h, double v) {
+        long b = Double.doubleToRawLongBits(v);
+        for (int i = 0; i < 64; i += 8) h = (h ^ (b >>> i & 0xff)) * 0x100000001b3L;
+        return h;
+    }
+
+    private static long mix(long h, byte[] bytes) {
+        for (byte b : bytes) h = (h ^ (b & 0xff)) * 0x100000001b3L;
+        return h;
+    }
+
+    private static long state(long h, CarState s) {
+        h = mix(h, s.encode());
+        // (what encode leaves out: damage and sounds are made of these)
+        for (double v : new double[] {s.impact, s.impactNx, s.impactNy, s.impactNz, s.impactPx, s.impactPy, s.impactPz, s.impactVx, s.impactVy, s.impactVz})
+            h = mix(h, v);
+        return h;
+    }
+
+    /** Slabs, stairs, carpets, posts, full blocks and a few walls, strewn over the flat road. */
+    private static Bench.World ground(Random r) {
+        Bench.World w = new Bench.World();
+        double[][] kinds = {Shapes.BOTTOM_SLAB, Shapes.CARPET, Shapes.TRAPDOOR_BOTTOM, Shapes.BOTTOM_SLAB, Shapes.stairs(0), Shapes.stairs(1),
+                Shapes.stairs(2), Shapes.stairs(3), Shapes.FENCE_POST, Shapes.FULL};
+        int n = r.nextInt(4) == 0 ? 0 : 20 + r.nextInt(160);
+        for (int i = 0; i < n; i++) w.set(r.nextInt(31) - 15, 0, r.nextInt(31) - 15, kinds[r.nextInt(kinds.length)]);
+        if (r.nextInt(3) == 0) {
+            int z = 5 + r.nextInt(8);
+            w.wall(-8, z, 8, z + 2);
+        }
+        return w;
+    }
+
+    /** One pile: two to four cars thrown at one spot, their pedals and wheels changing, 2.5 s. */
+    static long pile(long seed, Met met) {
+        Random r = new Random(seed * 7919 + 17);
+        Bench.World w = ground(r);
+        int n = 2 + r.nextInt(3);
+        PhysCar[] c = new PhysCar[n];
+        CarSpec[] ns = new CarSpec[n];
+        int[] in = new int[n];
+        double turn = r.nextDouble() * 6.28;
+        for (int i = 0; i < n; i++) {
+            int pick = r.nextInt(Cars.IDS.length + 1);
+            fun.cuzzilla.smp.cars.physics.CarSpec sp = pick == Cars.IDS.length ? fun.cuzzilla.smp.cars.physics.CarSpec.tier(2) : Cars.spec(Cars.IDS[pick]);
+            double a = turn + i * 6.28 / n + r.nextDouble() * 0.4, far = 3 + r.nextDouble() * 3;
+            double x = StrictMath.sin(a) * far, z = StrictMath.cos(a) * far;
+            c[i] = Bench.car(w, sp, x, z, a + Math.PI + (r.nextDouble() - 0.5) * (r.nextInt(4) == 0 ? 6 : 0.6));
+            ns[i] = PhysCar.netSpec(sp);
+            if (r.nextInt(5) != 0) c[i].engine(true);
+            CarState s = c[i].state();
+            double v = r.nextInt(4) == 0 ? 0 : r.nextDouble() * 22;
+            s.vx = StrictMath.sin(a) * -1 * v;
+            s.vz = StrictMath.cos(a) * -1 * v;
+            if (r.nextInt(4) == 0) s.py += 0.5 + r.nextDouble() * 1.5;       // dropped onto the others
+        }
+        Push push = new Push();
+        long h = FNV;
+        double[] normal = new double[3];
+        for (int step = 0; step < 300; step++) {
+            for (int i = 0; i < n; i++) {
+                if (step == 0 || r.nextInt(60) == 0) {
+                    in[i] = r.nextInt(6) == 0 ? 0 : CarInput.pack(r.nextInt(5) == 0 ? 0 : 1, r.nextInt(6) == 0 ? 1 : 0,
+                            r.nextInt(3) == 0 ? r.nextDouble() * 2 - 1 : 0, r.nextInt(8) == 0 ? CarInput.HANDBRAKE : 0);
+                }
+            }
+            push.clear();
+            push.step(c, ns, in, n, in[0]);
+            met.steps++;
+            if (push.touching) {
+                met.touching++;
+                if (n > 2) met.crowded++;
+            }
+            h = mix(mix(h, push.closing), push.impulse);
+            for (PhysCar p : c) {
+                h = state(h, p.state());
+                h = mix(h, p.takeImpact(normal));
+                if (p.state().airborne) met.airborne++;
+                if (p.state().impact > 0) met.impacts++;
+            }
+        }
+        return h;
+    }
+
+    /**
+     * One pair in an arbitrary pose (one on its roof on the other, nose down, inside each other, just apart), solved as
+     * {@link Push} does it: rounds of speeds at one pose, then the push-out, some with a car pinned or asleep.
+     */
+    static long pair(long seed, Met met) {
+        Random r = new Random(seed * 104729 + 5);
+        fun.cuzzilla.smp.cars.physics.CarSpec a = Cars.spec(Cars.IDS[r.nextInt(Cars.IDS.length)]), b = Cars.spec(Cars.IDS[r.nextInt(Cars.IDS.length)]);
+        CarPair p = new CarPair(a, b);
+        long h = FNV;
+        for (int k = 0; k < 40; k++) {
+            CarState s = CarState.spawn(a, new Vec3(r.nextInt(3) * 1000, 60, 0), 0, 10), t = CarState.spawn(b, new Vec3(0, 60, 0), 0, 10);
+            boolean straight = r.nextInt(4) == 0;                    // axis-aligned: ties and exact zeros
+            double reach = 1.5 + r.nextDouble() * 5;
+            t.px = s.px + (straight ? 0 : (r.nextDouble() - 0.5) * 2 * reach);
+            t.py = s.py + (straight ? 0 : (r.nextDouble() - 0.5) * 3);
+            t.pz = s.pz + (r.nextDouble() - 0.5) * 2 * reach;
+            if (!straight) {
+                s.setRotation(turned(r));
+                t.setRotation(turned(r));
+            }
+            double fast = r.nextInt(3) == 0 ? 0 : r.nextInt(2) == 0 ? 1 : 40;
+            s.setVelocity(some(r, fast, straight));
+            t.setVelocity(some(r, fast, straight));
+            s.setAngularVelocity(some(r, fast / 6, straight));
+            t.setAngularVelocity(some(r, fast / 6, straight));
+            s.occupied = r.nextBoolean();
+            t.occupied = r.nextBoolean();
+            t.asleep = r.nextInt(4) == 0;
+            int rounds = 1 + r.nextInt(8);
+            for (int round = 0; round <= rounds; round++) {
+                boolean last = round == rounds;
+                p.velocities = !last || r.nextInt(4) == 0;
+                p.fixPositions = last;
+                p.pinA = last && r.nextInt(4) == 0;
+                p.pinB = last && r.nextInt(4) == 0;
+                boolean pushed = p.solve(s, t);
+                if (pushed) met.hits++;
+                if (last && p.overlap > 0) met.fixed++;
+                h = mix(h, pushed ? 1.0 : 0.0);
+                for (double v : new double[] {p.closing, p.impulseX, p.impulseY, p.impulseZ, p.overlap, p.pointX, p.pointY, p.pointZ}) h = mix(h, v);
+                h = state(state(h, s), t);
+                if (r.nextInt(3) == 0) s.setVelocity(s.velocity().add(some(r, 0.5, straight)));      // its wall pushes back
+            }
+            met.pairs++;
+        }
+        return h;
+    }
+
+    private static Vec3 some(Random r, double size, boolean flat) {
+        return flat ? new Vec3(0, 0, (r.nextDouble() - 0.5) * 2 * size)
+                : new Vec3((r.nextDouble() - 0.5) * 2 * size, (r.nextDouble() - 0.5) * size, (r.nextDouble() - 0.5) * 2 * size);
+    }
+
+    private static Quat turned(Random r) {
+        Quat yaw = Quat.fromYawDegrees(r.nextDouble() * 360);
+        if (r.nextInt(3) == 0) return yaw;
+        double tilt = r.nextInt(3) == 0 ? 3.1 : 0.5;
+        return yaw.mul(Quat.axisAngle(new Vec3(r.nextDouble() - 0.5, 0, r.nextDouble() - 0.5), (r.nextDouble() - 0.5) * 2 * tilt)).normalize();
+    }
+
+    private static long[] blocks(boolean piles, int from, int blocks, Met met) {
+        long[] out = new long[blocks];
+        for (int b = 0; b < blocks; b++) {
+            long h = FNV;
+            for (int i = 0; i < BLOCK; i++) {
+                long seed = from + (long) b * BLOCK + i;
+                h = (h ^ (piles ? pile(seed, met) : pair(seed, met))) * 0x100000001b3L;
+            }
+            out[b] = h;
+        }
+        return out;
+    }
+
+    @Test void pilesOnUnevenGroundKeepEveryBit() {
+        Met met = new Met();
+        long[] now = blocks(true, 0, PILES.length, met);
+        for (int b = 0; b < PILES.length; b++)
+            assertEquals(Long.toHexString(PILES[b]), Long.toHexString(now[b]), "piles " + b * BLOCK + " to " + (b * BLOCK + BLOCK - 1));
+        assertTrue(met.touching > met.steps / 4 && met.crowded > met.steps / 6, "the cars touch: " + met.touching + " and " + met.crowded + " of " + met.steps);
+        assertTrue(met.airborne > 1000 && met.impacts > 1000, "they are thrown about: " + met.airborne + ", " + met.impacts);
+    }
+
+    @Test void pairsInAnyPoseKeepEveryBit() {
+        Met met = new Met();
+        long[] now = blocks(false, 0, PAIRS.length, met);
+        for (int b = 0; b < PAIRS.length; b++)
+            assertEquals(Long.toHexString(PAIRS[b]), Long.toHexString(now[b]), "pairs " + b * BLOCK + " to " + (b * BLOCK + BLOCK - 1));
+        assertTrue(met.hits > met.pairs / 2 && met.fixed > met.pairs / 5, "they meet: " + met.hits + ", " + met.fixed + " of " + met.pairs);
+    }
+
+    /** "record": the arrays above. "FROM BLOCKS": one line per block of seeds, to compare two builds over far more of them. */
+    public static void main(String[] a) {
+        Met met = new Met();
+        boolean record = a[0].equals("record");
+        int from = record ? 0 : Integer.parseInt(a[0]), blocks = record ? 16 : Integer.parseInt(a[1]);
+        for (int kind = 0; kind < 2; kind++) {
+            for (long h : blocks(kind == 0, from, blocks, met)) System.out.print((record ? "0x" : "") + Long.toHexString(h) + (record ? "L, " : "\n"));
+            System.out.println();
+        }
+        System.out.println("steps " + met.steps + " touching " + met.touching + " crowded " + met.crowded + " airborne " + met.airborne + " impacts " + met.impacts
+                + " | pairs " + met.pairs + " hits " + met.hits + " fixed " + met.fixed);
+    }
+}
