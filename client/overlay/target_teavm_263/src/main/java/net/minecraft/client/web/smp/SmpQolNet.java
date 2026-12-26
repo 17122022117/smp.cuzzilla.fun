@@ -95,7 +95,9 @@ public final class SmpQolNet {
 		if (type < lastPress.length && now - lastPress[type] < PRESS_GAP_MS) {
 			return false;
 		}
-		lastPress[type] = now;
+		if (type < lastPress.length) {                          // (9 FRIENDS has no gap here: page + a press may coincide)
+			lastPress[type] = now;
+		}
 		try {
 			ByteArrayOutputStream b = new ByteArrayOutputStream();
 			DataOutputStream o = new DataOutputStream(b);

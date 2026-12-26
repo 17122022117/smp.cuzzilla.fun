@@ -30,9 +30,12 @@ def wait(cond, what, timeout=10.0):
 
 class Net:
     """One player: a protocol client that speaks smp:qol."""
+    last = 0.0
 
     def __init__(self, qol, name):
         self.qol, self.name = qol, name
+        time.sleep(max(0, Net.last + 2.5 - time.time()))     # (Velocity: one login a second from one address)
+        Net.last = time.time()
         self.c = McClient(qol.stack.ports["velocity"], name, ("smp:qol",))
         assert self.c.loaded.wait(60), f"{name}: {self.c.kicked}"
         time.sleep(0.5)
