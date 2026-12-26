@@ -310,6 +310,8 @@ def test_blasts_pistons_and_fire_leave_it_alone(qol, sh):
     """H-9: TNT next to it, a piston pushing it, fire on a barrel shop."""
     sid = sell_shop(qol, stock=8)
     bar = sell_shop(qol, at=(X, GROUND, Z + 4), stock=8, block="barrel")
+    for n in (A, B):                                            # clear of the blast: whoever stood beside it could pick
+        stand(qol, n, dx=30)                                    # up the crater's dirt, which the ledger counts (12-26)
     before = fp(qol)
     qol.con.run(f"summon tnt {X + 1} {GROUND} {Z} {{fuse:1}}")
     time.sleep(1.5)
