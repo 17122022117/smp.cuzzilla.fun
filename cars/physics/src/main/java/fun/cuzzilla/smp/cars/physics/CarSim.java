@@ -1554,8 +1554,19 @@ public final class CarSim {
         Quat q = s.rotation();
         Vec3 pos = s.position();
         Vec3 u0 = q.rotate(Vec3.LEFT), u1 = q.rotate(Vec3.UP), u2 = q.rotate(Vec3.FORWARD);
-        double r = bodyRadius + 0.05;
-        if (terrain.gather(pos.x - r, pos.y - r, pos.z - r, pos.x + r, pos.y + r, pos.z + r) == 0) return 0;
+        // only the blocks in the body boxes' world bounds: the others can't overlap one, and every cell asked is a block
+        // looked up in the world (a cube of the body's radius was some 250 of them, this is about a third)
+        double lx = Double.POSITIVE_INFINITY, ly = lx, lz = lx, hx = M.neg(lx), hy = M.neg(lx), hz = M.neg(lx);
+        for (int b = 0; b < boxCentre.length; b++) {
+            Vec3 c = q.rotate(boxCentre[b]), h = boxHalf[b];
+            double ex = h.x * Math.abs(u0.x) + h.y * Math.abs(u1.x) + h.z * Math.abs(u2.x);
+            double ey = h.x * Math.abs(u0.y) + h.y * Math.abs(u1.y) + h.z * Math.abs(u2.y);
+            double ez = h.x * Math.abs(u0.z) + h.y * Math.abs(u1.z) + h.z * Math.abs(u2.z);
+            lx = Math.min(lx, c.x - ex); ly = Math.min(ly, c.y - ey); lz = Math.min(lz, c.z - ez);
+            hx = Math.max(hx, c.x + ex); hy = Math.max(hy, c.y + ey); hz = Math.max(hz, c.z + ez);
+        }
+        double r = 0.05;
+        if (terrain.gather(pos.x + lx - r, pos.y + ly - r, pos.z + lz - r, pos.x + hx + r, pos.y + hy + r, pos.z + hz + r) == 0) return 0;
         double deepest = 0;
         for (int b = 0; b < boxCentre.length; b++) {
             Vec3 c = pos.add(q.rotate(boxCentre[b]));
