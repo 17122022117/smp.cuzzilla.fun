@@ -24,6 +24,7 @@ SKINS = "net.minecraft.client.web.smp.SmpSkins"
 SHADERS = "target_teavm_263/src/main/java/net/minecraft/client/web/shaderpack/ShaderPacks.java"
 SHADER_SCREEN = "target_teavm_263/src/main/java/net/minecraft/client/web/shaderpack/ShaderPackScreen.java"
 PACK_RUNTIME = "target_teavm_263/src/main/java/net/minecraft/client/web/shaderpack/ShaderPackRuntime.java"
+PACK_OPTIONS = "target_teavm_263/src/main/java/net/minecraft/client/web/shaderpack/PackOptions.java"
 PACK_GLSL = "target_teavm_263/src/main/java/net/minecraft/client/web/shaderpack/GlslTranslator.java"
 SMP_TEXMAT = ('uniform int smp_NoTexMat;\\n'
               'mat4 iris_smpTexMat() { return smp_NoTexMat != 0 ? mat4(1.0) : iris_DynTextureMat; }\\n')
@@ -266,6 +267,49 @@ EDITS = [
      '\tprivate static final String TRANSLATOR_SCHEMA_VERSION = "mw-sp-v8-smp3"; // SmpGlint: our translator edits\n'),
     (PACK_RUNTIME, "\t\tif (loc.contains(\"solid\") || loc.contains(\"eyes\") || loc.contains(\"glint\") || loc.contains(\"beacon_beam\")\n",
      "\t\tif (loc.contains(\"solid\") || loc.contains(\"eyes\") || (loc.contains(\"glint\") && !loc.contains(\"cutout\")) || loc.contains(\"beacon_beam\") // SmpGlint\n"),
+    # --- Complementary's coloured lighting and world-space reflections need Iris's custom images, which no browser has:
+    #     with either on, the pack prints "Important Error: Colored Lighting is not supported on Optifine..." over the
+    #     world (owner 2026-12-26). Its VERYHIGH profile and up turn them on. Both options are pinned to off: saved
+    #     values are dropped (also for the compiled-shader cache key, or the old programs with the text would come
+    #     back), the profiles keep them off, and their menu entries are gone.
+    (PACK_OPTIONS, "\t\tout.readMenu(menuProps);\n",
+     "\t\tout.readMenu(menuProps);\n\t\tout.smpPinOff(); // SmpLock\n"),
+    (PACK_OPTIONS, "\tprivate static void scanPropertiesReferences(",
+     "\t// SmpLock: options that can't work in a browser, and their off value (Complementary, Euphoria Patches)\n"
+     "\tprivate static final Map<String, String> SMP_OFF = Map.of(\"COLORED_LIGHTING\", \"0\", \"WORLD_SPACE_REFLECTIONS\", \"-1\");\n\n"
+     "\tprivate void smpPinOff() {\n"
+     "\t\tfor (Map.Entry<String, String> e : SMP_OFF.entrySet()) {\n"
+     "\t\t\tOption o = this.options.get(e.getKey());\n"
+     "\t\t\tif (o != null) {\n"
+     "\t\t\t\tif (!valuesEqual(o.defaultValue, e.getValue())) {\n\t\t\t\t\tthis.smpForced.put(o.name, e.getValue());\n\t\t\t\t}\n"
+     "\t\t\t\tthis.options.put(o.name, new Option(o.name, o.bool, o.isConst, e.getValue(), List.of(e.getValue()), o.sourceComment, o.file));\n"
+     "\t\t\t}\n"
+     "\t\t\tfor (Profile p : this.profiles.values()) {\n\t\t\t\tp.values.computeIfPresent(e.getKey(), (k, v) -> e.getValue());\n\t\t\t}\n"
+     "\t\t}\n\t}\n\n"
+     "\t/** Off although the pack's own default is on: told to the pack like a changed option. */\n"
+     "\tprivate final Map<String, String> smpForced = new TreeMap<>();\n\n"
+     "\t/** A saved options file without the pinned options. */\n"
+     "\tstatic byte[] smpUnpinned(final byte[] saved) {\n"
+     "\t\tif (saved == null) {\n\t\t\treturn null;\n\t\t}\n"
+     "\t\tString text = new String(saved, java.nio.charset.StandardCharsets.UTF_8);\n"
+     "\t\tStringBuilder out = new StringBuilder(text.length());\n\t\tboolean cut = false;\n"
+     "\t\tfor (String line : text.split(\"\\n\")) {\n"
+     "\t\t\tint eq = line.indexOf('=');\n"
+     "\t\t\tif (eq > 0 && SMP_OFF.containsKey(line.substring(0, eq).trim())) {\n\t\t\t\tcut = true;\n\t\t\t} else {\n"
+     "\t\t\t\tout.append(line).append('\\n');\n\t\t\t}\n\t\t}\n"
+     "\t\treturn cut ? out.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8) : saved;\n\t}\n\n"
+     "\tprivate static void scanPropertiesReferences("),
+    (PACK_OPTIONS, "\t\t\t} else if (t.length() > 2 && t.startsWith(\"[\") && t.endsWith(\"]\")) {\n",
+     "\t\t\t} else if (SMP_OFF.containsKey(t) || t.equals(\"[ACT_FEATURES_SETTINGS]\")) { // SmpLock\n"
+     "\t\t\t\tplaced.add(t);\n\t\t\t\tout.add(new Element(Element.Kind.EMPTY, \"\"));\n"
+     "\t\t\t} else if (t.length() > 2 && t.startsWith(\"[\") && t.endsWith(\"]\")) {\n"),
+    (PACK_OPTIONS, "\t\t\tif (match != null && !valuesEqual(match, o.defaultValue)) {\n\t\t\t\tout.put(o.name, match);\n\t\t\t}\n\t\t}\n\t\treturn out;\n",
+     "\t\t\tif (match != null && !valuesEqual(match, o.defaultValue)) {\n\t\t\t\tout.put(o.name, match);\n\t\t\t}\n\t\t}\n"
+     "\t\tout.putAll(this.smpForced); // SmpLock\n\t\treturn out;\n"),
+    (SHADERS, "\t\tbyte[] b = WebSaves.readFile(optionsFile(name));\n",
+     "\t\tbyte[] b = PackOptions.smpUnpinned(WebSaves.readFile(optionsFile(name))); // SmpLock\n"),
+    (SHADERS, "\t\tbyte[] optBytes = WebSaves.readFile(optionsFile(name));\n",
+     "\t\tbyte[] optBytes = PackOptions.smpUnpinned(WebSaves.readFile(optionsFile(name))); // SmpLock\n"),
     # --- the page keeps its own title (SMP.CUZZILLA.FUN): every window-title path (GLFW + SDL) ends in this one sink,
     #     which would rename the tab to "Minecraft 26.3". Vendored LWJGL can't see SmpLock, so the sink just does nothing.
     ("target_teavm_263/vendor/lwjgl/org/lwjgl/sdl/SDLBrowser.java",
