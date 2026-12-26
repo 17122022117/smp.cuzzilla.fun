@@ -38,14 +38,14 @@ class LuckyTableTest {
         assertEquals(LuckyTable.OUTCOMES.keySet(), w.keySet(), "every outcome has a weight, none unknown");
         assertEquals(LuckyTable.OUTCOMES.keySet(), LuckyTable.TIERS.keySet(), "every outcome has a tier");
         Map<Tier, Integer> tiers = LuckyTable.tierChances(w);
-        assertEquals(Map.of(Tier.TRAP, 24, Tier.COMMON, 39, Tier.UNCOMMON, 16, Tier.RARE, 15, Tier.EPIC, 3, Tier.JACKPOT, 3), tiers);
+        assertEquals(Map.of(Tier.TRAP, 45, Tier.COMMON, 36, Tier.UNCOMMON, 11, Tier.RARE, 5, Tier.EPIC, 1, Tier.JACKPOT, 2), tiers);
     }
 
     /**
      * Owner 2026-12-21: "addictive but not necessarily worth it, like CS2 cases": on average less comes out than goes in.
      * Values in iron ingots (gold 2, diamond 16, ...), the recipe = 4 gold blocks + 2 diamonds + pearl + dropper +
-     * amethyst block = 113. The average must stay between half and four fifths of that: a gamble, never an income, and
-     * not a scam either.
+     * amethyst block = 113. The average must stay between 35 and 50 % of that (owner 2026-12-26: bought in numbers, not
+     * expecting a profit; it was 50 to 80 %).
      */
     @Test void onAverageLessComesOutThanGoesIn() throws Exception {
         YamlConfiguration c = config();
@@ -72,7 +72,7 @@ class LuckyTableTest {
         value.put("sheep", 8.0);
         value.put("dead-bush", 2.0);
         double ev = LuckyTable.expectedValue(shipped(), value);
-        assertTrue(ev < cost * 0.8 && ev > cost * 0.5, "average return " + ev + " of " + cost);
+        assertTrue(ev < cost * 0.5 && ev > cost * 0.35, "average return " + ev + " of " + cost);
     }
 
     @Test void problemsNameWhatIsWrong() {

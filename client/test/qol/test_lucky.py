@@ -481,7 +481,7 @@ def test_ops_read_the_honest_odds_and_every_tally(qol, opener):
     qol.con.run("smppolish lucky", expect=r"odds by tier")
     time.sleep(0.5)
     text = "\n".join(qol.con.proc.lines[mark:])
-    assert "trap 24%" in text and "common 39%" in text and "jackpot 3%" in text, text
+    assert "trap 45%" in text and "common 36%" in text and "jackpot 2%" in text, text
     assert "netherite 2%" in text and "tnt 1%" in text, text
     assert f"{p.name}: 1 opened · best jackpot netherite" in text, text
 

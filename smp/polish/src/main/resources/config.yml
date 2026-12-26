@@ -925,31 +925,32 @@ lucky-blocks:
   pit-depth: 10          # the floor drops this far; the bottom is water
   tnt-fuse-ticks: 50     # 2.5 s to run
   # Percent per outcome; must add up to 100 (the plugin refuses a table that doesn't: lucky blocks stay closed).
-  # Owner 2026-12-21: "addictive but not necessarily worth it, like CS2 cases". By tier: common (grey) 39 · uncommon
-  # (blue) 16 · rare (purple) 15 · epic (pink) 3 · jackpot (gold) 3 · trap (red) 24. On average about 60 % of the
-  # recipe's worth comes back (core/LuckyTable, LuckyTableTest): a gamble, never an income. /smppolish lucky shows these.
+  # Owner 2026-12-21: "addictive but not necessarily worth it, like CS2 cases"; 2026-12-26: scary to open, the good stuff
+  # rare, "you buy a lot of them for a lot of money not expecting a profit". By tier: common (grey) 36 · uncommon (blue)
+  # 11 · rare (purple) 5 · epic (pink) 1 · jackpot (gold) 2 · trap (red) 45. On average about 42 % of the recipe's worth
+  # comes back (core/LuckyTable, LuckyTableTest). /smppolish lucky shows these.
   table:
     metals: 14           # iron + gold ingots
     food: 10             # golden carrots + bottles o' enchanting
-    diamonds: 8
-    books: 7             # enchanted books, level-30 table quality
-    pearls: 6            # ender pearls + golden apples
-    discs: 4             # music discs + armour trim templates
-    tool: 3              # an enchanted diamond tool or sword (level 30) + diamonds
-    guns: 6              # gun parts for a tier, a stack of ammo, or grenades; never a finished gun (survival guns only)
-    sheep: 5             # odd: a sheep in every colour
-    confetti: 5          # odd: confetti, everyone hears about it
-    dead-bush: 5         # odd: a chest with one dead bush in it
-    coal: 5              # bad: "your diamonds turned to coal"
-    zombies: 4           # bad: three zombies in leather armour
+    diamonds: 3
+    books: 2             # enchanted books, level-30 table quality
+    pearls: 4            # ender pearls + golden apples
+    discs: 3             # music discs + armour trim templates
+    tool: 1              # an enchanted diamond tool or sword (level 30) + diamonds
+    guns: 4              # gun parts for a tier, a stack of ammo, or grenades; never a finished gun (survival guns only)
+    sheep: 4             # odd: a sheep in every colour
+    confetti: 4          # odd: confetti, everyone hears about it
+    dead-bush: 4         # odd: a chest with one dead bush in it
+    coal: 2              # bad: "your diamonds turned to coal"
+    zombies: 9           # bad: three zombies in leather armour
     blind: 3             # bad: blindness + slowness
-    launch: 3            # bad: thrown up
-    creeper: 2           # bad: a charged creeper (hurts, breaks no blocks)
-    lava: 2              # bad (harsher, owner 12-21): a ring of lava with one gap
-    cage: 2              # bad: an iron-bar cage
-    pit: 2               # bad: the floor drops into a water-bottomed pit
-    tnt: 1               # bad: primed TNT at your feet, real block damage
-    netherite: 2         # jackpot
+    launch: 4            # bad: thrown up
+    creeper: 8           # bad: a charged creeper (hurts, breaks no blocks)
+    lava: 7              # bad (harsher, owner 12-21): a ring of lava with one gap
+    cage: 3              # bad: an iron-bar cage
+    pit: 4               # bad: the floor drops into a water-bottomed pit
+    tnt: 5               # bad: primed TNT at your feet, real block damage
+    netherite: 1         # jackpot
     totem: 1             # jackpot
   # Plain item outcomes: item -> [min, max]
   loot:

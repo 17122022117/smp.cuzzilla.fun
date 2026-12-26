@@ -87,7 +87,7 @@ import org.joml.Vector3f;
  * block rises and spins for {@code opening-ticks} while ticks speed up and its glow flickers through the rarity colours
  * (grey, blue, purple, pink; core/LuckyTable#spin), last flashing the tier just above the real one where there is one
  * (the near miss), then it reveals: a burst and a sound in the tier's colour, a title with the tier. The odds stay honest
- * (config.yml, /smppolish lucky); on average about 60 % of the recipe's worth comes back. Jackpots and the odd results go
+ * (config.yml, /smppolish lucky); on average about 42 % of the recipe's worth comes back. Jackpots and the odd results go
  * to chat and Discord; every player's tally (opened, best pull) is kept for ops.
  *
  * Traps may change blocks anywhere (owner: "open it next to someone's base, that's on you"), but the blocks other

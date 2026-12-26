@@ -9,8 +9,9 @@ Tests: `core/LuckyTableTest` (gradle), `client/test/qol/test_lucky.py` (e2e, eve
 in the good outcomes, never a finished gun; chat + Discord hear about jackpots and the odd/funny outcomes only.
 
 ## Philosophy: "addictive but not necessarily worth it, like CS2 cases" (owner 2026-12-21)
-- **A gamble, never an income.** On average about 63 % of the recipe's worth comes back (iron-ingot values, the unit
-  test keeps it between 50 % and 80 %). Nobody gets rich opening them; people open them because opening feels good.
+- **A gamble, never an income.** On average about 42 % of the recipe's worth comes back (iron-ingot values, the unit
+  test keeps it between 35 % and 50 %). Owner 2026-12-26: scary to open (45 % traps, was 24), the good stuff rare, "you
+  buy a lot of them for a lot of money not expecting a profit". Nobody gets rich opening them; people open them because opening feels good.
 - **Opening must feel great.** The block rises and spins for ~1.8 s; its glow flickers through the rarity colours with
   a tick each change, the ticks spacing out like a wheel coming to rest; a bell, then the reveal: the tier's title in its
   colour, a burst in that colour, a sound per tier. Jackpots: a totem burst and a toast sound for the whole server.
@@ -30,28 +31,28 @@ only (the smp, not deathmatch, KitPvP or the museum).
 ## Final table (sums to 100; tiers coloured like CS2)
 | Tier (colour) | Chance | Outcome | What |
 |---|---|---|---|
-| **common** (grey `#b0c3d9`) 39 % | 14 % | metals | 32-48 iron + 24-40 gold ingots |
+| **common** (grey `#b0c3d9`) 36 % | 14 % | metals | 32-48 iron + 24-40 gold ingots |
 | | 10 % | food | 48 golden carrots + 24-32 bottles o' enchanting |
-| | 5 % | sheep | a sheep in every colour (16) · *announced* |
-| | 5 % | confetti | confetti and nothing else · *announced* |
-| | 5 % | dead-bush | a chest with one dead bush in it · *announced* |
-| **uncommon** (blue `#4b69ff`) 16 % | 6 % | pearls | 6-10 ender pearls + 4-6 golden apples |
-| | 4 % | discs | 2 random music discs + 2 random armour trim templates |
-| | 6 % | guns | one of: gun parts for one tier (t1 50 / t2 35 / t3 15, + a stock), 64 rounds of one ammo kind, 3 grenades. Never a finished gun; only where guns are crafted (else rerolled) |
-| **rare** (purple `#8847ff`) 15 % | 8 % | diamonds | 10-16 diamonds |
-| | 7 % | books | 3 enchanted books (level-30 table quality) |
-| **epic** (pink `#d32ce6`) 3 % | 3 % | tool | a diamond pickaxe/axe/shovel/sword enchanted at level 30 + 3 diamonds |
-| **jackpot** (gold `#ffd700`) 3 % | 2 % | netherite | 3 netherite ingots · *announced* |
+| | 4 % | sheep | a sheep in every colour (16) · *announced* |
+| | 4 % | confetti | confetti and nothing else · *announced* |
+| | 4 % | dead-bush | a chest with one dead bush in it · *announced* |
+| **uncommon** (blue `#4b69ff`) 11 % | 4 % | pearls | 6-10 ender pearls + 4-6 golden apples |
+| | 3 % | discs | 2 random music discs + 2 random armour trim templates |
+| | 4 % | guns | one of: gun parts for one tier (t1 50 / t2 35 / t3 15, + a stock), 64 rounds of one ammo kind, 3 grenades. Never a finished gun; only where guns are crafted (else rerolled) |
+| **rare** (purple `#8847ff`) 5 % | 3 % | diamonds | 10-16 diamonds |
+| | 2 % | books | 3 enchanted books (level-30 table quality) |
+| **epic** (pink `#d32ce6`) 1 % | 1 % | tool | a diamond pickaxe/axe/shovel/sword enchanted at level 30 + 3 diamonds |
+| **jackpot** (gold `#ffd700`) 2 % | 1 % | netherite | 3 netherite ingots · *announced* |
 | | 1 % | totem | a totem of undying + 2 golden apples · *announced* |
-| **trap** (red, brand blood) 24 % | 5 % | coal | your diamonds turned to coal: 2 coal |
-| | 4 % | zombies | 3 zombies in gold leather around you (no burning in daylight) |
+| **trap** (red, brand blood) 45 % | 2 % | coal | your diamonds turned to coal: 2 coal |
+| | 9 % | zombies | 3 zombies in gold leather around you (no burning in daylight) |
 | | 3 % | blind | Blindness + Slowness II for 15 s |
-| | 3 % | launch | thrown 12 blocks up; slow falling once past half the fall |
-| | 2 % | creeper | a charged creeper 3 blocks ahead; its blast breaks no blocks |
-| | 2 % | lava | a 5x5 ring of lava sunk into the ground around you, one gap where you look (it never spreads) |
-| | 2 % | cage | iron bars around you and over your head (16 + 9) |
-| | 2 % | pit | a 3x3 shaft 10 deep under you, water at the bottom |
-| | 1 % | tnt | primed TNT at your feet (2.5 s, real block damage) |
+| | 4 % | launch | thrown 12 blocks up; slow falling once past half the fall |
+| | 8 % | creeper | a charged creeper 3 blocks ahead; its blast breaks no blocks |
+| | 7 % | lava | a 5x5 ring of lava sunk into the ground around you, one gap where you look (it never spreads) |
+| | 3 % | cage | iron bars around you and over your head (16 + 9) |
+| | 4 % | pit | a 3x3 shaft 10 deep under you, water at the bottom |
+| | 5 % | tnt | primed TNT at your feet (2.5 s, real block damage) |
 
 Never in it: elytra, beacon/nether star, dragon egg, mace parts, spawners, finished guns, creative-only items.
 
