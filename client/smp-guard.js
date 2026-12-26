@@ -45,7 +45,7 @@
 		window.addEventListener(type, block, true);
 	});
 
-	// 5. File pickers: any <input type=file> that appears is removed, except the PNG skin picker.
+	// 5. File pickers: any <input type=file> that appears is removed, except the PNG skin picker and the .litematic one.
 	try {
 		new MutationObserver(function (records) {
 			for (var r = 0; r < records.length; r++) {
@@ -58,11 +58,14 @@
 					for (var k = 0; k < inputs.length; k++) {
 						var el = inputs[k];
 						if (String(el.type).toLowerCase() !== "file") { continue; }
-						// the only allowed picker: our PNG skin picker (SmpSkins.pickPng), image/png only, directly
-						// under <body> (a page element can't simply copy the marker attribute elsewhere)
-						var skinPicker = el.getAttribute("data-smp-skin") === "1" && String(el.accept) === ".png,image/png"
-							&& el.parentNode === document.body;
-						if (!skinPicker) { el.remove(); console.warn("[smp] removed a file input"); }
+						// the only allowed pickers: our PNG skin picker (SmpSkins.pickPng) and the schematic one
+						// (SmpSchematics.pickFile), each with exactly its own file types, directly under <body> (a page
+						// element can't simply copy the marker attribute elsewhere)
+						var accept = String(el.accept);
+						var skinPicker = el.getAttribute("data-smp-skin") === "1" && accept === ".png,image/png";
+						var schemPicker = el.getAttribute("data-smp-schem") === "1"
+							&& (accept === ".litematic" || accept === ".litematic,application/octet-stream");
+						if (el.parentNode !== document.body || !(skinPicker || schemPicker)) { el.remove(); console.warn("[smp] removed a file input"); }
 					}
 				}
 			}
