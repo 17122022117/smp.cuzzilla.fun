@@ -225,6 +225,7 @@ final class Grenades implements Listener {
             if (v instanceof Player vp && plugin.guns().offMap.test(vp)) continue;   // the thrower too, once they died
             if (v instanceof Player vp && vp != thrower && !plugin.guns().mayHit.test(thrower, vp)) continue;
             if (v instanceof Player vp && plugin.cars() != null && plugin.cars().shielded(vp)) continue;   // the car takes it
+            if (plugin.friendFire().stops(v, thrower.getUniqueId(), "grenade")) continue;       // (nor the push)
             double dist = v.getLocation().add(0, v.getHeight() * 0.5, 0).distance(at);
             double dmg = GrenadeMath.frag(max, dist, r, full);
             if (dmg <= 0) continue;
@@ -252,6 +253,7 @@ final class Grenades implements Listener {
             if (v.getGameMode() == GameMode.SPECTATOR || v.getLocation().distanceSquared(at) > r * r || !sees(at, v)) continue;
             if (plugin.guns().offMap.test(v)) continue;          // picking a gun after dying: no white-out on the menu
             if (v != thrower && !plugin.guns().mayHit.test(thrower, v)) continue;
+            if (plugin.friendFire().stops(v, thrower.getUniqueId(), "flash")) continue;
             Vector to = at.toVector().subtract(v.getEyeLocation().toVector());
             double dist = to.length();
             double facing = dist < 0.01 ? 1 : v.getEyeLocation().getDirection().dot(to.multiply(1 / dist));

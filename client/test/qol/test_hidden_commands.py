@@ -64,7 +64,7 @@ def test_hidden_commands_answer_a_player_like_unknown_ones(qol):
     lines, log = run_hidden(d, qol.con, A)
     check(lines, log, A, qol.con)
     tree = set(qol.con.test("tree", A)["commands"])
-    assert tree == VANILLA | {"flair", "stats", "warp", "vault", "trade", "image"}, sorted(tree)
+    assert tree == VANILLA | {"flair", "stats", "warp", "vault", "trade", "friend", "image"}, sorted(tree)
 
 
 @pytest.fixture

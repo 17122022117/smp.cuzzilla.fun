@@ -24,6 +24,9 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private final Hints hints = new Hints(this);
     private TestHooks testHooks = new TestHooks(this, false);
     private Afk afk;
+    private Friends friends;
+    private FriendNet friendNet;
+    private FriendFire friendFire;
     private final InputBadges inputs = new InputBadges();
     private final VoiceTags voiceTags = new VoiceTags();
     private Radios radios;
@@ -120,6 +123,12 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         invButtons = new InvButtons(this);                    // (reads the other features lazily, at click time)
         new ClientTweaks(this);                               // client-side movement + click tweaks, switched over smp:qol
         lookNet = new LookNet(this);                          // server lines in the look-at panel (chest peek; A's look info)
+        friends = new Friends(this);                          // friends (docs/FRIENDS-BASES-PLAN.md § 1-2)
+        getServer().getPluginManager().registerEvents(friends, this);
+        friendFire = new FriendFire(this, friends);
+        getServer().getPluginManager().registerEvents(friendFire, this);
+        friendNet = new FriendNet(this, friends);
+        getServer().getPluginManager().registerEvents(friendNet, this);
         new PingNet(this);                                    // ping a spot (key O): a marker for friends nearby
         new ActivityNet(this);                                // typing / chest / book... icons by name tags nearby
         getServer().getPluginManager().registerEvents(invButtons, this);
@@ -242,6 +251,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         if (seats != null) seats.shutdown();
         if (trade != null) trade.shutdown();                 // before the vault and the mail: offers go home first
         if (vault != null) vault.shutdown();
+        if (friends != null) friends.shutdown();
         if (mailboxes != null) mailboxes.shutdown();
         if (lucky != null) lucky.shutdown();
         if (images != null) images.shutdown();
@@ -415,6 +425,10 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     LookNet lookNet() { return lookNet; }
     PlacedBlocks placed() { return placed; }
     Trade trade() { return trade; }
+    /** Who is friends with whom: {@code areFriends(a, b)}, {@code friendsOf(a)}, {@code onChange(...)}. */
+    Friends friends() { return friends; }
+    FriendNet friendNet() { return friendNet; }
+    FriendFire friendFire() { return friendFire; }
     ImageMaps images() { return images; }
     Museum museum() { return museum; }
     Season0 season0() { return season0; }

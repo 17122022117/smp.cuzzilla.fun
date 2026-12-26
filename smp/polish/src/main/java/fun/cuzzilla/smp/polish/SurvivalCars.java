@@ -1367,11 +1367,13 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         status(l);
     }
 
-    private void crash(Live l, double dv) {
+    /** {@code other}: who drove the car that hit this one (null: a wall, a parked car). A friend's crash hurts nobody in it. */
+    private void crash(Live l, double dv, Player other) {
         hurt(l, CarRules.crashDamage(dv), "crash", null);
         for (Player r : l.b.riders) {
             if (r == null || r.isDead() || r.getGameMode() == GameMode.CREATIVE) continue;
             double d = CarRules.occupantDamage(dv, r.getHealth());
+            if (d > 0 && other != null && plugin.friendFire().stops(r, other.getUniqueId(), "crash")) continue;
             if (d > 0) r.damage(d, DamageSource.builder(DamageType.FLY_INTO_WALL).build());
         }
     }
@@ -1379,14 +1381,14 @@ final class SurvivalCars implements Listener, CarNet.Rules {
     @Override
     public void impact(CarNet.Body b, double closing, Vector normal) {
         Live l = byBody.get(b);
-        if (l != null) crash(l, closing);
+        if (l != null) crash(l, closing, null);
     }
 
     @Override
     public void crash(CarNet.Body a, CarNet.Body b, double impulse, double closing) {
         Live x = byBody.get(a), y = byBody.get(b);
-        if (x != null) crash(x, impulse / a.spec.mass);
-        if (y != null) crash(y, impulse / b.spec.mass);
+        if (x != null) crash(x, impulse / a.spec.mass, b.riders[0]);
+        if (y != null) crash(y, impulse / b.spec.mass, a.riders[0]);
         // an open car doesn't shield who sits in it
         if (x != null && x.m.open() && y != null) openHit(x, y, closing);
         if (y != null && y.m.open() && x != null) openHit(y, x, closing);
@@ -1419,6 +1421,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         Live l = byBody.get(b);
         if (l == null || v instanceof ArmorStand || v.isInvulnerable()) return;
         if (v instanceof Player p && (!mayRam(p) || driver != null && !b.world.getPVP())) return;
+        if (driver != null && plugin.friendFire().stops(v, driver.getUniqueId(), "ram")) return;   // (nor the push)
         double speed = velocity.length();
         boolean friend = v instanceof AbstractVillager || v instanceof Tameable t && t.isTamed();
         double dmg = friend ? CarRules.ramTame(speed, l.m.ram()) : CarRules.ramDamage(speed, l.m.ram());

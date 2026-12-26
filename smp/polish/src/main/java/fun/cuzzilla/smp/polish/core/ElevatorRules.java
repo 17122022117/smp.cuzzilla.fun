@@ -23,6 +23,17 @@ public final class ElevatorRules {
         return Objects.equals(fromOwner, toOwner);
     }
 
+    /**
+     * Friends (docs/FRIENDS-BASES-PLAN.md § 2): two friends' elevators link too, but only for a rider who is, to each of
+     * the two placers, that placer or their friend. Without the rider's part a friend's elevator above your sealed base
+     * would let in anybody who steps on it, and "friends of friends get nothing".
+     */
+    public static boolean linked(String fromOwner, String toOwner, String rider, java.util.function.BiPredicate<String, String> friends) {
+        if (linked(fromOwner, toOwner)) return true;
+        if (fromOwner == null || toOwner == null || !friends.test(fromOwner, toOwner)) return false;
+        return (rider.equals(fromOwner) || friends.test(rider, fromOwner)) && (rider.equals(toOwner) || friends.test(rider, toOwner));
+    }
+
     public static int next(Collection<Stop> column, int fromY, boolean up, int maxGap) {
         return next(column, fromY, up, maxGap, List.of());
     }

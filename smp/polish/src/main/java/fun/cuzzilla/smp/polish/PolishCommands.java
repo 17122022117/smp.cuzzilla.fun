@@ -34,6 +34,7 @@ final class PolishCommands {
         r.register(flair(), "Set your chat flair: /flair <text> or /flair clear");
         r.register(new HelpCommand(plugin).node(), "smp.cuzzilla.fun help: /help [features | combat]");
         r.register(stats(), "Deaths and playtime: /stats [player]");
+        r.register(plugin.friends().node(), "Friends: /friend <player>");
         r.register(plugin.trade().node(), "Trade items with someone: /trade <player>");
         r.register(plugin.vault().node(), "Your vault: 9 slots kept forever, even when you die");
         r.register(plugin.season0().node(), "Season 0 museum server only: /go [place] jumps to the old spawn or a landmark");

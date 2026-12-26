@@ -121,7 +121,7 @@ def test_smp_commands_are_gone_here(museum, visitor):
     tree = set(museum.test("tree", NAME)["commands"])
     vanilla = {"?", "help", "me", "msg", "teammsg", "tell", "tm", "trigger", "w"}
     assert tree == vanilla | {"go"}, sorted(tree ^ (vanilla | {"go"}))   # no about/version/plugins/namespaced
-    assert not tree & {"flair", "stats", "warp", "vault", "trade", "image"}, tree & {"flair", "stats", "warp", "vault", "trade", "image"}
+    assert not tree & {"flair", "stats", "warp", "vault", "trade", "friend", "image"}, tree & {"flair", "stats", "warp", "vault", "trade", "image"}
     # hidden is not enough: without a permission plugin Bukkit lets everyone run these (they listed the plugins)
     from qol_fixtures import chat_lines
     n = len(visitor.console)

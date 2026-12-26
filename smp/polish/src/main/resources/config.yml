@@ -223,6 +223,7 @@ help:
     /warp: "secret warps: /warp set · /warp <code> · /warp list"
     /vault: "9 slots kept forever, even when you die"
     /trade: "swap items safely: /trade <player>"
+    /friend: "add a friend: /friend <player>"
     /image: "hang a picture: /image <link>"
     /msg: "a private message: /msg <player> <text>"
     /me: "an action line: /me waves"
@@ -249,6 +250,8 @@ help:
     gunsmith: Bench
     weapon: Guns
     mail: Mailbox
+    friend: Friends
+    buddy: Friends
     letter: Mailbox
     elytra: Flying
     glider: Flying
@@ -712,6 +715,11 @@ race:
   medal-ratios: [1.00, 1.05, 1.12]   # gold, silver, bronze: lap ≤ ratio × the car's reference lap
   balance-version: 1          # part of every record's layout key: bump when RaceMods' balance changes (old boards archived)
   time: 6000
+
+# Friends (docs/FRIENDS-BASES-PLAN.md § 1-2; Friends, FriendNet, FriendFire): season worlds only. The times and limits are
+# rules, not settings: core/FriendBook.
+friends:
+  enabled: true
 
 trade:
   enabled: true
@@ -1265,6 +1273,42 @@ messages:
   vault-off: "<iron>▚ the vault opens in the season worlds</iron>"
   vault-combat: "<blood>▚</blood> <text>not in the middle of a fight</text> <iron>· <time> left</iron>"
   hint-vault: "<glow>▚</glow> <text>/vault keeps 9 slots safe forever, even when you die</text>"
+  friend-usage: "<glow>▚</glow> <text>/friend name</text> <iron>asks someone to be friends · or sneak + right-click them, empty-handed</iron>"
+  friend-off: "<iron>▚ friends work in the season worlds</iron>"
+  friend-broken: "<blood>▚</blood> <text>friends can't be changed right now</text> <iron>· the owner knows</iron>"
+  friend-slow: "<iron>▚ slow down · try again in a minute</iron>"
+  friend-unknown: "<blood>▚</blood> <text>nobody called <name> has played here</text>"
+  friend-self: "<iron>▚ you're already on your own side</iron>"
+  friend-already: "<iron>▚ you and <name> are friends already</iron>"
+  friend-pending: "<iron>▚ you already asked <name> · they have 7 days to answer</iron>"
+  friend-full: "<iron>▚ <count> open requests is the limit · take one back first</iron>"
+  friend-refused: "<iron>▚ <name> said no · you can ask again in <time></iron>"
+  friend-asked: "<glow>▚</glow> <text>asked <name> to be friends</text> <iron>· they have 7 days to answer</iron>"
+  friend-request: "<glow>▚</glow> <text><name> wants to be friends</text> <click:run_command:'/friend accept <name>'><glow>[accept]</glow></click> <click:run_command:'/friend deny <name>'><iron>[deny]</iron></click>"
+  friend-open: "<glow>▚</glow> <text><count> open friend request<s></text> <iron>· Options, SMP Settings, Friends</iron>"
+  friend-none: "<iron>▚ no open request from <name></iron>"
+  friend-none-out: "<iron>▚ no open request to <name></iron>"
+  friend-deny: "<iron>▚ said no to <name></iron>"
+  friend-denied: "<iron>▚ <name> said no to being friends</iron>"
+  friend-withdrawn: "<iron>▚ took back your request to <name></iron>"
+  friend-made: "<glow>▚</glow> <text>you and <name> are friends now</text>"
+  friend-not: "<iron>▚ <name> isn't your friend</iron>"
+  friend-ended: "<blood>▚</blood> <text>you and <name> aren't friends anymore</text> <iron>· you can hurt each other in <seconds> s</iron>"
+  friend-ended-now: "<blood>▚</blood> <text>you and <name> aren't friends anymore</text>"
+  friend-ended-away: "<blood>▚</blood> <text>you and <name> aren't friends anymore</text> <iron>· since you were last here</iron>"
+  friend-list: "<glow>▚</glow> <text><count> friends</text> <iron>· <names></iron>"
+  friend-hide-on: "<glow>▚</glow> <text>hidden: friends don't see you on their map</text>"
+  friend-hide-off: "<glow>▚</glow> <text>friends see you on their map again</text>"
+  friend-quiet-on: "<iron>▚ no more pings when friends join</iron>"
+  friend-quiet-off: "<glow>▚</glow> <text>you get a ping when a friend joins</text>"
+  friend-fire-on: "<glow>▚</glow> <text>friendly fire on</text> <iron>· it counts with friends who switch it on too</iron>"
+  friend-fire-off: "<glow>▚</glow> <text>friendly fire off</text> <iron>· friends can't hurt you, nor you them</iron>"
+  friend-fire-both: "<blood>▚</blood> <text>friendly fire with <name> is on</text> <iron>· both of you want it · starts in <seconds> s</iron>"
+  friend-fire-safe: "<glow>▚</glow> <text>friendly fire with <name> is off</text>"
+  friend-joined: "<glow>▚</glow> <text><name> is here</text>"
+  friend-joined-server: "<glow>▚</glow> <text><name> is on <where></text>"
+  hint-friends: "<glow>▚</glow> <text>friends see each other on the map and can't hurt each other</text> <iron>· /help friends</iron>"
+  hint-friend-fire: "<glow>▚</glow> <text>friends can't hurt each other</text> <iron>· /help friends</iron>"
   trade-usage: "<glow>▚</glow> <text>/trade name</text> <iron>asks someone to trade, from anywhere</iron>"
   trade-off: "<iron>▚ trading works in the season worlds</iron>"
   trade-offline: "<blood>▚</blood> <text><name> isn't here</text>"

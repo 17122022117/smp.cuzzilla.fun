@@ -39,6 +39,13 @@ class NetworkCountsTest {
         assertEquals("0100020003736d70000200066b69747076700001", hex(NetworkCounts.encode(m)));
     }
 
+    /** The same bytes smp-polish's FriendPingsTest decodes. */
+    @Test
+    void whoIsWhereMatchesThePaperSideTest() {
+        assertEquals("020001" + "0000000000000001" + "0000000000000002" + "0003667073",
+                hex(NetworkCounts.encodeWhere(Map.of(new java.util.UUID(1, 2), "fps"))));
+    }
+
     @Test
     void negativeOrHugeCountsAreClamped() throws IOException {
         Map<String, Integer> m = new LinkedHashMap<>();

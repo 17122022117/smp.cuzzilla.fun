@@ -259,7 +259,8 @@ final class Elevators implements Listener {
             if (!k.startsWith(prefix) || !k.endsWith(suffix)) continue;
             Block b = block(k);
             if (b == null || b.getType() != BASE) continue;
-            column.add(new ElevatorRules.Stop(b.getY(), safeOnTop(b), ElevatorRules.linked(mine, owners.get(k))));
+            column.add(new ElevatorRules.Stop(b.getY(), safeOnTop(b), ElevatorRules.linked(mine, owners.get(k),
+                    p.getUniqueId().toString(), this::friends)));
         }
         List<Integer> walls = new ArrayList<>();                        // bedrock (the Nether roof) is never ridden through
         int gap = maxGap(), y0 = under.getY();
@@ -281,6 +282,15 @@ final class Elevators implements Listener {
         });
         plugin.testHooks().log("SMPELEVATOR", Map.of("event", up ? "up" : "down", "player", p.getName(), "from", under.getY(), "to", to));
         return true;
+    }
+
+    /** Two placers are friends now (docs/FRIENDS-BASES-PLAN.md § 2: asked at every ride, so a split counts at once). */
+    private boolean friends(String a, String b) {
+        try {
+            return plugin.friends() != null && plugin.friends().areFriends(UUID.fromString(a), UUID.fromString(b));
+        } catch (IllegalArgumentException e) {
+            return false;                                            // an odd id in elevators.yml
+        }
     }
 
     private static boolean safeOnTop(Block b) {
