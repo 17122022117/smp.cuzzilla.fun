@@ -297,7 +297,7 @@ general-topics:
       phones + tablets: on-screen controls (stick, drag to look, Attack + Use); the ... button has the rest + its settings
       commands on a phone: tap a suggestion under the chat bar
       the icon before a name: keyboard, pad or phone player
-      browser keys in the way (Ctrl+W)? Options, Video Settings, Fullscreen (Chrome, Edge, Brave)
+      F11: fullscreen, Ctrl+W is safe there (Chrome, Edge, Brave)
 ignore-plugins:
   - Chunky
   - LuckPerms

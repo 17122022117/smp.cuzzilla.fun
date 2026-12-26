@@ -986,10 +986,16 @@ PATCH_EDITS = [
          '      boolean canHurt = this.minecraft.gameMode.canHurtPlayer();\n'),
     ]),
     ("net/minecraft/client/Options", [
+        # the Fullscreen button names its key: "Fullscreen: OFF (F11)" (owner 12-26)
+        ('   private final OptionInstance<Boolean> fullscreen = OptionInstance.createBoolean("options.fullscreen", false, value -> {\n',
+         '   private final OptionInstance<Boolean> fullscreen = OptionInstance.createBoolean("options.fullscreen", OptionInstance.noTooltip(),\n'
+         '      (caption, value) -> webFullscreenLabel != null ? webFullscreenLabel.apply(value) // SmpFullscreen\n'
+         '         : value ? CommonComponents.OPTION_ON : CommonComponents.OPTION_OFF, false, value -> {\n'),
         # settings safety (owner 12-23): values we force (V-Sync, chunk priority) must not flip the player's preset to
         # Custom, a preset must not undo them, and SmpRecover rolls back the video options that broke rendering
         ("   public void applyGraphicsPreset(final GraphicsPreset value) {\n"
          "      this.isApplyingGraphicsPreset = true;\n      value.apply(this.minecraft);\n",
+         "   public static java.util.function.@Nullable Function<Boolean, Component> webFullscreenLabel; // SmpFullscreen: the bound key\n"
          "   public static @Nullable Consumer<Options> webAfterPreset; // SmpLock: forced values, kept under every preset\n\n"
          "   /** SmpLock: change options without turning the graphics preset to Custom (values we force, not the player). */\n"
          "   public void webQuietly(final Runnable change) {\n"
