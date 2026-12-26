@@ -428,6 +428,7 @@
 			["Coordinates", function () { ev("f3"); }],
 			["Drop stack", function () { ev("dropstack"); }],
 			["People nearby", function () { ev("people"); }],
+			["Friends", function () { window.__smpHudCmd = "friends"; }],
 			// no J / B keys on a phone (review DOC-19): SmpHud runs these
 			["World map", function () { window.__smpHudCmd = "worldmap"; }],
 			["Waypoint here", function () { window.__smpHudCmd = "waypoint"; }],

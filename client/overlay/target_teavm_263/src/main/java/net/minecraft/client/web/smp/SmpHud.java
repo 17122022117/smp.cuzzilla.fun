@@ -69,7 +69,8 @@ public final class SmpHud {
 		// every frame only while waypoint markers are on screen (they follow the camera); the minimap is fine per tick
 		Hud.webHudAlwaysRebuild = () -> waypoints && SmpWaypoints.anyShown() || SmpSchematics.arrow(Minecraft.getInstance()) != null;
 		Hud.webHudFingerprintExtra = () -> (lookAt ? SmpLookAt.hash() : 0L) ^ SmpGunFx.hash() ^ SmpVoiceHud.hash() ^ SmpSignal.hash()
-			^ (SmpPickupFeed.version * 0x9E3779B97F4A7C15L) ^ (SmpPings.version * 0xC2B2AE3D27D4EB4FL);
+			^ (SmpPickupFeed.version * 0x9E3779B97F4A7C15L) ^ (SmpPings.version * 0xC2B2AE3D27D4EB4FL)
+			^ (SmpFriends.version * 0x165667B19E3779F9L);
 		// after the chat: the finale's static over the whole picture, then your own voice badge + radio label (bottom left)
 		Hud.webHudLate = g -> SmpSignal.draw(g) | SmpVoiceHud.draw(g);
 	}
@@ -183,6 +184,7 @@ public final class SmpHud {
 			case "food" -> food = a.length < 2 || !a[1].equals("off");
 			case "carArms" -> carArms = a.length < 2 || !a[1].equals("off");
 			case "pickups" -> pickups = a.length < 2 || !a[1].equals("off");
+			case "friends" -> Minecraft.getInstance().gui.setScreen(new SmpFriendsScreen(null));   // the phone's "…" menu
 			case "screen" -> Minecraft.getInstance().gui.setScreen(new SmpHudScreen(null));
 			case "worldmap" -> Minecraft.getInstance().gui.setScreen(a.length > 1 && a[1].equals("off") ? null : new SmpMapScreen(null));
 			case "probe" -> {                                            // tests: "probe x z" = the map's pixel for that column
@@ -353,7 +355,7 @@ public final class SmpHud {
 		publishState("{\"minimap\":" + SmpMinimap.state() + ",\"worldmap\":" + SmpWorldMap.state() + ",\"mapscreen\":" + map
 			+ ",\"waypoints\":" + SmpWaypoints.state() + ",\"shared\":" + SmpWaypoints.sharedState() + ",\"lookat\":" + SmpLookAt.state()
 			+ ",\"food\":" + SmpFood.state() + ",\"probe\":" + probe + ",\"zoomKey\":\"" + zoom + "\",\"settings\":{\"minimap\":" + minimap + ",\"waypoints\":" + waypoints
-			+ ",\"lookat\":" + lookAt + ",\"food\":" + food + ",\"pickups\":" + pickups + ",\"carArms\":" + carArms + "},\"pickupFeed\":" + SmpPickupFeed.state() + ",\"pings\":" + SmpPings.state() + ",\"activity\":" + SmpActivity.state()
+			+ ",\"lookat\":" + lookAt + ",\"food\":" + food + ",\"pickups\":" + pickups + ",\"carArms\":" + carArms + "},\"pickupFeed\":" + SmpPickupFeed.state() + ",\"pings\":" + SmpPings.state() + ",\"activity\":" + SmpActivity.state() + ",\"friends\":" + SmpFriends.state()
 			+ ",\"debug\":" + debugShown(mc) + ",\"scroll\":" + listScroll(mc) + ",\"labels\":" + labels(mc) + ",\"rows\":" + rows(mc) + ",\"widgets\":" + widgets(mc) + "}");
 	}
 

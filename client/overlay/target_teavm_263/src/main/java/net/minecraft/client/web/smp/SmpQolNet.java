@@ -25,10 +25,10 @@ import net.minecraft.world.item.ItemStack;
  *
  * client → server: 0 HELLO(int version) · 1 SORT(int window, byte area: 0 the open container, 1 own main inventory)
  *                  2 QUICK_STACK(int window) · 3 CRAFT(byte op: 0 rotate 1 spread 2 clear, int window, int state)
- *                  4 TRASH(int window, int state, int seq)
+ *                  4 TRASH(int window, int state, int seq) · 9 FRIENDS (SmpFriends)
  * server → client: 0 FEATURES(int bits: 1 sort, 2 quick-stack, 4 crafting buttons, 8 trash) · 1 VIEW(int window,
  *                  byte flags: 1 = the open container can be sorted) · 2 TRASHED(int seq, byte result: 1 = the trash slot
- *                  holds what that request deleted, 0 = empty, 2 = nothing changed; seq -1 = emptied by a death)
+ *                  holds what that request deleted, 0 = empty, 2 = nothing changed; seq -1 = emptied by a death) · 8 FRIENDS (SmpFriends)
  *
  * UX only: the server checks every request again (window id, state id, rules) and moves the items itself.
  */
@@ -36,7 +36,7 @@ public final class SmpQolNet {
 	static final int VERSION = 1;
 	static final Identifier CHANNEL = Identifier.fromNamespaceAndPath("smp", "qol");
 	private static final Identifier REGISTER = Identifier.fromNamespaceAndPath("minecraft", "register");
-	public static final int F_SORT = 1, F_QUICK = 2, F_CRAFT = 4, F_TRASH = 8, F_LADDER = 16, F_MOUSE = 32, F_PEEK = 64, F_FEED = 128, F_PING = 256, F_ACT = 512;
+	public static final int F_SORT = 1, F_QUICK = 2, F_CRAFT = 4, F_TRASH = 8, F_LADDER = 16, F_MOUSE = 32, F_PEEK = 64, F_FEED = 128, F_PING = 256, F_ACT = 512, F_FRIENDS = 2048;
 	public static final int AREA_TOP = 0, AREA_MAIN = 1;
 	public static final int ROTATE = 0, SPREAD = 1, CLEAR = 2;
 
@@ -217,6 +217,7 @@ public final class SmpQolNet {
 		got = List.of();
 		pending.clear();
 		SmpActivity.reset();
+		SmpFriends.reset();
 		c.send(new ServerboundCustomPayloadPacket(new DiscardedPayload(REGISTER, CHANNEL.toString().getBytes(StandardCharsets.UTF_8))));
 		try {
 			ByteArrayOutputStream b = new ByteArrayOutputStream();
@@ -268,6 +269,7 @@ public final class SmpQolNet {
 					}
 					case 4 -> SmpPings.received(in.readInt(), in.readInt(), in.readInt(), in.readUTF());
 					case 5 -> SmpActivity.received(in.readInt(), in.readByte());
+					case 8 -> SmpFriends.received(in);
 					default -> {
 					}
 				}

@@ -21,7 +21,8 @@ import net.minecraft.world.level.material.MapColor;
  * block of each column (the WORLD_SURFACE heightmap: what a vanilla map or a look from the sky shows) and, in water, how
  * deep the water goes; never a block under the surface, never an entity. No cave view: where the dimension has a
  * ceiling (the nether) it says "no map here". No players or mobs on it (the locator bar is off for the same reason).
- * Transparent tops (glass roofs) stay dark rather than showing what's under them. Your arrow and your waypoints only.
+ * Transparent tops (glass roofs) stay dark rather than showing what's under them. Your arrow and your waypoints only,
+ * plus the one exception the server makes (friends who don't hide: SmpFriends draws the positions it sent, DECISIONS § Friends).
  */
 public final class SmpMinimap {
 	static final int TEX = 128;
@@ -169,6 +170,7 @@ public final class SmpMinimap {
 		g.blit(RenderPipelines.GUI_TEXTURED, ID, x0, y0, u, v, s, s, TEX, TEX);
 		SmpWaypoints.drawOnMap(g, x0, y0, s, px, pz);
 		SmpCarOwn.drawOnMap(g, x0, y0, s, px, pz);
+		SmpFriends.drawOnMap(g, x0, y0, s, px, pz);                         // only what the server sent (see there)
 		SmpPings.drawOnMap(g, x0, y0, s, px, pz);
 		float yaw = mc.player.getYRot();
 		g.pose().pushMatrix();

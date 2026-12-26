@@ -42,6 +42,10 @@ public final class SmpPadMenu extends Screen {
 			.bounds(x0, y, w, 20).build());
 		this.addRenderableWidget(Button.builder(deafenLabel(), b -> { toggleDeafen(); b.setMessage(deafenLabel()); })
 			.bounds(x1, y, w, 20).build());
+		y += 24;
+		Button friends = this.addRenderableWidget(Button.builder(Component.literal("Friends"),
+			b -> this.minecraft.gui.setScreen(new SmpFriendsScreen(null))).bounds(x0, y, w, 20).build());
+		friends.active = SmpFriends.on();
 		y += 32;
 		this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose())
 			.bounds(this.width / 2 - 100, y, 200, 20).build());

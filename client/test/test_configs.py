@@ -765,6 +765,12 @@ def test_the_minimap_cannot_be_esp():
         for banned in ("Entity", "entities", "players()", "getPlayers", "AbstractClientPlayer", "Mob", "getPlayerList",
                        "getBlockState", "getFluidState", "MOTION_BLOCKING", "OCEAN_FLOOR", "WORLD_SURFACE_WG", "getChunk("):
             assert banned not in code, f"{name} must not use {banned} (ESP)"
+    # friends' heads are the one exception, and the server's: the class that draws them only knows what it was sent
+    src = (SMP / "client/overlay/target_teavm_263/src/main/java/net/minecraft/client/web/smp/SmpFriends.java").read_text()
+    code = java_code(re.sub(r"(?m)^import .*$", "", src))
+    for banned in ("Entity", "AbstractClientPlayer", "RemotePlayer", "Player", "entitiesForRendering", "getEntities", "getEntity",
+                   "players", "getPlayers", "getPlayerByUUID", "getOnlinePlayers"):
+        assert not uses(code, banned), f"SmpFriends must not use {banned}: it draws only positions the server sent (ESP)"
     assert "SmpMinimap.packed(" in (SMP / "client/overlay/target_teavm_263/src/main/java/net/minecraft/client/web/smp/SmpWorldMap.java").read_text()
 
 
