@@ -370,6 +370,12 @@ def test_off_outside_the_season_worlds_and_hint_on_the_first_map(qol, me, site):
 
 # ---------------------------------------------------------------- animated GIFs (owner: like last year's maps)
 def test_an_animated_gif_moves_on_the_wall_and_survives_a_restart(qol, me, site):
+    """The pushed way (a browser that doesn't play it itself, qol/test_gifs.py has the other): frame changes from the server."""
+    with qol.override({"image.cooldown-seconds": 0, "image.client-playback": False}):
+        _moves_and_survives(qol, me, site)
+
+
+def _moves_and_survives(qol, me, site):
     give(qol, 1, 1)
     mark = qol.con.mark
     me.chat(f"/image {site}/anim.gif 1 1")

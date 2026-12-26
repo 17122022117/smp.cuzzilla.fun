@@ -46,7 +46,7 @@ public final class SmpVoiceTags {
 	}
 
 	static void install() {
-		SmpNameMarks.register(SmpVoiceTags::mark);   // first: the mic sits right next to the name
+		SmpNameMarks.register(SmpVoiceTags::mark);
 	}
 
 	/** Every frame (SmpVoice.frame): "name:t3,name:m,name:d" from smp-voice.js. */

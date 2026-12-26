@@ -26,7 +26,7 @@ import net.minecraft.world.entity.player.Player;
  * server relays the ids of players within 32 blocks (ACTS, entity id + id; away comes from the server's own AFK
  * tracking) and repeats the non-zero ones every second; an id that stops coming is forgotten after 3 s.
  * <p>
- * Drawn through {@link #mark}, an SmpNameMarks provider (registered after the voice mic): right of the name tag, hidden
+ * Drawn through {@link #mark}, an SmpNameMarks provider (the first, then the voice mic): right of the name tag, hidden
  * whenever the tag is (sneaking, F1, invisibility, distance). Font smp:activity.
  */
 public final class SmpActivity {
@@ -118,7 +118,7 @@ public final class SmpActivity {
 			others.remove(player.getId());
 			return null;
 		}
-		return MARKS[(int) a[0]];
+		return a[0] == TYPING && SmpTyping.shows(player) ? null : MARKS[(int) a[0]];   // the line itself is up there
 	}
 
 	/** Test probe: what we send, and the players we'd mark (by name). */

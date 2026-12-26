@@ -15,7 +15,7 @@ import net.minecraft.world.entity.player.Player;
 /**
  * The one owner of EntityRenderer.webNameMark (PATCH_EDITS in client/apply_smp.py): every feature that wants an icon
  * beside another player's name tag registers a {@link Provider}; the marks are joined left to right in registration
- * order (voice mic first, SmpVoiceTags) and drawn as one text one box right of the tag, with the tag's own plane, scale,
+ * order (what they're busy with, SmpActivity, then the voice mic, SmpVoiceTags) and drawn as one text one box right of the tag, with the tag's own plane, scale,
  * light and see-through rules (SubmitNodeCollection.webSubmitNameMark).
  * <p>
  * The hook is only asked while vanilla draws that tag (state.nameTag != null), so a mark is hidden whenever the name

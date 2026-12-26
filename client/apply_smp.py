@@ -654,7 +654,11 @@ PATCH_EDITS = [
         # the tag, drawn one box to its right with the tag's own plane, light and see-through rules
         ("   public Font getFont() {\n",
          "   public static java.util.function.Function<EntityRenderState, Component> webNameMark; // SmpVoiceTags\n"
-         "   public static String webNameMarkMissed = \"\";\n\n"
+         "   public static String webNameMarkMissed = \"\";\n"
+         "   public static WebNameBubble webNameBubble; // SmpTyping: the live chat line above the tag\n\n"
+         "   public interface WebNameBubble {\n"
+         "      void draw(net.minecraft.client.renderer.SubmitNodeCollection to, PoseStack pose, EntityRenderState state, int offset, CameraRenderState camera);\n"
+         "   }\n\n"
          "   public Font getFont() {\n"),
         ("      if (state.nameTag != null) {\n"
          "         submitNodeCollector.submitNameTag(poseStack, state.nameTagAttachment, offset, state.nameTag, !state.isDiscrete, state.lightCoords, camera);\n"
@@ -670,6 +674,9 @@ PATCH_EDITS = [
          "            if (webMark != null) {\n"
          "               webTo.webSubmitNameMark(poseStack, state.nameTagAttachment, offset, state.nameTag, webMark, !state.isDiscrete, state.lightCoords, camera);\n"
          "            }\n"
+         "         }\n"
+         "         if (webNameBubble != null && webTo != null) {\n"
+         "            webNameBubble.draw(webTo, poseStack, state, offset, camera);\n"
          "         }\n"
          "      }\n"),
     ]),
@@ -834,7 +841,11 @@ PATCH_EDITS = [
         ("   public static java.util.function.Predicate<Object[]> webEffectFilter; // SmpLock: SmpCombat.drop\n",
          "   public static java.util.function.Predicate<Object[]> webEffectFilter; // SmpLock: SmpCombat.drop\n"
          "   public static long webSeed; // SmpLock: SmpWorldMap (the world's hashed seed, as sent to every client)\n"
-         "   public static java.util.function.Consumer<ItemStack> webPickup; // SmpPickupFeed (QoL batch 4 #11)\n"),
+         "   public static java.util.function.Consumer<ItemStack> webPickup; // SmpPickupFeed (QoL batch 4 #11)\n"
+         "   public static java.util.function.IntPredicate webMapSkip; // SmpPictures: a moving picture the client plays itself\n"),
+        ("      packet.applyToMap(data);\n      this.minecraft.getMapTextureManager().update(id, data);\n",
+         "      if (webMapSkip != null && webMapSkip.test(id.id())) {\n         return; // SmpPictures\n      }\n\n"
+         "      packet.applyToMap(data);\n      this.minecraft.getMapTextureManager().update(id, data);\n"),
         # pickup feed: what our own player just collected from the ground (the server's take-item packet, with its count)
         ("         if (from instanceof ItemEntity itemEntity) {\n            ItemStack itemStack = itemEntity.getItem();\n",
          "         if (from instanceof ItemEntity itemEntity) {\n            ItemStack itemStack = itemEntity.getItem();\n"

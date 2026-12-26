@@ -121,7 +121,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         new ClientTweaks(this);                               // client-side movement + click tweaks, switched over smp:qol
         lookNet = new LookNet(this);                          // server lines in the look-at panel (chest peek; A's look info)
         new PingNet(this);                                    // ping a spot (key O): a marker for friends nearby
-        new ActivityNet(this);                                // typing / chest / book... icons by name tags nearby
+        new TypingNet(this, new ActivityNet(this));           // the live line above a head; typing / chest / book... icons by name tags nearby
         getServer().getPluginManager().registerEvents(invButtons, this);
         graves = new Graves(this);
         getServer().getPluginManager().registerEvents(graves, this);

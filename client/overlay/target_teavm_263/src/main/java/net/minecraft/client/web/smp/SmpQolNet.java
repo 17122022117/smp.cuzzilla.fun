@@ -25,10 +25,10 @@ import net.minecraft.world.item.ItemStack;
  *
  * client → server: 0 HELLO(int version) · 1 SORT(int window, byte area: 0 the open container, 1 own main inventory)
  *                  2 QUICK_STACK(int window) · 3 CRAFT(byte op: 0 rotate 1 spread 2 clear, int window, int state)
- *                  4 TRASH(int window, int state, int seq)
+ *                  4 TRASH(int window, int state, int seq) · 8 TYPING (SmpTyping) · 10 PICTURES (SmpPictures)
  * server → client: 0 FEATURES(int bits: 1 sort, 2 quick-stack, 4 crafting buttons, 8 trash) · 1 VIEW(int window,
  *                  byte flags: 1 = the open container can be sorted) · 2 TRASHED(int seq, byte result: 1 = the trash slot
- *                  holds what that request deleted, 0 = empty, 2 = nothing changed; seq -1 = emptied by a death)
+ *                  holds what that request deleted, 0 = empty, 2 = nothing changed; seq -1 = emptied by a death) · 7 TYPED (SmpTyping) · 9 PICTURE (SmpPictures)
  *
  * UX only: the server checks every request again (window id, state id, rules) and moves the items itself.
  */
@@ -37,6 +37,7 @@ public final class SmpQolNet {
 	static final Identifier CHANNEL = Identifier.fromNamespaceAndPath("smp", "qol");
 	private static final Identifier REGISTER = Identifier.fromNamespaceAndPath("minecraft", "register");
 	public static final int F_SORT = 1, F_QUICK = 2, F_CRAFT = 4, F_TRASH = 8, F_LADDER = 16, F_MOUSE = 32, F_PEEK = 64, F_FEED = 128, F_PING = 256, F_ACT = 512;
+	public static final int F_TYPING = 1024, F_PICTURES = 4096;
 	public static final int AREA_TOP = 0, AREA_MAIN = 1;
 	public static final int ROTATE = 0, SPREAD = 1, CLEAR = 2;
 
@@ -95,7 +96,9 @@ public final class SmpQolNet {
 		if (type < lastPress.length && now - lastPress[type] < PRESS_GAP_MS) {
 			return false;
 		}
-		lastPress[type] = now;
+		if (type < lastPress.length) {                          // (from 8 on: their own pace)
+			lastPress[type] = now;
+		}
 		try {
 			ByteArrayOutputStream b = new ByteArrayOutputStream();
 			DataOutputStream o = new DataOutputStream(b);
@@ -217,6 +220,8 @@ public final class SmpQolNet {
 		got = List.of();
 		pending.clear();
 		SmpActivity.reset();
+		SmpTyping.reset();
+		SmpPictures.reset();
 		c.send(new ServerboundCustomPayloadPacket(new DiscardedPayload(REGISTER, CHANNEL.toString().getBytes(StandardCharsets.UTF_8))));
 		try {
 			ByteArrayOutputStream b = new ByteArrayOutputStream();
@@ -237,7 +242,10 @@ public final class SmpQolNet {
 			try {
 				DataInputStream in = new DataInputStream(new ByteArrayInputStream(data));
 				switch (in.readByte()) {
-					case 0 -> features = in.readInt();
+					case 0 -> {
+						features = in.readInt();
+						SmpPictures.features();
+					}
 					case 1 -> {
 						viewWindow = in.readInt();
 						viewFlags = in.readByte();
@@ -268,6 +276,8 @@ public final class SmpQolNet {
 					}
 					case 4 -> SmpPings.received(in.readInt(), in.readInt(), in.readInt(), in.readUTF());
 					case 5 -> SmpActivity.received(in.readInt(), in.readByte());
+					case 7 -> SmpTyping.received(in.readInt(), in.readUTF());
+					case 9 -> SmpPictures.received(in);
 					default -> {
 					}
 				}

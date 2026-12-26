@@ -26,11 +26,14 @@ import java.util.UUID;
  * client → server: 0 HELLO(int version) · 1 SORT(int window, byte area: 0 the open container, 1 own main inventory)
  *                  2 QUICK_STACK(int window) · 3 CRAFT(byte op: 0 rotate 1 spread 2 clear, int window, int state)
  *                  4 TRASH(int window, int state, int seq) · 5 LOOK (LookNet) · 6 PING (PingNet) · 7 ACTIVITY (ActivityNet)
+ *                  8 TYPING (TypingNet) · 10 PICTURES (PictureNet)
  * server → client: 0 FEATURES(int bits: 1 sort, 2 quick-stack, 4 crafting buttons, 8 trash, 16 faster ladders,
- *                  32 mouse tweaks, 64 chest peek, 128 pickup feed, 256 ping, 512 activity) · 1 VIEW(int window,
+ *                  32 mouse tweaks, 64 chest peek, 128 pickup feed, 256 ping, 512 activity,
+ *                  1024 typing bubble, 4096 moving pictures) · 1 VIEW(int window,
  *                  byte flags: 1 = the open container can be sorted) · 2 TRASHED(int seq, byte result: 1 = the trash
  *                  slot now holds what that request deleted, 0 = it is empty, 2 = nothing changed; seq -1 = emptied by
- *                  a death) · 3 LINES (LookNet) · 4 PINGED (PingNet) · 5 ACTS (ActivityNet)
+ *                  a death) · 3 LINES (LookNet) · 4 PINGED (PingNet) · 5 ACTS (ActivityNet) · 7 TYPED (TypingNet)
+ *                  9 PICTURE (PictureNet)
  * </pre>
  * The client is UX only: every request is checked again here. Each player has a budget (burst {@link #BURST}, refilled
  * {@link #PER_SECOND}/s) plus a minimum gap per type, and a size cap. A message that is too big, too fast, unknown, short
@@ -45,6 +48,7 @@ final class QolNet implements PluginMessageListener, Listener {
 
     static final int HELLO = 0, SORT = 1, QUICK_STACK = 2, CRAFT = 3, TRASH = 4;
     static final int F_SORT = 1, F_QUICK = 2, F_CRAFT = 4, F_TRASH = 8, F_LADDER = 16, F_MOUSE = 32, F_PEEK = 64, F_FEED = 128, F_PING = 256, F_ACT = 512;
+    static final int F_TYPING = 1024, F_PICTURES = 4096;
     /** Minimum gap per message type (ms). The sort's own 250 ms gap (Sorting) applies on top. */
     private static final long[] GAP_MS = {500, 0, 400, 60, 60, 150, 0, 250};
 
@@ -57,6 +61,8 @@ final class QolNet implements PluginMessageListener, Listener {
     private final Handler[] handlers = new Handler[16];
     /** Payload length per type after the type byte (-1 = the handler checks it). */
     private final int[] lengths = new int[16];
+    /** Size cap per type (type byte included) where {@link #MAX_BYTES} is too small. */
+    private final int[] maxBytes = new int[16];
     private final Map<UUID, double[]> budget = new HashMap<>();          // {tokens, last refill ms}
     private final Map<UUID, long[]> lastOf = new HashMap<>();            // per type: last accepted ms
     private final Map<UUID, Integer> hello = new HashMap<>();            // players whose client said hello: version
@@ -119,6 +125,12 @@ final class QolNet implements PluginMessageListener, Listener {
         lengths[type] = length;
     }
 
+    /** A type whose payload is variable and may be longer than {@link #MAX_BYTES}. */
+    void on(int type, int length, int max, Handler h) {
+        on(type, length, h);
+        maxBytes[type] = max;
+    }
+
     void addFeatures(java.util.function.Function<Player, Integer> f) {
         features.add(f);
     }
@@ -140,8 +152,8 @@ final class QolNet implements PluginMessageListener, Listener {
         if (!CHANNEL.equals(channel) || p == null) return;
         received++;
         if (data == null || data.length == 0) { drop("empty", p); return; }
-        if (data.length > MAX_BYTES) { drop("size", p); return; }
         int type = data[0] & 0xFF;
+        if (data.length > (type < maxBytes.length && maxBytes[type] > 0 ? maxBytes[type] : MAX_BYTES)) { drop("size", p); return; }
         if (type >= handlers.length || handlers[type] == null) { drop("type", p); return; }
         if (lengths[type] >= 0 && data.length - 1 != lengths[type]) { drop("length", p); return; }
         long now = plugin.clock().millis();

@@ -191,6 +191,9 @@ final class Season0 implements Listener {
                 var j = com.google.gson.JsonParser.parseString(Files.readString(new File(d, "data.json").toPath())).getAsJsonObject();
                 if (skip.contains(j.get("index").getAsInt())) continue;
                 var maps = j.getAsJsonArray("mapdata");
+                List<Integer> ids = new ArrayList<>();
+                for (var m : maps) ids.add(m.getAsJsonObject().get("mapid").getAsInt());
+                plugin.images().group(ids);                        // a moving one plays as one picture
                 for (int k = 0; k < maps.size(); k++) {
                     var m = maps.get(k).getAsJsonObject();
                     int id = m.get("mapid").getAsInt();

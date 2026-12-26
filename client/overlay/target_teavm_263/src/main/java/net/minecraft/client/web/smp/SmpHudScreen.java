@@ -79,6 +79,14 @@ public final class SmpHudScreen extends Screen {
 		y += 22;
 		this.addRenderableWidget(Button.builder(Component.literal(onOff("Pickup feed", SmpHud.pickups)), b -> { SmpHud.pickups = !SmpHud.pickups; done(); })
 			.bounds(sx(0), y, sw(0, 152), 20).build());
+		// one switch for both directions: whoever reads along can be read, or only reads, or neither
+		this.addRenderableWidget(Button.builder(Component.literal("Typing bubbles: " + new String[] {"ON", "READ", "OFF"}[SmpTyping.mode]),
+				b -> { SmpTyping.setMode((SmpTyping.mode + 1) % 3); done(); })
+			.tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(switch (SmpTyping.mode) {
+				case 0 -> "Players within 32 blocks see your chat line above your head while you type it, and you see theirs. Commands never show.";
+				case 1 -> "You see what others type. Yours stays with you until you send it.";
+				default -> "No bubbles: you don't see them, and yours stays with you until you send it.";
+			}))).bounds(sx(158), y, sw(158, 152), 20).build());
 		y += 30;
 		this.listTop = y;
 		// nearest first (review CMAP-20); the order is taken when the screen is built, so rows don't jump while you type
