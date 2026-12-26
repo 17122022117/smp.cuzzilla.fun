@@ -9,6 +9,7 @@ cooldown, trap mobs that only hunt the opener and leave, the side servers that n
 (each once, at its moment). Pictures for the owner go to the stack's shots/ dir (and to SMP_SEND_DIR when set).
 """
 import os
+import re
 import shutil
 import time
 
@@ -21,11 +22,12 @@ RECIPE = ["gold_block", "diamond", "gold_block",
           "ender_pearl", "dropper", "amethyst_block",
           "gold_block", "diamond", "gold_block"]
 TIER_OF = {"metals": "common", "food": "common", "sheep": "common", "confetti": "common", "dead-bush": "common",
-           "pearls": "uncommon", "discs": "uncommon", "guns": "uncommon", "books": "rare", "diamonds": "rare",
+           "pearls": "uncommon", "discs": "uncommon", "guns": "uncommon", "cars": "uncommon", "books": "rare", "diamonds": "rare",
            "tool": "epic", "netherite": "jackpot", "totem": "jackpot",
            **{t: "trap" for t in ("coal", "zombies", "blind", "launch", "creeper", "lava", "cage", "pit", "tnt")}}
-# the forced results: every outcome, the guns outcome in each of its three shapes
-FORCED = [o for o in TIER_OF if o != "guns"] + ["guns:parts", "guns:ammo", "guns:grenades"]
+# the forced results: every outcome, guns and cars in each of their three shapes
+FORCED = [o for o in TIER_OF if o not in ("guns", "cars")] + [
+    "guns:parts", "guns:ammo", "guns:grenades", "cars:part", "cars:wheels", "cars:service"]
 ANNOUNCED = {"netherite", "totem", "sheep", "confetti", "dead-bush"}
 SOUNDS = {"trap": "entity.elder_guardian.curse", "common": "entity.item.pickup", "uncommon": "block.note_block.chime",
           "rare": "entity.player.levelup", "epic": "ui.toast.challenge_complete", "jackpot": "item.totem.use"}
@@ -296,6 +298,12 @@ def test_every_outcome_opens_reveals_and_does_what_it_says(qol, opener, pick):
         assert sum(items.values()) == 64, items
     elif sub == "grenades":
         assert sum(items.values()) == 3, items
+    elif sub == "part":
+        assert re.fullmatch(r"(chassis|engine|body)_t[123]", o["detail"]) and items == {"iron_nugget": 1}, (o, items)
+    elif sub == "wheels":
+        assert o["detail"] == "4 wheel, 2 seat" and items == {"iron_nugget": 6}, (o, items)
+    elif sub == "service":
+        assert o["detail"] == "2 tyre, 2 repair_kit" and items == {"iron_nugget": 4}, (o, items)
     elif oid == "sheep":
         assert ents.get("sheep") == 16, ents
     elif oid == "confetti":
@@ -481,8 +489,8 @@ def test_ops_read_the_honest_odds_and_every_tally(qol, opener):
     qol.con.run("smppolish lucky", expect=r"odds by tier")
     time.sleep(0.5)
     text = "\n".join(qol.con.proc.lines[mark:])
-    assert "trap 45%" in text and "common 36%" in text and "jackpot 2%" in text, text
-    assert "netherite 2%" in text and "tnt 1%" in text, text
+    assert "trap 45%" in text and "common 32%" in text and "jackpot 2%" in text, text
+    assert "netherite 1%" in text and "tnt 5%" in text and "cars 4%" in text, text
     assert f"{p.name}: 1 opened · best jackpot netherite" in text, text
 
 

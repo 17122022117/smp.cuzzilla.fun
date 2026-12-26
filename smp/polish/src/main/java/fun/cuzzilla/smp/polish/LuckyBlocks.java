@@ -422,6 +422,7 @@ final class LuckyBlocks implements Listener {
     private Set<String> unavailable() {
         Set<String> out = new HashSet<>();
         if (!plugin.guns().survival()) out.add("guns");                // only where guns are crafted (the smp)
+        if (!plugin.cars().on()) out.add("cars");                      // only where cars are built
         return out;
     }
 
@@ -624,6 +625,7 @@ final class LuckyBlocks implements Listener {
                 return m.getKey().getKey();
             }
             case "guns" -> { return guns(p, at, sub); }
+            case "cars" -> { return cars(p, at, sub); }
             case "sheep" -> {
                 DyeColor[] colours = DyeColor.values();
                 for (int i = 0; i < colours.length; i++) {
@@ -765,7 +767,7 @@ final class LuckyBlocks implements Listener {
                 return String.join(", ", got);
             }
             default -> {
-                String tier = gunTier();
+                String tier = tier("lucky-blocks.guns.tiers");
                 List<String> parts = new ArrayList<>(plugin.gunsmith().tierParts(tier));
                 if (!parts.contains("stock")) parts.add("stock");
                 for (String part : parts) drop(at, plugin.gunsmith().part(part, 1));
@@ -775,8 +777,41 @@ final class LuckyBlocks implements Listener {
         }
     }
 
-    private String gunTier() {
-        ConfigurationSection t = section("lucky-blocks.guns.tiers");
+    /**
+     * Car parts (owner 2026-12-26), never a finished car: one big part of a tier, a set of wheels and seats, or what
+     * keeps a car running (tyres and repair kits).
+     */
+    private String cars(Player p, Location at, String sub) {
+        String kind = sub != null ? sub : List.of("part", "wheels", "service").get(rnd.nextInt(3));
+        CarParts parts = plugin.cars().parts();
+        switch (kind) {
+            case "wheels" -> {
+                int wheels = num("cars.wheels", 4), seats = num("cars.seats", 2);
+                drop(at, parts.part("wheel", wheels));
+                drop(at, parts.part("seat", seats));
+                say(p, "lucky-cars-wheels", Placeholder.unparsed("n", Integer.toString(wheels)), Placeholder.unparsed("seats", Integer.toString(seats)));
+                return wheels + " wheel, " + seats + " seat";
+            }
+            case "service" -> {
+                int tyres = num("cars.tyres", 2), kits = num("cars.repair-kits", 2);
+                drop(at, parts.part(CarParts.TYRE, tyres));
+                drop(at, parts.part(CarParts.KIT, kits));
+                say(p, "lucky-cars-service", Placeholder.unparsed("n", Integer.toString(tyres)), Placeholder.unparsed("kits", Integer.toString(kits)));
+                return tyres + " tyre, " + kits + " repair_kit";
+            }
+            default -> {
+                String id = List.of("chassis", "engine", "body").get(rnd.nextInt(3)) + "_" + tier("lucky-blocks.cars.tiers");
+                drop(at, parts.part(id, 1));
+                String name = plugin.settings().merged().getString("cars.workshop.parts." + id + ".name", id);
+                say(p, "lucky-cars-part", Placeholder.unparsed("part", name.toLowerCase(java.util.Locale.ROOT)));
+                return id;
+            }
+        }
+    }
+
+    /** A tier (t1, t2, t3) by the weights in the section at {@code path}. */
+    private String tier(String path) {
+        ConfigurationSection t = section(path);
         Map<String, Integer> w = new LinkedHashMap<>();
         if (t != null) for (String k : t.getKeys(false)) w.put(k, t.getInt(k));
         int total = w.values().stream().mapToInt(Integer::intValue).sum();

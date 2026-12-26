@@ -1015,7 +1015,7 @@ def test_the_lucky_help_page_shows_the_real_odds():
     import re
     cfg = yaml.safe_load((SMP / "smp" / "polish" / "src" / "main" / "resources" / "config.yml").read_text())
     table = cfg["lucky-blocks"]["table"]
-    tiers = {"common": ["metals", "food", "sheep", "confetti", "dead-bush"], "uncommon": ["pearls", "discs", "guns"],
+    tiers = {"common": ["metals", "food", "sheep", "confetti", "dead-bush"], "uncommon": ["pearls", "discs", "guns", "cars"],
              "rare": ["books", "diamonds"], "epic": ["tool"], "jackpot": ["netherite", "totem"],
              "trap": ["coal", "zombies", "blind", "launch", "creeper", "lava", "cage", "pit", "tnt"]}
     assert sorted(sum(tiers.values(), [])) == sorted(table), "every outcome in exactly one tier"

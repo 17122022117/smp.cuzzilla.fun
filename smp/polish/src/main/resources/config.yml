@@ -926,18 +926,19 @@ lucky-blocks:
   tnt-fuse-ticks: 50     # 2.5 s to run
   # Percent per outcome; must add up to 100 (the plugin refuses a table that doesn't: lucky blocks stay closed).
   # Owner 2026-12-21: "addictive but not necessarily worth it, like CS2 cases"; 2026-12-26: scary to open, the good stuff
-  # rare, "you buy a lot of them for a lot of money not expecting a profit". By tier: common (grey) 36 · uncommon (blue)
-  # 11 · rare (purple) 5 · epic (pink) 1 · jackpot (gold) 2 · trap (red) 45. On average about 42 % of the recipe's worth
+  # rare, "you buy a lot of them for a lot of money not expecting a profit". By tier: common (grey) 32 · uncommon (blue)
+  # 15 · rare (purple) 5 · epic (pink) 1 · jackpot (gold) 2 · trap (red) 45. On average about 42 % of the recipe's worth
   # comes back (core/LuckyTable, LuckyTableTest). /smppolish lucky shows these.
   table:
-    metals: 14           # iron + gold ingots
-    food: 10             # golden carrots + bottles o' enchanting
+    metals: 12           # iron + gold ingots
+    food: 8              # golden carrots + bottles o' enchanting
     diamonds: 3
     books: 2             # enchanted books, level-30 table quality
     pearls: 4            # ender pearls + golden apples
     discs: 3             # music discs + armour trim templates
     tool: 1              # an enchanted diamond tool or sword (level 30) + diamonds
     guns: 4              # gun parts for a tier, a stack of ammo, or grenades; never a finished gun (survival guns only)
+    cars: 4              # a chassis, engine or body, wheels + seats, or tyres + repair kits; never a finished car
     sheep: 4             # odd: a sheep in every colour
     confetti: 4          # odd: confetti, everyone hears about it
     dead-bush: 4         # odd: a chest with one dead bush in it
@@ -968,6 +969,12 @@ lucky-blocks:
     ammo: 64             # rounds of one survival ammo kind
     grenades: 3
     tiers: {t1: 50, t2: 35, t3: 15}   # which tier's parts (barrel + receiver + stock, + precision / mechanism)
+  cars:                  # one of: a big part (chassis, engine or body) of a tier, wheels + seats, tyres + repair kits
+    tiers: {t1: 50, t2: 35, t3: 15}
+    wheels: 4
+    seats: 2
+    tyres: 2
+    repair-kits: 2
 
 # Mailboxes (owner, 2026-12-21): a crafted mailbox (3 iron on top, iron + barrel + iron, a fence below) placed at your
 # base; others right-click it to leave items + a letter (dialog -> written book); the owner gets a ping and a login line,
@@ -1155,6 +1162,9 @@ messages:
   lucky-guns-parts: "<glow>▚ lucky</glow> <text>gun parts, tier <tier></text> <iron>· a Gunsmith's Bench turns them into a gun</iron>"
   lucky-guns-ammo: "<glow>▚ lucky</glow> <text><n> <kind></text>"
   lucky-guns-grenades: "<glow>▚ lucky</glow> <text><n> grenades</text>"
+  lucky-cars-part: "<glow>▚ lucky</glow> <text>a car part: <part></text> <iron>· a Car Workshop builds the car</iron>"
+  lucky-cars-wheels: "<glow>▚ lucky</glow> <text><n> wheels and <seats> car seats</text>"
+  lucky-cars-service: "<glow>▚ lucky</glow> <text><n> tyres and <kits> car repair kits</text>"
   lucky-sheep: "<glow>▚ lucky?</glow> <text>a sheep in every colour</text>"
   lucky-confetti: "<glow>▚ lucky?</glow> <text>confetti. that's it. everyone knows</text>"
   lucky-dead-bush: "<glow>▚ lucky?</glow> <text>a chest. with something very special inside</text>"

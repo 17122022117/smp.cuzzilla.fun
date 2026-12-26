@@ -31,14 +31,15 @@ only (the smp, not deathmatch, KitPvP or the museum).
 ## Final table (sums to 100; tiers coloured like CS2)
 | Tier (colour) | Chance | Outcome | What |
 |---|---|---|---|
-| **common** (grey `#b0c3d9`) 36 % | 14 % | metals | 32-48 iron + 24-40 gold ingots |
-| | 10 % | food | 48 golden carrots + 24-32 bottles o' enchanting |
+| **common** (grey `#b0c3d9`) 32 % | 12 % | metals | 32-48 iron + 24-40 gold ingots |
+| | 8 % | food | 48 golden carrots + 24-32 bottles o' enchanting |
 | | 4 % | sheep | a sheep in every colour (16) · *announced* |
 | | 4 % | confetti | confetti and nothing else · *announced* |
 | | 4 % | dead-bush | a chest with one dead bush in it · *announced* |
-| **uncommon** (blue `#4b69ff`) 11 % | 4 % | pearls | 6-10 ender pearls + 4-6 golden apples |
+| **uncommon** (blue `#4b69ff`) 15 % | 4 % | pearls | 6-10 ender pearls + 4-6 golden apples |
 | | 3 % | discs | 2 random music discs + 2 random armour trim templates |
 | | 4 % | guns | one of: gun parts for one tier (t1 50 / t2 35 / t3 15, + a stock), 64 rounds of one ammo kind, 3 grenades. Never a finished gun; only where guns are crafted (else rerolled) |
+| | 4 % | cars | one of: a chassis, engine or body (t1 50 / t2 35 / t3 15), 4 wheels + 2 seats, 2 tyres + 2 repair kits; only where cars are on |
 | **rare** (purple `#8847ff`) 5 % | 3 % | diamonds | 10-16 diamonds |
 | | 2 % | books | 3 enchanted books (level-30 table quality) |
 | **epic** (pink `#d32ce6`) 1 % | 1 % | tool | a diamond pickaxe/axe/shovel/sword enchanted at level 30 + 3 diamonds |
@@ -54,7 +55,7 @@ only (the smp, not deathmatch, KitPvP or the museum).
 | | 4 % | pit | a 3x3 shaft 10 deep under you, water at the bottom |
 | | 5 % | tnt | primed TNT at your feet (2.5 s, real block damage) |
 
-Never in it: elytra, beacon/nether star, dragon egg, mace parts, spawners, finished guns, creative-only items.
+Never in it: elytra, beacon/nether star, dragon egg, mace parts, spawners, finished guns or cars, creative-only items.
 
 ## Rules that keep it fair
 - Only a player breaking it by hand opens it; it never drops itself (silk touch included). Pistons, explosions, fire
