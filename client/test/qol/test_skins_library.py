@@ -185,3 +185,42 @@ def test_the_selected_skin_turns_beside_the_list(qol):
         a.page.set_viewport_size({"width": 1280, "height": 720})
         to_world(a)
         post(a, "DELETE")
+
+
+def test_a_finger_turns_the_skin_only_as_far_as_it_moves(qol):
+    """Found 2026-12-27 with the schematic preview: a finger's first drag step counted the whole way from the last tap
+    (a button at the bottom), so the model jumped before it followed."""
+    from conftest import Game
+    from fingers import Finger
+    from qol_fixtures import Driver
+    name = PLAYERS[2][1]
+    qol.forget(name)
+    ctx = qol.browser.new_context(viewport={"width": PHONE[0], "height": PHONE[1]}, is_mobile=True, has_touch=True)
+    try:
+        ctx.add_cookies([qol.stack.cookie(PLAYERS[2][0])])
+        ctx.add_init_script("try { localStorage.setItem('smp.voice', JSON.stringify({mode: 'vad'})) } catch (e) {}")
+        g = Game(ctx.new_page(), qol.stack.base)
+        g.open()
+        g.wait_until(lambda: g.in_world, f"{name} in the world")
+        g.page.wait_for_timeout(2000)
+        p = Driver(g, name, qol.con)
+        assert post(p, "POST", skin_png()) == 200
+        f = Finger(g)
+        f.tap(PHONE[0] / 2, PHONE[1] / 3)
+        skins_screen(p)
+        x, y, w, h = wait(lambda: (v := view(p)).get("file") and v, "the worn skin")["box"]
+        _, _, _, gh = p.gui()
+        f.tap(*p.gui_xy(20, gh - 5))                              # a tap at the bottom edge, on nothing
+        a, b = p.gui_xy(x + 20, y + h / 2), p.gui_xy(x + 60, y + h / 2)
+        f.start(1, *a)
+        p.page.wait_for_timeout(100)
+        before = view(p)
+        f.move(1, *b)
+        p.page.wait_for_timeout(200)
+        after = view(p)
+        f.end(1)
+        assert abs(after["rotX"] - before["rotX"]) < 3, f"straight across: no tilt: {before} {after}"
+        assert abs(after["rotY"] - before["rotY"] - 100) < 10, f"40 px = 100 degrees: {before} {after}"
+        post(p, "DELETE")
+    finally:
+        ctx.close()

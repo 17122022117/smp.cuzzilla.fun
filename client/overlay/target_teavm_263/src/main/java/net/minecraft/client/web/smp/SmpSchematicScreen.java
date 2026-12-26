@@ -164,10 +164,10 @@ public final class SmpSchematicScreen extends Screen {
 	// ------------------------------------------------------------------ the building guide
 	private void guideView() {
 		int left = this.width / 2 - 155, y = this.guideTop();
-		this.addRenderableWidget(Button.builder(Component.literal("Place here"), b -> run("place-look")).bounds(left, y, 74, 20).build());
+		this.addRenderableWidget(Button.builder(Component.literal("Place here"), b -> run("place-look")).bounds(left, y, 66, 20).build());
 		this.addRenderableWidget(Button.builder(Component.literal(SmpSchematics.hidden ? "Show" : "Hide"),
-			b -> run(SmpSchematics.hidden ? "show" : "hide")).bounds(left + 76, y, 36, 20).build());
-		this.addRenderableWidget(Button.builder(Component.literal("Remove"), b -> run("remove")).bounds(left + 114, y, 36, 20).build());
+			b -> run(SmpSchematics.hidden ? "show" : "hide")).bounds(left + 68, y, 36, 20).build());
+		this.addRenderableWidget(Button.builder(Component.literal("Remove"), b -> run("remove")).bounds(left + 106, y, 44, 20).build());
 		y += 22;
 		this.addRenderableWidget(Button.builder(Component.literal("Rotate"), b -> run("rotate")).bounds(left, y, 74, 20).build());
 		this.addRenderableWidget(Button.builder(Component.literal("Mirror"), b -> run("mirror")).bounds(left + 76, y, 74, 20).build());

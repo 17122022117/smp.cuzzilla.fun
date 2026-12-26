@@ -9,18 +9,20 @@ import shutil
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from qol_fixtures import GROUND, PLAYERS, VIEW
 import schem_files as sf
+import stack as stack_mod
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "gateway"))
 from smpgate import schematics as gate  # noqa: E402  (the gateway's own strict parser)
 
 A = PLAYERS[0][1]
 X, Z = 3560, 260
-PHONES = ((844, 390), (667, 375))
+PHONES = ((844, 390), (667, 375), (422, 195))              # the last: a phone at GUI scale 2
 
 
 def wait(cond, what, timeout=30):
@@ -61,10 +63,16 @@ def report(line):
 
 
 def upload(p, name, data):
-    r = p.page.request.post(p.base + "/schematics/upload", data=data, max_redirects=0,
-                            headers={"Origin": p.base, "X-Schem-Name": name + ".litematic", "Content-Type": "application/octet-stream"})
-    assert r.status == 200 and r.json()["ok"], (r.status, r.text())
-    return r.json()["id"]
+    """Straight into the gateway's folder: these tests need more files than a player may upload in an hour."""
+    s, bad = gate.parse(data, name)
+    assert bad is None, bad
+    s["name"] = name
+    upload.n += 1
+    app = {"cfg": SimpleNamespace(db_path=str(stack_mod.STACK / "gateway.db"))}
+    return gate.store(app, next(u for u, n in PLAYERS if n == p.name), s, gate.encode(s), int(time.time()) + upload.n)
+
+
+upload.n = 0
 
 
 def mine(p):
@@ -170,7 +178,8 @@ def test_add_see_place_save_and_delete_a_schematic_without_leaving_the_game(qol,
     assert dl.value.suggested_filename == "Show Case.litematic", dl.value.suggested_filename
     saved = Path(dl.value.path()).read_bytes()
     (mine_, bad), (theirs, _) = gate.parse(saved, "x"), gate.parse(data, "x")
-    assert bad is None and mine_["regions"] == theirs["regions"], "every block with every property"
+    cells = lambda s: [s["regions"][0]["palette"][i] for i in gate.unpack(s["regions"][0]["states"], gate.bits_for(len(s["regions"][0]["palette"])), 13 * 6 * 13)]
+    assert bad is None and mine_["name"] == "Show Case" and cells(mine_) == cells(theirs), "every block with every property"
     root = sf.nbt.read(sf.nbt.inflate(saved, gate.MAX_INFLATED))[1]
     assert {"Version", "MinecraftDataVersion", "Metadata", "Regions"} <= set(root), "what Litematica asks for"
     again = upload(p, "round trip", saved)
@@ -256,12 +265,14 @@ def test_many_files_page_and_picking_frees_the_last_one(player):
     assert seen == [1, 1, 1], f"one schematic's buffers at a time: {seen}"
     shot(p, "list")
     # quick changes while files are on their way leave nothing behind
-    for row in (3, 4, 0, 5, 1):
+    for row in (3, 4, 0, 2, 1):
         x, y = p.gui_xy(list_x, 28 + 22 * row + 10)
         p.page.mouse.click(x, y)
         p.page.wait_for_timeout(60)
     v = ready(p, names[1])
     assert v["liveBuffers"] == 1, v
+    p.page.wait_for_timeout(1000)
+    assert p.g.js("() => Object.keys(window.__smpSchemDl || {})") == [], "no dropped download kept"
     to_world(p)
     assert view(p)["liveBuffers"] == 0 and view(p)["liveBytes"] == 0, view(p)
 
@@ -280,7 +291,7 @@ def test_a_phone_window_has_room_for_everything(qol, player, size):
     p.click(p.gui_xy(x0, 28 + 22 + 10))                                     # the second row
     v = ready(p, names[1])
     x, y, vw, vh = v["box"]
-    assert x > x0 and x + vw <= w and y >= 24 and y + vh <= h - 64 and vw >= 120 and vh >= 60, (v["box"], w, h)
+    assert x > x0 and x + vw <= w and y >= 24 and y + vh <= h - 64 and vw >= 120 and vh >= 90, (v["box"], w, h)
     shot(p, f"phone-{size[0]}")
     qol.scene.tp(p.name, X + 0.5, GROUND, Z + 0.5)
     button(p, 1, 0)
@@ -330,8 +341,8 @@ def test_what_a_preview_costs(player, name, make, detail):
     sid = upload(p, name, make())
     open_screen(p)
     wait(lambda: state(p).get("list"), "the list")
+    idle = p.g.js(FRAMES, 1500)                              # (before heap(): the heap profiler holds up the next frame)
     base = heap(p)
-    idle = p.g.js(FRAMES, 1500)
     p.g.js("(f) => { window.__fr = eval('(' + f + ')')(4000); }", FRAMES)
     cmd(p, "select " + sid)
     during = p.g.js("() => window.__fr")
@@ -354,7 +365,7 @@ def test_what_a_preview_costs(player, name, make, detail):
 
 
 def test_a_controller_picks_turns_and_places(qol, player):
-    from test_gamepad import STUB, Pad, A as PRESS, B as BACK
+    from qol.test_gamepad import STUB, Pad, A as PRESS, B as BACK
     p = player
     upload(p, "one", sf.litematic("one", sf.showcase()))
     qol.scene.tp(p.name, X + 0.5, GROUND, Z + 0.5)
@@ -413,10 +424,12 @@ def test_fingers_pick_turn_and_add_on_a_phone(qol):
         p = Driver(g, name, qol.con)
         p.base = qol.stack.base
         wipe(p)
+        f = Finger(g)
+        f.tap(PHONES[0][0] / 2, PHONES[0][1] / 3)                          # the touch layer comes with the first touch
+        g.wait_until(lambda: g.js("() => document.getElementById('smp-touch')?.classList.contains('st-on')"), "the touch layer", 10000)
         cmd(p, "screen")
         g.wait_screen(lambda s: s == "SmpSchematicScreen", 8000)
         p.page.wait_for_timeout(800)
-        f = Finger(g)
         _, _, w, h = p.gui()
         with p.page.expect_file_chooser(timeout=8000) as fc:
             f.tap(*p.gui_xy(w // 2 - 104, h - 42))
@@ -427,13 +440,34 @@ def test_fingers_pick_turn_and_add_on_a_phone(qol):
         a, b2 = p.gui_xy(x + vw * 0.3, y + vh / 2), p.gui_xy(x + vw * 0.7, y + vh / 2)
         f.start(1, *a)
         p.page.wait_for_timeout(100)
-        before = view(p)["yaw"]
+        before = view(p)
         f.move(1, *b2)
         p.page.wait_for_timeout(200)
-        turned = view(p)["yaw"] - before
+        after = view(p)
         f.end(1)
-        assert turned > 40, f"a finger turns it: {turned}"
+        gui_px = (b2[0] - a[0]) / p.gui_xy(1, 0)[0]
+        assert abs(after["yaw"] - before["yaw"] - 1.5 * gui_px) < 6, f"a finger turns it as far as it went, {gui_px}: {before} {after}"
+        assert abs(after["pitch"] - before["pitch"]) < 3, f"straight across: no tilt from the tap before it: {before} {after}"
         shot(p, "touch")
+        over = g.js("""() => [...document.querySelectorAll('#smp-touch .st-w')].filter(e => e.getClientRects().length)
+            .map(e => e.getAttribute('aria-label') || e.className)""")
+        # the biggest box on a phone: a smaller budget, so half detail, and it says so; the CPU slowed down like a phone's
+        sid = upload(p, "landscape", sf.grid("landscape", *sf.landscape()))
+        cmd(p, "list")
+        wait(lambda: any(sid in e for e in state(p)["list"]), "the big one in the list")
+        cdp = p.page.context.new_cdp_session(p.page)
+        cdp.send("Emulation.setCPUThrottlingRate", {"rate": 4})
+        p.g.js("(f) => { window.__fr = eval('(' + f + ')')(6000); }", FRAMES)
+        cmd(p, "select " + sid)
+        during = sorted(p.g.js("() => window.__fr"))
+        v = ready(p, "landscape", 90)
+        report(json.dumps({"build": "landscape, phone budget, CPU / 4", "detail": v["detail"], "quads": v["quads"], "gpuMB": round(v["bytes"] / 1048576, 1),
+                           "cpuMs": round(v["cpuMs"]), "wallMs": v["wallMs"], "worstSliceMs": round(v["worstSliceMs"], 1), "drawMs": round(v["drawMs"], 2),
+                           "building p50/p95/max": [round(during[len(during) // 2]), round(during[int(len(during) * .95)]), round(during[-1])]}))
+        cdp.send("Emulation.setCPUThrottlingRate", {"rate": 1})
+        shot(p, "touch-landscape")
+        assert v["detail"] == 2 and v["cut"] is False and v["bytes"] <= 10 << 20, v
+        assert over == [], f"jump, use, attack stay out of menus: they covered the preview (and took its taps): {over}"
         wipe(p)
     finally:
         ctx.close()

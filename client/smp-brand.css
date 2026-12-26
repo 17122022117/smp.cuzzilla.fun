@@ -65,6 +65,8 @@ html, body { touch-action: none; overscroll-behavior: none; -webkit-text-size-ad
 #smp-touch.st-left .st-joyzone { left: auto; right: 16px; }
 /* world parts only while playing, menu parts only in menus */
 #smp-touch .st-w, #smp-touch .st-look, #smp-touch .st-joyzone, #smp-touch .st-joy { display: none; }
+/* (.st-b below sets display too: without the last word jump, use, attack and sneak stayed over every menu and took its taps) */
+#smp-touch:not(.st-playing) .st-w { display: none !important; }
 #smp-touch.st-playing .st-w, #smp-touch.st-playing .st-look, #smp-touch.st-playing .st-joyzone { display: block; }
 #smp-touch.st-playing .st-top { display: flex; }
 #smp-touch.st-playing .st-m, #smp-touch.st-playing .st-screen { display: none; }

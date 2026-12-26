@@ -36,6 +36,7 @@ final class SmpSkinView {
 	private Identifier texture;
 	private String file;
 	private float rotX = -5F, rotY = 30F;
+	private double dragX, dragY;
 	private long lastMs, heldAt = -REST_MS;
 
 	SmpSkinView(final Minecraft mc) {
@@ -123,13 +124,19 @@ final class SmpSkinView {
 		protected void onDrag(final MouseButtonEvent event, final double dx, final double dy) {
 			SmpSkinView v = SmpSkinView.this;
 			v.heldAt = System.currentTimeMillis();
-			v.rotX = Mth.clamp(v.rotX - (float) dy * 2.5F, -50F, 50F);
-			v.rotY += (float) dx * 2.5F;
+			// from where the drag was last, not dx / dy: a finger's first one counts the way from the tap before it
+			v.rotX = Mth.clamp(v.rotX - (float) (event.y() - v.dragY) * 2.5F, -50F, 50F);
+			v.rotY += (float) (event.x() - v.dragX) * 2.5F;
+			v.dragX = event.x();
+			v.dragY = event.y();
 		}
 
 		@Override
 		public void onClick(final MouseButtonEvent event, final boolean doubleClick) {
-			SmpSkinView.this.heldAt = System.currentTimeMillis();
+			SmpSkinView v = SmpSkinView.this;
+			v.heldAt = System.currentTimeMillis();
+			v.dragX = event.x();
+			v.dragY = event.y();
 		}
 
 		@Override

@@ -190,7 +190,7 @@ public final class SmpSchematics {
 			return;
 		}
 		selected = id;
-		viewLoad = null;
+		dropLoad();
 		viewed = null;
 		viewError = "";
 		Entry e = id == null ? null : entry(id);
@@ -205,8 +205,15 @@ public final class SmpSchematics {
 
 	/** The screen closed: the shown schematic's memory goes (the guide's own stays); the pick is remembered. */
 	static void unview() {
-		viewLoad = null;
+		dropLoad();
 		viewed = null;
+	}
+
+	private static void dropLoad() {
+		if (viewLoad != null) {
+			forget(viewLoad.key);
+			viewLoad = null;
+		}
 	}
 
 	/** How far the picked file is, for the preview: 0..1. */
@@ -1200,15 +1207,19 @@ public final class SmpSchematics {
 	// ------------------------------------------------------------------ JS glue
 	@JSBody(params = {"key", "url", "text"}, script = "var m = window.__smpSchemDl || (window.__smpSchemDl = {});"
 		+ " m[key] = { s: 0 };"
+		+ " var put = function (v) { if (m[key]) { m[key] = v; } };"      // (dropped meanwhile: nothing stays behind)
 		+ " fetch(url, { credentials: 'same-origin', cache: 'no-store' }).then(function (r) {"
 		+ "   if (!r.ok) { throw new Error('HTTP ' + r.status); } if (text) { return r.text(); }"
 		// unpacked by the browser, off the game's thread, where it can (Java does it otherwise)
 		+ "   return r.arrayBuffer().then(function (b) { var h = new Uint8Array(b, 0, Math.min(2, b.byteLength));"
 		+ "     if (typeof DecompressionStream === 'undefined' || h[0] !== 31 || h[1] !== 139) { return b; }"
 		+ "     return new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); }); })"
-		+ " .then(function (v) { m[key] = text ? { s: 1, t: v } : { s: 1, b: new Int8Array(v) }; })"
-		+ " .catch(function () { m[key] = { s: -1 }; });")
+		+ " .then(function (v) { put(text ? { s: 1, t: v } : { s: 1, b: new Int8Array(v) }); })"
+		+ " .catch(function () { put({ s: -1 }); });")
 	private static native void startFetch(String key, String url, boolean text);
+
+	@JSBody(params = "key", script = "var m = window.__smpSchemDl; if (m) { delete m[key]; }")
+	private static native void forget(String key);
 
 	@JSBody(params = "key", script = "var m = window.__smpSchemDl; return m && m[key] ? m[key].s : -1;")
 	private static native int fetchState(String key);

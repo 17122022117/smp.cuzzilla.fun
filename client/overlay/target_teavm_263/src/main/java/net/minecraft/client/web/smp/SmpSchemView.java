@@ -128,6 +128,7 @@ final class SmpSchemView {
 	private static String published = "";
 
 	private float pitch = 25F, yaw = 30F;
+	private double dragX, dragY;
 	private long lastMs, heldAt = -REST_MS;
 	private SmpSchematics.@Nullable Schem shown;
 	private @Nullable Mesh mesh;
@@ -197,7 +198,8 @@ final class SmpSchemView {
 				return;
 			}
 			m.step(System.nanoTime() + SLICE_NS);
-			int x0 = this.getX() + 2, y0 = this.getY() + 2, x1 = this.getRight() - 2, y1 = this.getBottom() - 2;
+			// the size line on top and a note at the bottom keep their room (SmpSchematicScreen.drawLibrary)
+			int x0 = this.getX() + 2, y0 = this.getY() + 15, x1 = this.getRight() - 2, y1 = this.getBottom() - (v.note().isEmpty() ? 2 : 15);
 			if (!m.meshes.isEmpty() && x1 - x0 > 8 && y1 - y0 > 8) {
 				Minecraft.getInstance().gameRenderer.gameRenderState().guiRenderState.addPicturesInPictureState(
 					new Picture(m, v.pitch, v.yaw, x0, y0, x1, y1, null));
@@ -209,13 +211,19 @@ final class SmpSchemView {
 		protected void onDrag(final MouseButtonEvent event, final double dx, final double dy) {
 			SmpSchemView v = SmpSchemView.this;
 			v.heldAt = System.currentTimeMillis();
-			v.pitch = Mth.clamp(v.pitch + (float) dy * 1.5F, -60F, 85F);
-			v.yaw += (float) dx * 1.5F;
+			// from where the drag was last, not dx / dy: a finger's first one counts the way from the tap before it
+			v.pitch = Mth.clamp(v.pitch + (float) (event.y() - v.dragY) * 1.5F, -60F, 85F);
+			v.yaw += (float) (event.x() - v.dragX) * 1.5F;
+			v.dragX = event.x();
+			v.dragY = event.y();
 		}
 
 		@Override
 		public void onClick(final MouseButtonEvent event, final boolean doubleClick) {
-			SmpSchemView.this.heldAt = System.currentTimeMillis();
+			SmpSchemView v = SmpSchemView.this;
+			v.heldAt = System.currentTimeMillis();
+			v.dragX = event.x();
+			v.dragY = event.y();
 		}
 
 		@Override
@@ -277,8 +285,9 @@ final class SmpSchemView {
 			this.projection.setupOrtho(-1000F, 1000F, w, h, true);
 			RenderSystem.setProjectionMatrix(this.projectionBuffer.getBuffer(this.projection), ProjectionType.ORTHOGRAPHIC);
 			Minecraft.getInstance().gameRenderer.lighting().setupFor(Lighting.Entry.LEVEL);
-			// scaled to fit at every angle of the turn: the box's diagonal wide, its height as the tilt shows it
-			float bx = m.src.sx, by = m.src.sy, bz = m.src.sz, across = (float) Math.sqrt(bx * bx + bz * bz);
+			// scaled to fit at every angle of the turn: the diagonal of what is really built (not of the file's box, which may be
+			// half empty) wide, its height as the tilt shows it
+			float bx = m.x1 - m.x0, by = m.y1 - m.y0, bz = m.z1 - m.z0, across = (float) Math.sqrt(bx * bx + bz * bz);
 			double tilt = Math.toRadians(p.pitch());
 			float tall = (float) (by * Math.cos(tilt) + across * Math.abs(Math.sin(tilt)));
 			float scale = 0.94F * Math.min(w / across, h / tall);
@@ -292,7 +301,7 @@ final class SmpSchemView {
 			stack.translate(w / 2F, h / 2F, 0);
 			stack.scale(scale, -scale, 950F / reach);
 			stack.mul(rotate);
-			stack.translate(-bx / 2, -by / 2, -bz / 2);
+			stack.translate(-(m.x0 + m.x1) / 2F, -(m.y0 + m.y1) / 2F, -(m.z0 + m.z1) / 2F);
 			stack.scale(m.detail);
 			try {
 				Map<RenderType, PreparedRenderType> ready = new HashMap<>();
@@ -429,6 +438,8 @@ final class SmpSchemView {
 		long bytes, buildNs, worstSliceNs, startMs = System.currentTimeMillis(), wallMs, drawNs;
 		int quads, slices, draws, failed, blocks;
 		private int turn;
+		/** The built part of the box, in the file's blocks. */
+		int x0, y0, z0, x1 = 1, y1 = 1, z1 = 1;
 
 		// the blocks at the current detail
 		private int nx, ny, nz;
@@ -682,7 +693,22 @@ final class SmpSchemView {
 			}
 		}
 
+		/** Grows the built part by this cell. */
+		private void bound(final int i) {
+			int d = this.detail, x = i % this.nx * d, z = i / this.nx % this.nz * d, y = i / (this.nx * this.nz) * d;
+			this.x0 = Math.min(this.x0, x);
+			this.y0 = Math.min(this.y0, y);
+			this.z0 = Math.min(this.z0, z);
+			this.x1 = Math.max(this.x1, x + d);
+			this.y1 = Math.max(this.y1, y + d);
+			this.z1 = Math.max(this.z1, z + d);
+		}
+
 		private boolean count(final long until) {
+			if (this.at == 0) {
+				this.x0 = this.y0 = this.z0 = Integer.MAX_VALUE;
+				this.x1 = this.y1 = this.z1 = 0;
+			}
 			int quad = 4 * RenderTypes.solidMovingBlock().format().getVertexSize();
 			while (this.at < this.cells.length) {
 				int i = this.at++, c = this.cells[i];
@@ -697,12 +723,17 @@ final class SmpSchemView {
 				if (this.solid[c] && sides == 0) {
 					continue;
 				}
+				this.bound(i);
 				if (this.faces[c] < 0) {
 					this.measure(c);
 				}
 				this.estimate += quad * (long) ((this.faces[c] * sides + 5) / 6 + this.inner[c] + (this.fluid[c] ? sides : 0)) + this.specialBytes[c];
 			}
 			this.at = 0;
+			if (this.x1 == 0) {                             // nothing to see at all: the whole box, empty
+				this.x0 = this.y0 = this.z0 = 0;
+				this.x1 = this.y1 = this.z1 = 1;
+			}
 			if (this.estimate > this.budget && this.detail < 8) {
 				this.detail *= 2;
 				this.stage = 0;
