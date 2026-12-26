@@ -12,7 +12,7 @@ why things are the way they are: docs/DECISIONS.md._
   install as app, race cars x1.2, menu background, Complementary error text); **wave 3** friends + bases (plan doc for
   the owner first); **wave 4** alarm, turrets, vein preview, lucky reel, animal stacking, Server Links gallery;
   **wave 5** drift mode, plotworld. The owner approves every deploy.
-- Heavy jobs (gradle, client builds, browser tests) go through `tools/heavy.sh` (3 slots; `--build` = one build at a time).
+- Heavy jobs (gradle, client builds, browser tests) go through `tools/heavy.sh` (4 slots while 7 GB are free; `--build` = client builds only, one at a time; gradle runs without it).
 - Deploys: `up -d --build gateway bot` when they change; homelab plugin jar via `gradlew jar` after the local gate
   (a homelab test run takes ~1 h).
 - **LIVE 2026-12-24 ~15:15 (main ad58ee1 + nginx fix, nobody online): RACING** (RACE_LIVE=1). Race server up, 4 tracks
