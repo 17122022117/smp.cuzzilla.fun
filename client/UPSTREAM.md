@@ -222,7 +222,6 @@ dynamic-overlay count, and `SmpVoiceHud.hash()` joins `webHudFingerprintExtra` i
 mic / headset from grids in SmpVoiceHud), the hand radio's label and the voice hints, bottom left. smp-voice.js returns
 what to show from every frame's `pose()` call; phones get "" (talk button + top radio pill stay page elements).
 `VideoSettingsScreen` loses the "Exclusive Fullscreen Mode" slider (a browser can't pick the monitor's video mode).
-`Hud.webHideFood` (SmpFood.hidden: seated in a car) skips the food row and gives it to the air bubbles;
 `Options.webFullscreenLabel` (SmpFullscreen) puts the bound key on the Fullscreen button. Looked at and left out (2026-12-26):
 upstream f749e3a, 226333a and 2aed3b6 (sprint shortcuts and Escape in fullscreen). Our keyboard lock already holds Escape
 and every browser shortcut for as long as fullscreen lasts, menus included (checked in a real Chromium: an Esc tap toggles the

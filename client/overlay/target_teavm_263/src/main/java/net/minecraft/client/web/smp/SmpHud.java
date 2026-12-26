@@ -65,12 +65,10 @@ public final class SmpHud {
 		SmpVoiceTags.install();                   // the voice mic beside other players' name tags (in the world)
 		SmpNameMarks.register(SmpActivity::mark); // then what they're busy with (QoL batch 4 #1)
 		Hud.webCrosshair = SmpGunFx::crosshair;   // guns: blooming crosshair, none while aiming
-		Hud.webHideFood = SmpFood::hidden;        // in a car (owner 2026-12-26)
 		Hud.webFoodOverlay = (g, p, y, x) -> food && SmpFood.draw(g, p, y, x);
 		// every frame only while waypoint markers are on screen (they follow the camera); the minimap is fine per tick
 		Hud.webHudAlwaysRebuild = () -> waypoints && SmpWaypoints.anyShown() || SmpSchematics.arrow(Minecraft.getInstance()) != null;
 		Hud.webHudFingerprintExtra = () -> (lookAt ? SmpLookAt.hash() : 0L) ^ SmpGunFx.hash() ^ SmpVoiceHud.hash() ^ SmpSignal.hash()
-			^ (SmpFood.hidden(Minecraft.getInstance().player) ? 0x2545F4914F6CDD1DL : 0L)
 			^ (SmpPickupFeed.version * 0x9E3779B97F4A7C15L) ^ (SmpPings.version * 0xC2B2AE3D27D4EB4FL);
 		// after the chat: the finale's static over the whole picture, then your own voice badge + radio label (bottom left)
 		Hud.webHudLate = g -> SmpSignal.draw(g) | SmpVoiceHud.draw(g);

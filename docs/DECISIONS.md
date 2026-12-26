@@ -646,8 +646,8 @@ saving from the world, pasting). Config `mods:` (each has `enabled`). Season wor
 - **Look-at panel** (SmpLookAt, Jade-like, top-left: boss bars from signal drops / the finale own the top centre): block
   or mob + icon + only what the client already knows (growth %, composter/honey/cake/anchor levels, redstone power, note,
   your tool gets the drop or not; mob health but not players' — no PvP edge; baby).
-- **Food bar** (SmpFood, AppleSkin-like): saturation as gold frames over the hunger icons, holding food flashes what it
-  restores (+ saturation). Hud.webFoodOverlay right after vanilla's extractFood, same icon layout.
+- **Food bar** (SmpFood, AppleSkin-like): holding food flashes the hunger it restores and, as gold outlines, the
+  saturation it adds (since 2026-12-26 never what you already have). Hud.webFoodOverlay right after vanilla's extractFood, same icon layout.
 - **Minimap** (SmpMinimap; owner: "make sure players can't use the minimap as ESP"): north-up, top-right, one pixel per block, vanilla map colours + height/water shading from the
   client's loaded chunks (DynamicTexture, 8 rows a frame). Not ESP: reads only the top block of a column
   (WORLD_SURFACE) and the water under a water top, never entities (test_configs.py checks the source; test_client_mods
@@ -1264,8 +1264,9 @@ SmpRecover never saw it.
   No new plugin channel. `/smppolish view` for ops, the watchdog's `show` and /stats show the cap.
 
 ## Playtest fixes in the client's UI (owner, 2026-12-26)
-- **Food row in a car:** hidden for driver and passengers (smp and race server) while hunger is above 8 of 20 and no food is in
-  hand; the air bubbles take its row, so nothing floats above an empty line.
+- **Gold in the food bar** only previews what eating would give back: the saturation you would gain, flashing, while you hold food
+  you can eat. The steady outline for the saturation you already have is gone (it read as "why are three hunger icons
+  highlighted?"). Same in a car as on foot; hiding the row in cars was tried and dropped the same day.
 - **Skins screen:** the selected skin on the game's own player model and skin renderer (`GuiGraphicsExtractor.skin`), not a
   renderer of ours. One texture at a time, freed on change and on close. The list shows as many rows as fit.
 - **Fullscreen:** F11 always worked; the button in Video Settings now says so. The Ctrl tip counts in the browser

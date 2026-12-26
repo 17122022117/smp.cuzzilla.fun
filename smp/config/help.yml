@@ -221,7 +221,7 @@ general-topics:
     fullText: |
       zoom: hold C, scroll to zoom more · O pings a spot for friends
       top-left panel: what you look at (animals: breeding, owner)
-      food bar: saturation in gold + what your food would restore
+      food bar: hold food to see what it gives back (gold: saturation)
       look at a horse, donkey or llama to see its speed, jump and health; hover a shulker box to see what's inside
       what you pick up shows on the right for a moment
       render distance: 8-16 chunks by server load (Video Settings)

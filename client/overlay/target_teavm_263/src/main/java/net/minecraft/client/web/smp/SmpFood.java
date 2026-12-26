@@ -12,9 +12,9 @@ import net.minecraft.world.item.ItemStack;
 
 /**
  * Over vanilla's hunger icons (Hud.webFoodOverlay, right after extractFood, same layout: icon i at xRight - i*8 - 9):
- * your saturation as a gold outline hugging the icons it covers (AppleSkin-style, client/icons/make_saturation.py; the
- * owner found the old square frames ugly, 2026-12-15); holding a food, the hunger it would restore flashes in and its
- * saturation outline flashes too (capped at 20, like eating).
+ * holding a food you can eat, the hunger it would restore flashes in, and the saturation you would GAIN flashes as a gold
+ * outline hugging the icons it adds to (AppleSkin-style, client/icons/make_saturation.py), capped at 20 like eating. The
+ * saturation you already have is never drawn (owner 2026-12-26: "i only want it to show what eating will give you back").
  */
 public final class SmpFood {
 	private static final Identifier FULL = Identifier.withDefaultNamespace("hud/food_full");
@@ -23,22 +23,10 @@ public final class SmpFood {
 	private static final Identifier SAT_HALF = Identifier.fromNamespaceAndPath("smp", "hud/saturation_half");
 	private static float lastSat;
 	private static int lastPreview;
-	private static boolean lastHidden;
-	/** At this much food (4 of 10 icons) the row is back in a car too: sprinting stops at 6. */
-	private static final int LOW = 8;
+	/** What was drawn in gold last: "from", "to" (saturation points) and the icons ("3:half"), "null" for nothing. */
+	private static String lastGold = "null";
 
 	private SmpFood() {
-	}
-
-	/**
-	 * Hud.webHideFood: no food row in one of our cars, driver or passenger (owner 2026-12-26: "hunger saturation bar shows
-	 * while in car?"). It comes back when hunger is low or the player holds food. The air bubbles then take its row.
-	 */
-	static boolean hidden(final Player p) {
-		boolean hide = p != null && p == net.minecraft.client.Minecraft.getInstance().player && p.isPassenger()
-			&& SmpCarNet.myCar != 0 && p.getFoodData().getFoodLevel() > LOW && held(p) == null;
-		lastHidden = hide;
-		return hide;
 	}
 
 	static boolean draw(final GuiGraphicsExtractor g, final Player p, final int y, final int xRight) {
@@ -52,7 +40,7 @@ public final class SmpFood {
 		lastPreview = f == null ? 0 : Math.min(20, food + f.nutrition()) - food;
 		long t = System.currentTimeMillis();
 		int pulse = (int) (128 + 110 * Math.sin(t / 160.0));              // 18..238 alpha
-		frame(g, xRight, y, sat, 0xFFFFFFFF);
+		lastGold = "null";
 		if (f != null) {
 			int to = Math.min(20, food + f.nutrition());
 			for (int i = 0; i < 10; i++) {
@@ -65,24 +53,32 @@ public final class SmpFood {
 				g.blitSprite(RenderPipelines.GUI_TEXTURED, whole ? FULL : HALF, x, y, 9, 9, (pulse << 24) | 0xFFFFFF);
 			}
 			float newSat = Math.min(to, sat + f.saturation());
-			if (newSat > sat) {
-				frame(g, xRight, y, newSat, (pulse << 24) | 0xFFFFFF);
-			}
+			gained(g, xRight, y, sat, newSat, (pulse << 24) | 0xFFFFFF);
 			return true;                                                       // flashing: rebuild every tick
 		}
 		return false;
 	}
 
-	/** Gold outlines on the icons covered by `sat` points (a half outline on the last one when it covers 1 point). */
-	private static void frame(final GuiGraphicsExtractor g, final int xRight, final int y, final float sat, final int color) {
+	/** Gold outlines on the icons that would show more saturation than now; one already half covered comes up as a whole one. */
+	private static void gained(final GuiGraphicsExtractor g, final int xRight, final int y, final float from, final float to, final int color) {
+		StringBuilder icons = new StringBuilder();
 		for (int i = 0; i < 10; i++) {
-			float part = Math.min(2F, sat - i * 2);
-			if (part < 0.5F) {
-				break;
+			int now = cover(from, i), then = cover(to, i);
+			if (then <= now) {
+				continue;
 			}
-			int x = xRight - i * 8 - 9;
-			g.blitSprite(RenderPipelines.GUI_TEXTURED, part >= 1.5F ? SAT_FULL : SAT_HALF, x, y, 9, 9, color);
+			g.blitSprite(RenderPipelines.GUI_TEXTURED, then == 2 ? SAT_FULL : SAT_HALF, xRight - i * 8 - 9, y, 9, 9, color);
+			icons.append(icons.isEmpty() ? "\"" : ",\"").append(i).append(then == 2 ? ":full\"" : ":half\"");
 		}
+		if (!icons.isEmpty()) {
+			lastGold = "{\"from\":" + from + ",\"to\":" + to + ",\"icons\":[" + icons + "]}";
+		}
+	}
+
+	/** How much of icon i (2 points each) this much saturation covers: 0, 1 (half) or 2 (whole). */
+	private static int cover(final float sat, final int i) {
+		float part = sat - i * 2;
+		return part >= 1.5F ? 2 : part >= 0.5F ? 1 : 0;
 	}
 
 	private static FoodProperties held(final Player p) {
@@ -94,7 +90,8 @@ public final class SmpFood {
 		return f;
 	}
 
+	/** window.__smpHud.food: "sat" = the real saturation, "gold" = what is drawn. */
 	static String state() {
-		return "{\"sat\":" + lastSat + ",\"preview\":" + lastPreview + ",\"hidden\":" + lastHidden + "}";
+		return "{\"sat\":" + lastSat + ",\"preview\":" + lastPreview + ",\"gold\":" + lastGold + "}";
 	}
 }

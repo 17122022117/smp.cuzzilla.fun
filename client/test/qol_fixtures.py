@@ -557,8 +557,8 @@ class Console:
     def player(self, player) -> dict:
         return self.test("player", player)
 
-    def food(self, player, level: int) -> dict:
-        return self.test("food", player, level)
+    def food(self, player, level: int, saturation: int = 0) -> dict:
+        return self.test("food", player, level, saturation)
 
     def count(self, box: "Box", match: str) -> int:
         return self.test("count", *box.args(), match)["total"]

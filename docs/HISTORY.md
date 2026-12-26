@@ -3,7 +3,7 @@ Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated s
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
 ## 2026-12-26: the client UI fixes from the owner's playtest (wave2-ui, not deployed)
-- No hunger row in a car (driver, passengers, race server); inventory buttons on one grid with our own sprites; the skins screen
+- Gold in the food bar only previews what eating would give back; inventory buttons on one grid with our own sprites; the skins screen
   shows the selected skin on a turning player; Video Settings names the fullscreen key; a Ctrl-sprint tip; "Install app..." in
   SMP Settings; Complementary no longer prints "Important Error". Why: DECISIONS.md § Playtest fixes in the client's UI.
 - Found on the way: F11 already worked everywhere, Chromium already found the game installable, and Ctrl+W closes the installed
