@@ -15,6 +15,7 @@ import fun.cuzzilla.smp.polish.core.race.Medals;
 import fun.cuzzilla.smp.polish.core.race.Proving;
 import fun.cuzzilla.smp.polish.core.race.RaceClock;
 import fun.cuzzilla.smp.polish.core.race.RaceSession;
+import fun.cuzzilla.smp.polish.core.race.RaceSpec;
 import fun.cuzzilla.smp.polish.core.race.RaceStart;
 import fun.cuzzilla.smp.polish.core.race.RaceText;
 import fun.cuzzilla.smp.polish.core.race.RaceVote;
@@ -279,8 +280,7 @@ final class RaceGame {
     /** The layout key records are kept under (docs/RACING-PLAN.md § Car-game review, Records). */
     String layoutKey(RaceWorld.Track t, String car) {
         var m = cars.model(car);
-        String spec = m == null ? "?" : Integer.toHexString(java.util.Arrays.hashCode(fun.cuzzilla.smp.polish.core.race.RaceSpec.of(m.spec()).encode()));
-        return t.built.hash().substring(0, 16) + ":" + spec + ":b" + cfg().getInt("balance-version");
+        return RaceSpec.layoutKey(t.built.hash(), m == null ? null : m.spec(), cfg().getInt("balance-version"));
     }
 
     /** Sets the layout of every track × car (archives boards whose layout changed). Once the tracks are known. */

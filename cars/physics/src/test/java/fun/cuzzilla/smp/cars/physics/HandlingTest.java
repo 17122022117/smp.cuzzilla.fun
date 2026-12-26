@@ -400,7 +400,10 @@ class HandlingTest {
      * throttle): at least 90° of yaw within 2 s for the pull, 75° for the tap, and back (slip under 5°, yaw rate
      * under 0.3) within 2.5 s of letting go; and full throttle in a straight line from rest never slides (under 3°)
      */
-    static void handbrakePin(java.util.function.Function<String, CarSpec> specOf, String label) {
+    static void handbrakePin(java.util.function.Function<String, CarSpec> specOf, String label) { handbrakePin(specOf, label, 14, 0); }
+
+    /** The same from another speed; a car slower than {@code still} b/s has also recovered (sideways to a stop: no slip angle left). */
+    static void handbrakePin(java.util.function.Function<String, CarSpec> specOf, String label, double from, double still) {
         StringBuilder out = new StringBuilder("  handbrake turns, " + label + ":\n");
         java.util.List<String> bad = new java.util.ArrayList<>();
         for (String id : new String[]{"thunderclap", "vandal", "highwayman"}) {
@@ -412,7 +415,7 @@ class HandlingTest {
                     int pull = k == 0 ? 16 : 12;
                     Rig r = new Rig(spec, new GridWorld(surf), new Vec3(0.5, 0, 0.5), 0);
                     r.s.occupied = true;
-                    r.until(1600, t -> TerrainTest.hold(r, 14), st -> st.speed() >= 13.7);
+                    r.until(1600, t -> TerrainTest.hold(r, from), st -> st.speed() >= from - 0.3);
                     double h = headingOf(r), turned = 0, last = Math.abs(slipAngle(r));
                     back[k] = -1;
                     for (int t = 0; t < 100 && back[k] < 0; t++) {
@@ -428,7 +431,7 @@ class HandlingTest {
                         turned += d > Math.PI ? d - 2 * Math.PI : d < -Math.PI ? d + 2 * Math.PI : d;
                         h = hn;
                         if (t < 40) yaw[k] = Math.max(yaw[k], Math.abs(turned));
-                        if (t >= pull && Math.abs(slipAngle(r)) < Math.toRadians(5) && yawRate(r) < 0.3) back[k] = (t + 1 - pull) / 20.0;
+                        if (t >= pull && (Math.abs(slipAngle(r)) < Math.toRadians(5) || r.s.speed() < still) && yawRate(r) < 0.3) back[k] = (t + 1 - pull) / 20.0;
                     }
                 }
                 if (Math.toDegrees(yaw[0]) < 90 || Math.toDegrees(yaw[1]) < 75 || back[0] < 0 || back[0] > 2.5 || back[1] < 0 || back[1] > 2.5)

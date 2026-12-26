@@ -141,4 +141,47 @@ class RecordsTest {
         assertEquals(62.0, r.carRecord("harbour", "vandal").lap());
         assertNull(r.carRecord("harbour", "vandal").trace());
     }
+
+    /**
+     * The race cars got faster (RaceSpec): the first start with them sets the old boards aside with their laps and paths,
+     * starts empty ones, and no later start does anything more.
+     */
+    @Test void theFasterCarsStartFreshBoardsOnceAndTheOldLapsAreKept(@TempDir Path dir) throws Exception {
+        Path f = dir.resolve("race-records.json");
+        String hash = "0123456789abcdef0123";
+        List<String> cars = List.of("vandal", "thunderclap", "diplomat");
+        Records old = Records.load(f, 0);
+        for (String c : cars) old.layout("ridgeway", c, RaceSpecTest.slowKey(hash, RaceRig.model(c), 1), 1);
+        old.submit("ridgeway", "vandal", CLS, "u1", "amy", 45.2, S, 2, "PATH1");
+        old.submit("ridgeway", "vandal", CLS, "u2", "bob", 46.0, S, 3, "PATH2");
+        old.submit("ridgeway", "thunderclap", CLS, "u1", "amy", 45.4, S, 4, "PATH3");
+        old.tally("u1").km = 3.5;
+        old.save();
+
+        for (int start = 1; start <= 3; start++) {                       // the server starts, again and again
+            Records r = Records.load(f, 100 * start);
+            int archived = 0;
+            for (String c : cars) if (r.layout("ridgeway", c, RaceSpec.layoutKey(hash, RaceRig.model(c), 1), 100 * start)) archived++;
+            r.save();
+            assertEquals(start == 1 ? 2 : 0, archived, "start " + start + ": the two boards with laps, once");
+            assertEquals(2, r.archive().size(), "start " + start);
+            Records.Archived v = r.archive().stream().filter(a -> a.car().equals("vandal")).findFirst().orElseThrow();
+            assertEquals(100, v.archivedAt());
+            assertEquals(RaceSpecTest.slowKey(hash, RaceRig.model("vandal"), 1), v.layout());
+            assertEquals(45.2, v.board().get("u1").lap());
+            assertEquals("PATH1", v.board().get("u1").trace());
+            assertEquals("PATH2", v.board().get("u2").trace());
+            assertEquals(3.5, r.tally("u1").km, "races and distance driven are the player's: kept");
+            if (start == 1) {
+                assertNull(r.carRecord("ridgeway", "vandal"), "no old lap (nor its path, a ghost's) on the new board");
+                assertNull(r.personal("ridgeway", "vandal", "u1"));
+                assertNull(r.classRecord("ridgeway", "sport", CLS), "nor in the class record");
+                Records.Result first = r.submit("ridgeway", "vandal", CLS, "u1", "amy", 47.0, S, 150, "NEW");
+                assertTrue(first.personal() && first.carRecord() && first.classRecord(), "slower than the old lap, and the first record");
+                r.save();
+            } else {
+                assertEquals("NEW", r.carRecord("ridgeway", "vandal").trace(), "the new board stays across starts");
+            }
+        }
+    }
 }

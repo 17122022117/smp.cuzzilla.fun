@@ -38,7 +38,9 @@ final class ProvingChecks {
             assertTrue(n.quarter() > 5 && n.quarter() < 40, car + " quarter mile " + n.quarter());
             assertTrue(n.trap() > 10, car + " trap " + n.trap());
             double decel = n.brakeFrom() * n.brakeFrom() / (2 * n.brakeDist());
-            assertTrue(decel > 8 && decel < 25, car + " braking from " + n.brakeFrom() + " in " + n.brakeDist());
+            // no more than its tyres give on the road (the race cars' grip factor included), no less than 8
+            CarSpec cs = RaceRig.spec(car);
+            assertTrue(decel > 8 && decel < cs.mu * cs.gravity * 1.02, car + " braking from " + n.brakeFrom() + " in " + n.brakeDist());
             assertTrue(n.brakeDist() < 30, car + ": braking from top under 30 blocks (CARS-PLAN)");
             assertTrue(n.climbTop() >= 3.9, car + " over the slab climb: top " + n.climbTop());
             all.put(car, n);

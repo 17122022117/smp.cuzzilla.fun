@@ -451,9 +451,8 @@ final class CarNet implements Listener, PluginMessageListener {
                     }
                 }
                 double ahead = arg.length > 2 ? Double.parseDouble(arg[2]) : 6;
-                if (arg.length > 3 && "race".equals(arg[3])) {     // "... race": the race server's spec (no fuel use, no wear)
-                    spec.fuelIdle = spec.fuelPerBlock = 0;
-                    spec.wearPerMeter = spec.wearPerSlipMeter = 0;
+                if (arg.length > 3 && "race".equals(arg[3])) {     // "... race": the race server's spec
+                    spec = fun.cuzzilla.smp.polish.core.race.RaceSpec.of(spec);
                 }
                 Location at = p.getLocation().add(p.getLocation().getDirection().setY(0).normalize().multiply(ahead));
                 Body b = spawn(at, p.getLocation().getYaw(), spec, arg[1], seats.toArray(new double[0][]));
