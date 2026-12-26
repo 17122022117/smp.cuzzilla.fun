@@ -21,7 +21,7 @@ def _chest_slot(p, i):
 
 
 def _book(p, search, name):
-    """The crafting table's recipe book, searched, as a picture."""
+    """The crafting table's recipe book, opened, searched, as a picture, closed."""
     _, _, gw, gh = p.gui()
     p.click(p.gui_xy((gw - 176) // 2 + 5 + 10, gh // 2 - 49 + 9))     # the book button
     p.page.wait_for_timeout(800)
@@ -29,7 +29,12 @@ def _book(p, search, name):
     p.click(p.gui_xy(bleft + 25 + 30, btop + 13 + 6))                 # the search box
     p.page.keyboard.type(search)
     p.page.wait_for_timeout(1000)
-    return p.screenshot(name)
+    shot = p.screenshot(name)
+    # closed again (its button moved 77 to the right): the player's data remembers an open book, which shifts every slot
+    # of the inventory and the crafting table for whatever file runs next on this stack
+    p.click(p.gui_xy((gw - 176) // 2 + 77 + 5 + 10, gh // 2 - 49 + 9))
+    p.page.wait_for_timeout(500)
+    return shot
 
 
 def test_the_recipe_book_shows_the_workshop_then_its_parts(cars):
