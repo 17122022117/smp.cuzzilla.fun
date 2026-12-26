@@ -3924,6 +3924,12 @@ poor = slab roads only. Stair flights: only "best" (owner: keep it real). Grass/
 - **The void:** a car falling below the world is taken out and returned to its owner, wrecked, with its fuel and
   paint: into their mailbox if they have one (smp-polish `Mailboxes`, with a letter "your car fell out of the world"),
   otherwise into their inventory at their next login (dropped at their feet if full). Days of work are never deleted.
+- **The world border** (2026-12-26): a wall to a driven car (`cars.physics.Border`, server and prediction). A border that
+  closes in on a car (parked, asleep, driven or unloaded; checked once a second, `SurvivalCars.border`): back inside, up
+  to 16 blocks, where nothing is in the way and there is ground under it (never the void or a fluid it wasn't in), with
+  its riders; otherwise it goes back to its owner like the void's, but whole (letter `car-letter-border`).
+- **A write that fails on the way back** (`core/CarReturn`): nothing changes until cars.yml says "item, owed". Not
+  written = the car stands as it was and it is tried again every 10 s; no item is handed out that the file doesn't know.
 - **Portals:** cars don't use portals. A car driving into a portal block stops at its edge, pushed back one block, and
   the driver reads "cars can't go through portals: pick it up and carry it". Cars reach the Nether/End as items.
 
