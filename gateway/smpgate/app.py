@@ -515,6 +515,8 @@ def create_app(cfg: Config, discord: Discord | None = None, db: DB | None = None
     gallery.setup(app)
     from . import schematics
     schematics.setup(app)
+    from . import builds
+    builds.setup(app)
     from . import inputs
     inputs.setup(app)
     return app

@@ -39,6 +39,7 @@ class Config:
     kitpvp_secret: str = ""    # the arena's smp-polish (KITPVP_EVENT_SECRET): same, for kitpvp
     fps_secret: str = ""       # the deathmatch server's smp-polish (FPS_EVENT_SECRET): same, for fps
     race_secret: str = ""      # the racing server's smp-polish (RACE_EVENT_SECRET): same, for race
+    plots_secret: str = ""     # the plot server's smp-polish (PLOTS_EVENT_SECRET): only it may save builds (builds.py)
     race_live: bool = False    # RACE_LIVE=1: racing is open (race/README.md); until then /race/, /connect/race and the stats tab are shut
     backup_dir: str = ""       # gateway self-backup (backup.py); empty = off
     opens_at: float = 0.0      # SMP_OPENS_AT (tools/launch.py): while set, the SMP is shut (Season 0 stays open)
@@ -111,6 +112,7 @@ class Config:
             kitpvp_secret=env("KITPVP_EVENT_SECRET", ""),
             fps_secret=env("FPS_EVENT_SECRET", ""),
             race_secret=env("RACE_EVENT_SECRET", ""),
+            plots_secret=env("PLOTS_EVENT_SECRET", ""),
             race_live=env("RACE_LIVE", "0").strip().lower() in ("1", "true", "yes"),
             backup_dir=env("BACKUP_DIR", ""),
             opens_at=float(env("SMP_OPENS_AT", "") or 0),
@@ -135,13 +137,13 @@ class Config:
 
 
 def internal_source(cfg, header: str) -> str | None:
-    """Which server sent an /internal/* request ("smp", "museum", "kitpvp", "fps", "race"), by its secret; None = refuse. Each server
-    has its own secret, so a compromised side server can only speak for itself (audit 2026-12-06)."""
+    """Which server sent an /internal/* request ("smp", "museum", "kitpvp", "fps", "race", "plots"), by its secret;
+    None = refuse. Each server has its own secret, so a compromised side server can only speak for itself (audit 2026-12-06)."""
     import hmac
     got = (header or "").encode()
     for name, sec in (("smp", cfg.voice_secret), ("museum", getattr(cfg, "museum_secret", "")),
                       ("kitpvp", getattr(cfg, "kitpvp_secret", "")), ("fps", getattr(cfg, "fps_secret", "")),
-                      ("race", getattr(cfg, "race_secret", ""))):
+                      ("race", getattr(cfg, "race_secret", "")), ("plots", getattr(cfg, "plots_secret", ""))):
         if sec and hmac.compare_digest(got, sec.encode()):
             return name
     return None

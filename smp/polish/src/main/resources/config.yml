@@ -1078,6 +1078,23 @@ qol4-server:
 # <text> (ConfigTest rejects raw colours). Chat messages get the [SMP] tag in front; action-bar ones don't.
 # The private file can override any key.
 messages:
+  # --- saving a build from your own plot (Builds; only where plots exist)
+  build-usage: "<iron>▚ stand in or look at a corner:</iron> <glow>/build corner1</glow> <iron>and</iron> <glow>/build corner2</glow><iron>, then</iron> <glow>/build save</glow> <iron>+ a name</iron>"
+  build-corner: "<glow>▚</glow> <text>corner <n>: <x> <y> <z></text>"
+  build-size: "<glow>▚</glow> <text>corner <n> set: <sx> x <sy> x <sz></text> <iron>·</iron> <glow>/build save</glow> <iron>+ a name</iron>"
+  build-saving: "<glow>▚</glow> <text>saving</text> <glow><name></glow> <text>...</text>"
+  build-saved: "<glow>▚</glow> <text>saved</text> <glow><name></glow> <iron>· <blocks> blocks · it's in SMP Settings › Schematics · what's in chests and on signs isn't saved</iron>"
+  build-refused: "<iron>▚ not saved: <reason></iron>"
+  build-unreachable: "<iron>▚ not saved: the schematics shelf doesn't answer · try again in a minute</iron>"
+  build-busy: "<iron>▚ one save at a time: your last one isn't done yet</iron>"
+  build-slow-down: "<iron>▚ give it a few seconds between saves</iron>"
+  build-too-wide: "<iron>▚ not saved: at most 256 blocks on a side</iron>"
+  build-too-big: "<iron>▚ not saved: that box is too big (128 x 128 x 128 blocks of space, or the same volume in another shape)</iron>"
+  build-not-yours: "<iron>▚ not saved: both corners have to be inside one plot you own</iron>"
+  build-plot-changed: "<iron>▚ not saved: that plot stopped being yours while saving</iron>"
+  build-empty: "<iron>▚ not saved: there are no blocks between those corners</iron>"
+  build-too-detailed: "<iron>▚ not saved: too many different blocks for one file · save it in parts</iron>"
+  build-unreadable: "<iron>▚ not saved: part of the plot didn't load · try again</iron>"
   # --- QoL batch 4 (worker A): server group
   hint-portals: "<glow>▚</glow> <text>portals remember: going back leads to the portal you came from</text>"
   hint-slabs: "<glow>▚</glow> <text>double slabs break one half at a time</text> <iron>· sneak to break both</iron>"

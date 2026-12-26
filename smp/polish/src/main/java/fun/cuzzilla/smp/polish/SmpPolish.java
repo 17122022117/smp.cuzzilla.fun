@@ -57,6 +57,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private CarNet carNet;
     private Deathmatch deathmatch;
     private Racing racing;
+    private Builds builds;
     private Gunsmith gunsmith;
     private GunBench gunBench;
     private SurvivalCars cars;
@@ -176,6 +177,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         afk = new Afk(this);
         getServer().getPluginManager().registerEvents(afk, this);
         registerQol4Server();
+        builds = new Builds(this);                             // save a build from your own plot (docs/PLOTWORLD-PLAN.md): off without plots
+        getServer().getPluginManager().registerEvents(builds, this);
         PolishCommands commands = new PolishCommands(this);
         getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, e -> commands.register(e.registrar()));
         addServerLinks();
@@ -236,6 +239,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
 
     @Override
     public void onDisable() {
+        if (builds != null) builds.shutdown();
         if (carNet != null) carNet.disable();               // (every standing car is shelved into the registry first)
         if (cars != null) cars.shutdown();
         if (graves != null) graves.shutdown();
@@ -384,6 +388,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     Guns guns() { return guns; }
     Deathmatch deathmatch() { return deathmatch; }
     Racing racing() { return racing; }
+    Builds builds() { return builds; }
     Gunsmith gunsmith() { return gunsmith; }
     GunBench gunBench() { return gunBench; }
     SurvivalCars cars() { return cars; }

@@ -35,6 +35,7 @@ final class PolishCommands {
         r.register(new HelpCommand(plugin).node(), "smp.cuzzilla.fun help: /help [features | combat]");
         r.register(stats(), "Deaths and playtime: /stats [player]");
         r.register(plugin.trade().node(), "Trade items with someone: /trade <player>");
+        r.register(plugin.builds().node(), "Plot server only: save your build as a schematic");
         r.register(plugin.vault().node(), "Your vault: 9 slots kept forever, even when you die");
         r.register(plugin.season0().node(), "Season 0 museum server only: /go [place] jumps to the old spawn or a landmark");
         r.register(plugin.kitpvp().kitNode(), "KitPvP arena only: pick a kit");
