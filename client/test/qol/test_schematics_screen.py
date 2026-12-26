@@ -324,9 +324,21 @@ def heap(p):
         cdp.detach()
 
 
-FRAMES = """(ms) => new Promise(res => { const d = []; let last = performance.now(), end = last + ms;
-  const f = t => { const n = performance.now(); d.push(n - last); last = n; n < end ? requestAnimationFrame(f) : res(d); };
-  requestAnimationFrame(f); })"""
+def frames(p, ms, act=None):
+    """The game's own frame gaps over ms, in ms, sorted (window.__smpGf, recorded by the client). Never a page
+    requestAnimationFrame loop: with cap_frames' shared clock that one and the game's starve each other. Test pages are
+    capped at ~30 fps, so real frame times need SMP_UNCAP=2 (the report says which it was)."""
+    p.g.js("() => { window.__smpGf = []; }")
+    if act:
+        act()
+    p.page.wait_for_timeout(ms)
+    t = p.g.js("() => { const r = window.__smpGf; window.__smpGf = null; return r; }")
+    assert len(t) > 10, f"the game drew {len(t)} frames in {ms} ms"
+    return sorted(b - a for a, b in zip(t, t[1:]))
+
+
+def spread(d):
+    return [round(d[len(d) // 2], 1), round(d[int(len(d) * .95)], 1), round(d[-1], 1)]
 
 
 @pytest.mark.parametrize("name,make,detail", [
@@ -341,26 +353,25 @@ def test_what_a_preview_costs(player, name, make, detail):
     sid = upload(p, name, make())
     open_screen(p)
     wait(lambda: state(p).get("list"), "the list")
-    idle = p.g.js(FRAMES, 1500)                              # (before heap(): the heap profiler holds up the next frame)
     base = heap(p)
-    p.g.js("(f) => { window.__fr = eval('(' + f + ')')(4000); }", FRAMES)
-    cmd(p, "select " + sid)
-    during = p.g.js("() => window.__fr")
+    p.page.wait_for_timeout(1000)
+    idle = frames(p, 2000)
+    during = frames(p, 4000, lambda: cmd(p, "select " + sid))
     v = ready(p, name, 90)
-    after = p.g.js(FRAMES, 2000)
+    after = frames(p, 2000)
     held = heap(p)
     shot(p, "size-" + name)
-    pct = lambda d, q: sorted(d)[int(len(d) * q)]
     to_world(p)
     time.sleep(0.5)
     report(json.dumps({"build": name, "detail": v["detail"], "quads": v["quads"], "estimateMB": round(v["estimate"] / 1048576, 1),
                        "gpuMB": round(v["bytes"] / 1048576, 1), "cpuMs": round(v["cpuMs"]), "wallMs": v["wallMs"], "slices": v["slices"],
                        "worstSliceMs": round(v["worstSliceMs"], 1), "drawMs": round(v["drawMs"], 2),
-                       "frameMs idle p50/max": [round(pct(idle, .5)), round(max(idle))], "building p50/p95/max": [round(pct(during, .5)), round(pct(during, .95)), round(max(during))],
-                       "turning p50/max": [round(pct(after, .5)), round(max(after))], "heapMB before/shown/closed": [round(base), round(held), round(heap(p))]}))
+                       "capped": os.environ.get("SMP_UNCAP") not in ("1", "2"), "game frames p50/p95/max ms: idle": spread(idle),
+                       "loading + building": spread(during), "turning": spread(after), "heapMB before/shown/closed": [round(base), round(held), round(heap(p))]}))
     assert v["detail"] in detail and v["cut"] is False and v["failed"] == 0, v
     assert v["bytes"] <= 40 << 20, v
     assert v["worstSliceMs"] < 60, v
+    assert during[-1] < 250, f"no freeze while it loads and builds: {during[-5:]}"
     assert view(p)["liveBuffers"] == 0 and view(p)["liveBytes"] == 0, view(p)
 
 
@@ -449,7 +460,7 @@ def test_fingers_pick_turn_and_add_on_a_phone(qol):
         assert abs(after["yaw"] - before["yaw"] - 1.5 * gui_px) < 6, f"a finger turns it as far as it went, {gui_px}: {before} {after}"
         assert abs(after["pitch"] - before["pitch"]) < 3, f"straight across: no tilt from the tap before it: {before} {after}"
         shot(p, "touch")
-        over = g.js("""() => [...document.querySelectorAll('#smp-touch .st-w')].filter(e => e.getClientRects().length)
+        over = g.js("""() => [...document.querySelectorAll('#smp-touch .st-w, #smp-touch .st-shift')].filter(e => e.getClientRects().length)
             .map(e => e.getAttribute('aria-label') || e.className)""")
         # the biggest box on a phone: a smaller budget, so half detail, and it says so; the CPU slowed down like a phone's
         sid = upload(p, "landscape", sf.grid("landscape", *sf.landscape()))
@@ -457,17 +468,15 @@ def test_fingers_pick_turn_and_add_on_a_phone(qol):
         wait(lambda: any(sid in e for e in state(p)["list"]), "the big one in the list")
         cdp = p.page.context.new_cdp_session(p.page)
         cdp.send("Emulation.setCPUThrottlingRate", {"rate": 4})
-        p.g.js("(f) => { window.__fr = eval('(' + f + ')')(6000); }", FRAMES)
-        cmd(p, "select " + sid)
-        during = sorted(p.g.js("() => window.__fr"))
+        during = frames(p, 6000, lambda: cmd(p, "select " + sid))
         v = ready(p, "landscape", 90)
         report(json.dumps({"build": "landscape, phone budget, CPU / 4", "detail": v["detail"], "quads": v["quads"], "gpuMB": round(v["bytes"] / 1048576, 1),
                            "cpuMs": round(v["cpuMs"]), "wallMs": v["wallMs"], "worstSliceMs": round(v["worstSliceMs"], 1), "drawMs": round(v["drawMs"], 2),
-                           "building p50/p95/max": [round(during[len(during) // 2]), round(during[int(len(during) * .95)]), round(during[-1])]}))
+                           "capped": os.environ.get("SMP_UNCAP") not in ("1", "2"), "game frames p50/p95/max ms: loading + building": spread(during)}))
         cdp.send("Emulation.setCPUThrottlingRate", {"rate": 1})
         shot(p, "touch-landscape")
         assert v["detail"] == 2 and v["cut"] is False and v["bytes"] <= 10 << 20, v
-        assert over == [], f"jump, use, attack stay out of menus: they covered the preview (and took its taps): {over}"
+        assert over == [], f"the world buttons and 'move stacks' stay out of a screen without slots: they covered the preview (and took its taps): {over}"
         wipe(p)
     finally:
         ctx.close()
