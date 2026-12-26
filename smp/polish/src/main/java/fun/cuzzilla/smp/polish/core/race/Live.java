@@ -3,16 +3,17 @@ package fun.cuzzilla.smp.polish.core.race;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Racing's one go-live switch (operator env {@code RACE_LIVE}, off by default; race/README.md). Until it is on, nothing
- * outside the race server points at racing: no Server Link, no /help line. Pure, so the off and on cases are unit-tested.
+ * The go-live switches of racing and the plots (operator env {@code RACE_LIVE}, {@code PLOTS_LIVE}, off by default;
+ * race/README.md, plots/README.md). Until one is on, nothing outside that server points at it: no Server Link, no /help line. Pure, so the off and on cases are unit-tested.
  */
 public final class Live {
-    /** {@code [[race:text]]} in a help line: the text only while racing is live. */
-    private static final Pattern PART = Pattern.compile("\\[\\[race:(.*?)]]");
+    /** {@code [[race:text]]}, {@code [[plots:text]]} in a help line: the text only while that server is live. */
+    private static final Pattern PART = Pattern.compile("\\[\\[(race|plots):(.*?)]]");
 
     private Live() {
     }
@@ -24,19 +25,19 @@ public final class Live {
         return v.equals("1") || v.equals("true") || v.equals("yes");
     }
 
-    /** A help line with its racing parts kept (live) or dropped (not yet). */
-    public static String text(String line, boolean live) {
+    /** A help line with the parts of the servers in {@code live} kept and the others' dropped. */
+    public static String text(String line, Set<String> live) {
         Matcher m = PART.matcher(line);
         StringBuilder out = new StringBuilder();
-        while (m.find()) m.appendReplacement(out, live ? Matcher.quoteReplacement(m.group(1)) : "");
+        while (m.find()) m.appendReplacement(out, live.contains(m.group(1)) ? Matcher.quoteReplacement(m.group(2)) : "");
         m.appendTail(out);
         return out.toString();
     }
 
-    /** Server Link entries: one marked {@code live: race} only while racing is live. */
-    public static List<Map<?, ?>> links(List<Map<?, ?>> entries, boolean live) {
+    /** Server Link entries: one marked {@code live: race} (or plots) only while that server is live. */
+    public static List<Map<?, ?>> links(List<Map<?, ?>> entries, Set<String> live) {
         List<Map<?, ?>> out = new ArrayList<>();
-        for (Map<?, ?> e : entries) if (live || !"race".equals(String.valueOf(e.get("live")))) out.add(e);
+        for (Map<?, ?> e : entries) if (e.get("live") == null || live.contains(String.valueOf(e.get("live")))) out.add(e);
         return out;
     }
 }

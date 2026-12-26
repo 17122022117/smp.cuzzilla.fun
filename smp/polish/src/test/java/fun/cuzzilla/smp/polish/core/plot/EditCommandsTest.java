@@ -28,7 +28,7 @@ class EditCommandsTest {
     void whatBuildersUse(String line) {
         EditCommands.Parsed r = p(line);
         assertTrue(r.ok(), line + " -> " + r);
-        assertFalse(r.line().isEmpty());
+        assertEquals("/" + r.name(), line.split(" ")[0].toLowerCase());
     }
 
     /** Everything that reads elsewhere, runs a formula, carries data, writes files or isn't a building command. */
@@ -90,10 +90,17 @@ class EditCommandsTest {
     }
 
     @Test
-    void theLineIsBuiltAgainNotPassedOn() {
-        assertEquals("/set stone", p("//set   STONE  ").line());
-        assertEquals("/move 5 up -as", p("//move -s 5 -a up").line());
-        assertEquals("gmask dirt", p("//mask dirt").line());
+    void everyArgumentHasItsPlace() {
+        assertEquals(java.util.List.of("stone"), p("//set   STONE  ").args());
+        assertEquals(java.util.List.of("", "glass"), p("//hollow glass").args());
+        assertEquals(java.util.List.of("5", "up", ""), p("//move -s 5 -a up").args());
+        assertEquals(Set.of('a', 's'), p("//move -s 5 -a up").flags());
+        assertEquals(java.util.List.of("", "", ""), p("//move").args());
+        assertEquals(1, p("//move").count(0, 1));
+        assertEquals(5, p("//move 5").count(0, 1));
+        assertEquals(java.util.List.of("10", "up", ""), p("//expand 10 up").args());
+        assertEquals(java.util.List.of("dirt", "stone,glass"), p("//replace !dirt stone,glass").blocks());
+        assertEquals(java.util.List.of("stone"), p("//replace #solid stone").blocks());
         assertEquals(EditCommands.Kind.COPY, p("//cut").kind());
         assertEquals("fastasyncworldedit:/set", EditCommands.label("/fastasyncworldedit:/set stone"));
         assertFalse(p("//set " + "stone,".repeat(200) + "stone").ok(), "endless lines");
@@ -101,11 +108,35 @@ class EditCommandsTest {
     }
 
     @Test
+    void aPatternInPieces() {
+        assertEquals(java.util.List.of(new EditCommands.Part(50, false, "stone", ""),
+                new EditCommands.Part(12.5, false, "oak_stairs", "facing=north,half=top"), new EditCommands.Part(1, true, "wool", "")),
+                EditCommands.parts("50%stone,12.5%minecraft:oak_stairs[facing=north,half=top],##wool"));
+        assertEquals(EditCommands.No.BLOCK, p("//set 0%stone").no());
+    }
+
+    private static java.util.List<String> tab(String label, String rest) {
+        return EditCommands.complete(label, rest, java.util.List.of("stone", "dirt", "sandstone", "glass"));
+    }
+
+    @Test
     void completionOffersOnlyWhatWouldBeTaken() {
-        for (String ok : new String[]{"stone", "minecraft:stone", "oak_stairs[", "stone,dirt", "north", "12", "#solid", "##wool", "vert",
-                "oak_stairs[facing=north,half=top],stone"})
-            assertTrue(EditCommands.suggests(ok, KNOWN::contains, b -> !b.equals("tnt")), ok);
-        for (String no : new String[]{"tnt", "stone,tnt", "#clipboard", "#offset", "hand", "pos1", "{", "=x"})
-            assertFalse(EditCommands.suggests(no, KNOWN::contains, b -> !b.equals("tnt")), no);
+        assertEquals(java.util.List.of("stone", "sandstone"), tab("/set", "sto"));
+        assertEquals(java.util.List.of("50%dirt,stone", "50%dirt,sandstone"), tab("/set", "50%dirt,sto"));
+        assertEquals(java.util.List.of("50%dirt"), tab("/set", "50%di"));
+        assertEquals(java.util.List.of("!dirt"), tab("/replace", "!di"));
+        assertEquals(java.util.List.of("dirt"), tab("/replace", "stone di"));
+        assertEquals(java.util.List.of("#air", "#existing", "#solid"), tab("/replace", "#"));
+        assertEquals(java.util.List.of("up"), tab("/move", "5 u"));
+        assertEquals(java.util.List.of("up"), tab("/move", "-s 5 u"));
+        assertEquals(java.util.List.of("vert"), tab("/expand", "v"));
+        assertEquals(java.util.List.of("north"), tab("/expand", "5 n"));
+        assertEquals(java.util.List.of("sphere"), tab("brush", "sp"));
+        assertEquals(java.util.List.of("180"), tab("/rotate", "1"));
+        for (String[] none : new String[][]{{"/set", ""}, {"/set", "#"}, {"/set", "stone["}, {"/set", "stone d"}, {"/size", "x"}, {"/schem", "l"},
+                {"/set", "x".repeat(999)}})
+            assertEquals(java.util.List.of(), tab(none[0], none[1]), none[0] + " " + none[1]);
+        java.util.List<String> many = java.util.stream.IntStream.range(0, 500).mapToObj(i -> "b" + i).toList();
+        assertEquals(EditCommands.MAX_OFFERS, EditCommands.complete("/set", "b", many).size());
     }
 }

@@ -131,7 +131,10 @@ final class TestGuard implements Listener {
     private final Set<String> testWorlds = new HashSet<>();
 
     /** The test plot (Settings.testPlot: config test-guard.worlds, re-read on reload) or a test hook's world. */
-    boolean guarded(World w) { return w != null && (plugin.settings().testPlot(w) || testWorlds.contains(w.getName())); }
+    boolean guarded(World w) { return w != null && (plugin.settings().testPlot(w) || onPlots(w) || testWorlds.contains(w.getName())); }
+
+    /** The plot server's world (docs/PLOTWORLD-PLAN.md § 3): the same items, caps and redstone budget, and no animals. */
+    private boolean onPlots(World w) { return plugin.plots() != null && plugin.plots().here(w); }
 
     private boolean banned(ItemStack i) { return i != null && !i.getType().isAir() && banned(i.getType()); }
 
@@ -142,7 +145,7 @@ final class TestGuard implements Listener {
         return !(animals() && animalItem(key));
     }
 
-    private boolean animals() { return plugin.settings().on("test-guard.animals"); }
+    private boolean animals() { return plugin.settings().on("test-guard.animals") && !plugin.settings().on("plots.server"); }
 
     /** An item that only makes an animal: a spawn egg of a passive mob, an egg, a fish/axolotl/tadpole bucket... */
     static boolean animalItem(String key) {
@@ -163,7 +166,7 @@ final class TestGuard implements Listener {
         Long last = lastNotice.get(p.getUniqueId());
         if (last != null && now - last < 2000) return;
         lastNotice.put(p.getUniqueId(), now);
-        p.sendActionBar(Component.text("Test plot: " + msg, Brand.EMBER));
+        p.sendActionBar(Component.text((onPlots(p.getWorld()) ? "" : "Test plot: ") + msg, Brand.EMBER));
     }
 
     private static String pretty(Material m) { return m.getKey().getKey().replace('_', ' '); }

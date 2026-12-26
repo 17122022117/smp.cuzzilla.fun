@@ -1,0 +1,12 @@
+# smp-polish private config for the plot server (public on purpose: nothing secret here). docs/PLOTWORLD-PLAN.md
+# No season worlds here, so every smp feature that asks for one stays off; TestGuard guards the plot world by itself.
+plots:
+  server: true
+qol:
+  worlds: []
+test-guard:
+  worlds: []
+voice:
+  server: plots
+guns:
+  enabled: false

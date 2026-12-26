@@ -119,7 +119,7 @@ final class HelpCommand {
         }
         // not a page name ("/help gun", "/help mailbox", "/help radio"): the nearest page, or the lines about that word
         Map<String, List<String>> pages = new java.util.LinkedHashMap<>();
-        topics.forEach((k, v) -> pages.put(k, lines(v, plugin.raceLive())));
+        topics.forEach((k, v) -> pages.put(k, lines(v, plugin.live())));
         // the public defaults first, then the private overrides: getKeys() of a merged section leaves the defaults out
         Map<String, String> aliases = new java.util.HashMap<>();
         var merged = plugin.settings().merged();
@@ -143,11 +143,11 @@ final class HelpCommand {
     /** "/help help", "/help list": they want the list. */
     private static final java.util.Set<String> INDEX_WORDS = java.util.Set.of("help", "list", "index", "commands", "command", "all", "?", "1");
 
-    /** A page's lines; racing's parts ([[race:...]]) only once racing is live (core.race.Live). */
-    private static List<String> lines(ConfigurationSection topic, boolean raceLive) {
+    /** A page's lines; parts of a server that isn't open yet ([[race:...]], [[plots:...]]) only once it is (core.race.Live). */
+    private static List<String> lines(ConfigurationSection topic, java.util.Set<String> live) {
         List<String> out = new ArrayList<>();
         for (String l : topic.getString("fullText", "").split("\n")) {
-            l = fun.cuzzilla.smp.polish.core.race.Live.text(l, raceLive);
+            l = fun.cuzzilla.smp.polish.core.race.Live.text(l, live);
             if (!l.isBlank()) out.add(l.trim());
         }
         return out;
@@ -158,7 +158,7 @@ final class HelpCommand {
         String lower = name.toLowerCase(Locale.ROOT);
         line(to, "help-topic-header", null, Placeholder.unparsed("topic", lower),
                 Placeholder.unparsed("short", topic.getString("shortText", "")));
-        for (String l : only.isEmpty() ? lines(topic, plugin.raceLive()) : only) {
+        for (String l : only.isEmpty() ? lines(topic, plugin.live()) : only) {
             List<String> parts = split(l);
             // "/help building: ..." lines run their command when clicked (the features index)
             String run = l.startsWith("/help ") ? parts.get(0).replaceAll(":$", "") : null;

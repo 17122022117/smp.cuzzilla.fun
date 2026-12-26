@@ -14,6 +14,10 @@ dependencies:
       load: BEFORE
       required: false
       join-classpath: true
+    FastAsyncWorldEdit:              # the plot server only (PlotWorldEdit); plots work without it, just no //commands
+      load: BEFORE
+      required: false
+      join-classpath: true
 permissions:
   smppolish.flair: { default: true, description: "/flair" }
   smppolish.stats: { default: true, description: "/stats" }

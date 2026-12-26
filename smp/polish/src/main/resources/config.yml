@@ -24,6 +24,9 @@ server-links:
   - label: "racing"
     url: "https://play.smp.cuzzilla.fun:8443/race/"
     live: race                # only once the operator sets RACE_LIVE=1 (race/README.md): never a dead link
+  - label: "plots (creative building)"
+    url: "https://play.smp.cuzzilla.fun:8443/plots/"
+    live: plots               # only once the operator sets PLOTS_LIVE=1 (plots/README.md)
   - label: "stats (leaderboards)"
     url: "https://play.smp.cuzzilla.fun:8443/stats"
   - label: "screenshot gallery"
@@ -33,7 +36,7 @@ server-links:
   - label: "smp.cuzzilla.fun on GitHub"
     url: "https://github.com/17122022117/smp.cuzzilla.fun"
 
-# On a side server (fps deathmatch, kitpvp arena, racing, season 0) these come first: the way back to the smp (the site's
+# On a side server (fps deathmatch, kitpvp arena, racing, plots, season 0) these come first: the way back to the smp (the site's
 # front door, which sends a member straight into the game).
 side-server-links:
   - label: "smp.cuzzilla.fun (back to the smp)"
@@ -670,6 +673,11 @@ fps:
   grenades: [frag, flash]   # handed out every life
   time: 6000
 
+# The plot server (docs/PLOTWORLD-PLAN.md): only with plots.server: true (plots/polish.yml). Sizes and limits are in the
+# code on purpose (core/plot/PlotGrid, EditBudget): changing a plot's size after people have built moves every plot.
+plots:
+  server: false
+
 # Racing (docs/RACING-PLAN.md): only with race.server: true (race/polish.yml), the cars' side server.
 race:
   server: false
@@ -875,13 +883,14 @@ kitpvp:
 # smp:network channel, no names). Keys are Velocity's server names (velocity/velocity.toml).
 tab:
   network:
-    order: [smp, kitpvp, fps, museum, race, limbo]   # servers not listed come after these, alphabetically
+    order: [smp, kitpvp, fps, museum, race, plots, limbo]   # servers not listed come after these, alphabetically
     labels:
       smp: smp
       kitpvp: kitpvp
       fps: deathmatch
       museum: season 0
       race: racing             # (left out of the line until RACE_LIVE)
+      plots: plots             # (left out of the line until PLOTS_LIVE)
       limbo: reconnecting      # the waiting room while the smp restarts
     hidden: []                 # servers never shown (their players are left out of the total too)
     stale-seconds: 20          # smp-return pushes every 5 s; older counts fall back to "N online" (this server)
@@ -1079,6 +1088,74 @@ qol4-server:
 # The private file can override any key.
 messages:
   # --- saving a build from your own plot (Builds; only where plots exist)
+  # the plot server (Plots, PlotGuard, PlotWorldEdit; docs/PLOTWORLD-PLAN.md)
+  plot-welcome: "<glow>▚</glow> <text>plots. this one is yours: build whatever you like, in creative.</text><newline><iron>WorldEdit works here:</iron> <glow>//wand</glow> <iron>marks a box,</iron> <glow>//set stone</glow> <iron>fills it,</iron> <glow>//undo</glow> <iron>takes it back</iron><newline><iron>everything else:</iron> <glow>/help plots</glow>"
+  plot-welcome-short: "<glow>▚</glow> <text>plots.</text> <iron>/plot home takes you to yours · /help plots</iron>"
+  plot-not-here: "<iron>▚ that's an smp thing · here it's /plot, /build and WorldEdit (/help plots)</iron>"
+  plot-usage: "<glow>▚</glow> <glow>/plot home</glow><iron>,</iron> <glow>claim</glow> <iron>(a second one),</iron> <glow>visit</glow> <iron>name,</iron> <glow>add</glow> <iron>name,</iron> <glow>remove</glow> <iron>name,</iron> <glow>clear</glow>"
+  plot-broken: "<iron>▚ the list of plots can't be read right now, so nobody can build · the owner knows</iron>"
+  plot-not-yours: "<iron>not your plot · /plot home</iron>"
+  plot-tiles-full: "<iron>this chunk is full of chests, signs and the like</iron>"
+  plot-enter-own: "<glow>your plot</glow>"
+  plot-enter-friend: "<glow><name>'s plot</glow> <iron>· you can build here</iron>"
+  plot-enter: "<text><name>'s plot</text>"
+  plot-enter-free: "<iron>nobody's plot yet</iron>"
+  plot-no-second: "<iron>▚ you have one plot ·</iron> <glow>/plot claim</glow> <iron>gets you a second one</iron>"
+  plot-enough: "<iron>▚ you have <n> plots already, that's all of them</iron>"
+  plot-claimed: "<glow>▚</glow> <text>your second plot.</text> <iron>/plot home 2 brings you back · friends from your first plot can build here too</iron>"
+  plot-nobody: "<iron>▚ nobody called <name> has been here yet</iron>"
+  plot-visit-no-second: "<iron>▚ <name> has only one plot</iron>"
+  plot-add-done: "<glow>▚</glow> <text><name> can build on your plots now, WorldEdit too.</text> <iron>they can't copy or save your build · /plot remove <name> takes it back</iron>"
+  plot-add-no-plot: "<iron>▚ you have no plot yet</iron>"
+  plot-add-yourself: "<iron>▚ you can already build on your own plot</iron>"
+  plot-add-already: "<iron>▚ <name> can already build on your plots</iron>"
+  plot-add-full: "<iron>▚ <n> friends is the most a plot takes</iron>"
+  plot-added-you: "<glow>▚</glow> <text><name> lets you build on their plots.</text> <iron>/plot visit <name></iron>"
+  plot-remove-done: "<glow>▚</glow> <text><name> can't build on your plots any more.</text>"
+  plot-remove-not-added: "<iron>▚ <name> isn't on your list</iron>"
+  plot-clear-not-yours: "<iron>▚ stand on the plot you want to clear · it has to be yours</iron>"
+  plot-clear-ask: "<ember>▚ this deletes everything on the plot you stand on, for good.</ember> <text>sure? type</text> <glow>/plot clear yes</glow> <iron>within 30 seconds · /build save keeps a copy first</iron>"
+  plot-clearing: "<glow>▚</glow> <text>clearing your plot...</text>"
+  plot-cleared: "<glow>▚</glow> <text>all grass again.</text>"
+  # WorldEdit on the plots
+  plot-we-unknown: "<iron>▚ <word> isn't a command here · /help worldedit has the list</iron>"
+  plot-we-usage: "<iron>▚ like this:</iron> <glow><usage></glow>"
+  plot-we-flag: "<iron>▚ <word> doesn't work here · like this:</iron> <glow><usage></glow>"
+  plot-we-block: "<iron>▚ there's no block called \"<word>\" · blocks look like stone, oak_stairs[facing=north] or 70%stone,30%dirt</iron>"
+  plot-we-block-off: "<iron>▚ <word> is turned off here</iron>"
+  plot-we-number: "<iron>▚ <word> is too much (or too little) · like this:</iron> <glow><usage></glow>"
+  plot-we-wand: "<glow>▚</glow> <text>the wooden axe marks a box:</text> <iron>left-click one corner, right-click the other · then //set, //copy, /build save...</iron>"
+  plot-we-no-selection: "<iron>▚ mark a box first:</iron> <glow>//wand</glow> <iron>or</iron> <glow>//pos1</glow> <iron>and</iron> <glow>//pos2</glow>"
+  plot-we-no-block: "<iron>▚ no block in sight</iron>"
+  plot-we-desel: "<glow>▚</glow> <text>nothing marked any more</text>"
+  plot-we-size: "<glow>▚</glow> <text><sx> x <sy> x <sz></text> <iron>· <blocks> blocks</iron>"
+  plot-we-too-small: "<iron>▚ nothing would be left of it</iron>"
+  plot-we-edge: "<iron>▚ the box has to be inside one plot</iron>"
+  plot-we-over-edge: "<iron>▚ that would go over the plot's edge · nothing changed</iron>"
+  plot-we-not-here: "<iron>▚ you can't build on this plot</iron>"
+  plot-we-copy-not-yours: "<iron>▚ copying works on your own plots only</iron>"
+  plot-we-copy-too-big: "<iron>▚ too big to copy (at most 128 x 128 x 128)</iron>"
+  plot-we-copied: "<glow>▚</glow> <text>copied</text> <iron>· <blocks> blocks · //paste puts it where you stand, //rotate 90 and //flip turn it</iron>"
+  plot-we-nothing-copied: "<iron>▚ //copy something first</iron>"
+  plot-we-turned: "<glow>▚</glow> <text>turned</text> <iron>· //paste to see it</iron>"
+  plot-we-done: "<glow>▚</glow> <text><blocks> blocks changed</text> <iron>· //undo takes it back</iron>"
+  plot-we-done-cut: "<glow>▚</glow> <text><blocks> blocks changed</text> <iron>· the part past your plot's edge was left out</iron>"
+  plot-we-cut-short: "<iron>cut at the plot's edge</iron>"
+  plot-we-too-big: "<iron>▚ too big: at most <limit> blocks at once · nothing changed · //paste -a leaves the air out</iron>"
+  plot-we-too-many-tiles: "<iron>▚ too many chests, signs and the like for one plot · nothing changed</iron>"
+  plot-we-minute: "<iron>▚ that was a lot of blocks in a minute · go on in <s> s</iron>"
+  plot-we-busy: "<iron>▚ your last edit is still running</iron>"
+  plot-we-failed: "<iron>▚ that didn't work · nothing changed</iron>"
+  plot-we-undone: "<glow>▚</glow> <text>undone</text> <iron>· //redo brings it back</iron>"
+  plot-we-redone: "<glow>▚</glow> <text>done again</text>"
+  plot-we-no-undo: "<iron>▚ nothing to undo</iron>"
+  plot-we-no-redo: "<iron>▚ nothing to redo</iron>"
+  plot-we-undo-gone: "<iron>▚ that was on a plot you can't build on any more</iron>"
+  plot-we-mask: "<glow>▚</glow> <text>edits only touch</text> <glow><mask></glow> <iron>now · //mask alone turns that off</iron>"
+  plot-we-mask-off: "<glow>▚</glow> <text>edits touch every block again</text>"
+  plot-we-brush: "<glow>▚</glow> <text>brush on your <item>:</text> <iron>right-click where you look · /brush none takes it off</iron>"
+  plot-we-brush-off: "<glow>▚</glow> <text>just an item again</text>"
+  plot-we-brush-item: "<iron>▚ hold a tool or another item that isn't a block (or the wand) for that</iron>"
   build-usage: "<iron>▚ stand in or look at a corner:</iron> <glow>/build corner1</glow> <iron>and</iron> <glow>/build corner2</glow><iron>, then</iron> <glow>/build save</glow> <iron>+ a name</iron>"
   build-corner: "<glow>▚</glow> <text>corner <n>: <x> <y> <z></text>"
   build-size: "<glow>▚</glow> <text>corner <n> set: <sx> x <sy> x <sz></text> <iron>·</iron> <glow>/build save</glow> <iron>+ a name</iron>"
@@ -1662,6 +1739,7 @@ messages:
   hint-kitpvp-bounty: "<glow>▚</glow> <text>2 more kills and there's a bounty on you</text> <iron>· you'll glow</iron>"
   hint-image: "<glow>▚</glow> <text>/image link turns a picture into maps on a wall</text>"
   hint-schematics: "<glow>▚</glow> <text>building something big? upload a .litematic on the site (Server Links)</text> <iron>· Options › SMP Settings › Schematics shows it as a guide</iron>"
+  hint-plots: "<glow>▚</glow> <text>a plot of your own, in creative:</text> <iron>pause menu, Server Links, plots</iron>"
   hint-test-plot: "<glow>▚</glow> <text>test plot: everything works here.</text> <iron>/gamemode survival for survival-only things, /gamemode creative to go back · /help testplot</iron>"
   test-plot-gamemode-self: "<iron>▚ test plot: /gamemode only changes your own mode (/gamemode survival or /gamemode creative)</iron>"
   hint-gallery: "<glow>▚</glow> <text>press F2 for a screenshot</text> <iron>· you can post it to the gallery, everyone in the Discord sees it</iron>"
@@ -1706,6 +1784,7 @@ messages:
 gallery:
   hint: true
   hint-minutes: 45       # or the first trip to the Nether / the End, whichever comes first
+  plots-hint-minutes: 200        # the plot server's hint, after the schematics one (only once PLOTS_LIVE is on)
   schematics-hint-minutes: 150   # the schematics hint (for builders), after the gallery one
 
 # One-time discovery hints (owner rule: every feature is advertised, lightly). Each player sees each one once, ever.

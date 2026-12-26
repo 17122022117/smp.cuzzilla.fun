@@ -29,6 +29,7 @@ museum = "museum:25565"   # Season 0: last year's world, spectators only (docs/Q
 kitpvp = "kitpvp:25565"   # KitPvP arena, its own small server (docs/KITPVP-PLAN.md)
 fps = "fps:25565"         # FPS deathmatch, the guns test range (docs/GUNS-PLAN.md)
 race = "race:25565"       # racing, the cars' side server (docs/RACING-PLAN.md)
+plots = "plots:25565"     # everyone's own creative plot; mostly asleep (docs/PLOTWORLD-PLAN.md)
 try = ["smp", "limbo"]
 
 [forced-hosts]
@@ -40,6 +41,8 @@ try = ["smp", "limbo"]
 "fps.arena" = ["fps"]
 # ... and "race.track" for /connect/race (the site's /race/ page).
 "race.track" = ["race"]
+# ... and "plots.build" for /connect/plots (the site's /plots/ page).
+"plots.build" = ["plots"]
 
 [advanced]
 compression-threshold = 256

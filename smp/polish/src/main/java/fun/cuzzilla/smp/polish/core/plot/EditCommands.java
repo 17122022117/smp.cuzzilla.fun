@@ -34,9 +34,14 @@ public final class EditCommands {
         public String key() { return "plot-we-" + name().toLowerCase(Locale.ROOT).replace('_', '-'); }
     }
 
-    /** {@code line}: what WorldEdit is given. {@code usage} and {@code word}: for the answer when {@code no} is set. */
-    public record Parsed(Kind kind, String line, List<String> args, Set<Character> flags, No no, String usage, String word) {
+    /**
+     * {@code args}: one entry for every argument the command knows, "" where none was given ("//hollow glass" has no
+     * thickness). {@code blocks}: the arguments that name blocks, for {@link #parts}. {@code usage} and {@code word}: for the
+     * answer when {@code no} is set.
+     */
+    public record Parsed(Kind kind, String name, List<String> args, List<String> blocks, Set<Character> flags, No no, String usage, String word) {
         public boolean ok() { return no == null; }
+        public int count(int i, int otherwise) { return args.get(i).isEmpty() ? otherwise : Integer.parseInt(args.get(i)); }
     }
 
     private enum Type { PATTERN, MASK, COUNT, RADII, DIR, COORD, ANGLE, WORD }
@@ -44,7 +49,7 @@ public final class EditCommands {
     /** One argument; {@code max} for COUNT and RADII; {@code words} for WORD (also allowed instead of the type's own form). */
     private record Arg(Type type, boolean optional, int max, Set<String> words) {}
 
-    private record Spec(Kind kind, String real, String flags, String usage, List<Arg> args) {}
+    private record Spec(Kind kind, String name, String flags, String usage, List<Arg> args) {}
 
     private static final Set<String> DIRECTIONS = Set.of("me", "forward", "back", "left", "right", "up", "down", "north", "south",
             "east", "west", "f", "b", "l", "r", "u", "d", "n", "s", "e", "w", "northeast", "northwest", "southeast", "southwest",
@@ -92,7 +97,7 @@ public final class EditCommands {
         put("/smooth", Kind.BOX, "", "//smooth [times, up to 10]", on(Type.COUNT, 10));
         put("/copy", Kind.COPY, "", "//copy");
         put("/cut", Kind.COPY, "", "//cut [block left behind]", o(Type.PATTERN));
-        put("/paste", Kind.HERE, "aosn", "//paste [-a -o -s -n]");
+        put("/paste", Kind.HERE, "aos", "//paste [-a -o -s]");
         put("/rotate", Kind.SELECT, "", "//rotate <90 | 180 | 270>", a(Type.ANGLE));
         put("/flip", Kind.SELECT, "", "//flip [direction]", o(Type.DIR));
         put("/undo", Kind.UNDO, "", "//undo [times, up to 10]", on(Type.COUNT, 10));
@@ -103,7 +108,7 @@ public final class EditCommands {
         put("/hsphere", Kind.HERE, "r", "//hsphere <block> <radius> [-r]", a(Type.PATTERN), n(Type.RADII, MAX_RADIUS));
         put("/pyramid", Kind.HERE, "h", "//pyramid <block> <size> [-h]", a(Type.PATTERN), n(Type.COUNT, MAX_RADIUS));
         put("/hpyramid", Kind.HERE, "", "//hpyramid <block> <size>", a(Type.PATTERN), n(Type.COUNT, MAX_RADIUS));
-        ALL.put("/mask", new Spec(Kind.SELECT, "gmask", "", "//mask [block to work on; nothing = everything]", List.of(o(Type.MASK))));
+        ALL.put("/mask", new Spec(Kind.SELECT, "/mask", "", "//mask [block to work on; nothing = everything]", List.of(o(Type.MASK))));
         put("brush", Kind.BRUSH, "h", "/brush <sphere | cylinder> <block> [radius, up to 6] [height], or /brush none",
                 new Arg(Type.WORD, false, 0, Set.of("sphere", "cylinder", "none")), o(Type.PATTERN), on(Type.RADII, MAX_BRUSH), on(Type.COUNT, 13));
     }
@@ -128,7 +133,7 @@ public final class EditCommands {
     public static Parsed parse(String typed, Predicate<String> known, Predicate<String> allowed) {
         String label = label(typed);
         Spec s = ALL.get(label);
-        if (s == null || typed.length() > MAX_LINE) return new Parsed(null, "", List.of(), Set.of(), No.UNKNOWN, "", label);
+        if (s == null || typed.length() > MAX_LINE) return new Parsed(null, "", List.of(), List.of(), Set.of(), No.UNKNOWN, "", label);
         List<String> args = new ArrayList<>();
         Set<Character> flags = new java.util.TreeSet<>();
         String[] words = typed.strip().split("\\s+");
@@ -142,31 +147,68 @@ public final class EditCommands {
             } else args.add(w);
         }
         int next = 0;
+        List<String> bound = new ArrayList<>(), blocks = new ArrayList<>();
         Parsed why = null;                          // what the first word that fitted nowhere did wrong
         for (Arg a : s.args) {
             if (next == args.size()) {
                 if (!a.optional) return bad(s, No.USAGE, "");
+                bound.add("");
                 continue;
             }
             Parsed no = check(s, a, args.get(next), known, allowed);
+            bound.add(no == null ? args.get(next) : "");
             if (no == null) {
+                String w = args.get(next).startsWith("!") ? args.get(next).substring(1) : args.get(next);
+                if ((a.type == Type.PATTERN || a.type == Type.MASK) && !MASK_WORDS.contains(w)) blocks.add(w);
                 next++;
                 why = null;
             } else if (!a.optional || no.no == No.NUMBER) return no;
             else if (why == null || why.no == No.USAGE) why = no;
         }
         if (next < args.size()) return why != null ? why : bad(s, No.USAGE, args.get(next));
-        StringBuilder line = new StringBuilder(s.real);
-        for (String x : args) line.append(' ').append(x);
-        if (!flags.isEmpty()) {
-            line.append(" -");
-            flags.forEach(line::append);
+        return new Parsed(s.kind, s.name, List.copyOf(bound), List.copyOf(blocks), Set.copyOf(flags), null, s.usage, "");
+    }
+
+    /** One block of a pattern or mask: {@code name} without "minecraft:", {@code states} without brackets, may be empty. */
+    public record Part(double weight, boolean tag, String name, String states) {}
+
+    /** A checked pattern or mask in pieces ({@code #solid} and the like, and a leading "!", are the caller's). */
+    public static List<Part> parts(String word) {
+        List<Part> out = new ArrayList<>();
+        for (String p : split(word)) {
+            double weight = 1;
+            int pc = p.indexOf('%');
+            if (pc >= 0) {
+                weight = Double.parseDouble(p.substring(0, pc));
+                p = p.substring(pc + 1);
+            }
+            boolean tag = p.startsWith("##");
+            p = (tag ? p.substring(2) : p).replaceFirst("^minecraft:", "");
+            int b = p.indexOf('[');
+            out.add(new Part(weight, tag, b < 0 ? p : p.substring(0, b), b < 0 ? "" : p.substring(b + 1, p.length() - 1)));
         }
-        return new Parsed(s.kind, line.toString(), List.copyOf(args), Set.copyOf(flags), null, s.usage, "");
+        return out;
+    }
+
+    /** At the commas that aren't inside brackets. */
+    private static List<String> split(String w) {
+        List<String> out = new ArrayList<>();
+        int from = 0, depth = 0;
+        for (int i = 0; i < w.length(); i++) {
+            char c = w.charAt(i);
+            if (c == '[') depth++;
+            else if (c == ']') depth--;
+            else if (c == ',' && depth == 0) {
+                out.add(w.substring(from, i));
+                from = i + 1;
+            }
+        }
+        out.add(w.substring(from));
+        return out;
     }
 
     private static Parsed bad(Spec s, No no, String word) {
-        return new Parsed(s.kind, "", List.of(), Set.of(), no, s.usage, word);
+        return new Parsed(s.kind, s.name, List.of(), List.of(), Set.of(), no, s.usage, word);
     }
 
     private static Parsed check(Spec s, Arg a, String w, Predicate<String> known, Predicate<String> allowed) {
@@ -191,49 +233,61 @@ public final class EditCommands {
     /** "50%stone,oak_stairs[facing=north]": every part one known block (or a tag), nothing else. */
     private static Parsed blocks(Spec s, String w, boolean mask, Predicate<String> known, Predicate<String> allowed) {
         if (mask && MASK_WORDS.contains(w)) return null;
-        int from = 0, depth = 0;
-        for (int i = 0; i <= w.length(); i++) {
-            char c = i == w.length() ? ',' : w.charAt(i);
-            if (c == '[') depth++;
-            else if (c == ']') depth--;
-            else if (c == ',' && (depth == 0 || i == w.length())) {
-                String part = w.substring(from, i);
-                from = i + 1;
-                if (TAG.matcher(part).matches()) {
-                    if (mask) continue;                         // a tag can name a block that is turned off: masks only
-                    return bad(s, No.BLOCK, part);
-                }
-                var m = BLOCK.matcher(part);
-                if (!m.matches() || mask && m.group(1) != null) return bad(s, No.BLOCK, part);
-                String name = m.group(2).replace("minecraft:", "");
-                if (!known.test(name)) return bad(s, No.BLOCK, name);
-                if (!mask && !allowed.test(name)) return bad(s, No.BLOCK_OFF, name);
+        for (String part : split(w)) {
+            if (TAG.matcher(part).matches()) {
+                if (mask && !part.contains("%")) continue;      // a tag can name a block that is turned off: masks only
+                return bad(s, No.BLOCK, part);
             }
+            var m = BLOCK.matcher(part);
+            if (!m.matches() || mask && m.group(1) != null || m.group(1) != null && Double.parseDouble(m.group(1)) <= 0)
+                return bad(s, No.BLOCK, part);
+            String name = m.group(2).replace("minecraft:", "");
+            if (!known.test(name)) return bad(s, No.BLOCK, name);
+            if (!mask && !allowed.test(name)) return bad(s, No.BLOCK_OFF, name);
         }
         return null;
     }
 
-    /** Tab-completion: only words this list would take (WorldEdit offers its whole pattern language). */
-    public static boolean suggests(String word, Predicate<String> known, Predicate<String> allowed) {
-        String w = word.toLowerCase(Locale.ROOT);
-        if (DIRECTIONS.contains(w) || MASK_WORDS.contains(w) || w.matches("\\d{1,3}") || w.equals("vert")) return true;
-        if (TAG.matcher(w).matches()) return true;
-        String part = w.substring(depthComma(w) + 1);
-        var m = BLOCK.matcher(part.endsWith("[") ? part.substring(0, part.length() - 1) : part);
-        if (!m.matches()) return false;
-        String name = m.group(2).replace("minecraft:", "");
-        return known.test(name) && allowed.test(name);
+    /**
+     * Tab-completion for the last word of {@code rest} (everything after the command and its space): whole words, at most
+     * {@link #MAX_OFFERS}. Only what {@link #parse} would take.
+     */
+    public static List<String> complete(String label, String rest, java.util.Collection<String> blocks) {
+        Spec s = ALL.get(label);
+        if (s == null || rest.length() > MAX_LINE) return List.of();
+        String r = rest.toLowerCase(Locale.ROOT);
+        String[] words = r.split("\\s+", -1);
+        String w = words[words.length - 1];
+        int at = 0;
+        for (int i = 0; i < words.length - 1; i++) if (!words[i].isEmpty() && !words[i].matches("-[a-z]+")) at++;
+        java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>();
+        // the words before may have left optional arguments out: offer this place and every one behind it that could follow
+        for (int i = at; i < s.args.size(); i++) {
+            Arg a = s.args.get(i);
+            if (a.type == Type.WORD || a.type == Type.COUNT) offer(out, w, a.words.contains("n") ? LONG_DIRECTIONS : a.words);
+            if (a.type == Type.DIR) offer(out, w, LONG_DIRECTIONS);
+            if (a.type == Type.ANGLE) offer(out, w, List.of("90", "180", "270"));
+            if (a.type == Type.PATTERN || a.type == Type.MASK) offerBlocks(out, w, a.type == Type.MASK, blocks);
+            if (!a.optional) break;
+        }
+        return List.copyOf(out);
     }
 
-    /** The last comma outside brackets; -1 = none. */
-    private static int depthComma(String w) {
-        int depth = 0;
-        for (int i = w.length() - 1; i >= 0; i--) {
-            char c = w.charAt(i);
-            if (c == ']') depth++;
-            else if (c == '[') depth--;
-            else if (c == ',' && depth <= 0) return i;
-        }
-        return -1;
+    public static final int MAX_OFFERS = 60;
+    private static final List<String> LONG_DIRECTIONS = List.of("up", "down", "north", "south", "east", "west", "back", "left", "right");
+
+    private static void offer(java.util.Collection<String> out, String w, java.util.Collection<String> words) {
+        for (String x : new java.util.TreeSet<>(words)) if (x.startsWith(w) && out.size() < MAX_OFFERS) out.add(x);
+    }
+
+    private static void offerBlocks(java.util.Collection<String> out, String w, boolean mask, java.util.Collection<String> blocks) {
+        if (mask) offer(out, w, MASK_WORDS);
+        String part = split(w).getLast(), before = w.substring(0, w.length() - part.length());
+        int name = Math.max(part.indexOf('%') + 1, mask && before.isEmpty() && part.startsWith("!") ? 1 : 0);
+        before += part.substring(0, name);
+        part = part.substring(name);
+        if (part.isEmpty() && before.isEmpty() || part.contains("[")) return;      // (not the whole block list for nothing typed)
+        for (String b : new java.util.TreeSet<>(blocks)) if (b.startsWith(part) && out.size() < MAX_OFFERS) out.add(before + b);
+        for (String b : new java.util.TreeSet<>(blocks)) if (b.contains(part) && out.size() < MAX_OFFERS) out.add(before + b);
     }
 }

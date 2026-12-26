@@ -154,6 +154,23 @@ final class Builds implements Listener {
                 : BlockBox.of(cs[0].x(), cs[0].y(), cs[0].z(), cs[1].x(), cs[1].y(), cs[1].z());
     }
 
+    // ---- the plot server's wand and //pos mark the same two corners (PlotWorldEdit)
+    void mark(Player p, int n, Block b) { corner(p, n, new Corner(b.getWorld().getName(), b.getX(), b.getY(), b.getZ())); }
+
+    /** The marked box in this world; null = not both corners. */
+    BlockBox marked(Player p) {
+        Corner[] cs = corners.get(p.getUniqueId());
+        BlockBox b = box(cs);
+        return b != null && cs[0].world().equals(p.getWorld().getName()) ? b : null;
+    }
+
+    /** Null = nothing marked any more. */
+    void mark(Player p, BlockBox b) {
+        if (b == null) { corners.remove(p.getUniqueId()); return; }
+        String w = p.getWorld().getName();
+        corners.put(p.getUniqueId(), new Corner[]{new Corner(w, b.x1(), b.y1(), b.z1()), new Corner(w, b.x2(), b.y2(), b.z2())});
+    }
+
     private int save(Player p, String name) {
         Corner[] cs = corners.get(p.getUniqueId());
         BlockBox box = box(cs);

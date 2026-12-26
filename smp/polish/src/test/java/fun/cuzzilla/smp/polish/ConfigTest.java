@@ -49,9 +49,9 @@ class ConfigTest {
         assertTrue(c.isList("lines.first-death"));
         assertEquals(Set.of("tab", "placeholderapi", "luckperms", "icanhasbukkit", "squaremap"), Set.copyOf(c.getStringList("hide-commands")));
         // the client's only links (docs/BRANDING.md): our own map, Season 0 (last year's world, its own server) + its map,
-        // the kitpvp arena (its own server), the fps deathmatch (guns test range, its own server), racing (its own server), stats, the screenshot gallery, schematics (building guide), the repo
+        // the kitpvp arena (its own server), the fps deathmatch (guns test range, its own server), racing and the plots (their own servers), stats, the screenshot gallery, schematics (building guide), the repo
         var links = c.getMapList("server-links");
-        assertEquals(10, links.size());
+        assertEquals(11, links.size());
         assertEquals("https://play.smp.cuzzilla.fun:8443/map/", links.get(0).get("url"));
         assertEquals("https://play.smp.cuzzilla.fun:8443/season0/", links.get(1).get("url"));
         assertEquals("https://play.smp.cuzzilla.fun:8443/season0-map/", links.get(2).get("url"));
@@ -60,11 +60,13 @@ class ConfigTest {
         assertEquals("https://play.smp.cuzzilla.fun:8443/race/", links.get(5).get("url"));
         assertEquals("racing", links.get(5).get("label"));
         assertEquals("race", links.get(5).get("live"), "racing's link waits for RACE_LIVE (core.race.Live)");
-        assertEquals(1, links.stream().filter(l -> l.containsKey("live")).count(), "only racing's");
-        assertEquals("https://play.smp.cuzzilla.fun:8443/stats", links.get(6).get("url"));
-        assertEquals("https://play.smp.cuzzilla.fun:8443/gallery", links.get(7).get("url"));
-        assertEquals("https://play.smp.cuzzilla.fun:8443/schematics", links.get(8).get("url"));
-        assertEquals("https://github.com/17122022117/smp.cuzzilla.fun", links.get(9).get("url"));
+        assertEquals(2, links.stream().filter(l -> l.containsKey("live")).count(), "only racing's and the plots'");
+        assertEquals("https://play.smp.cuzzilla.fun:8443/plots/", links.get(6).get("url"));
+        assertEquals("plots", links.get(6).get("live"), "the plots' link waits for PLOTS_LIVE");
+        assertEquals("https://play.smp.cuzzilla.fun:8443/stats", links.get(7).get("url"));
+        assertEquals("https://play.smp.cuzzilla.fun:8443/gallery", links.get(8).get("url"));
+        assertEquals("https://play.smp.cuzzilla.fun:8443/schematics", links.get(9).get("url"));
+        assertEquals("https://github.com/17122022117/smp.cuzzilla.fun", links.get(10).get("url"));
     }
 
     /** From a side server (deathmatch, arena, season 0) the pause menu's Server Links lead back to the smp (skeptic sd). */

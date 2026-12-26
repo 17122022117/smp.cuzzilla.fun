@@ -18,7 +18,8 @@ PROTOCOL = 777          # 26.3
 CB = {"add_entity": 1, "chunk_batch_finished": 11, "custom_payload": 24, "disconnect": 32, "entity_position_sync": 35,
       "keep_alive": 45, "move_entity_pos": 54, "move_entity_pos_rot": 55, "ping": 62, "player_position": 73,
       "remove_entities": 78, "set_entity_data": 101, "set_passengers": 109, "start_configuration": 120, "teleport_entity": 128}
-SB = {"accept_teleportation": 0, "chunk_batch_received": 11, "configuration_acknowledged": 16, "custom_payload": 22,
+SB = {"accept_teleportation": 0, "attack": 1, "chat": 9, "chat_command": 7, "interact": 26, "move_player_pos_rot": 31,
+      "player_action": 41, "set_carried_item": 54, "use_item": 67, "use_item_on": 66, "chunk_batch_received": 11, "configuration_acknowledged": 16, "custom_payload": 22,
       "keep_alive": 28, "player_loaded": 44, "pong": 45}
 ENTITY_TYPES = {70: "interaction", 73: "item_display", 159: "player"}
 CB_NAMES = {v: k for k, v in CB.items()}
@@ -78,8 +79,10 @@ def offline_uuid(name: str) -> bytes:
 class McClient:
     """One player. `channels` = plugin channels it registers (a vanilla client registers none)."""
 
-    def __init__(self, port: int, name: str, channels: tuple[str, ...] = ()):
+    def __init__(self, port: int, name: str, channels: tuple[str, ...] = (), host: str = "127.0.0.1"):
+        """`host`: the address in the handshake (Velocity's forced hosts pick the server by it)."""
         self.name, self.channels = name, channels
+        self.rot, self.seq = (0.0, 0.0), 0
         self.sock = socket.create_connection(("127.0.0.1", port), timeout=30)
         self.threshold = -1
         self.trace = [] if __import__("os").environ.get("MCCLIENT_TRACE") else None
@@ -96,7 +99,7 @@ class McClient:
         # Velocity listens with haproxy-protocol on (the gateway is its only client in production): a PROXY v2 header first
         self.sock.sendall(b"\r\n\r\n\x00\r\nQUIT\n" + b"\x21\x11" + struct.pack(">H", 12) + socket.inet_aton("127.0.0.1") * 2
                           + struct.pack(">HH", self.sock.getsockname()[1], port))
-        self._raw(varint(0) + varint(PROTOCOL) + string("127.0.0.1") + struct.pack(">H", port) + varint(2))
+        self._raw(varint(0) + varint(PROTOCOL) + string(host) + struct.pack(">H", port) + varint(2))
         self._raw(varint(0) + string(name) + offline_uuid(name))
         threading.Thread(target=self._loop, daemon=True).start()
 
@@ -189,7 +192,7 @@ class McClient:
             tid = r.varint()
             self.pos = r.unpack(">ddd")
             r.unpack(">ddd")                             # velocity
-            rot = r.unpack(">ff")
+            rot = self.rot = r.unpack(">ff")
             # 26.x: the answer repeats where the client now is (id, x, y, z, yaw, pitch)
             self.send(SB["accept_teleportation"], varint(tid) + struct.pack(">dddff", *self.pos, *rot))
             if not self.loaded.is_set():
@@ -247,6 +250,49 @@ class McClient:
             elif e[1] in ("move_entity_pos", "move_entity_pos_rot") and e[2] == eid and pos:
                 pos = [p + d for p, d in zip(pos, e[3])]
         return pos
+
+    # ------------------------------------------------------------ a player's hands (creative): what a real client sends
+    def command(self, line: str):
+        """"/plot home" or "//set stone": exactly what typing it sends."""
+        self.send(SB["chat_command"], string(line[1:]))
+
+    def look(self, yaw: float, pitch: float):
+        self.move(*self.pos, yaw, pitch)
+
+    def move(self, x, y, z, yaw=None, pitch=None):
+        self.pos = (x, y, z)
+        self.rot = (self.rot[0] if yaw is None else yaw, self.rot[1] if pitch is None else pitch)
+        self.send(SB["move_player_pos_rot"], struct.pack(">dddffB", *self.pos, *self.rot, 0))
+
+    def hold(self, slot: int):
+        self.send(SB["set_carried_item"], struct.pack(">h", slot))
+
+    @staticmethod
+    def _at(x, y, z) -> bytes:
+        return struct.pack(">Q", (x & 0x3FFFFFF) << 38 | (z & 0x3FFFFFF) << 12 | y & 0xFFF)
+
+    def _next(self) -> bytes:
+        self.seq += 1
+        return varint(self.seq)
+
+    def dig(self, x, y, z, face=1):
+        """Left click on a block: in creative it breaks at once."""
+        self.send(SB["player_action"], varint(0) + self._at(x, y, z) + bytes([face]) + self._next())
+
+    def use_on(self, x, y, z, face=1):
+        """Right click on a block's face (0 down, 1 up, 2 north, 3 south, 4 west, 5 east)."""
+        self.send(SB["use_item_on"], varint(0) + self._at(x, y, z) + varint(face) + struct.pack(">fff??", .5, .5, .5, False, False)
+                  + self._next())
+
+    def use(self):
+        """Right click in the air."""
+        self.send(SB["use_item"], varint(0) + self._next() + struct.pack(">ff", *self.rot))
+
+    def attack(self, eid: int):
+        self.send(SB["attack"], varint(eid))
+
+    def interact(self, eid: int):
+        self.send(SB["interact"], varint(eid) + varint(0) + b"\0" + b"\0")     # (LP vec3: one zero byte = 0,0,0)
 
     def close(self):
         self.closed = True
