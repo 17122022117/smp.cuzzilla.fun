@@ -2,6 +2,11 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-26: friends built (branch friends, not deployed)
+- docs/FRIENDS-BASES-PLAN.md § 1-2: requests, the Friends page (desktop, phone, controller), `/friend`, heads on the minimap
+  and world map, no friendly fire, join pings (side servers too: needs the rebuilt smp-return), shared elevators.
+  DECISIONS.md § Friends. Tests: FriendBookTest, FriendPingsTest, qol/test_friends.py, qol/test_friends_client.py.
+
 ## 2026-12-24 (night): local files moved into one work folder
 - Owner asked to declutter `~`: the main checkout, its 25 smp-* worktrees (+ agent worktrees), 29 webcraft clones,
   webcraft-sites and two loose files (misc/) moved into one work folder (path: CLAUDE.local.md). `git worktree repair`,
