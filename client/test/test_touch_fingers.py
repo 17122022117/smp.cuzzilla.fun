@@ -27,7 +27,10 @@ class Hands:
 
     def __init__(self, page):
         self.page = page
-        page.set_content(HTML % (CLIENT / "smp-brand.css").read_text())
+        self.errors = []
+        page.on("pageerror", lambda e: self.errors.append(str(e)))
+        page.route("http://touch.test/", lambda r: r.fulfill(content_type="text/html", body=HTML % (CLIENT / "smp-brand.css").read_text()))
+        page.goto("http://touch.test/")                      # (an address, so the settings have a localStorage)
         page.evaluate("() => { window.__ends = new Set(); for (const t of ['pointerup', 'pointercancel', 'lostpointercapture', 'touchend', 'touchcancel'])"
                       " { window.addEventListener(t, e => { if (window.__ends.has(t)) { e.stopImmediatePropagation(); } }, true); } }")
         page.add_script_tag(content=(CLIENT / "smp-touch.js").read_text())
@@ -61,6 +64,7 @@ def h(browser):
     hands.f = Finger(hands.page)
     yield hands
     ctx.close()
+    assert hands.errors == []
 
 
 def still(s):
@@ -404,11 +408,11 @@ def made(browser):
                         "{ const mm = window.matchMedia.bind(window);"
                         " window.matchMedia = (q) => /pointer/.test(q) ? { matches: q === '(pointer: coarse)' } : mm(q); }")
     page = ctx.new_page()
-    page.goto("about:blank")
     hands = Hands(page)
     page.evaluate(HAND)
     yield hands
     ctx.close()
+    assert hands.errors == []
 
 
 @pytest.mark.parametrize("order", ["pointer-first", "touch-first"])
@@ -439,7 +443,7 @@ def test_the_touch_test_is_off_until_asked_for_and_sends_nothing(h):
     assert h.page.evaluate("() => !document.querySelector('.st-test')"), "it shows without being asked for"
     asked = []
     h.page.on("request", lambda r: asked.append(r.url))
-    before = h.page.evaluate("() => { try { return JSON.stringify(localStorage); } catch (e) { return ''; } }")
+    before = h.page.evaluate("() => JSON.stringify(localStorage)")
     h.page.evaluate("() => document.querySelector('.st-settings').classList.add('open')")
     h.page.evaluate("() => document.querySelector('.st-testrow').scrollIntoView()")
     h.f.tap(*h.at(".st-testrow"))
@@ -456,4 +460,14 @@ def test_the_touch_test_is_off_until_asked_for_and_sends_nothing(h):
     h.page.evaluate("() => document.querySelector('.st-settings').classList.add('open')")
     h.f.tap(*h.at(".st-testrow"))
     assert h.page.evaluate("() => !document.querySelector('.st-test')")
-    assert asked == [] and h.page.evaluate("() => { try { return JSON.stringify(localStorage); } catch (e) { return ''; } }") == before
+    assert asked == [] and h.page.evaluate("() => JSON.stringify(localStorage)") == before
+
+
+def test_a_changed_setting_says_so_and_is_remembered(h):
+    h.page.evaluate("() => document.querySelector('.st-settings').classList.add('open')")
+    row = "() => { const e = [...document.querySelectorAll('.st-settings .st-item')].find(e => e.textContent.startsWith('Screen taps'))," \
+          " r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2, e.textContent]; }"
+    x, y, was = h.page.evaluate(row)
+    h.f.tap(x, y)
+    assert was.endswith("look only") and h.page.evaluate(row)[2].endswith("tap use, hold break")
+    assert h.page.evaluate("() => localStorage.getItem('smp.touch.taps')") == "1"

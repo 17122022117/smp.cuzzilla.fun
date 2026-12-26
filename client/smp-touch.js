@@ -210,7 +210,7 @@
 			return f.g === g && f[missing] === null && !f.cancelled && f.kind === "touch" && Math.hypot(f.x - x, f.y - y) < 4;
 		});
 	}
-	function put(g, ptr, tid, kind, x, y) {
+	function landed(g, ptr, tid, kind, x, y) {
 		var f = { g: g, ptr: ptr, tid: tid, kind: kind, x: x, y: y, t: performance.now(), cancelled: 0 };
 		fingers.push(f);
 		note("down", f);
@@ -249,7 +249,7 @@
 		if (old) { lift(old, "cancel"); }                                     // its end never came
 		try { g.el.setPointerCapture(e.pointerId); } catch (x) {}
 		var f = e.pointerType === "mouse" ? null : twin(g, e.clientX, e.clientY, "ptr");
-		if (f) { f.ptr = e.pointerId; } else { put(g, e.pointerId, null, e.pointerType === "mouse" ? "mouse" : "touch", e.clientX, e.clientY); }
+		if (f) { f.ptr = e.pointerId; } else { landed(g, e.pointerId, null, e.pointerType === "mouse" ? "mouse" : "touch", e.clientX, e.clientY); }
 	}
 	function gripAt(node) { for (var i = 0; i < grips.length; i++) { if (grips[i].el.contains(node)) { return grips[i]; } } return null; }
 	var glass = 0;                                // fingers on the screen, by the last touch event
@@ -282,7 +282,7 @@
 				var g = gripAt(t.target);
 				if (!g) { continue; }
 				f = twin(g, t.clientX, t.clientY, "tid");
-				if (f) { f.tid = t.identifier; } else { f = put(g, null, t.identifier, "touch", t.clientX, t.clientY); }
+				if (f) { f.tid = t.identifier; } else { f = landed(g, null, t.identifier, "touch", t.clientX, t.clientY); }
 				var o = g.other;
 				if (o && g.holder !== f && !o.holder && o.h.takes(f)) { f.g = o; o.holder = f; note("over", f); o.h.start(f, true); }
 			}
