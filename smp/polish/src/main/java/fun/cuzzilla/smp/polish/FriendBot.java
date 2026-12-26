@@ -155,6 +155,7 @@ final class FriendBot implements Listener {
             case "arrow" -> shoot(Arrow.class, by, to).setFireTicks(200);
             case "trident" -> shoot(Trident.class, by, to);
             case "rod" -> {
+                by.getInventory().setItemInMainHand(new ItemStack(Material.FISHING_ROD));   // (without one the hook is gone next tick)
                 org.bukkit.entity.FishHook h = by.launchProjectile(org.bukkit.entity.FishHook.class);
                 h.teleport(at.clone().add(-1.5, 1, 0));
                 h.setVelocity(new Vector(1, 0, 0));
@@ -195,7 +196,7 @@ final class FriendBot implements Listener {
                 w.spawn(near, EnderCrystal.class);
                 w.spawn(near.clone().add(0, 4, 0), Arrow.class, x -> {
                     x.setShooter(by);
-                    x.setVelocity(new Vector(0, -2, 0));
+                    x.setVelocity(new Vector(0, -1, 0));            // (at 2 a step begins inside the crystal and misses it)
                 });
             }
             case "lightning" -> {

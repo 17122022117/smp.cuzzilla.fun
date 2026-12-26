@@ -93,15 +93,17 @@ public final class SmpFriendsScreen extends Screen {
 
 	@Override
 	protected void init() {
-		boolean typing = this.name != null && this.name.isFocused();
 		this.built = SmpFriends.listVersion;
 		boolean on = SmpFriends.on();
-		int y = 24;
-		String was = this.name == null ? "" : this.name.getValue();
-		this.name = new EditBox(this.font, sx(0), y, sw(0, 150), 20, Component.literal("player name"));
-		this.name.setMaxLength(16);
-		this.name.setValue(was);
-		this.name.setHint(Component.literal("player name"));
+		int y = Math.max(24, SmpTouch.underTextBar());
+		if (this.name == null) {                                    // one box for the page's life: text and cursor survive a new list
+			this.name = new EditBox(this.font, sx(0), y, sw(0, 150), 20, Component.literal("player name"));
+			this.name.setMaxLength(16);
+			this.name.setHint(Component.literal("player name"));
+		}
+		this.name.setX(sx(0));
+		this.name.setY(y);
+		this.name.setWidth(sw(0, 150));
 		this.name.active = on;
 		this.addRenderableWidget(this.name);
 		Button add = this.addRenderableWidget(Button.builder(Component.literal("Ask"), b -> this.ask()).bounds(sx(154), y, sw(154, 46), 20).build());
@@ -156,9 +158,6 @@ public final class SmpFriendsScreen extends Screen {
 			this.addRenderableWidget(Button.builder(Component.literal("›"), b -> this.turn(1, pages)).bounds(sx(282), b0, sw(282, 28), 20).build());
 		}
 		this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose()).bounds(sx(55), b0, sw(55, 200), 20).build());
-		if (typing) {
-			this.setFocused(this.name);
-		}
 	}
 
 	private void turn(final int by, final int pages) {
@@ -213,7 +212,11 @@ public final class SmpFriendsScreen extends Screen {
 
 	@Override
 	protected void rebuildWidgets() {
+		boolean typing = this.name != null && this.name.isFocused();   // (super clears the focus before init)
 		super.rebuildWidgets();
+		if (typing) {
+			this.setFocused(this.name);
+		}
 		SmpHud.unfocusLater(this);
 	}
 

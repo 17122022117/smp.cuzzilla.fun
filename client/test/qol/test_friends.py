@@ -98,6 +98,7 @@ def three(qol, nets):
     con.test("reset", "friends")
     con.test("state", "qol-reset")
     qol.scene.clear_area(X, Z, r=10)
+    qol.scene.fill(X - 10, GROUND - 1, Z - 10, X + 10, GROUND - 1, Z + 10, "bedrock")   # (over a crater these clients "fly": kicked)
     for i, name in enumerate((A, B, C)):
         if con.player(name).get("dead"):
             con.test("state", "respawn", name)
@@ -449,7 +450,7 @@ def test_a_friends_bed_and_anchor_in_the_wrong_dimension(qol, three):
         con.run(ow + f"setblock 202 98 200 {block}")
         if "bed" in block:                                   # (half a bed does nothing)
             con.run(ow + "setblock 203 98 200 red_bed[part=head,facing=east]")
-        time.sleep(1.2)
+        time.sleep(4)                                        # (a new world: the server takes no click for up to 60 ticks)
         con.test("state", "friend-took", B)
         a.click_block(202, 98, 200)
         time.sleep(0.6)

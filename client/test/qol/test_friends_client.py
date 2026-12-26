@@ -233,6 +233,8 @@ def test_on_a_phone(qol, two):
         g.page.keyboard.type(A, delay=40)
         g.page.wait_for_timeout(300)
         shot(p, "friends-phone-typed")
+        bar = g.js("() => document.querySelector('.tc-field').getBoundingClientRect().bottom")
+        assert middle(p, "Ask")[1] > bar + 20, "the typing bar takes the taps meant for the button under it"
         f.tap(*middle(p, "Ask"))
         wait(p, lambda: fr(p)["outgoing"] == [A], "asked from the phone")
         f.tap(*middle(p, "Take back"))
