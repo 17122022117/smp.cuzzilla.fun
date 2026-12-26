@@ -14,6 +14,9 @@ def shown(g, sel):
 
 def test_gun_buttons_fire_aim_and_reload(qol, phone, f):
     assert not shown(phone, ".st-aim") and not shown(phone, ".st-reload"), "no gun, no gun buttons"
+    x, y, w, _ = rect(phone, ".st-hotbar")               # the gun lands in the first free slot: hold that one (the hotbar
+    f.tap(x - w / 2 + w / 9 * 0.5, y)                     # tests of test_touch_controls.py leave another slot selected)
+    assert qol.con.inv(NAME)["held"] == 0
     r = qol.con.test("state", "gun-give", f"{NAME} glock_17")
     assert r.get("given"), r
     qol.con.test("state", "gun-give", f"{NAME} ammo pistol 64")       # survival test stack: reloads need rounds
