@@ -23,8 +23,22 @@ public final class SmpFood {
 	private static final Identifier SAT_HALF = Identifier.fromNamespaceAndPath("smp", "hud/saturation_half");
 	private static float lastSat;
 	private static int lastPreview;
+	private static boolean lastHidden;
+	/** At this much food (4 of 10 icons) the row is back in a car too: sprinting stops at 6. */
+	private static final int LOW = 8;
 
 	private SmpFood() {
+	}
+
+	/**
+	 * Hud.webHideFood: no food row in one of our cars, driver or passenger (owner 2026-12-26: "hunger saturation bar shows
+	 * while in car?"). It comes back when hunger is low or the player holds food. The air bubbles then take its row.
+	 */
+	static boolean hidden(final Player p) {
+		boolean hide = p != null && p == net.minecraft.client.Minecraft.getInstance().player && p.isPassenger()
+			&& SmpCarNet.myCar != 0 && p.getFoodData().getFoodLevel() > LOW && held(p) == null;
+		lastHidden = hide;
+		return hide;
 	}
 
 	static boolean draw(final GuiGraphicsExtractor g, final Player p, final int y, final int xRight) {
@@ -81,6 +95,6 @@ public final class SmpFood {
 	}
 
 	static String state() {
-		return "{\"sat\":" + lastSat + ",\"preview\":" + lastPreview + "}";
+		return "{\"sat\":" + lastSat + ",\"preview\":" + lastPreview + ",\"hidden\":" + lastHidden + "}";
 	}
 }
