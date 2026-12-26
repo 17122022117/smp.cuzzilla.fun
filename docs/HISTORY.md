@@ -2,6 +2,11 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-27: typing bubble and smooth GIFs (bubble-gifs, not deployed)
+- What you type in chat shows live above your head within 32 blocks, never commands; ON / READ / OFF in SMP Settings.
+- GIFs on image maps are sent once and played by the browser. Before and after, a 2x2 GIF at 10 fps: BEFOREAFTER
+- Why and how: DECISIONS.md § Typing bubble, § Moving pictures play in the browser. Tests: qol/test_typing.py, qol/test_gifs.py.
+
 ## 2026-12-26: the client UI fixes from the owner's playtest (wave2-ui, not deployed)
 - Gold in the food bar only previews what eating would give back; inventory buttons on one grid with our own sprites; the skins screen
   shows the selected skin on a turning player; Video Settings names the fullscreen key; a Ctrl-sprint tip; "Install app..." in

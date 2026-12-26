@@ -252,6 +252,10 @@ handlers instead.
 PATCH_EDITS on the isolated families EntityRenderer (`webNameMark` hook, asked right after the name tag is submitted) and
 SubmitNodeCollection (`webSubmitNameMark`: the tag's own submit code, x shifted right of the name). Overlay SmpVoiceTags.
 
+### Typing bubble and moving pictures (2026-12-26)
+EntityRenderer: `webNameBubble`, right after `webNameMark` (overlay SmpTyping; draws with the collection's public text calls).
+ClientPacketListener.handleMapItemData: `webMapSkip` (overlay SmpPictures), so a map the client animates ignores map packets.
+
 ## webcraft gaps
 
 - **Sidebar rows with per-score display names don't render** (found 2026-12-23): a sidebar objective whose rows are

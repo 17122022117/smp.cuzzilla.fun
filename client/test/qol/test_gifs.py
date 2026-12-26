@@ -56,7 +56,7 @@ def noise_gif(frames=32, size=64):
 
 @pytest.fixture(scope="module")
 def site():
-    files = {f"/{i}.gif": numbered(i) for i in range(4)} | {"/noise.gif": noise_gif()}
+    files = {f"/{i}.gif": numbered(i) for i in range(4)} | {"/noise.gif": noise_gif(), "/full.gif": noise_gif(64)}
 
     class H(http.server.BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -258,8 +258,8 @@ def test_walking_away_and_back_sends_nothing_twice(qol, me, site):
     ev = hang(qol, me, f"{site}/0.gif")
     plays(qol, me, ev)
     sent = server(qol)["sentBytes"]
-    qol.con.run(f"tp {ME} {X + 200.5} {GROUND + 30} {Z + 0.5}")
-    qol.scene.fill(X + 198, GROUND + 28, Z - 2, X + 202, GROUND + 28, Z + 2, "stone")
+    qol.scene.clear_area(X + 200, Z, r=4)
+    qol.con.run(f"tp {ME} {X + 200.5} {GROUND} {Z + 0.5}")
     me.page.wait_for_timeout(6000)
     assert len(uploads(me, 2)) == 0, "out of sight costs no uploads"
     looks(me)
@@ -323,7 +323,8 @@ def test_sending_stays_within_its_bandwidth(qol, me, site):
         assert s["sending"] == ev["maps"][0] and 45 <= rate <= 72, (rate, s)
         assert s["sent"] - s["got"] <= 192 * 1024
         print("STREAM", round(rate), "KB/s of", s["packed"])
-        qol.con.run(f"tp {ME} {X + 300.5} {GROUND + 30} {Z}")  # walks away in the middle of it
+        qol.scene.clear_area(X + 200, Z, r=4)
+        qol.con.run(f"tp {ME} {X + 200.5} {GROUND} {Z + 0.5}")    # walks away in the middle of it
         wait(lambda: server(qol)["sending"] == -1 and client(me)["held"] == [], "it stops", 10)
 
 
@@ -344,3 +345,64 @@ def test_forged_picture_messages_change_nothing(qol, me, site):
     me.page.wait_for_timeout(2500)
     assert server(qol)["held"] == []
     qol.con.test("state", "qol-reset")
+
+
+PHONE = dict(viewport={"width": 844, "height": 390}, device_scale_factor=2, is_mobile=True, has_touch=True,
+             user_agent="Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1")
+
+
+@pytest.mark.parametrize("device", ["pc", "phone"])
+def test_what_it_costs_in_memory(qol, site, device):
+    """The biggest GIF /image makes (2x2, 64 frames, nothing alike), hung until the browser's room is full and one more:
+    the page's heap after a forced GC grows by the palette bytes and no more, never past the room; the GPU holds nothing
+    more than for still pictures. A phone has room for 2, a PC for 6."""
+    from pathlib import Path
+    room = {"pc": 24, "phone": 8}[device]
+    fits = room // 4
+    hook = (Path(__file__).parent / "memhook.js").read_text()
+    with qol.override({"image.cooldown-seconds": 0, "image.client-playback": False}):
+        p = boot(qol, ME, init=[hook], **(PHONE if device == "phone" else {}))
+        qol.con.run(f"gamemode creative {ME}")
+        wall(qol)
+        cdp = p.page.context.new_cdp_session(p.page)
+        cdp.send("HeapProfiler.enable")
+
+        def heap():
+            p.page.wait_for_timeout(1500)
+            v = []
+            for _ in range(3):                                      # (the page allocates all the time: the least of three)
+                cdp.send("HeapProfiler.collectGarbage")
+                v.append(cdp.send("Runtime.getHeapUsage")["usedSize"])
+                p.page.wait_for_timeout(300)
+            return min(v) / (1 << 20), p.g.js("() => window.__smpMemRead().tex") / (1 << 20)
+        # hung by a second player's hands would be the same: the phone player just looks at them
+        hanger = p if device == "pc" else qol.player(FRIEND)
+        qol.con.run(f"gamemode creative {hanger.name}")
+        for i in range(fits + 1):
+            x, top = X + 7 - 3 * (i % 5), GROUND + 2 + 3 * (i // 5)
+            hanger.aim(x, GROUND, Z, at=(x, top, WALL_Z))
+            mark = qol.con.mark
+            hanger.chat(f"/image {site}/full.gif 2 2")
+            assert placed_since(qol, mark), f"picture {i}"
+        qol.con.run(f"tp {ME} {X + 0.5} {GROUND} {Z - 5.5} 0 -10")
+        p.page.wait_for_timeout(5000)
+        before = heap()
+    t0 = time.time()
+    wait(lambda: len(server(qol).get("playing", [])) >= fits, lambda: f"{server(qol)}", 180)
+    took = time.time() - t0
+    p.page.wait_for_timeout(3000)
+    after, s = heap(), server(qol)
+    wire = sum(v[0] for k, v in s["packed"].items() if int(k) in s["playing"])
+    print(f"MEMORY {device}: pushed {before[0]:.1f} MB heap, {before[1]:.1f} MB textures; {len(s['playing'])} pictures of {len(s['packed'])} playing "
+          f"{after[0]:.1f} MB heap, {after[1]:.1f} MB textures; frames {s['used'] / (1 << 20):.1f} MB, sent {wire / (1 << 20):.1f} MB in {took:.0f} s")
+    assert s["cap"] == room << 20 and s["used"] == fits * 4 << 20 and len(s["playing"]) == fits, s
+    assert after[0] - before[0] <= room + 3, (before, after)
+    assert after[1] - before[1] <= 1, (before, after)
+    # and it comes back: nothing hangs there any more
+    for k in s["held"]:
+        n = next(i["n"] for i in qol.con.test("state", "images")["images"] if k in i["maps"])
+        qol.con.run(f"smppolish image delete {n}", expect="blanked")
+    wait(lambda: server(qol)["used"] <= 4 << 20, lambda: server(qol))    # (the one that had no room moves up)
+    p.page.wait_for_timeout(3000)
+    print(f"MEMORY {device}: after deleting them {heap()[0]:.1f} MB heap, still held {server(qol)['used'] / (1 << 20):.1f} MB")
+    qol.forget(ME)

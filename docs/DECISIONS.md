@@ -434,6 +434,7 @@
 - Vanilla resends a map in an item frame only every 10 ticks (2 frames a second), so moving pictures (/image GIFs and
   last year's Season 0 ones) crawled. smp-polish now pushes every frame change to players within 48 blocks itself,
   like last year's ImageFrame did. The caps stay: 2×2 maps, ≥ 100 ms a frame, 64 frames.
+  (Since 2026-12-26 only the fallback: § Moving pictures play in the browser.)
 
 ## Controller + touch input (owner, 2026-12-07; docs/TOUCH-GAMEPAD-PLAN.md)
 - One input core, gamepad first: vanilla Java has no controller support; webcraft exposes the Gamepad API through
@@ -1262,6 +1263,46 @@ SmpRecover never saw it.
   wording that fits the 150-px button, measured with the game font), only while in a world and only when the server
   gives less; live (the server's own chunk-radius packet; a new setting is sent at once, not on closing the screen).
   No new plugin channel. `/smppolish view` for ops, the watchdog's `show` and /stats show the cap.
+
+## Typing bubble (owner, 2026-12-26)
+- What a player types in chat shows live in a bubble above their head for players within 32 blocks. The inspiration (the mod
+  "What Are They Up To") only shows an animated "typing" sign in front of the player and in the chat screen, never the text; it
+  also stays silent for lines starting with "/". The live text and the place above the head are ours, by the owner's wish.
+- **Commands never show.** The client doesn't send a line whose first *visible* character is a slash (leading spaces, colour
+  codes, zero-width characters and the full-width slash included; vanilla runs " /msg" as a command too), nor anything else of
+  that line until the box has been empty once: taking the slash off "/msg bob secret" must not show the rest. The server refuses
+  such a line again (`TypingText`), clears the bubble that was there, and never keeps or logs a line. What it can't catch:
+  a modified client that strips the slash itself, and words that were already shown before a slash was put in front.
+- Sent whole (≤ 256 characters, so the server can check it), shown cleaned (no colour codes, controls, invisible or icon
+  characters) and cut to its last 96 characters, at most 4 lines. Client ≤ 5/s, server relays the newest line at most every
+  150 ms however many arrive.
+- It goes at once on send, close, empty box, death, world change, disconnect and server switch, when a viewer walks out of
+  range, and when the typist turns invisible, vanished or a spectator (same rule as the activity icon). A frozen tab: 5 s.
+- Around a head: name tag; right of it the activity icon (the mic's old spot), then the mic, last because it comes and goes with
+  every word and would push the icon about; above the tag, centred, the bubble, growing upwards. The typing icon hides while the
+  text itself is up. Drawn only where vanilla draws the tag, and never through walls (the tag is; a chat line shouldn't be).
+- One switch in SMP Settings → Map, waypoints & HUD: **ON** (both ways) / **READ** (you see others', yours isn't sent) / **OFF**
+  (neither). No "send but don't see": nobody needs it. Kept in the browser, on by default, one hint to both sides the first time
+  somebody can read along. Switch for everyone: `qol4-client.typing.enabled`.
+
+## Moving pictures play in the browser (owner, 2026-12-26)
+- Measured cause of the choppy GIFs: 20 map tiles a second per player, spent tile by tile; a 2×2 GIF at 10 fps needs 40. Every tile
+  stood still for ~0.5 s of each second, and 79 % of the time the four tiles showed different frames.
+- Now the server sends all frames once, compressed (`PictureNet`, `PictureCodec`: only what changed since the frame before), and
+  the client (overlay `SmpPictures`) writes the due frame into the vanilla map data of all tiles together. One clock for everything:
+  tiles, copies of a GIF and other players are in step.
+- **Memory:** palette bytes (16 KB per tile and frame, unchanged tiles shared), so 4 MB for the largest /image GIF. Room: 24 MB on a
+  PC, 8 MB on phones and weak machines (`SmpHeavy.lowMemory`); the server never gives more than `image.client-memory-mb`. No
+  GPU memory more: vanilla's own map textures are reused. Not chosen: one GPU texture per frame (4 x the memory).
+- **Above it** (`PictureShelf`): nearest first; out of sight goes before in sight; a picture in sight only for one that is
+  clearly nearer. What doesn't fit is pushed by the server as before, but the budget now goes to whole pictures in turn: fewer
+  frames, evenly spaced, tiles together. The same path serves clients that never said they can play, and the seconds until a
+  picture has arrived.
+- **Bandwidth:** 256 KB/s per player, 1 MB/s for all, in 12 KB parts, at most 192 KB unconfirmed: a slow line takes longer, it
+  doesn't delay the game. Afterwards nothing is sent at all.
+- Walking away keeps it for 2 minutes (back = plays at once), then the memory is freed. Deleted or replaced: dropped at once and
+  the maps' real content follows. Season 0's old pictures play as whole pictures too.
+- The client confirms on `smp:qol` client → server **10** (ready + memory, received bytes, "can't").
 
 ## Playtest fixes in the client's UI (owner, 2026-12-26)
 - **Gold in the food bar** only previews what eating would give back: the saturation you would gain, flashing, while you hold food

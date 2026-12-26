@@ -225,7 +225,7 @@ general-topics:
       look at a horse, donkey or llama to see its speed, jump and health; hover a shulker box to see what's inside
       what you pick up shows on the right for a moment
       render distance: 8-16 chunks by server load (Video Settings)
-      more map + HUD settings: Options, SMP Settings, Map
+      map, HUD, typing over heads: Options, SMP Settings, Map
   Social:
     shortText: sharing, trading, talking
     permission: bukkit.command.help
@@ -233,8 +233,7 @@ general-topics:
       /warp set gives a spot a secret code to share
       /vault keeps 9 slots safe forever, even when you die
       /trade name swaps items safely, both have to confirm
-      an icon by a name: typing, in a chest, reading, away
-      nearby players read along as you type, never commands: SMP Settings, Map
+      over a head: what they type (never commands) or do
       /image link hangs a picture (GIFs move) · F2: a screenshot
       /help mailbox: get items + letters while you're away
       /help voice: voice chat, hand radios
