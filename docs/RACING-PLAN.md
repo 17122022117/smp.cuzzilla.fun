@@ -50,8 +50,8 @@ Everything below is the plan; "Open" at the end lists what needs the owner or th
   Seated players get dialogs too (S2: `race.menus.seated-dialogs: true`; the e2e reads the client's screens from
   `window.__smpScreens`). The chest path (`RaceMenus.showChest`: named items, restart and reset first, the exit item
   below) stays behind that switch. The "dialogs fail while seated" finding (e2e G5 runs 1-3) came from the harness's
-  late console screen read, not from the client (client/UPSTREAM.md). Open, e2e: the cut test's bot line never left foundry's narrow run-off (2-4.5
-  blocks at s 597) with time saved. Next: the widest built run-off, or place the car on a cut line. The car list shows each of the 11 launch
+  late console screen read, not from the client (client/UPSTREAM.md). The corner-cut e2e drives Quarry
+  Dash's long bend in the quad (12-27): Foundry's inside run-off is too narrow to cut over. The car list shows each of the 11 launch
   cars with its class, top speed road/grass, 0→top, grip/climb words, and the player's best on that track in that car.
 - **Classes** keep races fair (proposal; owner question): **Sport** (thunderclap, vandal), **Road** (diplomat,
   diplomat_estate, highwayman, cagouille), **Off-road** (quad, crocodile, prospector), **Heavy** (hippo, longhauler),
@@ -181,7 +181,8 @@ every `*_slab` and `*_carpet` is ROAD), so run-off cells at half heights (on a s
 slopes on straights and keep the run-off there narrow. No banking. No bridges/crossovers (the cell map is 2-D, so
 track limits would be ambiguous: ask the supervisor before designing one).
 
-**Reference laps** (`race/tracks/<id>.ref.json`, written by `TrackLapTest` on the real geometry): a bot on a relaxed
+**Reference laps** (`race/tracks/<id>.ref.json`, written by `TrackLapTest` on the real geometry, in the race cars: `RaceSpec`, ×1.2 since
+2026-12-27, docs/DECISIONS.md § Race cars ×1.2): a bot on a relaxed
 racing line with pure pursuit (look-ahead 6-20 blocks with speed, yaw-rate damping) and a speed plan from the
 line's curvature and the steady speed each car holds on measured circles (radius 8 to 45: the steering lock shrinks
 with speed, so tight corners are slower than the lateral grip says); the reference is its fastest clean lap over
