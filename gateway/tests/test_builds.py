@@ -1,10 +1,7 @@
 """Saved builds (smpgate/builds.py): the plot server posts a player's build, it lands in their own schematics through the
 upload's checks. Refused: other servers, the internet, players who aren't on the plot server, anything uploads refuse."""
 import asyncio
-import dataclasses
 from pathlib import Path
-
-import aiohttp
 
 from smpgate import builds, schematics
 from smpgate.bridge import Conn
@@ -40,7 +37,7 @@ async def mine(client, uid="111"):
     return await (await client.get("/schematics/mine.json", headers=session_header(uid))).json()
 
 
-def with_plots(tmp_path, fn, **cfg):
+def with_plots(tmp_path, fn):
     async def go(client, db, app, discord):
         app["cfg"].plots_secret = PLOTS
         app["cfg"].voice_secret = "s" * 40

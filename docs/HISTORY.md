@@ -2,6 +2,11 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-27: plotworld plan, saving a build (branch `plotworld`, not live)
+- docs/PLOTWORLD-PLAN.md for the owner: FastAsyncWorldEdit and our own plots, both checked on a throwaway Paper 26.3.
+- Built, off everywhere: `/build corner1|corner2|save`, the .litematic writer, `/internal/schematics/save`. Tests:
+  `core/schem` (Java), gateway `test_builds.py`, `client/test/test_builds_live.py` (real Paper, Velocity and gateway code).
+
 ## 2026-12-27 (night): race leftovers and lucky blocks LIVE
 - Deployed main fd00e536 ~02:03 with the owner's yes, nobody online: backup, pull, `gradlew jar`, bot rebuilt, smp, race,
   fps, kitpvp and museum restarted; all healthy, no errors in the logs, watchdog ok. No client change.

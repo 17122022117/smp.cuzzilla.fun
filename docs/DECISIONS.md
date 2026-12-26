@@ -679,6 +679,14 @@ saving from the world, pasting). Config `mods:` (each has `enabled`). Season wor
   server, so knowing the side secrets adds nothing it couldn't do.
 
 
+## Saving a build from your own plot (owner 2026-12-27, docs/PLOTWORLD-PLAN.md § 5)
+- Only from your own plot, never other people's builds, never the smp world. Blocks only (no chest contents, no sign text).
+- Who owns a box is one interface (`core/schem/PlotOwners`); a server without an answer has no `/build` at all.
+- Ownership is asked when ordered, every tick while reading and right before sending (`core/schem/SaveLine`).
+- The main thread only copies chunks, at most 2 ms a tick; reading the copies, writing and sending happen on a worker.
+- The gateway (`builds.py`) takes a save only with the plot server's own secret and only for a player whose game connection
+  to that server runs through it right then. After that it is an upload like any other: parser, quota, attempts, one at a time.
+
 ## Member uploads: own worker, one at a time, files kept through restores (2026-12-13)
 - Screenshot and schematic decoding runs on one dedicated worker thread (`smpgate/uploads.py`), never asyncio's default
   executor: that one also resolves the proxy's address for every game connection.
