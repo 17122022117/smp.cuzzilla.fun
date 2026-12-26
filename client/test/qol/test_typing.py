@@ -29,6 +29,9 @@ def bubble(p, who):
     return st(p).get("bubbles", {}).get(who)
 
 
+_pump = []                                     # a page: console events (screens, chat lines) only arrive while playwright runs
+
+
 def wait(cond, what, timeout=6.0):
     deadline = time.time() + timeout
     while True:
@@ -36,7 +39,7 @@ def wait(cond, what, timeout=6.0):
         if got:
             return got
         assert time.time() < deadline, what() if callable(what) else what
-        time.sleep(0.1)
+        _pump[0].wait_for_timeout(100)
 
 
 def wait_bubble(p, who, want, timeout=6.0):
@@ -70,6 +73,7 @@ def hud(p, cmd):
 @pytest.fixture
 def two(qol):
     a, b = qol.player(A), qol.player(B)
+    _pump[:] = [b.page]                                              # (b's page stays open in every test)
     for p in (a, b):
         p.close_any_screen()
         qol.con.run(f"gamemode survival {p.name}")
@@ -82,8 +86,9 @@ def two(qol):
     qol.con.test("state", "typing-reset")
     qol.con.test("state", "qol-reset")
     yield a, b
+    b.page.wait_for_timeout(100)
     for p in (a, b):
-        if p.g.screens and p.g.screens[-1] == "ChatScreen":
+        if not p.page.is_closed() and p.g.screens and p.g.screens[-1] == "ChatScreen":
             p.close_screen()
 
 
@@ -278,7 +283,7 @@ def test_the_switch_covers_both_directions_and_sits_in_smp_settings(qol, two):
         assert st(a)["mode"] == "off"
         hud(a, "screen")                                             # the button: OFF → ON
         a.page.wait_for_timeout(500)
-        a.screenshot("typing-settings")
+        shutil.copy(a.screenshot("typing-settings"), qol_shot("typing-settings"))
         _, _, w, _ = a.gui()
         a.click(a.gui_xy(w // 2 + 79, 30 + 44 + 10))
         wait(lambda: st(a)["mode"] == "on", "the button in SMP Settings", 3)
@@ -324,8 +329,7 @@ def test_a_controller_players_line_shows_too(qol, two):
         pad.tap(PAD_A)
         pad.tap(DOWN)
         pad.tap(PAD_A)
-        line = wait(lambda: bubble(b, A), "a controller player's letters over their head")
-        assert len(line) >= 2 and got(qol)[-1] == line, (line, got(qol))
+        wait_bubble(b, A, "qa")                                      # q, and a below it
         a.close_screen()
         wait_bubble(b, A, None, 1.5)
     finally:
@@ -364,7 +368,7 @@ def test_a_phone_players_line_shows_too(qol, two):
         # what the phone itself sees: another player's bubble
         g.page.keyboard.press("Enter")
         wait_bubble(b, name, None, 1.5)
-        qol.con.run(f"tp {name} {X + 0.5} {GROUND} {Z + 4.5} 180 -8")
+        qol.con.run(f"tp {name} {X - 2.5} {GROUND} {Z + 3.5} -135 -8")    # (beside the other viewer, not inside them)
         g.page.wait_for_timeout(1500)
         open_chat(a)
         a.page.keyboard.type("can you read this on your phone?")
@@ -427,5 +431,11 @@ def test_pictures_of_the_whole_head(qol, two):
     qol.con.run(f"tp {B} {X + 0.5} {GROUND} {Z + 14.5} 180 0")
     shot("far")
     a.close_screen()
+    qol.con.run(f"tp {B} {X + 0.5} {GROUND} {Z + 3.5} 180 -12")
+    a.sneak(True)
+    forge(qol, "psst, over here")
+    wait_bubble(b, A, "psst, over here")
+    shot("sneaking")
+    a.sneak(False)
     for p in (a, b):
         setv(p, "mode", "ptt")

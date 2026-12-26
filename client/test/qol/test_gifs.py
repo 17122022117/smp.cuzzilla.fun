@@ -47,16 +47,26 @@ def numbered(pic=0, frames=FRAMES, size=64, delay_cs=10):
     return gif(out, size, size, delay_cs=delay_cs)
 
 
-def noise_gif(frames=32, size=64):
-    """All new, hardly compressible pixels in every frame (the bandwidth limits)."""
+def noise_gif(frames=64, size=256, seed=3):
+    """The worst case for a 2x2 picture: every map pixel of every frame is new noise in 16 colours (nothing to compress)."""
+    import io
     import random
-    rnd = random.Random(3)
-    return gif([[rnd.randrange(4) for _ in range(size * size)] for _ in range(frames)], size, size, delay_cs=10)
+    from PIL import Image
+    rnd = random.Random(seed)
+    pal = [c for i in range(16) for c in ((i & 1) * 255, (i >> 1 & 1) * 255, (i >> 2) * 85)]
+    ims = []
+    for _ in range(frames):
+        im = Image.frombytes("P", (size, size), bytes(b & 15 for b in rnd.randbytes(size * size)))
+        im.putpalette(pal)
+        ims.append(im)
+    out = io.BytesIO()
+    ims[0].save(out, "GIF", save_all=True, append_images=ims[1:], duration=100, loop=0, disposal=1, optimize=False)
+    return out.getvalue()
 
 
 @pytest.fixture(scope="module")
 def site():
-    files = {f"/{i}.gif": numbered(i) for i in range(4)} | {"/noise.gif": noise_gif(), "/full.gif": noise_gif(64)}
+    files = {f"/{i}.gif": numbered(i) for i in range(4)} | {"/noise.gif": noise_gif()}
 
     class H(http.server.BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -93,6 +103,8 @@ def boot(qol, name, init=(), **ctx_args):
 
 
 def wall(qol, x=X):
+    # frames survive a wall that is replaced within a tick: without this the last test's pictures keep hanging here
+    qol.con.run(f"kill @e[type=item_frame,x={x},y={GROUND},z={Z},distance=..40]")
     qol.scene.clear_area(x, Z, r=10)
     qol.scene.fill(x - 8, GROUND, WALL_Z, x + 8, GROUND + 7, WALL_Z, "stone")
 
@@ -382,7 +394,7 @@ def test_what_it_costs_in_memory(qol, site, device):
             x, top = X + 7 - 3 * (i % 5), GROUND + 2 + 3 * (i // 5)
             hanger.aim(x, GROUND, Z, at=(x, top, WALL_Z))
             mark = qol.con.mark
-            hanger.chat(f"/image {site}/full.gif 2 2")
+            hanger.chat(f"/image {site}/noise.gif 2 2")
             assert placed_since(qol, mark), f"picture {i}"
         qol.con.run(f"tp {ME} {X + 0.5} {GROUND} {Z - 5.5} 0 -10")
         p.page.wait_for_timeout(5000)

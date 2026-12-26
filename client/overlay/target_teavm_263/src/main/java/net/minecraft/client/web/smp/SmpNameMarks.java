@@ -67,7 +67,8 @@ public final class SmpNameMarks {
 				m = null;
 			}
 			if (m != null) {
-				out = out == null ? m.copy() : out.append(Component.literal(" ")).append(m);
+				// siblings of an empty root: a mark's own font has no space, a child of it would show a missing-glyph box
+				out = out == null ? Component.empty().append(m) : out.append(Component.literal(" ")).append(m);
 			}
 		}
 		return out;
