@@ -65,10 +65,10 @@ def test_the_click_that_takes_the_cursor_does_nothing_else(qol, me, button):
     p.page.mouse.down(button=button)
     p.page.wait_for_timeout(700)                                  # held: creative would break or place again and again
     p.page.mouse.up(button=button)
-    wait(p.locked, "the click took the cursor", 3)
     p.page.wait_for_timeout(500)
     assert there(p), "the first click broke the block"
     assert qol.con.block(X, GROUND + 1, Z + 1)["type"].lower().endswith("air"), "the first click placed a block"
+    wait(p.locked, "the click took the cursor", 3)
     assert hint, "click to play shows"
     wait(lambda: p.g.js("() => window.__smpClickHint !== true"), "the line is gone")
     # and the next one plays as always
@@ -117,8 +117,7 @@ def test_a_browser_that_never_gives_the_cursor_stays_playable(qol, me):
 
 
 def yaw(p):
-    out = CON[0].run(f"data get entity {p.name} Rotation[0]")
-    return float(re.search(r"entity data: (-?[\d.]+)f", out).group(1))
+    return float(CON[0].run(f"data get entity {p.name} Rotation[0]", expect=r"entity data: (-?[\d.]+)f").group(1))
 
 
 def test_moving_the_mouse_before_the_click_does_not_turn_the_view(qol, me):
