@@ -45,10 +45,10 @@ general-topics:
       time trial: your own copy of the track, laps until you stop
       medals per track and car: bronze, silver, gold
       race: join while it forms (30 s, less when all are ready)
-      grid: reverse order of best laps; held until lights out
+      grid: reverse order of best laps, no time yet: the middle
       sprint: from A to B, one run
       races: one-make or a class (Sport, Road, Off-road, Heavy)
-      after a race: race again, same track or the next
+      after a race: vote for the same track or the next (no answer: you come along)
       proving ground: drag strip, braking, slalom; numbers in chat
   Driving:
     shortText: the keys

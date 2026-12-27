@@ -136,8 +136,11 @@ class Pursuit:
         self.lateral = lateral or (lambda p: (p[0], p[2]))
         self.i = 0
 
+    def look(self):
+        return run_of(self.race, self.who)
+
     def step(self):
-        r = run_of(self.race, self.who)
+        r = self.look()
         if r is None:
             return None
         x, z, yaw, v = r["x"], r["z"], r["yaw"], r["speed"]
@@ -263,8 +266,8 @@ def test_the_menus_are_dialogs_with_text_buttons(race, driver, trialist):
     """The car menu (what R / the car button / gamepad X open) is a vanilla dialog while seated too (S2:
     race.menus.seated-dialogs on; G5's "held until they leave the car" was the harness's late console read), restart
     and reset the first two buttons, leaving last, "drive on" in the footer; a real click on "Reset to checkpoint"
-    resets the car. On foot the lobby is a vanilla dialog with text buttons (car-nerd review G4 item 1), quick race and
-    the last track's time trial first; a real click on a track opens the track dialog (a second dialog: its delay is
+    resets the car. On foot the lobby is a vanilla dialog with text buttons (car-nerd review G4 item 1), the last
+    track's time trial and quick race first (alone: a race needs somebody else, 12-27); a real click on a track opens the track dialog (a second dialog: its delay is
     noted too), its footer goes back."""
     deadline = time.time() + 2                      # the game fills it twice a second: a look right after getting in can be early
     while len(side := run_of(race, D)["sidebar"]) < 3 and time.time() < deadline:
@@ -289,7 +292,7 @@ def test_the_menus_are_dialogs_with_text_buttons(race, driver, trialist):
     act(race, D, "menu")
     lobby = menu_shown(race, driver, since, csince, "lobby")
     assert not lobby.get("chest"), f"on foot: a dialog {lobby}"
-    assert lobby["buttons"][:2] == ["quick", "trial_last"], lobby
+    assert lobby["buttons"][:2] == ["trial_last", "quick"], f"alone on the server: the time trial first {lobby}"
     assert "proving" in lobby["buttons"] and any(b.startswith("track:") for b in lobby["buttons"]), lobby
     shot(driver, "menu-lobby")
     since, csince = mark(race), client_now(driver)
@@ -661,6 +664,10 @@ def test_a_two_player_race_counts_down_and_gives_results(race, driver, rival, bu
     shot(driver, "race-vote")
     click_menu(race, driver, vote, vote["exit"])
     wait_for(lambda: not menu_up(screen_now(driver)), f"the vote menu closed ({screen_now(driver)})", 10)
+    for who in (D, R):                                            # else the vote runs out and they race again (test_race_session)
+        act(race, who, "lobby")
+    race.test("state", "race-do", R, "menu")
+    assert race.test("state", "race")["players"][R]["buttons"][:2] == ["quick", "trial_last"], "with company: quick race first"
 
 
 def finished_off(race, driver, rival, since, who):

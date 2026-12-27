@@ -287,7 +287,8 @@ reset: a private group, then back. With this, time trial no longer needs instanc
   places), so a reset never drops a car onto another; the 3 s see-through comes with the groups.
 - **Tyre wear and fuel in races:** neither.
 - **Client race panel + ghost cars:** after phase 1 plays well with the vanilla HUD.
-- **Default race grid (12-23):** reverse of best lap (`race.races.grid: reverse`).
+- **Default race grid (12-23):** reverse of best lap (`race.races.grid: reverse`). Without a time: the middle (12-27,
+  docs/DECISIONS.md § Race sessions).
 - **Medals (12-23):** bronze/silver/gold per track × car in time trial, from the reference lap, shown in the menu and
   the results (`race.medals: true`).
 - **Discord:** a new track record posts one line (records only). Plan default, reversible; the coordinator confirms

@@ -14,8 +14,13 @@ import java.util.function.DoubleSupplier;
  * then a random hold, then all out (server-side random, so lights out can't be timed). There is no jump start (car-game
  * review): the cars are held on the grid with the engine running and the brakes on (RaceMods) and all released at GO,
  * so revving during the lights gains nothing. Laps come from each car's {@link Timing}; the first to finish them wins, everyone else
- * finishes when they next cross the line (or is unclassified after {@code finishTimeout}); leaving = DNF. Track
+ * finishes when they next cross the line. Whoever hasn't after {@code finishTimeout}, or {@link #FINISH_LAPS} reference
+ * laps of their own car where that is longer, is placed by the distance they drove; leaving = DNF. Track
  * limits in a race: {@code warnings} free warnings, then each further cut costs {@code cutPenalty} s.
+ *
+ * <p>The results stay up for the "race again" vote ({@link RaceVote}), {@code resultsSeconds} at most. The vote is part of
+ * the session on purpose: one clock decides (12-27: the session closed itself a moment before the vote's own time was
+ * looked at, so one friend not answering left everybody behind on the finished track).
  *
  * <p>Every method returns what the plugin should show or do, as {@link Out} items, in order.
  */
@@ -41,10 +46,18 @@ public final class RaceSession {
 
     public enum Kind {
         JOINED, LEFT, READY, FORMING_LEFT, CANCELLED, GRID, GET_READY, LIGHT, GO, WARNING, PENALTY, LAP, POSITIONS,
-        FINISHED, DNF, RESULTS, CLOSED
+        FINISHED, TIMED_OUT, DNF, RESULTS, AGAIN, CLOSED
     }
 
-    /** One thing to show or do: who (null = everyone), a number (seconds, lights, a lap, a place...), a list (grid order, positions, results). */
+    /** After the winner, a car still on its way gets this many reference laps of its own (at least {@code finishTimeout}). */
+    public static final double FINISH_LAPS = 1.3;
+    /** Nobody has finished and no car has reached a gate for this long (or {@link #FINISH_LAPS}): nobody is driving any more. */
+    public static final double STALL = 120;
+
+    /**
+     * One thing to show or do: who (null = everyone), a number (seconds, lights, a lap, a place...), a list (grid order,
+     * positions, results). AGAIN: the vote is over, the list races again, on the next track (1) or this one (0).
+     */
     public record Out(Kind kind, String who, double value, List<String> order) {
         static Out all(Kind k, double v) {
             return new Out(k, null, v, List.of());
@@ -57,14 +70,31 @@ public final class RaceSession {
         public final String name;
         public final int joined;
         public boolean ready, finished, dnf;
+        /** Still driving when the time after the winner was up: placed by distance. */
+        public boolean timedOut;
+        /** Left the race (the lobby, the server), before or after the finish. */
+        public boolean gone;
         public int laps, passed, warnings, slot = -1;
+        /** The grid box they wait in while it forms: the first free one. */
+        public int box;
         public double progressAt, dist, penalty, finishTime = Double.NaN, best = Double.NaN;
-        public double qualifying = Double.NaN;
+        public double qualifying = Double.NaN, reference = Double.NaN;
 
         Driver(String id, String name, int joined) {
             this.id = id;
             this.name = name;
             this.joined = joined;
+        }
+
+        /** Nothing more to drive: finished, out, or out of time. */
+        public boolean done() {
+            return finished || dnf || timedOut;
+        }
+
+        /** The part of the race they drove, 0 to 1, on a course {@code length} blocks long. */
+        public double share(int raceLaps, double length) {
+            double lap = passed == 0 || !(length > 0) ? 0 : Math.max(0, Math.min(1, dist / length));   // (before the line: nothing)
+            return Math.min(1, (laps + lap) / raceLaps);
         }
 
         /** Race time with penalties (NaN until finished). */
@@ -78,7 +108,8 @@ public final class RaceSession {
     private final Map<String, Driver> drivers = new LinkedHashMap<>();
     private Phase phase = Phase.FORMING;
     private final double opened;
-    private double phaseAt, start = Double.NaN, hold, winnerAt = Double.NaN;
+    private double phaseAt, start = Double.NaN, hold, winnerAt = Double.NaN, lastGate = Double.NaN;
+    private RaceVote vote;
     private int lights, joins, countdown;
     private List<String> lastPositions = List.of();
 
@@ -120,10 +151,17 @@ public final class RaceSession {
 
     /** Join while it forms; {@code qualifying} = their best lap on this track in this car (NaN = none). */
     public List<Out> join(String id, String name, double qualifying) {
+        return join(id, name, qualifying, Double.NaN);
+    }
+
+    /** {@code reference}: the reference lap of the car they drive (NaN = none known). */
+    public List<Out> join(String id, String name, double qualifying, double reference) {
         List<Out> out = new ArrayList<>();
         if (phase != Phase.FORMING || drivers.containsKey(id) || drivers.size() >= rules.maxPlayers()) return out;
         Driver d = new Driver(id, name, joins++);
         d.qualifying = qualifying;
+        d.reference = reference;
+        while (drivers.values().stream().anyMatch(x -> x.box == d.box)) d.box++;
         drivers.put(id, d);
         out.add(new Out(Kind.JOINED, id, drivers.size(), List.of()));
         return out;
@@ -154,7 +192,9 @@ public final class RaceSession {
             if (drivers.size() >= rules.minPlayers() && drivers.values().stream().allMatch(x -> x.ready)) toGrid(now, out);
             return out;
         }
-        if (d.finished || d.dnf || phase == Phase.RESULTS || phase == Phase.CLOSED) return out;
+        d.gone = true;
+        if (vote != null) vote.leave(id);
+        if (d.done() || phase == Phase.RESULTS || phase == Phase.CLOSED) return out;
         d.dnf = true;
         out.add(new Out(Kind.DNF, id, 0, List.of()));
         if (phase == Phase.GRID || phase == Phase.LIGHTS) {
@@ -166,7 +206,7 @@ public final class RaceSession {
     }
 
     private long running() {
-        return drivers.values().stream().filter(d -> !d.dnf && !d.finished).count();
+        return drivers.values().stream().filter(d -> !d.done()).count();
     }
 
     private void toGrid(double now, List<Out> out) {
@@ -177,8 +217,12 @@ public final class RaceSession {
         switch (rules.grid()) {
             case QUALIFYING -> order.sort(Comparator.comparingDouble((Driver d) -> Double.isNaN(d.qualifying) ? Double.MAX_VALUE : d.qualifying)
                     .thenComparingInt(d -> d.joined));
-            case REVERSE -> order.sort(Comparator.comparingDouble((Driver d) -> Double.isNaN(d.qualifying) ? -Double.MAX_VALUE : -d.qualifying)
-                    .thenComparingInt(d -> d.joined));
+            case REVERSE -> {                                    // slowest first; without a time: in the middle, never on pole
+                List<Driver> untimed = order.stream().filter(d -> Double.isNaN(d.qualifying)).toList();
+                order.removeAll(untimed);
+                order.sort(Comparator.comparingDouble((Driver d) -> -d.qualifying).thenComparingInt(d -> d.joined));
+                order.addAll((order.size() + 1) / 2, untimed);
+            }
             case RANDOM -> {
                 for (int i = order.size() - 1; i > 0; i--) {      // Fisher-Yates on the session's random source
                     int j = (int) Math.min(i, Math.floor(random.getAsDouble() * (i + 1)));
@@ -229,25 +273,56 @@ public final class RaceSession {
                 if (lights == 5 && now >= outAt) {
                     phase = Phase.RACING;
                     start = outAt;
+                    lastGate = outAt;
                     phaseAt = outAt;
                     out.add(Out.all(Kind.GO, outAt));         // RaceMods releases every held car on this step
                 }
             }
             case RACING -> {
-                if (!Double.isNaN(winnerAt) && now >= winnerAt + rules.finishTimeout()) {
-                    for (Driver d : drivers.values()) if (!d.finished && !d.dnf) {
-                        d.dnf = true;
-                        out.add(new Out(Kind.DNF, d.id, 0, List.of("not finished in time")));
+                if (!Double.isNaN(winnerAt)) {
+                    for (Driver d : drivers.values()) if (!d.done() && now >= winnerAt + allowed(d, rules.finishTimeout())) {
+                        d.timedOut = true;
+                        out.add(new Out(Kind.TIMED_OUT, d.id, place(d), List.of()));
                     }
-                    maybeEnd(now, out);
+                } else if (now >= lastGate + drivers.values().stream().filter(d -> !d.done()).mapToDouble(d -> allowed(d, STALL)).max().orElse(STALL)) {
+                    for (Driver d : drivers.values()) if (!d.done()) {
+                        d.dnf = true;
+                        out.add(new Out(Kind.DNF, d.id, 0, List.of("nobody driving")));
+                    }
                 }
+                maybeEnd(now, out);
             }
             case RESULTS -> {
-                if (now >= phaseAt + rules.resultsSeconds()) close(now, out);
+                if (!vote.closed(now)) return out;
+                List<String> again = coming();
+                if (!again.isEmpty()) out.add(new Out(Kind.AGAIN, null, vote.result() == RaceVote.Choice.NEXT ? 1 : 0, again));
+                close(now, out);
             }
             case CLOSED -> { }
         }
         return out;
+    }
+
+    private static double allowed(Driver d, double least) {
+        return Double.isNaN(d.reference) ? least : Math.max(least, FINISH_LAPS * d.reference);
+    }
+
+    /** A vote for the next race; false: no vote on, or not one of its drivers. */
+    public boolean vote(String id, RaceVote.Choice c) {
+        return phase == Phase.RESULTS && vote.vote(id, c);
+    }
+
+    public boolean voted(String id) {
+        return vote != null && vote.voted(id);
+    }
+
+    /**
+     * Who races again: everyone still there, answered or not (lazy friends), but for whoever neither answered nor drove
+     * off the start (away from the keyboard: the lobby). Too few for a race: only those who asked for one.
+     */
+    private List<String> coming() {
+        List<String> all = vote.group().stream().filter(id -> vote.voted(id) || drivers.get(id).laps > 0 || drivers.get(id).passed > 1).toList();
+        return all.size() >= rules.minPlayers() ? all : all.stream().filter(vote::voted).toList();
     }
 
     /**
@@ -277,8 +352,11 @@ public final class RaceSession {
     public List<Out> progress(String id, int laps, int passed, double at, double dist) {
         List<Out> out = new ArrayList<>();
         Driver d = drivers.get(id);
-        if (d == null || phase != Phase.RACING || d.finished || d.dnf) return out;
-        if (laps != d.laps || passed != d.passed) d.progressAt = at;
+        if (d == null || phase != Phase.RACING || d.done()) return out;
+        if (laps != d.laps || passed != d.passed) {
+            d.progressAt = at;
+            lastGate = Math.max(lastGate, at);
+        }
         d.laps = laps;
         d.passed = passed;
         d.dist = dist;
@@ -294,10 +372,11 @@ public final class RaceSession {
     public List<Out> lap(String id, int lapNumber, double lapTime, boolean valid, double at, double now) {
         List<Out> out = new ArrayList<>();
         Driver d = drivers.get(id);
-        if (d == null || phase != Phase.RACING || d.finished || d.dnf) return out;
+        if (d == null || phase != Phase.RACING || d.done()) return out;
         d.laps = lapNumber;
         d.passed = 1;
         d.progressAt = at;
+        lastGate = Math.max(lastGate, at);
         if (valid && (Double.isNaN(d.best) || lapTime < d.best)) d.best = lapTime;
         out.add(new Out(Kind.LAP, id, lapNumber, List.of()));
         if (lapNumber >= rules.laps() || !Double.isNaN(winnerAt)) {
@@ -314,7 +393,7 @@ public final class RaceSession {
     public List<Out> cut(String id) {
         List<Out> out = new ArrayList<>();
         Driver d = drivers.get(id);
-        if (d == null || phase != Phase.RACING || d.finished || d.dnf) return out;
+        if (d == null || phase != Phase.RACING || d.done()) return out;
         if (d.warnings < rules.warnings()) {
             d.warnings++;
             out.add(new Out(Kind.WARNING, id, d.warnings, List.of()));
@@ -334,7 +413,7 @@ public final class RaceSession {
 
     private Comparator<Driver> order() {
         // after the winner, every car still running finishes at its next crossing of the line, with one lap more than
-        // now: a lapped car that already finished stays behind one on the lead lap that hasn't crossed yet
+        // now: a lapped car that already finished stays behind one on the lead lap that hasn't crossed yet (nor will: timedOut)
         boolean flag = !Double.isNaN(winnerAt);
         return Comparator.<Driver>comparingInt(d -> d.dnf ? 1 : 0)
                 .thenComparingInt(d -> -(d.laps + (flag && !d.finished && !d.dnf ? 1 : 0)))
@@ -354,7 +433,9 @@ public final class RaceSession {
         if (phase != Phase.RACING || running() > 0) return;
         phase = Phase.RESULTS;
         phaseAt = now;
-        out.add(new Out(Kind.RESULTS, null, drivers.size(), positions()));
+        List<String> order = positions();
+        vote = new RaceVote(order.stream().filter(id -> !drivers.get(id).gone).toList(), now, rules.resultsSeconds());
+        out.add(new Out(Kind.RESULTS, null, drivers.size(), order));
     }
 
     private void close(double now, List<Out> out) {
@@ -366,7 +447,7 @@ public final class RaceSession {
     /** Final place of a driver (1-based; 0 = did not finish). */
     public int finalPlace(String id) {
         Driver d = drivers.get(id);
-        if (d == null || !d.finished) return 0;
+        if (d == null || !d.finished && !d.timedOut) return 0;
         return place(d);
     }
 }
