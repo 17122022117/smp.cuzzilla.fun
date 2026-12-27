@@ -60,7 +60,7 @@ jobs:
         working-directory: smp/polish
         run: ./gradlew -q check
       - name: which tests failed
-        if: ${{ failure() }}
+        if: ${{ failure() && !cancelled() }}
         run: |
           python3 - <<'PY'
           import glob, xml.etree.ElementTree as E
