@@ -340,6 +340,8 @@ qol4-client:
     enabled: true
   ping:                     # 14: the ping key (O) marks a spot for friends within 256 blocks, for 8 s
     enabled: true
+  typing:                   # what a player types in chat, live in a bubble above their head (32 blocks); never commands
+    enabled: true
   activity:                 # 1: an icon by your name tag while you type, look in a chest, read... (32 blocks)
     enabled: true
 
@@ -743,10 +745,15 @@ image:
   max-pixels: 16777216   # 4096 × 4096, checked from the header before decoding
   timeout-seconds: 10
   max-redirects: 3
-  # animated GIFs move (owner): smaller + slower than stills, since every frame change is resent to everyone watching
+  # animated GIFs move (owner): smaller + slower than stills. The browser gets all frames once and plays them itself
+  # (PictureNet); what doesn't fit its memory is pushed frame by frame within max-map-frames-per-second
   animated: true
   animated-max-size: 2   # at most 2×2 maps
-  max-map-frames-per-second: 20   # animated pictures: frames sent per player per second, all walls together
+  max-map-frames-per-second: 20   # pushed tiles per player per second, all walls together
+  client-playback: true
+  client-memory-mb: 24            # at most this much per browser (phones ask for less); a 2x2 GIF of 64 frames is 4 MB
+  stream-kb-per-second: 256       # sending frames, per player
+  stream-total-kb-per-second: 1024   # ... and everyone together
   min-frame-ms: 100      # at most 10 frames a second (faster frames are merged)
   max-frames: 64         # longer GIFs are thinned evenly (same loop length)
   animated-max-pixels: 262144   # 512 × 512 canvas (and every frame): headers checked before any pixel is decoded
@@ -1731,6 +1738,7 @@ messages:
   hint-chest-peek: "<glow>▚</glow> <text>looking at a chest shows what's inside</text> <iron>· top left</iron>"
   hint-pickup-feed: "<glow>▚</glow> <text>what you pick up shows on the right</text> <iron>· SMP Settings → HUD</iron>"
   hint-ping: "<glow>▚</glow> <text>someone pinged a spot</text> <iron>· press O to ping one yourself</iron>"
+  hint-typing: "<glow>▚</glow> <text>others nearby see what you type, never commands</text> <iron>· SMP Settings</iron>"
   hint-activity: "<glow>▚</glow> <text>the icon by a name: what they're busy with</text> <iron>· typing, a chest, a book...</iron>"
   hint-mouse-tweaks: "<glow>▚</glow> <text>scroll over a stack to move one item across · shift-drag to move many</text>"
   qol-quick-stack: "<glow>▚</glow> <text><stacks> stack<s> into <chests> chest<cs></text>"

@@ -7,6 +7,7 @@ items gone while it downloads → nothing placed; no overlap with existing frame
 header-size cap before decoding; the picture survives a restart; the console can blank any picture.
 """
 import http.server
+import json
 import struct
 import threading
 import time
@@ -370,6 +371,12 @@ def test_off_outside_the_season_worlds_and_hint_on_the_first_map(qol, me, site):
 
 # ---------------------------------------------------------------- animated GIFs (owner: like last year's maps)
 def test_an_animated_gif_moves_on_the_wall_and_survives_a_restart(qol, me, site):
+    """The pushed way (a browser that doesn't play it itself, qol/test_gifs.py has the other): frame changes from the server."""
+    with qol.override({"image.cooldown-seconds": 0, "image.client-playback": False}):
+        _moves_and_survives(qol, me, site)
+
+
+def _moves_and_survives(qol, me, site):
     give(qol, 1, 1)
     mark = qol.con.mark
     me.chat(f"/image {site}/anim.gif 1 1")
@@ -479,7 +486,7 @@ def test_shears_hide_a_whole_picture_and_it_keeps_rendering_and_animating(qol, m
     for mid in still["maps"]:
         m = qol.con.test("state", "image-map", mid)
         assert m["renderer"] and m["top"] == red, m
-    # the moving picture, hidden, still gets its frame changes pushed
+    # the moving picture, hidden, still moves: played by the browser, and pushed by the server for one that can't
     af = {f["map"]: f for f in frames(qol)}[anim["maps"][0]]
     mark = qol.con.mark
     # straight in front of where /image really put it, a step closer: a top tile from back there is 3.3 blocks from
@@ -489,10 +496,21 @@ def test_shears_hide_a_whole_picture_and_it_keeps_rendering_and_animating(qol, m
     af = {f["map"]: f for f in frames(qol)}[anim["maps"][0]]
     assert af["visible"] is False, (af, qol.con.logs("SMPFRAME", mark))
     me.aim(X, GROUND, Z, at=(af["x"], af["y"], WALL_Z))
-    before, t0 = qol.con.test("state", "image-anim", anim["maps"][0])["pushes"], time.time()
-    time.sleep(3)
-    rate = (qol.con.test("state", "image-anim", anim["maps"][0])["pushes"] - before) / (time.time() - t0)
-    assert rate >= 3.5, f"{rate:.1f} pushes/s on a hidden moving picture"
+    pics = lambda: json.loads(me.g.js("() => window.__smpHud"))["pictures"]
+    for k in [h["key"] for h in pics()["held"] if h["key"] != anim["maps"][0]]:     # an earlier test's, still in memory
+        n = next(i["n"] for i in qol.con.test("state", "images")["images"] if k in i["maps"])
+        qol.con.run(f"smppolish image delete {n}", expect="blanked")
+    me.g.wait_until(lambda: [(h["key"], h["ready"]) for h in pics()["held"]] == [(anim["maps"][0], True)], "only this one", 10000)
+    before, t0 = pics()["shows"], time.time()
+    me.page.wait_for_timeout(4000)
+    rate = (pics()["shows"] - before) / (time.time() - t0)
+    assert rate >= 3.5, f"{rate:.1f} frames/s played on a hidden moving picture"      # (it has 5)
+    with qol.override({"image.cooldown-seconds": 0, "image.client-playback": False}):
+        me.page.wait_for_timeout(1500)
+        before, t0 = qol.con.test("state", "image-anim", anim["maps"][0])["pushes"], time.time()
+        time.sleep(3)
+        rate = (qol.con.test("state", "image-anim", anim["maps"][0])["pushes"] - before) / (time.time() - t0)
+        assert rate >= 3.5, f"{rate:.1f} pushes/s on a hidden moving picture"
     me.screenshot("qol4-invisible-picture")
     # taking a map out of a hidden tile: that frame shows again, the rest stay hidden
     me.aim(X, GROUND, Z, at=(X, TOP, WALL_Z))

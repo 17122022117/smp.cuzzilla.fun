@@ -62,8 +62,12 @@ public final class SmpHud {
 
 	public static void install() {
 		Hud.webHudExtra = SmpHud::draw;
-		SmpVoiceTags.install();                   // the voice mic beside other players' name tags (in the world)
-		SmpNameMarks.register(SmpActivity::mark); // then what they're busy with (QoL batch 4 #1)
+		// right of other players' name tags: first what they're busy with (it stays for a while), then the voice mic (it
+		// comes and goes with every word: last, so it never pushes the icon sideways); above the tag: what they're typing
+		SmpNameMarks.register(SmpActivity::mark);
+		SmpVoiceTags.install();
+		SmpTyping.install();
+		SmpPictures.install();
 		Hud.webCrosshair = SmpGunFx::crosshair;   // guns: blooming crosshair, none while aiming
 		Hud.webFoodOverlay = (g, p, y, x) -> food && SmpFood.draw(g, p, y, x);
 		// every frame only while waypoint markers are on screen (they follow the camera); the minimap is fine per tick
@@ -161,6 +165,8 @@ public final class SmpHud {
 		SmpWaypoints.frame(mc);
 		SmpPings.frame(mc);
 		SmpActivity.frame(mc);
+		SmpTyping.frame(mc);
+		SmpPictures.frame(mc);
 		SmpWorldMap.frame(mc);
 		if (minimap) {
 			SmpMinimap.frame(mc);
@@ -185,6 +191,7 @@ public final class SmpHud {
 			case "carArms" -> carArms = a.length < 2 || !a[1].equals("off");
 			case "pickups" -> pickups = a.length < 2 || !a[1].equals("off");
 			case "friends" -> Minecraft.getInstance().gui.setScreen(new SmpFriendsScreen(null));   // the phone's "…" menu
+			case "typing" -> SmpTyping.setMode(Math.max(0, java.util.Arrays.asList(SmpTyping.MODES).indexOf(a[1].trim())));
 			case "screen" -> Minecraft.getInstance().gui.setScreen(new SmpHudScreen(null));
 			case "worldmap" -> Minecraft.getInstance().gui.setScreen(a.length > 1 && a[1].equals("off") ? null : new SmpMapScreen(null));
 			case "probe" -> {                                            // tests: "probe x z" = the map's pixel for that column
@@ -245,6 +252,7 @@ public final class SmpHud {
 			food = !o.has("food") || o.get("food").getAsBoolean();
 			carArms = !o.has("carArms") || o.get("carArms").getAsBoolean();
 			pickups = !o.has("pickups") || o.get("pickups").getAsBoolean();
+			SmpTyping.mode = o.has("typing") ? Math.max(0, java.util.Arrays.asList(SmpTyping.MODES).indexOf(o.get("typing").getAsString())) : 0;
 			size = o.has("size") ? Math.max(48, Math.min(128, o.get("size").getAsInt())) : 64;
 		} catch (Throwable ignored) {
 		}
@@ -252,7 +260,7 @@ public final class SmpHud {
 
 	static void save() {
 		lsSet("smp.hud", "{\"minimap\":" + minimap + ",\"waypoints\":" + waypoints + ",\"lookat\":" + lookAt + ",\"food\":" + food
-			+ ",\"pickups\":" + pickups + ",\"carArms\":" + carArms + ",\"size\":" + size + "}");
+			+ ",\"pickups\":" + pickups + ",\"carArms\":" + carArms + ",\"typing\":\"" + SmpTyping.MODES[SmpTyping.mode] + "\",\"size\":" + size + "}");
 	}
 
 	/** Tests: how far the open screen's list is scrolled (-1 = no list). */
@@ -357,6 +365,7 @@ public final class SmpHud {
 			+ ",\"waypoints\":" + SmpWaypoints.state() + ",\"shared\":" + SmpWaypoints.sharedState() + ",\"lookat\":" + SmpLookAt.state()
 			+ ",\"food\":" + SmpFood.state() + ",\"probe\":" + probe + ",\"zoomKey\":\"" + zoom + "\",\"settings\":{\"minimap\":" + minimap + ",\"waypoints\":" + waypoints
 			+ ",\"lookat\":" + lookAt + ",\"food\":" + food + ",\"pickups\":" + pickups + ",\"carArms\":" + carArms + "},\"pickupFeed\":" + SmpPickupFeed.state() + ",\"pings\":" + SmpPings.state() + ",\"shopMarkers\":" + SmpShopMarkers.state() + ",\"activity\":" + SmpActivity.state() + ",\"friends\":" + SmpFriends.state()
+			+ ",\"typing\":" + SmpTyping.state() + ",\"pictures\":" + SmpPictures.state()
 			+ ",\"debug\":" + debugShown(mc) + ",\"scroll\":" + listScroll(mc) + ",\"labels\":" + labels(mc) + ",\"rows\":" + rows(mc) + ",\"widgets\":" + widgets(mc) + "}");
 	}
 

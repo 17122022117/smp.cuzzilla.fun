@@ -107,8 +107,9 @@ final class ImageMaps implements Listener {
     // animated pictures on walls: vanilla resends an item frame's map only every 10 ticks (2 frames a second), so each
     // frame change is pushed to the players near it ourselves, like last year's ImageFrame plugin did
     static final double WATCH_RANGE = 48;
-    private final Map<UUID, Set<Integer>> watched = new java.util.HashMap<>();   // player -> animated maps near them
-    private final Map<Integer, Integer> pushedFrame = new java.util.HashMap<>();
+    // (since 12-27 only for clients that don't play the picture themselves: PictureNet)
+    private final Map<UUID, Set<PictureNet.Picture>> watched = new java.util.HashMap<>();   // player -> moving pictures near them
+    private final PictureNet net;
     private final Map<Integer, Integer> pushes = new ConcurrentHashMap<>();       // test hook: frame changes sent
 
     /** An animated map: one 128² palette frame per step, shown for its delay (ms), looping. */
@@ -139,6 +140,7 @@ final class ImageMaps implements Listener {
 
     ImageMaps(SmpPolish plugin) {
         this.plugin = plugin;
+        this.net = new PictureNet(plugin);
         this.dir = new File(plugin.getDataFolder(), "images");
         this.logFile = new File(plugin.getDataFolder(), "images.yml");
         this.log = logFile.isFile() ? YamlConfiguration.loadConfiguration(logFile) : new YamlConfiguration();
@@ -238,6 +240,7 @@ final class ImageMaps implements Listener {
 
     void shutdown() {
         pool.shutdownNow();
+        net.shutdown();
     }
 
     /** index → ARGB for every map colour (alpha 0 = unusable). Built once, on first use. */
@@ -695,6 +698,7 @@ final class ImageMaps implements Listener {
             }
         }
         int no = record(p, req.url(), w, r.cols(), r.rows(), ids);
+        pictures.clear();                                  // its tiles belong together from here on
         p.playSound(p.getLocation(), Sound.ENTITY_ITEM_FRAME_ADD_ITEM, 0.8f, 1.0f);
         say(p, "image-done", Placeholder.unparsed("size", r.cols() + "×" + r.rows()));
         plugin.testHooks().log("SMPIMAGE", Map.of("event", "placed", "player", p.getName(), "n", no, "maps", ids,
@@ -748,7 +752,7 @@ final class ImageMaps implements Listener {
     }
 
     // ------------------------------------------------------------------ pixels + renderer
-    static final class Pixels extends MapRenderer {
+    final class Pixels extends MapRenderer {
         volatile byte[] px;
         volatile Animation anim;        // null = a still picture
         volatile boolean drawn;
@@ -765,6 +769,9 @@ final class ImageMaps implements Listener {
         public void render(MapView view, MapCanvas canvas, Player player) {
             Animation a = anim;
             byte[] p;
+            // a client that plays the picture itself needs no new frames: the canvas stays as it is, so vanilla's own
+            // resend every 10 ticks has nothing to send either
+            if (a != null && drawn && player != null && plays(player, view.getId())) return;
             if (a != null) {
                 // the wall clock, so every tile of a picture (and every viewer) shows the same frame
                 int f = Anim.frameAt(a.delays(), System.currentTimeMillis());
@@ -781,61 +788,121 @@ final class ImageMaps implements Listener {
         }
     }
 
-    /** Once a second: which animated maps hang (in item frames) near each player. */
+    // ------------------------------------------------------------------ moving pictures
+    /** Tiles that belong together and aren't in images.yml (Season 0's old multi-map pictures): map id → all its ids. */
+    private final Map<Integer, List<Integer>> groups = new ConcurrentHashMap<>();
+    private final Map<Integer, PictureNet.Picture> pictures = new java.util.HashMap<>();   // map id → its picture (cache)
+
+    void group(List<Integer> ids) {
+        for (int id : ids) groups.put(id, List.copyOf(ids));
+        pictures.clear();
+    }
+
+    /** The moving picture this map is a tile of: all its tiles when they move in step, else just this one. */
+    private PictureNet.Picture picture(int id) {
+        PictureNet.Picture known = pictures.get(id);
+        if (known != null) return known;
+        Animation own = animations.get(id);
+        if (own == null) return null;
+        List<Integer> ids = groups.containsKey(id) ? groups.get(id) : pictureMaps(id);
+        for (int i : ids) {
+            Animation a = animations.get(i);
+            if (a == null || !java.util.Arrays.equals(a.delays(), own.delays())) ids = List.of();
+            if (ids.isEmpty()) break;
+        }
+        if (!ids.contains(id) || ids.size() > 100) ids = List.of(id);
+        PictureNet.Picture pic = new PictureNet.Picture(ids.stream().mapToInt(Integer::intValue).toArray(),
+                ids.stream().map(animations::get).toArray(Animation[]::new));
+        for (int i : ids) pictures.put(i, pic);
+        return pic;
+    }
+
+    private boolean plays(Player p, int mapId) {
+        PictureNet.Picture pic = picture(mapId);
+        return pic != null && net.plays(p, pic.key());
+    }
+
+    /** Once a second: which moving pictures hang (in item frames) near each player, or are in their hands. */
     private void findWatched() {
         watched.clear();
-        if (animations.isEmpty()) return;
+        net.tidy();
         for (Player p : Bukkit.getOnlinePlayers()) {
-            Set<Integer> ids = new java.util.HashSet<>();
-            for (var e : p.getNearbyEntities(WATCH_RANGE, WATCH_RANGE, WATCH_RANGE)) {
-                if (!(e instanceof ItemFrame f) || f.getItem().getType() != Material.FILLED_MAP) continue;
-                if (f.getItem().getItemMeta() instanceof MapMeta m && m.hasMapView() && m.getMapView() != null) {
-                    int id = m.getMapView().getId();
-                    if (animations.containsKey(id)) ids.add(id);
-                }
+            Map<PictureNet.Picture, Double> near = new LinkedHashMap<>();
+            if (!animations.isEmpty()) {
+                for (var e : p.getNearbyEntities(WATCH_RANGE, WATCH_RANGE, WATCH_RANGE))
+                    if (e instanceof ItemFrame f) watch(near, f.getItem(), f.getLocation().distance(p.getLocation()));
+                watch(near, p.getInventory().getItemInMainHand(), 0);
+                watch(near, p.getInventory().getItemInOffHand(), 0);
             }
-            if (!ids.isEmpty()) watched.put(p.getUniqueId(), ids);
+            net.look(p, near);                          // also with nothing near: what the client holds ages there
+            if (!near.isEmpty()) watched.put(p.getUniqueId(), Set.copyOf(near.keySet()));
         }
     }
 
-    /** Every tick: an animated map whose frame just changed is sent to the players watching it. */
+    private void watch(Map<PictureNet.Picture, Double> near, ItemStack it, double distance) {
+        if (it.getType() != Material.FILLED_MAP || !(it.getItemMeta() instanceof MapMeta m) || !m.hasMapView() || m.getMapView() == null) return;
+        PictureNet.Picture pic = picture(m.getMapView().getId());
+        if (pic != null) near.merge(pic, distance, Math::min);
+    }
+
+    /** One player's allowance for pushed frames, and the frame each picture was last pushed at. */
+    private static final class Pushed {
+        double tokens;
+        final Map<Integer, Integer> frame = new java.util.HashMap<>();
+        final Map<Integer, Long> at = new java.util.HashMap<>();
+    }
+
+    private final Map<UUID, Pushed> pushed = new java.util.HashMap<>();
+
+    /**
+     * Every tick, for players whose client doesn't play a picture itself (PictureNet: not all there yet, no room, or an
+     * old client): its frame just changed → its tiles are sent. The budget per player (review REG-7) is spent on whole
+     * pictures, whoever waited longest first: too little budget means fewer frames, evenly spaced, never a picture that
+     * stops for half of every second or whose tiles show different frames (owner 2026-12-26; both measured).
+     */
     @SuppressWarnings("deprecation")
     private void pushFrames() {
+        net.pump();
+        pushed.keySet().retainAll(watched.keySet());
         if (watched.isEmpty()) return;
         long now = System.currentTimeMillis();
-        Set<Integer> changed = new java.util.HashSet<>();
-        for (Set<Integer> ids : watched.values())
-            for (int id : ids) {
-                Animation a = animations.get(id);
-                if (a == null || changed.contains(id)) continue;
-                int f = Anim.frameAt(a.delays(), now);
-                Integer before = pushedFrame.put(id, f);
-                if (before == null || before != f) changed.add(id);
-            }
-        if (changed.isEmpty()) return;
-        long second = now / 1000;
-        if (second != budgetSecond) {
-            budgetSecond = second;
-            sentThisSecond.clear();
-        }
-        int budget = Math.max(1, plugin.settings().merged().getInt("image.max-map-frames-per-second", 20));
+        double budget = Math.max(1, plugin.settings().merged().getInt("image.max-map-frames-per-second", 20));
         for (var w : watched.entrySet()) {
             Player p = Bukkit.getPlayer(w.getKey());
             if (p == null) continue;
-            for (int id : w.getValue()) {
-                if (!changed.contains(id)) continue;
-                // a budget per player (review REG-7): many animated walls play choppier instead of flooding the uplink
-                if (sentThisSecond.merge(w.getKey(), 1, Integer::sum) > budget) break;
-                MapView v = Bukkit.getMap(id);
-                if (v == null || !renderers.containsKey(id)) continue;
-                p.sendMap(v);
-                pushes.merge(id, 1, Integer::sum);
+            Pushed u = pushed.computeIfAbsent(w.getKey(), k -> new Pushed());
+            int biggest = 1;
+            List<PictureNet.Picture> due = new ArrayList<>();
+            for (PictureNet.Picture pic : w.getValue()) {
+                if (net.plays(p, pic.key()) || !animations.containsKey(pic.key())) continue;
+                biggest = Math.max(biggest, pic.maps().length);
+                if (!Integer.valueOf(Anim.frameAt(pic.tiles()[0].delays(), now)).equals(u.frame.get(pic.key()))) due.add(pic);
+            }
+            u.tokens = Math.min(Math.max(biggest, budget / 4), u.tokens + budget / 20);
+            due.sort(java.util.Comparator.comparingLong(pic -> u.at.getOrDefault(pic.key(), 0L)));
+            for (PictureNet.Picture pic : due) {
+                if (u.tokens < pic.maps().length) break;          // its turn comes first next time
+                u.tokens -= pic.maps().length;
+                u.frame.put(pic.key(), Anim.frameAt(pic.tiles()[0].delays(), now));
+                u.at.put(pic.key(), now);
+                for (int id : pic.maps()) {
+                    MapView v = Bukkit.getMap(id);
+                    if (v == null || !renderers.containsKey(id)) continue;
+                    p.sendMap(v);
+                    pushes.merge(id, 1, Integer::sum);
+                }
             }
         }
     }
 
-    private long budgetSecond;
-    private final Map<UUID, Integer> sentThisSecond = new java.util.HashMap<>();
+    /** The maps' content now, in full (the client had been showing its own frames). */
+    @SuppressWarnings("deprecation")
+    void resend(Player p, int[] ids) {
+        for (int id : ids) {
+            MapView v = Bukkit.getMap(id);
+            if (v != null && renderers.containsKey(id)) p.sendMap(v);
+        }
+    }
 
     private void attach(MapView view) {
         byte[] px = pixels.get(view.getId());
@@ -859,6 +926,8 @@ final class ImageMaps implements Listener {
             pr.anim = a;
             pr.drawn = false;
         }
+        pictures.clear();
+        net.changed(id);
         write(new File(dir, id + ".anim"), a.write(), id);
     }
 
@@ -977,6 +1046,8 @@ final class ImageMaps implements Listener {
             new File(dir, id + ".anim").delete();
             store(id, new byte[PX * PX]);
         }
+        pictures.clear();
+        for (int id : s.getIntegerList("maps")) net.changed(id);                 // after the blank is stored: it is sent at once
         s.set("deleted", true);
         saveLog();
         plugin.getLogger().info("image #" + no + " deleted by " + src.getSender().getName());

@@ -47,8 +47,18 @@ final class ActivityNet implements Listener {
     }
 
     private boolean on(Player p) {
-        return plugin.settings().on("qol4-client.activity.enabled") && plugin.settings().play(p.getWorld())
-                && (plugin.museum() == null || !plugin.museum().here(p.getWorld()));
+        return plugin.settings().on("qol4-client.activity.enabled") && world(p);
+    }
+
+    /** The worlds these signs of life show in (TypingNet uses the same ones). */
+    boolean world(Player p) {
+        return plugin.settings().play(p.getWorld()) && (plugin.museum() == null || !plugin.museum().here(p.getWorld()));
+    }
+
+    /** A player nobody should notice: no icon and no bubble (vanish is checked per viewer: canSee). */
+    static boolean hidden(Player p) {
+        return p.getGameMode() == GameMode.SPECTATOR || p.isInvisible()
+                || p.hasPotionEffect(org.bukkit.potion.PotionEffectType.INVISIBILITY);
     }
 
     private void set(Player p, int id) {
@@ -59,8 +69,7 @@ final class ActivityNet implements Listener {
 
     /** What others see: away wins over the client's id. */
     int shown(Player p) {
-        if (!on(p) || p.getGameMode() == GameMode.SPECTATOR || p.isInvisible()
-                || p.hasPotionEffect(org.bukkit.potion.PotionEffectType.INVISIBILITY)) return 0;
+        if (!on(p) || hidden(p)) return 0;
         if (plugin.afk() != null && plugin.afk().isAfk(p)) return AWAY;
         return now.getOrDefault(p.getUniqueId(), 0);
     }
