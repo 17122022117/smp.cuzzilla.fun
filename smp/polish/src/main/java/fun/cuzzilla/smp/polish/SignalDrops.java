@@ -222,6 +222,7 @@ final class SignalDrops implements Listener {
 
     private boolean dry(World w, Block top) {
         if (!w.getWorldBorder().isInside(top.getLocation())) return false;
+        if (plugin.bases() != null && plugin.bases().at(top) != null) return false;      // only its owner could dig to it there
         Material m = top.getType();
         if (!m.isSolid() || top.isLiquid() || m.name().endsWith("LEAVES") || Warps.HAZARDS.contains(m)) return false;
         if (!natural(m)) return false;              // never on a build: a hopper, a chest, a loader, an elevator, a roof

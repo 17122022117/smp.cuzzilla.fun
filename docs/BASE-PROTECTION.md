@@ -44,6 +44,8 @@ Things nobody holds in their hands:
 **Portals:** one that is there works for everybody, in a base or not. When the other end of a trip would be made inside somebody's base, it is made beside the
 base instead. An outsider can't light a new one inside.
 
+**Signal Drops** never land in a base: only its owner could dig to one.
+
 A shot or a throw may fly in, and a pearl may land: walking in was never forbidden.
 **Known limits:** rivers don't refill over a border; plants that creep (vines, sculk) do cross it.
 

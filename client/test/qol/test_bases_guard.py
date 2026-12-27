@@ -323,6 +323,13 @@ def test_somebodys_home_without_a_bed(qol, three, chests, ok):
     assert fine is ok and ("base-lived" in got) is not ok, got
 
 
+def test_no_signal_drop_lands_in_a_base(qol, land):
+    clean(qol)
+    qol.scene.fill(BX - 9, G - 1, Z - 9, BX + 9, G - 1, Z + 9, "grass_block")
+    assert qol.con.test("state", "drop-dry", BX + 1, Z)["dry"] is True
+    assert qol.con.test("state", "drop-dry", BX, Z)["dry"] is False, "only its owner could get to it"
+
+
 # ------------------------------------------------------------------ what it costs
 
 def test_next_to_no_cost_on_hot_events(qol, three):
