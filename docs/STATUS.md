@@ -35,6 +35,9 @@ why things are the way they are: docs/DECISIONS.md._
   Night Shift gets 2-3 real braking corners (owner yes 12-27; it's nearly flat out today, so no medal can be hard there); The Cauldron stays flat out.
   Decided 12-27: shift on left/right click or X/Z, RB/LB, phone buttons; one board with an "M" for manual; drag strip manual on phones too; slower approach to
   top speed; SMP handbrake gets a spin catcher HALFWAY between today's and the racing one.
+- **Animal stacking + fewer monsters: DONE on branch `stacking` (71252656), approved by the owner 12-27, ships with release 3 (`wave3`).** 24 per stack, 50 monsters
+  per player. Deploy: jar, help.yml, `tools/`, restart smp, and BY HAND `entities.spawning.spawn-limits.monster: 50` in data/smp/config/paper-world-defaults.yml
+  (the sync skips it). Rolling back: `animal-stacking.enabled: false` first and keep the jar until every farm was loaded once, or stacked animals are lost.
 - **Browse skins / schematics in the game:** approved, `docs/BROWSE-PLAN.md`; starts after the small update and bases.
 - **Slipstream (owner yes 12-27):** races only, about +6 % close behind a car; race records and time trial records become separate boards.
 - **Live bug (12-27): "race again" with 3+ players starts after the second one; the others are told it's full.** Hotfix on branch `race-session`.
