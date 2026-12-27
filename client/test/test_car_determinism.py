@@ -253,6 +253,43 @@ def test_a_long_mixed_drive_of_every_car_hashes_the_same(page, jvm):
     assert not failures, "the physics core differs between this browser and the JVM:\n" + "\n".join(failures)
 
 
+RACE_SPEC_MAIN = """
+import fun.cuzzilla.smp.cars.physics.CarSpec;
+public class RaceSpecMain {
+    public static void main(String[] a) {
+        for (String s : a) System.out.println(java.util.HexFormat.of().formatHex(
+                fun.cuzzilla.smp.polish.core.race.RaceSpec.of(CarSpec.decode(java.util.HexFormat.of().parseHex(s))).encode()));
+    }
+}
+"""
+
+
+def test_the_race_servers_faster_cars_hash_the_same(page, jvm, tmp_path):
+    """The same drive with the specs the racing server sends (RaceSpec: 1.2 times the top speed, more grip): the client
+    takes any spec from the server, so the browser must follow them bit for bit too, with no new client build."""
+    real = GEOMETRY.exists()
+    specs = [jvm.ask(f"realspec {GEOMETRY} {c}" if real else f"spec {c}") for c in CARS]
+    (tmp_path / "RaceSpecMain.java").write_text(RACE_SPEC_MAIN)
+    src = [str(p) for p in (SMP / "cars/physics/src/main/java").rglob("*.java")]
+    src += [str(SMP / "smp/polish/src/main/java/fun/cuzzilla/smp/polish/core/race/RaceSpec.java"), str(tmp_path / "RaceSpecMain.java")]
+    subprocess.run([f"{JAVA_HOME}/bin/javac", "--release", "17", "-nowarn", "-d", str(tmp_path / "out"), *src], check=True)
+    race = subprocess.run([f"{JAVA_HOME}/bin/java", "-cp", str(tmp_path / "out"), "RaceSpecMain", *specs],
+                          check=True, capture_output=True, text=True).stdout.split()
+    assert len(race) == len(CARS) and all(a != b for a, b in zip(race, specs))
+    table, failures = {}, []
+    for n, (car, spec) in enumerate(zip(CARS, race)):
+        req = f"drive {spec} {2000 + n}"
+        here = browser_ask(page, [f"{req} {STEPS} {EVERY}"])[0]["answer"].split()
+        there = jvm.ask(f"{req} {STEPS} {EVERY}").split()
+        assert len(here) == len(there) == STEPS // EVERY + 1
+        bad = next((k for k, (a, b) in enumerate(zip(here, there)) if a != b), None)
+        table[car] = {"hashes compared": len(here), "equal": bad is None, "last": here[-1]}
+        if bad is not None:
+            failures.append(f"{car}: window {bad}: " + (first_difference(page, jvm, req, bad) if bad else "the spawned state"))
+    REPORT["race cars"] = table
+    assert not failures, "a race car differs between this browser and the JVM:\n" + "\n".join(failures)
+
+
 def test_two_cars_pushing_hash_the_same(page, jvm):
     """The net layer's own loop (PhysCar + Push, the core's car-against-car solver inside): a driven car and a standing
     one, 60 s, three pairs."""

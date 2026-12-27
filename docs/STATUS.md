@@ -10,13 +10,15 @@ why things are the way they are: docs/DECISIONS.md._
   world border, scarier lucky blocks. Rollback jar on the homelab: `smp/polish/build/rollback-fd00e536.jar` (the client before:
   site `wave1-prod`); the old plugin doesn't know shops, so empty them first once players use them.
 - **Next:** branch `wave2` = shops + `wave2-ui` + `friends`, full browser gate running, one deploy together. Branch
-  `wave2-next` = that + `bubble-gifs` (merged 12-27, own tests next). Being built: `race-speed`, `schem-ui` (schematics in game, no website page), `plotworld` (plan approved 12-27), `bases`.
+  `wave2-next` = that + `bubble-gifs` (merged 12-27, own tests next). + `race-speed` + `schem-ui` (schematics in game, no website page). Being built: `plotworld` (plan approved 12-27), `bases`.
 - **Friends: built on branch `friends`, not deployed** (FRIENDS-BASES-PLAN §§ 1-2): /friend, sneak + right-click, the Friends
   page, heads on the minimap + world map, no friendly fire, join pings, linked elevators. A deploy needs all three: the
   polish jar, velocity-return (friends on the side servers) and the client. The base block builds on `Friends.areFriends/friendsOf/onChange`.
 - **Branch `bubble-gifs` (2026-12-27, merged into `wave2-next`, not deployed):** typing bubble over heads (never commands; ON/READ/OFF) and GIFs
   the browser plays itself. Needs the plugin on smp, fps, kitpvp and museum plus the client; `smp:qol` numbers in QolNet.java
   (client -> server 10 is new, besides the reserved ones). Why: DECISIONS.md § Typing bubble, § Moving pictures play in the browser.
+- **Branch `race-speed` (12-27), waiting for the owner's drive and a deploy:** race cars ×1.2 (DECISIONS § Race cars ×1.2). Plugin jar + race/tracks
+  only, no client build. The first start archives the old boards.
 - **Resumed 2026-12-26.** Owner-approved order: **wave 1** race-fix leftovers (cars left outside a
   shrinking border, border + creative-copy e2e, full gate), chest shops (gate, owner review, deploy), 4-car pile cost (done),
   touch move + look (done); **wave 2** playtest fixes (food bar gold only as an eating preview, inventory buttons, typing bubble, smooth GIFs, F11 + a Ctrl-sprint fullscreen tip,

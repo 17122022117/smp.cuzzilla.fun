@@ -82,9 +82,14 @@ final class RaceRig {
         return pack != null;
     }
 
-    /** A copy of the car's spec: the server's (CarGeometry.forCar on the pack) or the generic one. */
+    /** A copy of the race car's spec, as the racing server spawns it. */
+    static CarSpec spec(String id) {
+        return RaceSpec.of(model(id));
+    }
+
+    /** A copy of the model's spec, as it drives on the smp: the server's (CarGeometry.forCar on the pack) or the generic one. */
     @SuppressWarnings("unchecked")
-    static synchronized CarSpec spec(String id) {
+    static synchronized CarSpec model(String id) {
         byte[] b = SPECS.get(id);
         if (b == null) {
             b = (real() ? CarGeometry.forCar(id, (Map<String, ?>) pack.get(id)) : Cars.spec(id)).encode();

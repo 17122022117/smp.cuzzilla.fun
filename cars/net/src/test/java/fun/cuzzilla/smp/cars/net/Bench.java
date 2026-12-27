@@ -22,8 +22,13 @@ final class Bench {
 
     /** The car every rig spawns: the tier-2 sedan unless a test names one of the launch cars ({@code Cars.spec}). */
     static String model;
+    /** Or this very spec (a test's own car, e.g. the racing server's): goes before {@link #model}. */
+    static fun.cuzzilla.smp.cars.physics.CarSpec exact;
 
     static fun.cuzzilla.smp.cars.physics.CarSpec sedan() {
+        if (exact != null) {
+            return fun.cuzzilla.smp.cars.physics.CarSpec.decode(exact.encode());
+        }
         if (model == null && RealPack.MODEL != null) {       // -Dcars.model: every rig spawns that real car
             fun.cuzzilla.smp.cars.physics.CarSpec real = RealPack.spec(RealPack.MODEL);
             org.junit.jupiter.api.Assumptions.assumeTrue(real != null, "no private geometry for " + RealPack.MODEL + ": skipped");

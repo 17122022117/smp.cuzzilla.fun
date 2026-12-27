@@ -31,6 +31,12 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
   textures unchanged; freed again after deleting. Up to 2.5 MB each to send, once. What doesn't fit: 6 whole frames a second.
 - Why and how: DECISIONS.md § Typing bubble, § Moving pictures play in the browser. Tests: qol/test_typing.py, qol/test_gifs.py.
 
+## 2026-12-27: race cars 1.2 times faster (race-speed, not deployed)
+- Every car on the racing server ×1.2 (fastest 130 km/h), with grip, brakes and steering to match; the smp's cars unchanged. New
+  reference laps and medal times; old boards archived on the first start. Why and the numbers: DECISIONS.md § Race cars ×1.2.
+- New tests: every race car against its smp twin, 2874 runs at the tracks' barriers at top speed (none gets through), honest race drivers through the
+  netcode, the browser's bits on the race specs, the archiving. The corner-cut e2e, red since racing went live, drove a line
+  that never left the road for long; it now cuts a corner that can be cut.
 ## 2026-12-26: the client UI fixes from the owner's playtest (wave2-ui, not deployed)
 - Gold in the food bar only previews what eating would give back; inventory buttons on one grid with our own sprites; the skins screen
   shows the selected skin on a turning player; Video Settings names the fullscreen key; a Ctrl-sprint tip; "Install app..." in

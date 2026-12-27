@@ -130,7 +130,8 @@ def events(race, since, event=None, who=None):
 class Pursuit:
     """Steers a CarBot along a list of world points (x, z): a target `ahead` blocks along, speed held near `v`."""
 
-    def __init__(self, race, who, pts, v=12.0, ahead=9.0, lateral=None):
+    def __init__(self, race, who, pts, v=12.0, ahead=9.0, gain=2.2, lateral=None):
+        self.gain = gain                                         # steering per rad off the target (2.2 weaves when a step takes long)
         self.race, self.who, self.pts, self.v, self.ahead = race, who, pts, v, ahead
         self.lateral = lateral or (lambda p: (p[0], p[2]))
         self.i = 0
@@ -159,7 +160,7 @@ class Pursuit:
         left = dx * fz + dz * -fx
         ahead = dx * fx + dz * fz
         ang = math.atan2(left, max(0.1, ahead))
-        steer = max(-1.0, min(1.0, -ang * 2.2))                 # the car's steer: right +
+        steer = max(-1.0, min(1.0, -ang * self.gain))           # the car's steer: right +
         throttle = 0.8 if v < self.v - 0.5 else (0.3 if v < self.v + 0.5 else 0.0)
         brake = 0.6 if v > self.v + 2 else 0.0
         self.out(throttle, steer, brake)
@@ -219,8 +220,8 @@ def driving_real(race, who):
              f"{who}'s client has the wheel of car {cid}", 30)
 
 
-def path(race, copy=0, every=2.0):
-    return race.test("state", "race-path", TRACK, copy, every)
+def path(race, copy=0, every=2.0, track=TRACK):
+    return race.test("state", "race-path", track, copy, every)
 
 
 def seated(race, who):
@@ -331,60 +332,61 @@ def test_a_bot_lap_in_time_trial_gives_a_valid_time(race, trialist):
     assert r["best"] == pytest.approx(lap["time"], abs=0.001)
 
 
+CUT_TRACK, CUT_CAR, CUT_FROM, CUT_TO = "quarry_dash", "quad", 372, 445
+
+
 def test_a_corner_cut_over_the_runoff_is_caught(race, trialist):
-    """All four wheels on the inside run-off through the sharpest corner, saving time: the lap doesn't count."""
-    pts = path(race, game(race)["runs"][D]["copy"])["points"]
-    cut = [p for p in pts if p[6] > 0 and abs(p[4]) > 0.02]
-    assert cut, "a corner with run-off on its inside"
-    apex = max(cut, key=lambda p: abs(p[4]))
-    s0, s1 = apex[3] - 35, apex[3] + 35      # the whole corner over the run-off (run 6: 50 % deep, ±25 blocks, saved
-    #                                          ~0.4 s and sometimes kept a wheel on the kerb; run 7: 75 % deep drove into
-    #                                          the run-off's outer edge, stuck again after every reset)
+    """All four wheels on the inside run-off through a long corner, saving time: the lap doesn't count.
 
-    # The cut line from the BUILT cells (race-path: p[5] = the first column off the track along the inside normal, p[6]
-    # = the last column inside the barrier, both from BuiltTrack's cell map, i.e. what was built): the car's centre at
-    # least CLEAR from the road's edge (all four wheels off: half the car's width and a margin) and at least CLEAR from
-    # the barrier, as deep as 60 % between them. Run 8: the old 60 %-of-the-width line met the barrier where the run-off
-    # narrows at the corner's ends and the bot got stuck there. Where the run-off is too narrow for that, the line
-    # stays on the road.
-    CLEAR = 1.4
+    Quarry Dash's bend at s 372-445 in the quad: the one place where a bot can hold a cut. Its inside run-off is 4
+    blocks deep for a car one block wide, and the road turns through some 130 degrees. (Until 2026-12-27 this drove
+    Foundry's sharpest corner in a road
+    car: 2-3 blocks of run-off between kerb and barrier, narrower than the line needed, so the line jumped between
+    run-off and centreline ten times in 70 blocks and the car never had all four wheels off for more than half a second.
+    Nothing was cut, and nothing was reported.)"""
+    act(race, D, "trial", CUT_TRACK, CUT_CAR)
+    wait_for(lambda: events(race, 0, "trial", D)[-1]["track"] == CUT_TRACK, "the sprint's time trial", 30)
+    seated(race, D)
+    pts = path(race, game(race)["runs"][D]["copy"], track=CUT_TRACK)["points"]
+    span = [p for p in pts if CUT_FROM <= p[3] <= CUT_TO]
+    side = 1 if sum(p[4] for p in span) >= 0 else -1
+    deep = [p for p in span if CUT_FROM + 20 <= p[3] <= CUT_TO - 20]
+    INSIDE = 6.0                                                  # blocks inside the centreline, eased in and out over 20
+    assert deep and all(p[5] + 1 <= INSIDE <= p[6] - 1.5 for p in deep), \
+        f"the bend's inside run-off no longer has room for the line: {[(p[3], p[5], p[6]) for p in deep]}"
 
-    def aim(p):                                                   # through the run-off, near the apex
-        if not (s0 <= p[3] <= s1) or p[6] <= 0:
-            return p[0], p[2]
-        d = min(p[5] + 0.6 * (p[6] - p[5]), p[6] - CLEAR)
-        if d < p[5] + CLEAR:
-            return p[0], p[2]
-        i = pts.index(p)
-        a, b = pts[i - 1], pts[(i + 1) % len(pts)]
+    def inside(i):                                                # the line: one smooth curve, never back on the road half way
+        p, a, b = pts[i], pts[max(0, i - 1)], pts[min(len(pts) - 1, i + 1)]
+        d = side * INSIDE * max(0.0, min(1.0, (p[3] - CUT_FROM) / 20, (CUT_TO - p[3]) / 20))
         hx, hz = b[0] - a[0], b[2] - a[2]
         h = math.hypot(hx, hz)
-        nx, nz = (hz / h, -hx / h) if p[4] >= 0 else (-hz / h, hx / h)
-        return p[0] + nx * d, p[2] + nz * d
+        return [p[0] + hz / h * d, p[1], p[2] - hx / h * d, *p[3:]]
 
-    span = [p for p in pts if s0 <= p[3] <= s1 and p[6] > 0]
-    off = [p for p in span if min(p[5] + 0.6 * (p[6] - p[5]), p[6] - CLEAR) >= p[5] + CLEAR]
-    print(f"CUT apex s={apex[3]:.0f} curv={apex[4]:.3f}; {len(span)} samples with run-off in ±35, {len(off)} deep enough; "
-          f"run-off (from, to) there: {[(round(p[5], 1), round(p[6], 1)) for p in span]}")
-    assert len(off) >= 5, f"the cut line leaves the road on {len(off)} samples only (run-off too narrow for CLEAR {CLEAR})"
-    since = mark(race)
-    drv = Pursuit(race, D, pts, v=12.0, lateral=aim)
+    line = [inside(i) for i in range(len(pts))]
+    a, b = line[-4], line[-1]                                     # a sprint: straight on past the finish
+    h = math.hypot(b[0] - a[0], b[2] - a[2])
+    line += [[b[0] + (b[0] - a[0]) / h * 2 * k, b[1], b[2] + (b[2] - a[2]) / h * 2 * k, b[3] + 2 * k, 0, 0, 0] for k in range(1, 30)]
 
-    def lap_after_cut():                                          # the lap that had the cut in it, once it ended
-        mine = events(race, since, who=D)
-        first = next((i for i, e in enumerate(mine) if e["event"] == "cut"), None)
-        return None if first is None else next((e for e in mine[first:] if e["event"] == "lap"), None)
+    def pace(i):                                                  # slowly onto the whole-block steps, else 8 b/s
+        return 5.0 if any(line[j + 1][1] - line[j][1] > 0.6 for j in range(i, min(i + 8, len(line) - 1))) else 8.0
+
+    since, steps = mark(race), [time.time()]
+    # (simulated on the physics core with steering steps of 150-400 ms and up to 250 ms on the way: one cut, no wall)
+    drv = Pursuit(race, D, line, v=8.0, ahead=11.0, gain=1.1)
 
     def judged(r):
-        stuck = [e for e in events(race, since, "reset", D) if e.get("why") == "stuck"]
-        assert len(stuck) <= 4, f"the bot keeps getting stuck on its cut line: {len(stuck)} stuck resets"
-        return lap_after_cut()
+        steps.append(time.time())
+        drv.v = pace(drv.i)
+        return events(race, since, "lap", D)
 
     try:
-        drv.until(judged, "the lap with the cut judged", 300)
+        lap = drv.until(judged, "the finish line", 300)[0]
     finally:
         drv.stop()
-    lap = lap_after_cut()
+    cuts = events(race, since, "cut", D)
+    print(f"CUT {cuts}; lap {lap}; {(steps[-1] - steps[0]) / len(steps) * 1000:.0f} ms a steering step")
+    assert not events(race, since, "reset", D), "driven in one go: no reset"
+    assert len(cuts) == 1 and cuts[0]["saved"] > 0.2, f"one cut, over the limit: {cuts}"
     assert not lap["valid"] and lap.get("why") == "track limits", f"the lap with the cut: {lap}"
 
 
@@ -609,7 +611,9 @@ def test_a_two_player_race_counts_down_and_gives_results(race, driver, rival, bu
     assert [e["on"] for e in lit][:5] == [1, 2, 3, 4, 5], lit
     pts = path(race, 0)["points"]
     # R slower than D, so both finish inside the race's 60 s after the first finisher whatever our client's keys do
-    drivers = [KeyPursuit(race, D, driver.page, pts, v=12.0), Pursuit(race, R, pts, v=9.0)]
+    # (D's keys are taps of a whole steering step, 150-300 ms: aimed further ahead and steered gently, or a race car, faster
+    # since 2026-12-27, weaves into the barriers. Simulated on the physics core: no wall up to 300 ms a step; as it was, one a lap)
+    drivers = [KeyPursuit(race, D, driver.page, pts, v=10.0, ahead=11.0, gain=1.5), Pursuit(race, R, pts, v=9.0)]
     deadline, shotted, off = time.time() + 300, False, None
     while not events(race, since, "results"):
         assert time.time() < deadline, game(race)["races"]

@@ -1321,6 +1321,27 @@ SmpRecover never saw it.
 - **Shader packs:** Complementary's coloured lighting and world-space reflections need Iris's custom images, so both options
   are pinned to off for any pack that has them, whatever a profile or saved options say.
 
+## Race cars ×1.2 (owner, 2026-12-26)
+The owner wants every car on the racing server 1.2 times faster: the fastest two go from 108 to 130 km/h, the rest in
+proportion. The cars on the smp stay exactly as they are. All of it is `core/race/RaceSpec`; nothing in `cars/` changed.
+- **Not `topSpeedScale`:** the spec's top speed is what the server's speed and teleport checks allow, so a scaled car would be
+  corrected at its own top speed; the grid hold and its release own that scale; it can't carry grip, brakes or steering;
+  records are kept per spec. The client gets each car's exact spec from the server, so no client build is needed.
+- **Torque ×1.2:** with the old torque the truck took 10 s to its top speed instead of 7; now every car takes at most a fifth
+  longer than before (0-top, a sport car: 3.0 → 3.1 s).
+- **Grip and brakes up to ×1.3:** with the speed alone, braking from the top takes 1.44 times the road, Ridgeway gets five
+  slow corners instead of three and keyboard laps drop out of the 5 % bar. ×1.2 still turned a flat-out bend into a
+  braking corner; ×1.3 is the least that keeps every corner of both circuits in its class (TrackRulesTest).
+- **Only as much grip as a car carries without tipping:** with more, the quad and the truck rolled over in a handbrake turn.
+  So thunderclap and vandal ×1.30, highwayman ×1.28, diplomat ×1.22, estate ×1.17, cagouille ×1.15; quad, crocodile, prospector,
+  hippo and longhauler ×1.00. Those five brake and corner as before and need 1.4 times the road to stop from their new top speed.
+- **Steering rate ×0.7:** at speed a key tap swings a faster car further. Keyboard laps: 98 of 110 clean before, 102 with
+  this (×0.83: 93); every car within 4.5 % of the analog lap (bar 5 %).
+- **Not kept:** a handbrake pull from the same 50 km/h turns the two sport cars 75-81° instead of 100-113° (more grip stops them
+  sooner). From the same share of their top speed they turn as they did.
+- **Records:** the layout key holds the spec's bytes, so the first start archives every board that has laps (kept in the records file with
+  its paths, the future ghosts) and starts empty ones; later starts do nothing (RecordsTest). Medals follow the new reference laps.
+
 ## Faster test runs (owner asked, 2026-12-26)
 - The Java suite ran its classes one at a time (~29 min of cars physics and netcode simulators on one core of 16). Now half
   the cores run classes side by side and the three draws of the netcode simulator run at once (`smp/polish/gradle.properties`
