@@ -39,7 +39,7 @@ if [[ $slow == 1 ]]; then
     echo "!! --slow needs both client builds: tools/build-sites.sh"; exit 1
   fi
   # every client/test file except the fast ones and the two that need the real packs (picked up automatically)
-  e2e=(qol $(cd client/test && ls test_*.py | grep -v -x -e test_configs.py -e test_watchdog.py -e test_launch.py -e test_launch_rehearsal.py -e test_gunlab.py -e test_chunkgen_bench.py -e test_cars_pack.py -e test_touch_fingers.py))
+  e2e=(qol $(cd client/test && ls test_*.py | grep -v -x -e test_configs.py -e test_watchdog.py -e test_launch.py -e test_launch_rehearsal.py -e test_gunlab.py -e test_chunkgen_bench.py -e test_cars_pack.py -e test_panorama.py -e test_touch_fingers.py))
   run e2e    client/test  env SMP_SITE="$T" .venv/bin/python -m pytest -q --durations=30 "${e2e[@]}" \
                           --deselect qol/test_shader_glint.py --deselect qol/test_clouds.py
   run packs  client/test  env SMP_SITE="$W/site" SMP_REQUIRE_REAL_PACKS=1 .venv/bin/python -m pytest -q \

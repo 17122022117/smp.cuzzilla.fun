@@ -2,11 +2,13 @@
 """Photographs the real menu of a built client site with its background turning (no server needed: the page is told the server
 refuses the login, which is the screen a player sees when kicked or refused).
 
-  SMP_SITE=<site> tools/heavy.sh client/test/.venv/bin/python tools/panorama/menu.py <out folder> dirs loop sizes [--blur N]
+  SMP_SITE=<site> tools/heavy.sh client/test/.venv/bin/python tools/panorama/menu.py <out folder> dirs loop sizes others world [--blur N]
 
 dirs   four pictures, a quarter turn apart, 1920x1080
 loop   one whole turn (about 180 s) as frames, joined into loop.mp4 at twelve times the speed
-sizes  desktop, tablet and phone shapes at several GUI scales, plus Options and the connecting screen
+sizes  desktop, tablet and phone shapes at several GUI scales
+others Options outside a world with two of its pages, and the connecting screen
+world  with a test server: joining (loading terrain), being kicked out of the world, joining again
 """
 from __future__ import annotations
 
@@ -21,7 +23,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 TEST = REPO / "client" / "test"
-sys.path.insert(0, str(TEST))
+sys.path[:0] = [str(TEST), str(REPO / "tools")]
 import stack as stack_mod  # noqa: E402
 from conftest import SITE, Game  # noqa: E402
 
@@ -36,13 +38,15 @@ SIZES = [                                 # name, css width, height, pixel ratio
 
 
 class Menu:
-    def __init__(self, browser, base, w, h, dpr=1, touch=False, gui=0, blur=None, refuse=True):
+    def __init__(self, browser, base, w, h, dpr=1, touch=False, gui=0, blur=None, refuse=True, cookie=None):
         opts = ["version:5023", 'graphicsPreset:"custom"', f"guiScale:{gui}", "tutorialStep:none"]
         if blur is not None:
             opts.append(f"menuBackgroundBlurriness:{blur}")
         self.ctx = browser.new_context(viewport={"width": w, "height": h}, device_scale_factor=dpr, has_touch=touch, is_mobile=touch)
         self.ctx.add_init_script("localStorage.setItem('minecraft_web:defaults', '3'); if (!localStorage.getItem('mc:/options.txt'))"
                                  f" localStorage.setItem('mc:/options.txt', {json.dumps(chr(10).join(opts) + chr(10))});")
+        if cookie:
+            self.ctx.add_cookies([cookie])
         page = self.ctx.new_page()
         if refuse:
             page.route("**/connect-status*", lambda r: r.fulfill(json={"ok": False, "reason": REASON}))
@@ -67,10 +71,63 @@ class Menu:
         self.ctx.close()
 
 
+def others(browser, base, out, blur) -> None:
+    m = Menu(browser, base, 1920, 1080, gui=3, blur=blur)                # 640x360 GUI pixels
+    m.settle()
+    m.page.mouse.click(960, (180 + 48 + 10) * 3)
+    m.g.wait_until(lambda: "OptionsScreen" in m.g.screens[-1], "Options")
+    m.page.wait_for_timeout(1500)
+    m.shot(out / "options.png")
+    m.close()
+    m = Menu.__new__(Menu)                                               # connecting: the server is said to be up, its socket never answers
+    m.ctx = browser.new_context(viewport={"width": 1920, "height": 1080})
+    m.page = m.ctx.new_page()
+    m.page.route("**/connect-status*", lambda r: r.fulfill(json={"ok": True}))
+    m.page.route_web_socket("**/*", lambda ws: None)
+    m.g = Game(m.page, base).open()
+    m.g.wait_until(lambda: any("ConnectScreen" in s for s in m.g.screens), "the connecting screen")
+    m.page.wait_for_timeout(2500)
+    print("others:", m.g.screens, flush=True)
+    m.shot(out / "connecting.png")
+    m.close()
+
+
+def world(browser, out, blur) -> None:
+    """The background is thrown out of video memory when a world opens and read again afterwards: is it whole when it is back?"""
+    from panorama.render import SetStack
+    s = SetStack(SITE, {})
+    try:
+        s.start()
+        m = Menu(browser, s.base, 1920, 1080, gui=3, blur=blur, refuse=False, cookie=s.cookie())
+        for f in out.glob("join-*.jpg"):
+            f.unlink()
+        n = 0
+        while not m.g.in_world and n < 600:
+            m.page.screenshot(path=str(out / f"join-{n:03d}.jpg"), type="jpeg", quality=85)
+            print("join", n, m.g.screens[-1], flush=True)
+            n += 1
+        assert m.g.in_world, m.g.screens
+        m.page.wait_for_timeout(3000)
+        for turn in ("kick1", "kick2"):
+            s.procs["paper"].send(f"kick {stack_mod.PLAYER_NAME} Kicked for the picture")
+            for k in range(12):
+                m.page.screenshot(path=str(out / f"{turn}-{k:02d}.jpg"), type="jpeg", quality=85)
+                m.page.wait_for_timeout(100)
+            print(turn, m.g.screens[-4:], flush=True)
+            if turn == "kick1":
+                seen = len(m.g.screens)
+                m.page.mouse.click(960, (180 + 24 + 10) * 3)             # Reconnect
+                m.g.wait_until(lambda: len(m.g.screens) > seen and m.g.screens[-1] == "-", "being back in the world")
+                m.page.wait_for_timeout(5000)
+        m.close()
+    finally:
+        s.stop()
+
+
 def main() -> None:
     a = argparse.ArgumentParser()
     a.add_argument("out", type=Path)
-    a.add_argument("what", nargs="+", choices=["dirs", "loop", "sizes"])
+    a.add_argument("what", nargs="+", choices=["dirs", "loop", "sizes", "others", "world"])
     a.add_argument("--blur", type=int)
     a = a.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
@@ -113,6 +170,10 @@ def main() -> None:
                     print(name, m.settle(), flush=True)
                     m.shot(a.out / f"size-{name}.png")
                     m.close()
+            if "others" in a.what:
+                others(b, base, a.out, a.blur)
+            if "world" in a.what:
+                world(b, a.out, a.blur)
             b.close()
     finally:
         srv.terminate()
