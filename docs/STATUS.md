@@ -5,15 +5,17 @@ why things are the way they are: docs/DECISIONS.md._
 ## NEXT SESSION
 - **Local files moved 2026-12-24:** the repo, every smp-* worktree and all webcraft-* folders now live in one work folder
   (CLAUDE.md § Work folder; path in CLAUDE.local.md), no longer in `~`. Start Claude Code there.
-- **LIVE 2026-12-27 ~04:00: main 07220af5: CHEST SHOPS** (nobody online, backup first; plugin, gateway, bot, client and the
-  backup container's shop pause). Hoppers feed shops (`disable-move-event: false`). On top of the 02:03 deploy: cars and the
-  world border, scarier lucky blocks. Rollback jar on the homelab: `smp/polish/build/rollback-fd00e536.jar` (the client before:
-  site `wave1-prod`); the old plugin doesn't know shops, so empty them first once players use them.
-- **Next:** branch `wave2` = shops + `wave2-ui` + `friends`, full browser gate running, one deploy together. Being built:
-  `bubble-gifs`, `race-speed`, `schem-ui` (schematics in game, no website page), `plotworld` (plan approved 12-27), `bases`.
-- **Friends: built on branch `friends`, not deployed** (FRIENDS-BASES-PLAN §§ 1-2): /friend, sneak + right-click, the Friends
-  page, heads on the minimap + world map, no friendly fire, join pings, linked elevators. A deploy needs all three: the
-  polish jar, velocity-return (friends on the side servers) and the client. The base block builds on `Friends.areFriends/friendsOf/onChange`.
+- **LIVE 2026-12-27 ~09:50: main 103909a5: FRIENDS + the playtest menu fixes** (nobody online, backup first; plugin on the five
+  Paper servers, velocity-return, client `wave2-prod`, help pages). Friends: /friend, sneak + right-click, the Friends page in
+  SMP Settings, heads on the maps, no friendly fire, join pings, linked elevators. Rollback on the homelab:
+  `smp/polish/build/rollback-07220af5.jar`, `velocity-return/build/rollback-return-07220af5.jar`; client before: site `shops-prod`.
+- **LIVE 2026-12-27 ~04:00: main 07220af5: CHEST SHOPS** (plugin, gateway, bot, client and the backup container's shop
+  pause). Hoppers feed shops (`disable-move-event: false`). The plugin before `fd00e536` doesn't know shops: empty them first
+  if you ever roll back that far.
+- **Next release: branch `wave2-next`** (typing bubble, smooth GIFs, race cars x1.2, schematics in SMP Settings): full browser gate
+  run, its failures being checked; needs a production client and the gateway rebuilt with it. **After it: branch `wave3`**
+  (bases + plotworld, the plots switched off with `PLOTS_LIVE=0`): the full browser gate still to run. Being built: lucky block
+  reel, animal stacking + mob cap, menu background, more bases tests.
 - **Resumed 2026-12-26.** Owner-approved order: **wave 1** race-fix leftovers (cars left outside a
   shrinking border, border + creative-copy e2e, full gate), chest shops (gate, owner review, deploy), 4-car pile cost (done),
   touch move + look (done); **wave 2** playtest fixes (food bar gold only as an eating preview, inventory buttons, typing bubble, smooth GIFs, F11 + a Ctrl-sprint fullscreen tip,
