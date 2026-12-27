@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from qol.test_live import A, B, X, Z, befriend, body, wait
+from qol.test_live import A, B, X, Z, befriend, body, live, wait
 from qol.test_typing import _pump, hud, open_chat
 from qol_fixtures import GROUND
 
@@ -231,6 +231,7 @@ def test_pictures(qol, two):
         camera(qol, b, "back")
         n = len(a.g.screens)
         a.page.wait_for_timeout(1200)                               # (Chromium won't lock the mouse again right after Escape)
+        a.grab()                                                    # (grabbing can turn the view: aim after it)
         qol.con.run(f"tp {A} {X + 0.5} {GROUND} {Z - 0.7} 0 35")
         a.page.wait_for_timeout(300)
         a.use()
@@ -319,13 +320,16 @@ def test_more_pictures(qol, two):
     qol.con.run(f"tp {A} {X + 0.5} {GROUND + 60} {Z - 40} 0 0")
     a.grab()
     a.page.wait_for_timeout(200)
-    a.page.keyboard.press("Space")
+    a.page.keyboard.down("Space")                                    # (a press can fall between two frames)
+    a.page.wait_for_timeout(150)
+    a.page.keyboard.up("Space")
     a.page.wait_for_timeout(200)
-    qol.con.run(f"execute at {A} run tp {B} ^2 ^1 ^9 facing entity {A}")
     a.key("e")
-    b.page.wait_for_timeout(300)
-    print("GLIDE", body(b))
-    shot("gliding-inventory", 50)
+    qol.con.run(f"execute at {A} positioned ^3 ^1 ^5 run tp {B} ~ ~ ~ facing entity {A}")
+    b.page.wait_for_timeout(250)
+    print("GLIDE", body(b), qol.con.player(A)["y"])
+    assert body(b)["strong"], "not gliding"
+    shot("gliding-inventory", 0)
     a.close_screen()
     qol.con.run(f"item replace entity {A} armor.chest with air")
     qol.scene.fill(X - 2, GROUND, Z - 3, X + 2, GROUND + 1, Z + 1, "water")
@@ -334,3 +338,31 @@ def test_more_pictures(qol, two):
     a.key("e")
     shot("standing-in-water-inventory")
     a.close_screen()
+
+
+def test_the_other_arms(qol, two):
+    """B's body (the other default skin), then the same left-handed, both seen by A."""
+    a, b = two
+    OUT.mkdir(parents=True, exist_ok=True)
+    qol.con.run(f"item replace entity {B} hotbar.0 with diamond_sword")
+    qol.con.run(f"item replace entity {B} container.13 with redstone 20")
+    for hand in ("right", "left"):
+        if hand == "left":
+            b.g.js("""() => { const k = 'mc:/options.txt'; const o = (localStorage.getItem(k) || '').split('\\n').filter(l => !l.startsWith('mainHand:'));
+              localStorage.setItem(k, o.concat('mainHand:"left"').join('\\n')); }""")
+            b.g.page.reload()
+            b.g.open()
+            b.g.wait_until(lambda: b.g.in_world, "B back in the world")
+            b.page.wait_for_timeout(3000)
+        qol.con.run(f"gamemode survival {B}")
+        qol.con.run(f"tp {B} {X + 0.5} {GROUND} {Z - 0.7} 0 0")
+        qol.con.run(f"gamemode spectator {A}")
+        qol.con.run(f"tp {A} {X + 1.8} {GROUND - 0.1} {Z + 1.8} facing {X + 0.5} {GROUND - 0.17} {Z - 0.7}")
+        a.page.wait_for_timeout(1500)
+        (OUT / f"{hand}-standing.png").write_bytes(a.screenshot(hand).read_bytes())
+        b.key("e")
+        b.page.mouse.move(*b.player_inv_slot_xy(13), steps=5)
+        wait(a, lambda: body(a, B).get("open", 0) > 0.95, lambda: f"{live(a)}")
+        a.page.wait_for_timeout(700)
+        (OUT / f"{hand}-inventory.png").write_bytes(a.screenshot(hand).read_bytes())
+        b.close_screen()
