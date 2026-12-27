@@ -250,6 +250,7 @@ final class ShopFiles implements ShopTxn.Disk {
         y.set("ended", s.ended);
         y.set("lost", s.lost);
         if (s.evicted) y.set("evicted", true);
+        if (s.tellOwner) y.set("tell-owner", true);
         y.set("tombstone-seen", s.tombstoneSeen);
         y.set("sales", s.sales);
         y.set("items-sold", s.itemsSold);
@@ -305,6 +306,7 @@ final class ShopFiles implements ShopTxn.Disk {
         s.ended = y.getBoolean("ended");
         s.lost = y.getBoolean("lost");
         s.evicted = y.getBoolean("evicted");
+        s.tellOwner = y.getBoolean("tell-owner");
         s.tombstoneSeen = y.getBoolean("tombstone-seen");
         s.sales = y.getLong("sales");
         s.itemsSold = y.getLong("items-sold");

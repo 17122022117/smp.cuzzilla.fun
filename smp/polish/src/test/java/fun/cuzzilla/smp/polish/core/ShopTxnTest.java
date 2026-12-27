@@ -823,6 +823,33 @@ class ShopTxnTest {
         assertEquals(0, txn.ownedIn(owner.id, "world"));
     }
 
+    /** Whether its owner knows is part of the shop: it survives a crash, a collect that is undone, and a backup. */
+    @Test
+    void anEvictedShopRemembersUntilItsOwnerWasTold() {
+        String id = sellShop();
+        assertFalse(txn.canTell(id));
+        assertFalse(txn.told(id));
+        assertTrue(txn.evict(id, other.id));
+        restart();
+        assertTrue(txn.get(id).tellOwner && txn.canTell(id));
+        owner.readBackThrows = true;
+        assertFalse(go(owner, req(owner, Op.COLLECT_LOST, id)).ok());
+        assertFalse(txn.canTell(id), "nothing can be written now");
+        owner.readBackThrows = false;
+        restart();
+        txn.freeze("backup");
+        assertFalse(txn.canTell(id));
+        assertFalse(txn.told(id));
+        txn.thaw("backup");
+        assertTrue(txn.canTell(id));
+        assertTrue(txn.told(id));
+        assertFalse(txn.canTell(id));
+        restart();
+        assertFalse(txn.get(id).tellOwner);
+        assertTrue(txn.get(id).lost && txn.get(id).evicted);
+        invariant();
+    }
+
     /** kill -9 in the middle of a sale, then the start decides that sale, then it is sent back: nothing doubled. */
     @Test
     void anUndecidedSaleKeepsAShopWhereItIs() {

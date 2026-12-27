@@ -393,6 +393,14 @@ final class Shops implements ShopsApi, Listener {
         return l;
     }
 
+    @Override public List<ShopView> untold(UUID owner) {
+        List<ShopView> l = new ArrayList<>();
+        for (ShopState s : txn.shops()) if (s.tellOwner && owner.equals(s.owner) && txn.canTell(s.id)) l.add(view(s));
+        return l;
+    }
+
+    @Override public void told(String id) { txn.told(id); }
+
     @Override public long issueNonce(Player p, String shopId) { return txn.issueNonce(p.getUniqueId(), shopId); }
     @Override public void onChange(Consumer<ShopChange> l) { listeners.add(l); }
     @Override public void setOpener(Opener o) { opener = o; }
@@ -1492,6 +1500,7 @@ final class Shops implements ShopsApi, Listener {
         m.put("ended", s.ended);
         m.put("lost", s.lost);
         m.put("evicted", s.evicted);
+        m.put("tellOwner", s.tellOwner);
         m.put("frozen", txn.shopFrozen(s.id) == null ? "" : txn.shopFrozen(s.id));
         m.put("termsRev", s.termsRev);
         m.put("amount", s.amount);

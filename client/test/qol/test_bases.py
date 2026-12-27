@@ -336,6 +336,65 @@ def test_a_strangers_mailbox_goes_back_and_its_mail_stays(qol, three):
     assert not qol.con.test("state", "base-back", A, "mailbox", key)["ok"]
 
 
+def again(qol, nets, who):
+    """Logs out and in."""
+    nets[who].c.close()
+    time.sleep(1.5)
+    nets[who] = Hands(qol, who)
+
+
+@pytest.mark.parametrize("what,key", [("shop", "shops-ux-note-sentback"), ("mailbox", "base-news-mailbox")])
+@pytest.mark.parametrize("there", [True, False])
+def test_the_owner_is_told_once(qol, three, nets, what, key, there):
+    a, b, c = three
+    at = (X + 6, GROUND, Z)
+    tp(qol, C, X + 6, Z + 2, facing=at)
+    if what == "shop":
+        sell_shop(qol, C, at, stock=4)
+    else:
+        qol.con.test("state", "mail-item", C)
+        c.click_block(at[0], GROUND - 1, at[2])
+        wait(lambda: qol.con.block(*at)["type"] == "smooth_stone", "C's mailbox")
+    place(qol, a, X, Z)
+    thing = qol.con.test("state", "base-strangers", A)["list"][0]["id"]
+    if not there:
+        c.c.close()
+        time.sleep(1.5)
+    mark = qol.con.mark
+    assert qol.con.test("state", "base-back", A, what, thing)["ok"]
+    if not there:
+        time.sleep(2)
+        assert key not in said(qol, mark, C)
+        nets[C] = Hands(qol, C)
+    wait(lambda: key in said(qol, mark, C), "told", 15)
+    again(qol, nets, C)
+    time.sleep(9)
+    assert said(qol, mark, C).count(key) == 1
+
+
+def test_a_shops_owner_who_comes_during_a_backup_is_told_after_it(qol, three, nets):
+    """Nothing may be written then, so nothing is said either: it would be said again."""
+    a, b, c = three
+    at = (X + 6, GROUND, Z)
+    tp(qol, C, X + 6, Z + 2, facing=at)
+    sid = sell_shop(qol, C, at, stock=4)
+    place(qol, a, X, Z)
+    c.c.close()
+    time.sleep(1.5)
+    mark = qol.con.mark
+    assert qol.con.test("state", "base-back", A, "shop", sid)["ok"]
+    qol.con.run("save-off")
+    try:
+        nets[C] = Hands(qol, C)
+        time.sleep(9)
+        assert "shops-ux-note-sentback" not in said(qol, mark, C)
+    finally:
+        qol.con.run("save-on")
+    wait(lambda: "shops-ux-note-sentback" in said(qol, mark, C), "told")
+    time.sleep(3)
+    assert said(qol, mark, C).count("shops-ux-note-sentback") == 1
+
+
 # ------------------------------------------------------------------ raids
 
 FAST = {"bases.raid.minutes": 0.1, "bases.raid.keep-seconds": 2}         # 6 s of hitting

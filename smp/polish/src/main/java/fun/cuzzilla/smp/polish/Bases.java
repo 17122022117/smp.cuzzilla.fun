@@ -540,9 +540,13 @@ final class Bases implements Listener {
         // (a write that fails here is made good at the next start, like a crash)
         book.change(to, r -> {
             Rec n = r.withOwed(r.owed().stream().map(o -> o.id().equals(id) ? o.confirmed() : o).toList());
-            return online ? n : n.tell("base-news-mailbox");
+            return n.tell("base-news-mailbox");
         });
-        if (online) chat(Bukkit.getPlayer(to), "base-news-mailbox");
+        crash("confirmed");
+        if (online) {                                                    // (said first, then written down that it was)
+            chat(Bukkit.getPlayer(to), "base-news-mailbox");
+            book.change(to, r -> r.withNews(r.news().stream().filter(k -> !k.equals("base-news-mailbox")).toList()));
+        }
         log("mailbox-back", by, Map.of("to", box.ownerName()));
         handOver();
         return true;
@@ -724,8 +728,11 @@ final class Bases implements Listener {
         Bukkit.getScheduler().runTaskLater(plugin, () -> {               // after the welcome, the mail and the shops
             if (!p.isOnline()) return;
             List<String> news = new ArrayList<>(new LinkedHashSet<>(book.get(u).news()));
-            if (!book.change(u, x -> x.withNews(List.of()))) return;
+            if (news.isEmpty() || book.held(u)) return;
+            // said first, then written down that it was: a crash in between says it twice, it is never lost
             for (String k : news) chat(p, k);
+            crash("heard");
+            book.change(u, x -> x.withNews(List.of()));
         }, 120);
     }
 

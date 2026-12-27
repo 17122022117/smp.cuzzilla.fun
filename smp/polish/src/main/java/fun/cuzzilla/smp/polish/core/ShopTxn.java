@@ -640,10 +640,30 @@ public final class ShopTxn {
         ShopState n = s.copy();
         n.lost = true;
         n.evicted = true;
+        n.tellOwner = true;
         if (!write(n, s, () -> hook(Point.FILE_TEMP))) return false;
         hook(Point.FILE_WRITTEN);
         events.ledger(clock.getAsLong() + " EVICT shop=" + id + " owner=" + s.owner + " by=" + by + " at=" + s.key()
                 + " holds=" + new java.util.TreeMap<>(n.tally()) + " wc=" + n.writeCounter);
+        events.changed(n);
+        return true;
+    }
+
+    /** Evicted, its owner not told yet, and it could be written down now that they were (no backup, nothing open). */
+    public boolean canTell(String id) {
+        ShopState s = shops.get(id);
+        if (s == null || !s.tellOwner || frozen(id)) return false;
+        Entry e = s.newest();
+        return e == null || e.confirmed();
+    }
+
+    /** They were told. After the line, never before it: a crash in between says it twice, it is never lost. */
+    public boolean told(String id) {
+        if (!canTell(id)) return false;
+        ShopState s = shops.get(id);
+        ShopState n = s.copy();
+        n.tellOwner = false;
+        if (!write(n, s)) return false;
         events.changed(n);
         return true;
     }
