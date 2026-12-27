@@ -37,9 +37,9 @@ why things are the way they are: docs/DECISIONS.md._
   Night Shift gets 2-3 real braking corners (owner yes 12-27; it's nearly flat out today, so no medal can be hard there); The Cauldron stays flat out.
   Decided 12-27: shift on left/right click or X/Z, RB/LB, phone buttons; one board with an "M" for manual; drag strip manual on phones too; slower approach to
   top speed; SMP handbrake gets a spin catcher HALFWAY between today's and the racing one.
-- **Second drift drive (owner, 12-27 18:20):** "driving of feel 2, but drifting of feel 3" (branch drift-next: 2 = first handling, 3 = LOOSE; feel 1 is out). Feel 3: magnet "way
-  less noticeable", "easy enough to control"; other players judge it live later. Next: a mix that is feel 2 until a real slide starts, no switch one can feel.
-  Drift cars also get the new gears (auto + manual) and the pull that fades toward top speed. Then a third drive.
+- **Drift handling: the MIX stays (owner, third drive 12-27 ~19:35):** "just stick to the mixed drifting physics", feel 2 and 3 "just felt off", the mix was the "only decent
+  one". Drives like the first handling until a slide starts, slides like the loose one (drift-next 90ea20a1). **The owner expects to change it later,** after
+  friends have played it: keep the values in one config place. Still to come: the new gears for drift cars, phones, every car on every map.
 - **SMP handbrake:** halfway = strength 2.5 (spins on flat ground 22 % -> 10 %), reviewer agreed; built on top of the gearbox.
 - **Racing HUD: D** (owner): minimap and sidebar hidden while driving, back on the grid, standing still and at the results.
 - **Night Shift draft A** (hairpin, tight street corner, last corner) is being built; the owner has seen the map.
