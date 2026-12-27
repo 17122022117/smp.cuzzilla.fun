@@ -1,13 +1,17 @@
 """Schematics (owner 2026-12-10, mod-style pack: a Litematica-style building guide). Members upload .litematic files
-here; the game client (overlay SmpSchematics) lists them and shows one as a see-through guide in the world plus its
-material list. Allowed by the owner: the ghost overlay, layers and the material list. Not: Easy Place, a printer,
-saving from the world or pasting; so nothing here ever reaches the game server.
+from the game's Schematics screen (overlay SmpSchematicScreen; until 2026-12-27 it was a website page), which lists them,
+previews one and shows it as a see-through guide in the world plus its material list. Allowed by the owner: the ghost
+overlay, layers and the material list. Not: Easy Place, a printer or pasting; so nothing here ever reaches a game server.
+The other way round there is one door: a build saved on the plot server (/build save, builds.py) comes in through the same
+parse() and store(), under that player's own quota and attempts.
 
-GET  /schematics                  your schematics (name, size, blocks, date, delete) + the upload form
-POST /schematics/upload           (form, same origin, multipart "file") -> back to /schematics
-GET  /schematics/mine.json        [{id, name, size: [x, y, z], blocks, regions, created}] for the client
-GET  /schematics/file/<id>.nbt    the stored schematic (gzip NBT), yours only
-POST /schematics/<id>/delete      (form, same origin) yours only
+POST   /schematics/upload              (session cookie, same origin) body = the .litematic, header X-Schem-Name (its file
+                                       name, percent-encoded UTF-8) -> {"ok": true, "id"} or {"error"} (nginx allows 5 MB here only)
+DELETE /schematics/<id>                (session cookie, same origin) yours only
+GET    /schematics/mine.json           [{id, name, size: [x, y, z], blocks, regions, created}]
+GET    /schematics/file/<id>.nbt       the stored schematic (gzip NBT), yours only: what the game reads
+GET    /schematics/file/<id>.litematic the same build as a complete Litematica file ("Save as file")
+GET    /schematics                     the old page's address: into the game
 
 Per player: files live in <db dir>/schematics/<discord id>/<id>.nbt + <id>.json; a forgotten player's folder goes
 with the forget (cli). What's stored is never the upload: it is parsed (strictly, with size caps), checked (Litematica layout,
@@ -17,8 +21,6 @@ palettes, packed states, a name): no tile entities, entities or anything else th
 from __future__ import annotations
 
 import array
-import asyncio
-import html
 import json
 import logging
 import re
@@ -26,11 +28,11 @@ import secrets
 import shutil
 import time
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 from aiohttp import web
 
-from . import nbt, sessions, uploads
+from . import nbt, uploads
 
 log = logging.getLogger("smpgate.schematics")
 
@@ -204,6 +206,45 @@ def encode(s: dict) -> bytes:
     })
 
 
+def export(stored: bytes, meta: dict) -> bytes:
+    """A stored schematic as the file Litematica itself would write (LitematicaSchematic.writeToData +
+    SchematicMetadata.writeData), without its block entities and entities, which were never kept. Format version 6:
+    Litematica refuses a version newer than its own, and 6 opens in every release since Minecraft 1.14 (26.3's writes 7,
+    which only differs in block entity data). An unknown data version is left out, never written as 0."""
+    _, root = nbt.read(nbt.inflate(stored, MAX_INFLATED))
+    none = (nbt.LIST, (nbt.COMPOUND, []))
+    xyz = lambda v: (nbt.COMPOUND, {k: (nbt.INT, v[k]) for k in "xyz"})
+    regions, volume = {}, 0
+    for name, r in root["Regions"].items():
+        volume += abs(r["Size"]["x"] * r["Size"]["y"] * r["Size"]["z"])
+        palette = [{"Name": (nbt.STRING, e["Name"]), **({"Properties": (nbt.COMPOUND, {k: (nbt.STRING, v) for k, v in
+                                                        e["Properties"].items()})} if "Properties" in e else {})}
+                   for e in r["BlockStatePalette"]]
+        regions[name] = (nbt.COMPOUND, {
+            "Position": xyz(r["Position"]), "Size": xyz(r["Size"]),
+            "BlockStatePalette": (nbt.LIST, (nbt.COMPOUND, palette)), "BlockStates": (nbt.LONG_ARRAY, r["BlockStates"]),
+            "TileEntities": none, "Entities": none, "PendingBlockTicks": none, "PendingFluidTicks": none})
+    when, version = int(meta["created"]) * 1000, root.get("MinecraftDataVersion", 0)
+    return nbt.write_gzip({
+        **({"MinecraftDataVersion": (nbt.INT, version)} if version > 0 else {}),
+        "Version": (nbt.INT, 6),
+        "SubVersion": (nbt.INT, 1),
+        "Metadata": (nbt.COMPOUND, {
+            "Name": (nbt.STRING, root["Metadata"]["Name"]), "Author": (nbt.STRING, ""), "Description": (nbt.STRING, ""),
+            "RegionCount": (nbt.INT, len(regions)), "TotalVolume": (nbt.INT, volume), "TotalBlocks": (nbt.INT, meta["blocks"]),
+            "TimeCreated": (nbt.LONG, when), "TimeModified": (nbt.LONG, when),
+            "EnclosingSize": xyz(dict(zip("xyz", meta["size"])))}),
+        "Regions": (nbt.COMPOUND, regions),
+    })
+
+
+def disposition(name: str) -> str:
+    """Content-Disposition for a download: an ASCII name for old browsers, the real one beside it."""
+    name = re.sub(r"[^\w .,'()+-]", "_", name) or "schematic"
+    ascii_name = re.sub(r"[^\x20-\x7e]", "_", name)
+    return f"attachment; filename=\"{ascii_name}.litematic\"; filename*=UTF-8''{quote(name + '.litematic', safe='')}"
+
+
 def build(name: str, blocks: dict, data_version: int = 4556) -> bytes:
     """Tests (and examples): {(x, y, z): "minecraft:oak_stairs[facing=north]"} -> a one-region .litematic."""
     xs, ys, zs = zip(*blocks)
@@ -262,77 +303,39 @@ def forget(db_dir: Path, discord_id: str) -> None:
 
 
 # ---------------------------------------------------------------- handlers
-async def _member(request):
+class Refused(Exception):
+    """An upload that isn't taken: the HTTP status and the reason the game's screen shows."""
+
+    def __init__(self, status: int, reason: str):
+        super().__init__(reason)
+        self.status = status
+
+
+def _error(status: int, reason: str) -> web.Response:
+    return web.json_response({"error": reason}, status=status)
+
+
+async def _member(request: web.Request):
+    """(player, None) for a logged-in, unbanned current member who can keep files here, else (None, the JSON refusal)."""
     from .gallery import member
-    return await member(request)
+    player, refused = await member(request)
+    if player is not None:
+        return player, None
+    if refused is None:
+        return None, _error(401, "not logged in")
+    if refused.status == 503:
+        return None, _error(503, "Discord unavailable, try again")
+    return None, _error(403, "not in the Discord server")
 
 
 def _same_origin(request) -> bool:
     return request.headers.get("Origin") == request.app["cfg"].origin
 
 
-async def upload(request: web.Request) -> web.StreamResponse:
-    if not _same_origin(request):
-        raise web.HTTPForbidden()
-    player, refused = await _member(request)
-    if player is None:
-        if refused is None:
-            raise web.HTTPFound("/")
-        return refused
-
-    def back(problem: str | None) -> web.StreamResponse:
-        # the message travels signed (review GW-11): a crafted ?error= link can't put words on the real site
-        if problem:
-            token = sessions.sign(request.app["cfg"].session_secret, "schem-error", {"m": problem[:200]})
-            raise web.HTTPSeeOther("/schematics?e=" + quote(token))
-        raise web.HTTPSeeOther("/schematics?ok=1")
-
-    if request.content_length and request.content_length > MAX_UPLOAD + 64 * 1024:
-        back(f"too large (max {MAX_UPLOAD // (1024 * 1024)} MB)")
-    slots: uploads.Slots = request.app["schematic_slots"]
-    try:
-        with slots.hold(player.discord_id):                  # quota checked and file stored under one hold
-            s, sid = await _receive(request, player, slots, back)
-    except uploads.Busy:
-        back("one upload at a time: wait for the last one to finish")
-    log.info("schematics: %s uploaded %s (%s, %d blocks)", player.mc_name, sid, s["name"], s["blocks"])
-    back(None)
-
-
-async def _receive(request, player, slots, back) -> tuple[dict, str]:
-    if not has_dir(player.discord_id):
-        back("this account can't keep schematics")
-    mine = listing(request.app, player.discord_id)
-    if len(mine) >= PER_PLAYER:
-        back(f"you have {PER_PLAYER} schematics already: delete one first")
-    now = int(time.time())
-    if (sum(1 for m in mine if m.get("created", 0) > now - 3600) >= PER_HOUR
-            or len(slots.attempts(player.discord_id, now - 3600)) >= ATTEMPTS_PER_HOUR):
-        back("that's a lot of uploads: try again in an hour")
-    try:
-        reader = await request.multipart()
-        part = await reader.next()
-        while part is not None and getattr(part, "name", None) != "file":
-            part = await reader.next()
-        if part is None:
-            back("choose a .litematic file first")
-        filename = part.filename or ""
-        body = bytearray()
-        while chunk := await part.read_chunk(65536):
-            body += chunk
-            if len(body) > MAX_UPLOAD:
-                back(f"too large (max {MAX_UPLOAD // (1024 * 1024)} MB)")
-    except (ValueError, AssertionError):
-        back("that upload didn't come through, try again")
-    slots.attempt(player.discord_id, now)
-    s, problem = await uploads.run(request.app, parse, bytes(body), filename)
-    if problem:
-        back(problem)
-    data = await uploads.run(request.app, encode, s)
+def store(app, discord_id: str, s: dict, data: bytes, now: int) -> str:
+    """A parsed schematic and its encoded form into the player's folder -> its id. The caller holds the player's slot."""
     sid = secrets.token_hex(8)
-    if not has_dir(player.discord_id):
-        raise web.HTTPNotFound()
-    d = player_dir(request.app, player.discord_id)
+    d = player_dir(app, discord_id)
     d.mkdir(parents=True, exist_ok=True)
     meta = {"id": sid, "name": s["name"], "size": list(enclosing(s)), "blocks": s["blocks"],
             "regions": len(s["regions"]), "created": now, "data_version": s["data_version"]}
@@ -340,47 +343,79 @@ async def _receive(request, player, slots, back) -> tuple[dict, str]:
         tmp = d / (name + ".tmp")
         tmp.write_bytes(content)
         tmp.replace(d / name)
-    return s, sid
+    return sid
 
 
-def _when(ts: int) -> str:
-    return time.strftime("%d %b %Y", time.gmtime(ts))
-
-
-async def index(request: web.Request) -> web.StreamResponse:
-    from .app import page
+async def upload(request: web.Request) -> web.StreamResponse:
+    if not _same_origin(request):
+        return _error(403, "bad origin")
+    if request.content_type == "multipart/form-data":       # the old page's form, still open in some tab
+        return moved(410)
     player, refused = await _member(request)
     if player is None:
-        if refused is None:
-            raise web.HTTPFound("/")
         return refused
-    note = ""
-    if request.query.get("ok"):
-        note = '<p class="lead ok">Uploaded. In the game: Options › Schematics…</p>'
-    elif request.query.get("e"):
-        msg = sessions.verify(request.app["cfg"].session_secret, "schem-error", request.query["e"], 600)
-        if msg and isinstance(msg.get("m"), str):
-            note = f'<p class="lead warn">{html.escape(msg["m"][:200])}</p>'
-    rows = "".join(
-        f'<li><b>{html.escape(m["name"])}</b> <span class="meta">{m["size"][0]}×{m["size"][1]}×{m["size"][2]} · '
-        f'{m["blocks"]:,} blocks · {_when(m["created"])}</span>'
-        f'<form method="post" action="/schematics/{m["id"]}/delete" class="inline"><button class="alt">Delete</button></form></li>'
-        for m in listing(request.app, player.discord_id) if SCHEM_ID.match(str(m.get("id", ""))))
-    body = ('<div class="schematics"><h1 class="title">Schematics</h1>'
-            '<p class="lead">Upload a <b>.litematic</b> file (from Litematica or a schematic site). In the game, '
-            '<b>Options › Schematics…</b> shows it as a see-through guide where you stand, layer by layer, with the '
-            'blocks you still need. You build it yourself: it never places anything.</p>' + note +
-            '<form method="post" action="/schematics/upload" enctype="multipart/form-data" class="upload">'
-            '<input type="file" name="file" accept=".litematic" required> <button>Upload</button></form>'
-            f'<p class="meta">Up to {MAX_UPLOAD // (1024 * 1024)} MB, 128×128×128, {PER_PLAYER} schematics. Only you see yours.</p>'
-            + (f'<ul class="schem-list">{rows}</ul>' if rows else '<p class="lead">No schematics yet.</p>') + '</div>')
-    return page("Schematics", body, 200, "Building guide")
+    slots: uploads.Slots = request.app["schematic_slots"]
+    try:
+        with slots.hold(player.discord_id):                  # quota checked and file stored under one hold
+            s, sid = await _receive(request, player, slots)
+    except uploads.Busy:
+        return _error(429, "one upload at a time: wait for the last one to finish")
+    except Refused as r:
+        return _error(r.status, str(r))
+    log.info("schematics: %s uploaded %s (%s, %d blocks)", player.mc_name, sid, s["name"], s["blocks"])
+    return web.json_response({"ok": True, "id": sid})
+
+
+async def _receive(request, player, slots) -> tuple[dict, str]:
+    if not has_dir(player.discord_id):
+        raise Refused(403, "this account can't keep schematics")
+    mine = listing(request.app, player.discord_id)
+    if len(mine) >= PER_PLAYER:
+        raise Refused(409, f"you have {PER_PLAYER} schematics already: delete one first")
+    now = int(time.time())
+    if (sum(1 for m in mine if m.get("created", 0) > now - 3600) >= PER_HOUR
+            or len(slots.attempts(player.discord_id, now - 3600)) >= ATTEMPTS_PER_HOUR):
+        raise Refused(429, "that's a lot of uploads: try again in an hour")
+    too_large = Refused(413, f"too large (max {MAX_UPLOAD // (1024 * 1024)} MB)")
+    if request.content_length and request.content_length > MAX_UPLOAD:
+        raise too_large
+    body = bytearray()
+    async for chunk in request.content.iter_chunked(65536):
+        body += chunk
+        if len(body) > MAX_UPLOAD:
+            raise too_large
+    slots.attempt(player.discord_id, now)
+    filename = unquote(request.headers.get("X-Schem-Name", "")[:1000], errors="replace")
+    s, problem = await uploads.run(request.app, parse, bytes(body), filename)
+    if problem:
+        raise Refused(400, problem)
+    data = await uploads.run(request.app, encode, s)
+    return s, store(request.app, player.discord_id, s, data, now)
+
+
+def moved(status: int) -> web.Response:
+    from .app import message
+    return message("Schematics are in the game now", "Upload, preview and place them there: <b>Options › SMP Settings › "
+                   "Schematics</b>. Your files are all still there. You can close this tab.", "", status, "Building guide", "")
+
+
+async def old_page(request: web.Request) -> web.StreamResponse:
+    """/schematics was a page until 2026-12-27. A bookmark goes into the game (by way of "/", which checks the login). A click
+    inside the game (a client or server from before the deploy still has the link) opened a second tab: joining there
+    would throw the first one out, so that one gets a note."""
+    if request.headers.get("Sec-Fetch-Site") == "same-origin":
+        return moved(200)
+    raise web.HTTPFound("/")
+
+
+async def old_delete(request: web.Request) -> web.StreamResponse:
+    return moved(410)
 
 
 async def mine(request: web.Request) -> web.Response:
     player, refused = await _member(request)
     if player is None:
-        return web.json_response({"error": "not logged in"}, status=401 if refused is None else 403)
+        return refused
     items = [{k: m[k] for k in ("id", "name", "size", "blocks", "regions", "created")}
              for m in listing(request.app, player.discord_id) if SCHEM_ID.match(str(m.get("id", "")))]
     return web.json_response(items, headers={"Cache-Control": "no-store"})
@@ -389,41 +424,49 @@ async def mine(request: web.Request) -> web.Response:
 async def file(request: web.Request) -> web.StreamResponse:
     player, refused = await _member(request)
     if player is None:
-        raise web.HTTPUnauthorized() if refused is None else web.HTTPForbidden()
-    sid = request.match_info["id"]
-    if not has_dir(player.discord_id):
-        raise web.HTTPNotFound()
-    path = player_dir(request.app, player.discord_id) / f"{sid}.nbt"
-    if not SCHEM_ID.match(sid) or not path.is_file():
-        raise web.HTTPNotFound()
-    return web.FileResponse(path, headers={"Content-Type": "application/octet-stream", "X-Content-Type-Options": "nosniff",
-                                           "Cache-Control": "private, max-age=86400"})
-
-
-async def delete(request: web.Request) -> web.StreamResponse:
-    if not _same_origin(request):
-        raise web.HTTPForbidden()
-    player, refused = await _member(request)
-    if player is None:
-        if refused is None:
-            raise web.HTTPFound("/")
         return refused
     sid = request.match_info["id"]
     if not has_dir(player.discord_id):
         raise web.HTTPNotFound()
     d = player_dir(request.app, player.discord_id)
-    if not SCHEM_ID.match(sid) or not (d / f"{sid}.json").is_file():
+    path = d / f"{sid}.nbt"
+    if not SCHEM_ID.match(sid) or not path.is_file():
         raise web.HTTPNotFound()
-    for name in (f"{sid}.nbt", f"{sid}.json"):
+    headers = {"Content-Type": "application/octet-stream", "X-Content-Type-Options": "nosniff"}
+    if request.match_info["ext"] == "nbt":
+        return web.FileResponse(path, headers={**headers, "Cache-Control": "private, max-age=86400"})
+    try:
+        meta = json.loads((d / f"{sid}.json").read_text())
+    except (OSError, ValueError):
+        raise web.HTTPNotFound() from None
+    data = await uploads.run(request.app, export, path.read_bytes(), meta)
+    return web.Response(body=data, headers={**headers, "Cache-Control": "no-store",
+                                            "Content-Disposition": disposition(str(meta["name"]))})
+
+
+async def delete(request: web.Request) -> web.StreamResponse:
+    if not _same_origin(request):
+        return _error(403, "bad origin")
+    player, refused = await _member(request)
+    if player is None:
+        return refused
+    sid = request.match_info["id"]
+    if not has_dir(player.discord_id):
+        return _error(404, "no such schematic")
+    d = player_dir(request.app, player.discord_id)
+    if not SCHEM_ID.match(sid) or not (d / f"{sid}.json").is_file():
+        return _error(404, "no such schematic")
+    for name in (f"{sid}.json", f"{sid}.nbt"):
         (d / name).unlink(missing_ok=True)
     log.info("schematics: %s deleted %s", player.mc_name, sid)
-    raise web.HTTPSeeOther("/schematics")
+    return web.json_response({"ok": True})
 
 
 def setup(app: web.Application) -> None:
     app["schematic_slots"] = uploads.Slots()
-    app.router.add_get("/schematics", index)
+    app.router.add_get(r"/schematics{slash:/?}", old_page)
     app.router.add_post("/schematics/upload", upload)
     app.router.add_get("/schematics/mine.json", mine)
-    app.router.add_get(r"/schematics/file/{id:[0-9a-f]{16}}.nbt", file)
-    app.router.add_post(r"/schematics/{id:[0-9a-f]{16}}/delete", delete)
+    app.router.add_get(r"/schematics/file/{id:[0-9a-f]{16}}.{ext:nbt|litematic}", file)
+    app.router.add_delete(r"/schematics/{id:[0-9a-f]{16}}", delete)
+    app.router.add_post(r"/schematics/{id:[0-9a-f]{16}}/delete", old_delete)

@@ -127,7 +127,7 @@ brand/               login + error pages (the gateway serves them)      .github/
 ## Client build
 - Overlay classes (client/overlay/…/web/smp/): SmpLock (lockdown + frame hooks), SmpHud/SmpMinimap/SmpWorldMap/SmpMapScreen/
   SmpWaypoints/SmpLookAt/SmpFood (HUD), SmpTooltips/SmpSchematics, SmpCombat, SmpTouch/SmpGamepad/SmpPadMenu, SmpVoice*,
-  SmpSkins*, SmpGallery*, SmpPacks, SmpClouds. Page scripts: client/smp-*.js (inlined into /game/ without comments).
+  SmpSkins*, SmpSkinView, SmpFullscreen (key label, Ctrl tip, install), SmpGallery*, SmpPacks, SmpClouds. Page scripts: client/smp-*.js (inlined into /game/ without comments).
 - `client/build.sh` builds the pinned webcraft (our layer and TeaVM fixes: `client/UPSTREAM.md`, `client/fix_teavm.py`),
   then `./ops.sh push-client <site> <user@homelab>`. Build-machine paths, quirks and logs: **CLAUDE.local.md** (gitignored).
 

@@ -812,6 +812,48 @@ def test_voice_tag_font_matches_the_hud_badge_grids():
     assert same, "run client/icons/make_voice_tags.py and commit"
 
 
+def test_the_embedded_icon_pack_fits_javas_string_limit(tmp_path):
+    """The icon pack is base64 inside a class: a constant over 65,535 bytes doesn't compile (it did grow past it, 2026-12-26)."""
+    import base64
+    import importlib.util
+    import re
+    spec = importlib.util.spec_from_file_location("apply_smp", SMP / "client" / "apply_smp.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    out = tmp_path / "target_teavm_263/src/main/java/net/minecraft/client/web/smp/SmpIconsPack.java"
+    out.parent.mkdir(parents=True)
+    mod.write_icons_class(tmp_path)
+    text = out.read_text()
+    pieces = ["".join(re.findall(r'\+ "([^"]*)"', part)) for part in text.split("DATA = {")[1].split("};")[0].split('""\n')[1:]]
+    assert max(map(len, pieces)) < 65535 and base64.b64decode("".join(pieces)) == mod.icons_zip()
+
+
+def test_inventory_button_sprites_match_their_generator():
+    """smp:inv/* (SmpInvBar) comes from make_inv_buttons.py: regenerating it changes no pixel, and every button has its states."""
+    import runpy
+    from PIL import Image
+    icons = SMP / "client" / "icons"
+    out = icons / "assets/smp/textures/gui/sprites/inv"
+    files = sorted(out.glob("*.png")) + [icons / "preview-inv.png"]
+    want = {f"{n}_{s}.png" for n in ("sort", "quick", "rotate", "spread", "clear") for s in ("on", "hover", "off")} | {"trash_on.png", "trash_hover.png"}
+    assert {f.name for f in out.glob("*.png")} == want
+
+    def look():
+        shown = {}
+        for f in files:
+            with Image.open(f) as im:
+                shown[f.name] = (im.mode, im.size, im.tobytes())
+        return shown
+    committed, before = {f: f.read_bytes() for f in files}, look()
+    try:
+        runpy.run_path(str(icons / "make_inv_buttons.py"), run_name="__main__")
+        same = look() == before
+    finally:
+        for f, data in committed.items():
+            f.write_bytes(data)
+    assert same, "run client/icons/make_inv_buttons.py and commit"
+
+
 def test_schematic_ghosts_never_glow_through_walls():
     """A glowing entity's outline is drawn through every block: wrong-block ghosts must be plain, depth-tested blocks
     (owner 2026-12-13, review COVL-6), and the guide works in slices, never the whole box in one frame (REV-012)."""

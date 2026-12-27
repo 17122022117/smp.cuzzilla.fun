@@ -7,6 +7,7 @@ import json
 import time
 
 import pytest
+from PIL import Image
 
 from qol_fixtures import GROUND, chat_lines
 
@@ -67,13 +68,67 @@ def test_the_look_at_panel_names_blocks_and_mobs(qol, player):
     qol.con.run(f"kill @e[type=horse,x={X},y={GROUND},z={Z},distance=..10]")
 
 
-def test_food_bar_previews_what_you_hold(qol, player):
+def food_bar(p, qol, food, sat, main="air", off="air"):
+    """What the food bar draws for this hunger, saturation and hands (window.__smpHud.food)."""
+    qol.con.food(p.name, food, sat)
+    qol.con.run(f"item replace entity {p.name} weapon.mainhand with {main}")
+    qol.con.run(f"item replace entity {p.name} weapon.offhand with {off}")
+    wait(lambda: hud(p).get("food", {}).get("sat") == sat, f"saturation {sat}: {hud(p).get('food')}")
+    time.sleep(0.6)
+    return hud(p)["food"]
+
+
+def gold_pixels(p, name) -> int:
+    """Pixels of the outline's gold (make_saturation.py GOLD) in the food row, most of three pictures (it flashes)."""
+    best = 0
+    for k in range(3):
+        im = Image.open(p.screenshot(f"food-{name}")).convert("RGB")
+        _, _, w, h = p.gui()
+        (x0, y0), (x1, y1) = p.gui_xy(w / 2 + 10, h - 39), p.gui_xy(w / 2 + 91, h - 30)
+        px = im.crop((int(x0), int(y0), int(x1), int(y1))).get_flattened_data()
+        best = max(best, sum(1 for r, g, b in px if r > 150 and g > 120 and b < 110 and r - b > 90 and g - b > 60))
+        time.sleep(0.23)
+    return best
+
+
+def test_food_bar_shows_only_what_eating_gives_back(qol, player):
+    """Owner 2026-12-26: the gold outline is a preview of the saturation you'd gain, never the saturation you have."""
     p = player
-    qol.con.food(p.name, 10)
-    qol.con.run(f"item replace entity {p.name} weapon.mainhand with bread")
-    wait(lambda: hud(p).get("food", {}).get("preview") == 5, f"bread restores 5: {hud(p).get('food')}")
-    qol.con.run(f"item replace entity {p.name} weapon.mainhand with air")
-    wait(lambda: hud(p).get("food", {}).get("preview") == 0, "no preview with empty hands")
+    # nothing you can eat in hand: vanilla's icons alone, however much saturation there is
+    for main in ("air", "stick"):
+        f = food_bar(p, qol, 20, 20, main)
+        assert (f["preview"], f["gold"]) == (0, None), f
+    assert gold_pixels(p, "nothing-held") == 0
+    # steak (8 hunger, 12.8 saturation) at 6 hunger, 4 saturation: hunger to 14, saturation 4 -> 14; the first two icons,
+    # covered already, stay out of it
+    f = food_bar(p, qol, 6, 4, "cooked_beef")
+    assert f["preview"] == 8 and f["gold"] == {"from": 4.0, "to": 14.0, "icons": [f"{i}:full" for i in range(2, 7)]}, f
+    assert gold_pixels(p, "steak-low") > 30
+    # bread (5 / 6.0) at 1 saturation: the half covered icon becomes a whole one, so it counts; the last one is half
+    f = food_bar(p, qol, 10, 1, "bread")
+    assert f["preview"] == 5 and f["gold"] == {"from": 1.0, "to": 7.0, "icons": ["0:full", "1:full", "2:full", "3:half"]}, f
+    # capped at the new hunger, as eating is: steak at 4 hunger and 12 (all of it) saturation left to gain
+    f = food_bar(p, qol, 4, 0, "cooked_beef")
+    assert f["preview"] == 8 and f["gold"]["to"] == 12.0, f
+    # full, and food that isn't always edible: nothing
+    f = food_bar(p, qol, 20, 5, "cooked_beef")
+    assert (f["preview"], f["gold"]) == (0, None), f
+    assert gold_pixels(p, "steak-full") == 0
+    # a golden apple (4 / 9.6) can be eaten when full: no hunger to restore, saturation 5 -> 14.6
+    f = food_bar(p, qol, 20, 5, "golden_apple")
+    assert f["preview"] == 0 and f["gold"]["from"] == 5.0 and abs(f["gold"]["to"] - 14.6) < 0.01, f
+    assert f["gold"]["icons"] == ["2:full", "3:full", "4:full", "5:full", "6:full", "7:half"], f
+    assert gold_pixels(p, "golden-apple-full") > 30
+    # nothing left to gain: no gold
+    assert food_bar(p, qol, 20, 20, "golden_apple")["gold"] is None
+
+
+def test_food_bar_previews_the_main_hand_first_then_the_offhand(qol, player):
+    p = player
+    assert food_bar(p, qol, 10, 0, "stick", "bread")["preview"] == 5
+    assert food_bar(p, qol, 10, 0, "cooked_beef", "bread")["preview"] == 8
+    f = food_bar(p, qol, 10, 0)
+    assert (f["preview"], f["gold"]) == (0, None), f
 
 
 def test_minimap_paints_the_surface_and_follows_what_changes(qol, player):

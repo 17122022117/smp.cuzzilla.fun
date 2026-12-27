@@ -16,7 +16,7 @@ public final class SmpSkinScreen extends Screen {
 	private static final int GREY = -6250336;
 	private static final int RED = -43691;
 	private static final int GREEN = -11141291;
-	private static final int ROWS = 8;
+	private static final int ROWS = 8, TOP = 34, LIST = 200, VIEW = 100;
 
 	private final Screen parent;
 	private String selected;
@@ -27,6 +27,9 @@ public final class SmpSkinScreen extends Screen {
 	/** The library entry this player wears (found or brought back from the server on open), or null. */
 	private String worn;
 	private boolean askedWorn;
+	/** The selected skin on a turning player, beside the list (owner 2026-12-26). One for the whole visit. */
+	private SmpSkinView view;
+	private int listX, listW;
 
 	public SmpSkinScreen(final Screen parent) {
 		super(Component.literal("Skins"));
@@ -39,6 +42,9 @@ public final class SmpSkinScreen extends Screen {
 			this.askedWorn = true;
 			SmpSkins.recoverWorn(file -> {
 				this.worn = file;
+				if (this.selected == null) {              // opens on the skin you wear, on its page
+					this.pick(file);
+				}
 				SmpSkins.probe(file);
 				if (this.minecraft != null && this.minecraft.gui.screen() == this) {
 					this.rebuildWidgets();
@@ -49,30 +55,48 @@ public final class SmpSkinScreen extends Screen {
 		if (this.selected != null && skins.stream().noneMatch(e -> e.file().equals(this.selected))) {
 			this.selected = null;
 		}
-		int pages = Math.max(1, (skins.size() + ROWS - 1) / ROWS);
+		// the list and the preview side by side between the title and the status line; as many rows as really fit (a phone
+		// has about four), with the page buttons in the last one
+		int bottom = this.height - 70, fit = Math.max(1, Math.min(ROWS, (bottom - TOP) / 22));
+		int rows = skins.size() <= fit ? fit : Math.max(1, fit - 1);
+		this.rows = rows;
+		int pages = Math.max(1, (skins.size() + rows - 1) / rows);
+		if (this.reveal != null) {
+			for (int i = 0; i < skins.size(); i++) {
+				if (skins.get(i).file().equals(this.reveal)) {
+					this.page = i / rows;
+				}
+			}
+			this.reveal = null;
+		}
 		this.page = Math.min(this.page, pages - 1);
-		int x = this.width / 2 - 100;
-		int y = 40;
-		for (int i = this.page * ROWS; i < Math.min(skins.size(), (this.page + 1) * ROWS); i++) {
+		int total = Math.min(LIST + 8 + VIEW, this.width - 16);
+		this.listW = total - VIEW - 8;
+		this.listX = (this.width - total) / 2;
+		int x = this.listX;
+		int y = TOP;
+		for (int i = this.page * rows; i < Math.min(skins.size(), (this.page + 1) * rows); i++) {
 			SmpSkins.Entry e = skins.get(i);
 			String label = (e.file().equals(this.selected) ? "> " : "") + e.file().replace(".png", "")
 				+ " (" + e.model() + ")" + (e.file().equals(this.worn) ? " · worn" : "") + (e.file().equals(this.selected) ? " <" : "");
 			this.addRenderableWidget(Button.builder(Component.literal(label), b -> {
 				this.selected = e.file();
 				this.rebuildWidgets();
-			}).bounds(x, y, 200, 20).build());
+			}).bounds(x, y, this.listW, 20).build());
 			y += 22;
 		}
 		if (pages > 1) {
 			this.addRenderableWidget(Button.builder(Component.literal("<"), b -> {
 				this.page = (this.page + pages - 1) % pages;
 				this.rebuildWidgets();
-			}).bounds(x - 24, 40, 20, 20).build());
+			}).bounds(x, TOP + rows * 22, 20, 20).build());
 			this.addRenderableWidget(Button.builder(Component.literal(">"), b -> {
 				this.page = (this.page + 1) % pages;
 				this.rebuildWidgets();
-			}).bounds(x + 204, 40, 20, 20).build());
+			}).bounds(x + this.listW - 20, TOP + rows * 22, 20, 20).build());
 		}
+
+		this.pageText = pages > 1 ? (this.page + 1) + " / " + pages : "";
 
 		int by = this.height - 52;
 		boolean has = this.selected != null;
@@ -91,6 +115,15 @@ public final class SmpSkinScreen extends Screen {
 		}).bounds(this.width / 2 - 154, by + 24, 100, 20).build();
 		Button reset = Button.builder(Component.literal("Default skin"), b -> this.resetRemote()).bounds(this.width / 2 - 50, by + 24, 100, 20).build();
 		Button done = Button.builder(CommonComponents.GUI_DONE, b -> this.onClose()).bounds(this.width / 2 + 54, by + 24, 100, 20).build();
+		if (!this.empty) {
+			if (this.view == null) {
+				this.view = new SmpSkinView(this.minecraft);
+			}
+			this.view.show(this.selected);
+			this.addRenderableWidget(this.view.widget(x + this.listW + 8, TOP, VIEW, Math.min(180, bottom - TOP), "slim".equals(model)));
+		} else if (this.view != null) {
+			this.view.show(null);
+		}
 		wear.active = has && !this.busy;
 		toggle.active = has;
 		remove.active = has && !this.busy;          // removing mid-upload made the upload callback crash
@@ -104,10 +137,32 @@ public final class SmpSkinScreen extends Screen {
 	}
 
 	private boolean empty;
+	private int rows;
+	private String pageText = "", reveal;
+
+	/** Selects a library file and turns to its page. */
+	private void pick(final String file) {
+		this.selected = file;
+		this.reveal = file;
+	}
+
+	@Override
+	public void removed() {
+		super.removed();
+		if (this.view != null) {                      // the texture goes with the screen (init makes a new one)
+			this.view.free();
+			this.view = null;
+		}
+	}
 
 	private void addSkin() {
 		SmpSkins.pickPng((name, bytes) -> {
+			List<SmpSkins.Entry> before = SmpSkins.list();
 			String problem = bytes == null ? "too large (max 64 KB)" : SmpSkins.add(name, bytes.copyToJavaArray());
+			if (problem == null) {                    // show it at once
+				List<SmpSkins.Entry> now = SmpSkins.list();
+				now.stream().map(SmpSkins.Entry::file).filter(f -> before.stream().noneMatch(e -> e.file().equals(f))).findFirst().ifPresent(this::pick);
+			}
 			this.setStatus(problem == null ? "Added " + name : "Can't add " + name + ": " + problem, problem != null);
 			this.rebuildWidgets();
 		});
@@ -177,9 +232,15 @@ public final class SmpSkinScreen extends Screen {
 	@Override
 	public void extractRenderState(final GuiGraphicsExtractor graphics, final int mouseX, final int mouseY, final float a) {
 		super.extractRenderState(graphics, mouseX, mouseY, a);
-		graphics.centeredText(this.font, this.title, this.width / 2, 15, -1);
+		graphics.centeredText(this.font, this.title, this.width / 2, 14, -1);
 		if (this.empty) {                             // decided at rebuild: not a storage read every frame
 			graphics.centeredText(this.font, Component.literal("No skins yet. Add a 64x64 skin PNG."), this.width / 2, 60, GREY);
+		}
+		if (!this.pageText.isEmpty()) {
+			graphics.centeredText(this.font, Component.literal(this.pageText), this.listX + this.listW / 2, TOP + this.rows * 22 + 6, GREY);
+		}
+		if (!this.empty && this.selected == null) {
+			graphics.centeredText(this.font, Component.literal("pick a skin"), this.listX + this.listW + 8 + VIEW / 2, TOP + Math.min(180, this.height - 70 - TOP) / 2 - 4, GREY);
 		}
 		if (!this.status.isEmpty()) {
 			graphics.centeredText(this.font, Component.literal(this.status), this.width / 2, this.height - 66,

@@ -144,12 +144,4 @@ class LitematicWriterTest {
         assertArrayEquals(new GZIPInputStream(new ByteArrayInputStream(now)).readAllBytes(),
                 new GZIPInputStream(Files.newInputStream(f)).readAllBytes());
     }
-
-    @Test void theFormCarriesTheFile() {
-        byte[] file = {31, -117, 0, 13, 10, 45, 45};
-        String s = new String(SavePost.body(file), java.nio.charset.StandardCharsets.ISO_8859_1);
-        String mark = SavePost.CONTENT_TYPE.substring(SavePost.CONTENT_TYPE.indexOf('=') + 1);
-        assertTrue(s.startsWith("--" + mark + "\r\nContent-Disposition: form-data; name=\"file\""));
-        assertTrue(s.contains("\r\n\r\n" + new String(file, java.nio.charset.StandardCharsets.ISO_8859_1) + "\r\n--" + mark + "--"));
-    }
 }

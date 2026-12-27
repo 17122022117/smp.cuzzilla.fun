@@ -24,6 +24,7 @@ SKINS = "net.minecraft.client.web.smp.SmpSkins"
 SHADERS = "target_teavm_263/src/main/java/net/minecraft/client/web/shaderpack/ShaderPacks.java"
 SHADER_SCREEN = "target_teavm_263/src/main/java/net/minecraft/client/web/shaderpack/ShaderPackScreen.java"
 PACK_RUNTIME = "target_teavm_263/src/main/java/net/minecraft/client/web/shaderpack/ShaderPackRuntime.java"
+PACK_OPTIONS = "target_teavm_263/src/main/java/net/minecraft/client/web/shaderpack/PackOptions.java"
 PACK_GLSL = "target_teavm_263/src/main/java/net/minecraft/client/web/shaderpack/GlslTranslator.java"
 SMP_TEXMAT = ('uniform int smp_NoTexMat;\\n'
               'mat4 iris_smpTexMat() { return smp_NoTexMat != 0 ? mat4(1.0) : iris_DynTextureMat; }\\n')
@@ -48,7 +49,7 @@ EDITS = [
     #     F2 itself was broken upstream (always black: the main target is invalidated after present), so the save is
     #     redirected to SmpGallery.capture and presentTexture hands the next finished frame over before invalidating.
     # upstream's auth vault (7852f0e) blocks every same-origin window.open (a fresh realm of the game would slip past its
-    # guards). Our server links are same-origin pages (map, season 0, stats, gallery, schematics, arenas): only a popup
+    # guards). Our server links are same-origin pages (map, season 0, stats, gallery, arenas): only a popup
     # of the game itself (/game/) stays blocked.
     ("target_teavm_263/wasm-gc/minecraft-web-auth-vault.js",
      '\t\t\t\t\t\tif (root.location && root.location.origin && root.location.origin !== "null" && parsedOrigin === root.location.origin) {\n',
@@ -266,6 +267,49 @@ EDITS = [
      '\tprivate static final String TRANSLATOR_SCHEMA_VERSION = "mw-sp-v8-smp3"; // SmpGlint: our translator edits\n'),
     (PACK_RUNTIME, "\t\tif (loc.contains(\"solid\") || loc.contains(\"eyes\") || loc.contains(\"glint\") || loc.contains(\"beacon_beam\")\n",
      "\t\tif (loc.contains(\"solid\") || loc.contains(\"eyes\") || (loc.contains(\"glint\") && !loc.contains(\"cutout\")) || loc.contains(\"beacon_beam\") // SmpGlint\n"),
+    # --- Complementary's coloured lighting and world-space reflections need Iris's custom images, which no browser has:
+    #     with either on, the pack prints "Important Error: Colored Lighting is not supported on Optifine..." over the
+    #     world (owner 2026-12-26). Its VERYHIGH profile and up turn them on. Both options are pinned to off: saved
+    #     values are dropped (also for the compiled-shader cache key, or the old programs with the text would come
+    #     back), the profiles keep them off, and their menu entries are gone.
+    (PACK_OPTIONS, "\t\tout.readMenu(menuProps);\n",
+     "\t\tout.readMenu(menuProps);\n\t\tout.smpPinOff(); // SmpLock\n"),
+    (PACK_OPTIONS, "\tprivate static void scanPropertiesReferences(",
+     "\t// SmpLock: options that can't work in a browser, and their off value (Complementary, Euphoria Patches)\n"
+     "\tprivate static final Map<String, String> SMP_OFF = Map.of(\"COLORED_LIGHTING\", \"0\", \"WORLD_SPACE_REFLECTIONS\", \"-1\");\n\n"
+     "\tprivate void smpPinOff() {\n"
+     "\t\tfor (Map.Entry<String, String> e : SMP_OFF.entrySet()) {\n"
+     "\t\t\tOption o = this.options.get(e.getKey());\n"
+     "\t\t\tif (o != null) {\n"
+     "\t\t\t\tif (!valuesEqual(o.defaultValue, e.getValue())) {\n\t\t\t\t\tthis.smpForced.put(o.name, e.getValue());\n\t\t\t\t}\n"
+     "\t\t\t\tthis.options.put(o.name, new Option(o.name, o.bool, o.isConst, e.getValue(), List.of(e.getValue()), o.sourceComment, o.file));\n"
+     "\t\t\t}\n"
+     "\t\t\tfor (Profile p : this.profiles.values()) {\n\t\t\t\tp.values.computeIfPresent(e.getKey(), (k, v) -> e.getValue());\n\t\t\t}\n"
+     "\t\t}\n\t}\n\n"
+     "\t/** Off although the pack's own default is on: told to the pack like a changed option. */\n"
+     "\tprivate final Map<String, String> smpForced = new TreeMap<>();\n\n"
+     "\t/** A saved options file without the pinned options. */\n"
+     "\tstatic byte[] smpUnpinned(final byte[] saved) {\n"
+     "\t\tif (saved == null) {\n\t\t\treturn null;\n\t\t}\n"
+     "\t\tString text = new String(saved, java.nio.charset.StandardCharsets.UTF_8);\n"
+     "\t\tStringBuilder out = new StringBuilder(text.length());\n\t\tboolean cut = false;\n"
+     "\t\tfor (String line : text.split(\"\\n\")) {\n"
+     "\t\t\tint eq = line.indexOf('=');\n"
+     "\t\t\tif (eq > 0 && SMP_OFF.containsKey(line.substring(0, eq).trim())) {\n\t\t\t\tcut = true;\n\t\t\t} else {\n"
+     "\t\t\t\tout.append(line).append('\\n');\n\t\t\t}\n\t\t}\n"
+     "\t\treturn cut ? out.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8) : saved;\n\t}\n\n"
+     "\tprivate static void scanPropertiesReferences("),
+    (PACK_OPTIONS, "\t\t\t} else if (t.length() > 2 && t.startsWith(\"[\") && t.endsWith(\"]\")) {\n",
+     "\t\t\t} else if (SMP_OFF.containsKey(t) || t.equals(\"[ACT_FEATURES_SETTINGS]\")) { // SmpLock\n"
+     "\t\t\t\tplaced.add(t);\n\t\t\t\tout.add(new Element(Element.Kind.EMPTY, \"\"));\n"
+     "\t\t\t} else if (t.length() > 2 && t.startsWith(\"[\") && t.endsWith(\"]\")) {\n"),
+    (PACK_OPTIONS, "\t\t\tif (match != null && !valuesEqual(match, o.defaultValue)) {\n\t\t\t\tout.put(o.name, match);\n\t\t\t}\n\t\t}\n\t\treturn out;\n",
+     "\t\t\tif (match != null && !valuesEqual(match, o.defaultValue)) {\n\t\t\t\tout.put(o.name, match);\n\t\t\t}\n\t\t}\n"
+     "\t\tout.putAll(this.smpForced); // SmpLock\n\t\treturn out;\n"),
+    (SHADERS, "\t\tbyte[] b = WebSaves.readFile(optionsFile(name));\n",
+     "\t\tbyte[] b = PackOptions.smpUnpinned(WebSaves.readFile(optionsFile(name))); // SmpLock\n"),
+    (SHADERS, "\t\tbyte[] optBytes = WebSaves.readFile(optionsFile(name));\n",
+     "\t\tbyte[] optBytes = PackOptions.smpUnpinned(WebSaves.readFile(optionsFile(name))); // SmpLock\n"),
     # --- the page keeps its own title (SMP.CUZZILLA.FUN): every window-title path (GLFW + SDL) ends in this one sink,
     #     which would rename the tab to "Minecraft 26.3". Vendored LWJGL can't see SmpLock, so the sink just does nothing.
     ("target_teavm_263/vendor/lwjgl/org/lwjgl/sdl/SDLBrowser.java",
@@ -961,7 +1005,7 @@ PATCH_EDITS = [
     ]),
     ("net/minecraft/client/gui/Hud", [
         ('   private boolean web263LastBuildHadDynamicOverlay;\n',
-         '   private boolean web263LastBuildHadDynamicOverlay;\n   public static java.util.function.@Nullable Predicate<GuiGraphicsExtractor> webHudExtra; // SmpLock: minimap, look-at panel, waypoints (true = moving)\n   public static @Nullable WebFoodOverlay webFoodOverlay; // SmpLock: AppleSkin-style saturation + food preview\n   public static java.util.function.@Nullable BooleanSupplier webHudAlwaysRebuild; // SmpLock: waypoint markers follow the camera\n   public static java.util.function.@Nullable LongSupplier webHudFingerprintExtra; // SmpLock: look-at panel content (no per-tick rebuild)\n   public static java.util.function.@Nullable Predicate<GuiGraphicsExtractor> webHudLate; // SmpVoiceHud: voice badge + radio label + hints\n   public interface WebFoodOverlay { boolean draw(GuiGraphicsExtractor graphics, Player player, int yLineBase, int xRight); }\n'),
+         '   private boolean web263LastBuildHadDynamicOverlay;\n   public static java.util.function.@Nullable Predicate<GuiGraphicsExtractor> webHudExtra; // SmpLock: minimap, look-at panel, waypoints (true = moving)\n   public static @Nullable WebFoodOverlay webFoodOverlay; // SmpLock: AppleSkin-style preview of the held food\n   public static java.util.function.@Nullable BooleanSupplier webHudAlwaysRebuild; // SmpLock: waypoint markers follow the camera\n   public static java.util.function.@Nullable LongSupplier webHudFingerprintExtra; // SmpLock: look-at panel content (no per-tick rebuild)\n   public static java.util.function.@Nullable Predicate<GuiGraphicsExtractor> webHudLate; // SmpVoiceHud: voice badge + radio label + hints\n   public interface WebFoodOverlay { boolean draw(GuiGraphicsExtractor graphics, Player player, int yLineBase, int xRight); }\n'),
         # voice badge, radio label, voice hints (SmpVoiceHud): after the chat (a hint is never under chat lines), before
         # the tab list; its elements don't count as the block's dynamic ones (they are in the fingerprint instead)
         ('            this.extractChat(graphics, deltaTracker);\n',
@@ -986,10 +1030,16 @@ PATCH_EDITS = [
          '      boolean canHurt = this.minecraft.gameMode.canHurtPlayer();\n'),
     ]),
     ("net/minecraft/client/Options", [
+        # the Fullscreen button names its key: "Fullscreen: OFF (F11)" (owner 12-26)
+        ('   private final OptionInstance<Boolean> fullscreen = OptionInstance.createBoolean("options.fullscreen", false, value -> {\n',
+         '   private final OptionInstance<Boolean> fullscreen = OptionInstance.createBoolean("options.fullscreen", OptionInstance.noTooltip(),\n'
+         '      (caption, value) -> webFullscreenLabel != null ? webFullscreenLabel.apply(value) // SmpFullscreen\n'
+         '         : value ? CommonComponents.OPTION_ON : CommonComponents.OPTION_OFF, false, value -> {\n'),
         # settings safety (owner 12-23): values we force (V-Sync, chunk priority) must not flip the player's preset to
         # Custom, a preset must not undo them, and SmpRecover rolls back the video options that broke rendering
         ("   public void applyGraphicsPreset(final GraphicsPreset value) {\n"
          "      this.isApplyingGraphicsPreset = true;\n      value.apply(this.minecraft);\n",
+         "   public static java.util.function.@Nullable Function<Boolean, Component> webFullscreenLabel; // SmpFullscreen: the bound key\n"
          "   public static @Nullable Consumer<Options> webAfterPreset; // SmpLock: forced values, kept under every preset\n\n"
          "   /** SmpLock: change options without turning the graphics preset to Custom (values we force, not the player). */\n"
          "   public void webQuietly(final Runnable change) {\n"
@@ -1224,6 +1274,10 @@ PATCH_EDITS = [
          "            || this.isEntityVisible(\n", TWIN),
     ]),
     ("net/minecraft/client/renderer/GameRenderer", [
+        # the Schematics screen's 3D preview draws its own mesh into a picture-in-picture (SmpSchemView)
+        ("            new GuiProfilerChartRenderer()\n",
+         "            new GuiProfilerChartRenderer(),\n"
+         "            net.minecraft.client.web.smp.SmpSchematics.previewRenderer()\n", TWIN),
         # TV spike: after a shader pack's post passes, before the hand (SmpTv punches the screen's hole again)
         ("public class GameRenderer implements AutoCloseable, Projector, ResourceManagerReloadListener {\n",
          "public class GameRenderer implements AutoCloseable, Projector, ResourceManagerReloadListener {\n"
@@ -1627,12 +1681,15 @@ def write_icons_class(root: Path) -> None:
     data = icons_zip()
     out = root / "target_teavm_263/src/main/java/net/minecraft/client/web/smp/SmpIconsPack.java"
     b64 = base64.b64encode(data).decode()
-    chunks = "\n".join(f'\t\t+ "{b64[i:i + 100]}"' for i in range(0, len(b64), 100))
+    # one Java string constant holds 65,535 bytes at most: an array of 50,000-character pieces
+    pieces = ",\n".join('\t\t""\n' + "\n".join(f'\t\t+ "{b64[i:i + 100]}"' for i in range(start, min(start + 50000, len(b64)), 100))
+                        for start in range(0, len(b64), 50000))
     out.write_text("// GENERATED by client/apply_smp.py from client/icons (the input-badge font pack). Do not edit.\n\n"
                    "package net.minecraft.client.web.smp;\n\n"
                    "final class SmpIconsPack {\n\tprivate SmpIconsPack() {\n\t}\n\n"
                    f"\tstatic final String SHA1 = \"{hashlib.sha1(data).hexdigest()}\";\n"
-                   f"\tstatic final String DATA = \"\"\n{chunks};\n}}\n", encoding="utf-8")
+                   f"\tprivate static final String[] DATA = {{\n{pieces}}};\n\n"
+                   "\tstatic String data() {\n\t\treturn String.join(\"\", DATA);\n\t}\n}\n", encoding="utf-8")
     print(f"apply_smp: icon pack embedded ({len(data)} bytes)")
 
 

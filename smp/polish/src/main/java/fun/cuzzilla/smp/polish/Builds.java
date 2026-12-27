@@ -9,7 +9,6 @@ import fun.cuzzilla.smp.polish.core.schem.BuildCells;
 import fun.cuzzilla.smp.polish.core.schem.LitematicWriter;
 import fun.cuzzilla.smp.polish.core.schem.PlotOwners;
 import fun.cuzzilla.smp.polish.core.schem.SaveLine;
-import fun.cuzzilla.smp.polish.core.schem.SavePost;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.command.brigadier.Commands;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
@@ -290,25 +289,24 @@ final class Builds implements Listener {
         if (r.cells.solid() == 0) { r.failed = SaveLine.No.EMPTY; return; }
         byte[] file = LitematicWriter.write(r.order.name, Bukkit.getUnsafe().getDataVersion(), r.cells);
         if (file.length > SaveLine.MAX_FILE) { r.failed = SaveLine.No.TOO_DETAILED; return; }
-        byte[] body = SavePost.body(file);
-        if (plugin.isEnabled()) Bukkit.getScheduler().runTask(plugin, () -> send(r, body));
+        if (plugin.isEnabled()) Bukkit.getScheduler().runTask(plugin, () -> send(r, file));
     }
 
     // ------------------------------------------------------------------ sending
     /** Main thread. Whose plot is it now, one last time; then the file leaves. */
-    private void send(Reading r, byte[] body) {
+    private void send(Reading r, byte[] file) {
         if (!line.alive(r.order)) return;                         // left the game meanwhile
         SaveLine.No no = line.send(r.order);
         if (reading == r) reading = null;
         if (no != null) { end(r, no); return; }
-        lastRun = Map.of("chunks", r.chunks, "blocks", r.cells.solid(), "bytes", body.length, "mainMs", r.mainNs / 1e6,
+        lastRun = Map.of("chunks", r.chunks, "blocks", r.cells.solid(), "bytes", file.length, "mainMs", r.mainNs / 1e6,
                 "worstTickMs", r.worstTickNs / 1e6, "worstTickCpuMs", r.worstCpuNs / 1e6, "totalMs", (System.nanoTime() - r.startedNs) / 1e6);
         Player p = Bukkit.getPlayer(r.order.player);
         if (p == null) { line.done(r.order); return; }
         HttpRequest req = HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(30))
-                .header("Content-Type", SavePost.CONTENT_TYPE).header("X-SMP-Secret", secret)
+                .header("Content-Type", "application/octet-stream").header("X-SMP-Secret", secret)
                 .header("X-SMP-Player", p.getName())              // who ran the command, as the proxy forwarded them
-                .POST(HttpRequest.BodyPublishers.ofByteArray(body)).build();
+                .POST(HttpRequest.BodyPublishers.ofByteArray(file)).build();
         http.sendAsync(req, HttpResponse.BodyHandlers.ofString()).whenComplete((res, err) -> {
             if (plugin.isEnabled()) Bukkit.getScheduler().runTask(plugin, () -> answered(r, err == null ? res : null));
         });

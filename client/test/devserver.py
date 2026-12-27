@@ -38,9 +38,30 @@ def make_app(site: Path, gateway: str | None, port: int) -> web.Application:
             resp.headers["Content-Security-Policy"] = csp
         return resp
 
-    app = web.Application(middlewares=[headers])
+    @web.middleware
+    async def login_wall(request, handler):
+        """SMP_DEV_AUTH=1: like nginx's auth_request: every file of the game pages asks the gateway's /_auth, and a
+        request without a session goes to the login page (302 /). Off by default: most tests need no login."""
+        if request.path.startswith(("/game/", "/season0/", "/kitpvp/", "/fps/", "/race/")):
+            async with aiohttp.ClientSession() as s:
+                hdrs = {k: v for k, v in request.headers.items() if k.lower() == "cookie"}
+                async with s.get(gateway + "/_auth", headers=hdrs) as r:
+                    if r.status >= 300:                      # (allowed: 204)
+                        denied.append(request.path)
+                        raise web.HTTPFound("/")
+        return await handler(request)
+
+    walled = bool(gateway) and os.environ.get("SMP_DEV_AUTH") == "1"
+    denied: list[str] = []
+    app = web.Application(middlewares=[headers, login_wall] if walled else [headers])
+    if walled:                       # tests: which paths were asked for without a session
+        async def denied_paths(request):
+            return web.json_response(denied)
+        app.router.add_get("/__denied", denied_paths)
 
     async def root(request):
+        if walled:                   # production: the gateway's login page
+            return await to_gateway(request)
         raise web.HTTPFound("/game/")
 
     manifest_override = os.environ.get("SMP_MANIFEST")
@@ -92,20 +113,22 @@ def make_app(site: Path, gateway: str | None, port: int) -> web.Application:
         if not gateway:
             raise web.HTTPNotFound()
         hdrs = {k: v for k, v in request.headers.items()
-                if k.lower() in ("cookie", "origin", "content-type", "x-skin-model", "x-caption", "x-server")}
+                if k.lower() in ("cookie", "origin", "content-type", "x-skin-model", "x-caption", "x-server", "x-schem-name",
+                                 "sec-fetch-site")}
         async with aiohttp.ClientSession() as s:
             async with s.request(request.method, gateway + request.path_qs, headers=hdrs,
                                  data=await request.read(), allow_redirects=False) as r:   # nginx passes redirects on
                 body = await r.read()
                 return web.Response(status=r.status, body=body,
                                     headers={k: v for k, v in r.headers.items()
-                                             if k.lower() in ("content-type", "cache-control", "location")})
+                                             if k.lower() in ("content-type", "cache-control", "location",
+                                                              "content-disposition")})
 
     app.router.add_route("*", "/skin", to_gateway)
     app.router.add_get("/skins/{tail:.*}", to_gateway)
     app.router.add_route("*", "/gallery", to_gateway)                # like nginx: the screenshot gallery
     app.router.add_route("*", "/gallery/{tail:.*}", to_gateway)
-    app.router.add_route("*", "/schematics", to_gateway)             # like nginx: the schematics page + uploads
+    app.router.add_route("*", "/schematics", to_gateway)             # like nginx: schematics (list, files, upload, delete)
     app.router.add_route("*", "/schematics/{tail:.*}", to_gateway)
     app.router.add_post("/input", to_gateway)                       # like nginx's catch-all: input badges
     app.router.add_get("/", root)

@@ -94,7 +94,7 @@ public final class SmpPacks {
 	/** Write the embedded icon pack to /resourcepacks when it's missing or not ours (before Minecraft scans packs). */
 	static void writeIcons() {
 		try {
-			byte[] data = java.util.Base64.getDecoder().decode(SmpIconsPack.DATA);
+			byte[] data = java.util.Base64.getDecoder().decode(SmpIconsPack.data());
 			String path = RESOURCE_DIR + "/" + ICONS;
 			byte[] have = WebSaves.readFile(path);
 			if (have == null || !sha1(have).equals(SmpIconsPack.SHA1)) {

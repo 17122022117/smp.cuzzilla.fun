@@ -611,10 +611,10 @@ saving from the world, pasting). Config `mods:` (each has `enabled`). Season wor
   GuiGraphicsExtractor (already patched by webcraft): `webItemTooltipImage` in the ItemStack overload, and for container
   screens (they pass lines + image, not the stack) the hovered slot's item via `webHoveredStack` (SmpSlots, which can see
   the protected hoveredSlot). ItemStack/ClientTooltipComponent aren't in webcraft's patch manifest, so not hooked there.
-- **Schematics** (gateway `schematics.py` + `nbt.py`, client `SmpSchematics` + `SmpSchematicScreen`): uploads on the
-  site (/schematics, also a pause-menu Server Link), per player, ≤ 4 MB / 128³ / 4 regions / 50 each, vanilla block
-  names only, stored as our own re-encoded NBT (no tile entities/entities). In the game: Options › Skins & Voice ›
-  Schematics…: load, "Place here" (corner at your feet), nudge, rotate, mirror, all layers / one, hide; ghosts are
+- **Schematics** (gateway `schematics.py` + `nbt.py`, client `SmpSchematics` + `SmpSchematicScreen`): the
+  player's own files (in the game since 2026-12-27, see § Schematics in the game), per player, ≤ 4 MB / 128³ / 4 regions / 50 each, vanilla block
+  names only, stored as our own re-encoded NBT (no tile entities/entities). In the game: Options › SMP Settings ›
+  Schematics…: "Place here" (corner at the block you look at), nudge, rotate, mirror, all layers / one, hide; ghosts are
   client-only block displays at 0.6 scale (Display setters are private: built through Entity.load from NBT) for missing
   blocks, red glow for wrong ones, right ones vanish; ≤ 2048 nearest within 24 blocks, re-checked ~6×/s; the material
   list (needed, carried, missing; whole build or this layer). Full-size translucent ghosts (Litematica's look) would need a
@@ -646,8 +646,8 @@ saving from the world, pasting). Config `mods:` (each has `enabled`). Season wor
 - **Look-at panel** (SmpLookAt, Jade-like, top-left: boss bars from signal drops / the finale own the top centre): block
   or mob + icon + only what the client already knows (growth %, composter/honey/cake/anchor levels, redstone power, note,
   your tool gets the drop or not; mob health but not players' — no PvP edge; baby).
-- **Food bar** (SmpFood, AppleSkin-like): saturation as gold frames over the hunger icons, holding food flashes what it
-  restores (+ saturation). Hud.webFoodOverlay right after vanilla's extractFood, same icon layout.
+- **Food bar** (SmpFood, AppleSkin-like): holding food flashes the hunger it restores and, as gold outlines, the
+  saturation it adds (since 2026-12-26 never what you already have). Hud.webFoodOverlay right after vanilla's extractFood, same icon layout.
 - **Minimap** (SmpMinimap; owner: "make sure players can't use the minimap as ESP"): north-up, top-right, one pixel per block, vanilla map colours + height/water shading from the
   client's loaded chunks (DynamicTexture, 8 rows a frame). Not ESP: reads only the top block of a column
   (WORLD_SURFACE) and the water under a water top, never entities (test_configs.py checks the source; test_client_mods
@@ -683,9 +683,26 @@ saving from the world, pasting). Config `mods:` (each has `enabled`). Season wor
 - Only from your own plot, never other people's builds, never the smp world. Blocks only (no chest contents, no sign text).
 - Who owns a box is one interface (`core/schem/PlotOwners`); a server without an answer has no `/build` at all.
 - Ownership is asked when ordered, every tick while reading and right before sending (`core/schem/SaveLine`).
-- The main thread only copies chunks, at most 2 ms a tick; reading the copies, writing and sending happen on a worker.
+- The main thread only copies chunks, one a tick; reading the copies, writing and sending happen on a worker.
 - The gateway (`builds.py`) takes a save only with the plot server's own secret and only for a player whose game connection
   to that server runs through it right then. After that it is an upload like any other: parser, quota, attempts, one at a time.
+
+## Schematics in the game, no website page (2026-12-27)
+- Owner: "schematic uploading the same as the skins page, no separate tab in the website. with 3d spinning preview of selected schematic etc".
+- The page is gone; `/schematics` sends a member into the game (a note instead when it is clicked inside a running game:
+  a second game tab would kick the first). `POST /schematics/upload` (raw file, `X-Schem-Name`), `DELETE /schematics/<id>`,
+  `mine.json` and `file/<id>.nbt` answer JSON or files, with the guards the page had. The upload path stayed, so nginx's
+  5 MB rule for it did not change. A tab with the older client keeps listing and loading.
+- "Save as file": `file/<id>.litematic` is made on request from the stored NBT as a Litematica version 6 file (newer
+  Litematica reads older versions, not the other way round). What an upload lost (chest contents, sign texts, entities) is not in it.
+- Picking a file only previews it; the placed guide stays until "Place here".
+- The preview (`SmpSchemView`) uses the game's own block, fluid and block entity models, made once in 4 ms slices and
+  kept on the graphics card. A flood fill from the box's edge leaves out what is sealed in. The size is counted before
+  building: over 32 MB (8 MB on phones) it is built in half, quarter or eighth detail (n×n×n blocks as one big block, the most
+  common one) and says so on screen. A coarser whole build tells more than an exact piece of one. See-through faces are
+  ordered per 16-block section as it turns. Everything is freed when the pick changes or the screen closes.
+  Measured (desktop, 60 Hz): a full 128³ landscape builds in 1.2 s, 14 MB, no frame over 25 ms; everything given back.
+- No drag and drop: the client blocks dropped files on purpose (lockdown), the Skins screen has none either.
 
 ## Member uploads: own worker, one at a time, files kept through restores (2026-12-13)
 - Screenshot and schematic decoding runs on one dedicated worker thread (`smpgate/uploads.py`), never asyncio's default
@@ -1107,10 +1124,12 @@ time). Button menus cancel every click and hold no items. e2e: `test_menu_reopen
   multiset never changes). InvButtons counts every touched slot by `isSimilar` kinds before and after it writes, and
   puts everything back if a total moved (never seen; the belt to the planner's braces).
 - **Where the buttons sit:** the right side of the inventory is the status effects' column (vanilla draws them there,
-  down the whole height), and the left is the recipe book. So the inventory buttons use the free corner inside the panel
-  right of the recipe-book button (crafting row and inventory row), and the trash slot hangs under the panel as a
-  small tab (or left of the hotbar if the screen is too short). Chests: the title row and the "Inventory" label row.
-  Crafting table: a column right of the result. Creative inventory tab: the space right of the armour.
+  down the whole height), and the left is the recipe book. So the inventory buttons use the free corner inside the panel:
+  the crafting row under the result slot, then the trash slot beside the recipe-book button, quick-stack and sort.
+  Chests: the title row and the "Inventory" label row. Crafting table: a column right of the result. Creative inventory
+  tab: the space right of the armour. One grid since 2026-12-26 (owner: "kind of ugly, misaligned, some touch each other"):
+  10x10 sprites of our own (`client/icons/make_inv_buttons.py`), 2 px apart, every group flush with the right edge of the
+  slots; `test_inv_buttons.py` fails when a button touches a slot, the recipe-book button or another one.
 - **A click on a button never reaches the slot logic**, and neither does its release: AbstractContainerScreen hook.
   A release outside the panel with an item on the cursor would otherwise throw the item.
 - **Sort button:** the same Sorting.sort and the same 250 ms gap as the right-click (one shared timer). It shows on a
@@ -1268,6 +1287,23 @@ SmpRecover never saw it.
   wording that fits the 150-px button, measured with the game font), only while in a world and only when the server
   gives less; live (the server's own chunk-radius packet; a new setting is sent at once, not on closing the screen).
   No new plugin channel. `/smppolish view` for ops, the watchdog's `show` and /stats show the cap.
+
+## Playtest fixes in the client's UI (owner, 2026-12-26)
+- **Gold in the food bar** only previews what eating would give back: the saturation you would gain, flashing, while you hold food
+  you can eat. The steady outline for the saturation you already have is gone (it read as "why are three hunger icons
+  highlighted?"). Same in a car as on foot; hiding the row in cars was tried and dropped the same day.
+- **Skins screen:** the selected skin on the game's own player model and skin renderer (`GuiGraphicsExtractor.skin`), not a
+  renderer of ours. One texture at a time, freed on change and on close. The list shows as many rows as fit.
+- **Fullscreen:** F11 always worked; the button in Video Settings now says so. The Ctrl tip counts in the browser
+  (`smp.ctrl-tip`): once per visit, three times ever, never after fullscreen was used once. No tip on a Mac (Ctrl+W closes
+  nothing there). The installed app gets it too: Ctrl+T reaches the game there, but Ctrl+W closes the window even though
+  the page prevents it (tried in Chromium with the app really installed). While the mouse is captured the page keeps every Ctrl shortcut it is allowed to
+  (Ctrl+S, Ctrl+D...); a tab's Ctrl+W/T/N stay the browser's.
+- **Installing as an app:** Chromium reports nothing missing, behind the login wall and the production CSP too, so the
+  manifest is unchanged. "Install app..." in SMP Settings shows while the browser offers it. No service worker: nothing may be
+  cached past the login or go stale.
+- **Shader packs:** Complementary's coloured lighting and world-space reflections need Iris's custom images, so both options
+  are pinned to off for any pack that has them, whatever a profile or saved options say.
 
 ## Faster test runs (owner asked, 2026-12-26)
 - The Java suite ran its classes one at a time (~29 min of cars physics and netcode simulators on one core of 16). Now half

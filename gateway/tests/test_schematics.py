@@ -1,5 +1,6 @@
 """Schematics (smpgate/schematics.py + nbt.py): strict .litematic parsing (bombs, sizes, foreign blocks, bad packing
-refused), our own re-encoding, members-only pages, per-player files, same-origin uploads/deletes."""
+refused), our own re-encoding, members only, per-player files, same-origin uploads/deletes from the in-game screen, the
+full .litematic download, and no website page any more."""
 import gzip
 import io
 import random
@@ -12,13 +13,10 @@ from test_e2e import ORIGIN, session_header
 from test_gallery import run
 
 
-def said(app, location: str) -> str:
-    """The message a /schematics redirect carries (signed by the gateway, review GW-11), or ''."""
-    from urllib.parse import parse_qs, urlparse
-    from smpgate import sessions
-    tok = parse_qs(urlparse(location).query).get("e", [None])[0]
-    got = sessions.verify(app["cfg"].session_secret, "schem-error", tok, 600) if tok else None
-    return (got or {}).get("m", "")
+async def why(r) -> str:
+    """The reason a refused request carries, or ''."""
+    return (await r.json()).get("error", "")
+
 
 STAIRS = {(0, 0, 0): "minecraft:stone", (1, 0, 0): "minecraft:oak_stairs[facing=north,half=bottom]",
           (2, 1, 3): "minecraft:glass", (0, 2, 1): "minecraft:stone"}
@@ -102,55 +100,179 @@ def test_names_are_plain():
 
 # ---------------------------------------------------------------- the app
 async def upload(client, uid="111", data=None, name="tower.litematic", origin=ORIGIN):
-    form = aiohttp.FormData()
-    form.add_field("file", io.BytesIO(data or schematics.build("Tower", STAIRS)), filename=name,
-                   content_type="application/octet-stream")
-    hdr = dict(session_header(uid), Origin=origin)
-    return await client.post("/schematics/upload", data=form, headers=hdr, allow_redirects=False)
+    from urllib.parse import quote
+    hdr = dict(session_header(uid), Origin=origin, **{"X-Schem-Name": quote(name), "Content-Type": "application/octet-stream"})
+    return await client.post("/schematics/upload", data=data or schematics.build("Tower", STAIRS), headers=hdr, allow_redirects=False)
+
+
+async def delete(client, sid, uid="111", origin=ORIGIN):
+    return await client.delete(f"/schematics/{sid}", headers=dict(session_header(uid), Origin=origin), allow_redirects=False)
+
+
+async def mine(client, uid="111"):
+    return await (await client.get("/schematics/mine.json", headers=session_header(uid))).json()
 
 
 def test_upload_list_fetch_delete_per_player(tmp_path):
     async def fn(client, db, app, discord):
         r = await upload(client)
-        assert r.status == 303 and r.headers["Location"] == "/schematics?ok=1"
-        mine = await (await client.get("/schematics/mine.json", headers=session_header("111"))).json()
-        assert len(mine) == 1 and mine[0]["name"] == "Tower" and mine[0]["size"] == [3, 3, 4] and mine[0]["blocks"] == 4
-        sid = mine[0]["id"]
+        got = await r.json()
+        assert r.status == 200 and got["ok"] is True
+        listed = await mine(client)
+        assert len(listed) == 1 and listed[0]["name"] == "Tower" and listed[0]["size"] == [3, 3, 4] and listed[0]["blocks"] == 4
+        sid = listed[0]["id"]
+        assert got["id"] == sid, "the screen selects the new one"
         f = await client.get(f"/schematics/file/{sid}.nbt", headers=session_header("111"))
         assert f.status == 200 and schematics.parse(await f.read())[0]["blocks"] == 4
-        page = await (await client.get("/schematics", headers=session_header("111"))).text()
-        assert "Tower" in page and "3×3×4" in page and f"/schematics/{sid}/delete" in page
         # someone else: nothing of steve's
-        assert await (await client.get("/schematics/mine.json", headers=session_header("222"))).json() == []
-        assert (await client.get(f"/schematics/file/{sid}.nbt", headers=session_header("222"))).status == 404
-        d = await client.post(f"/schematics/{sid}/delete", headers=dict(session_header("222"), Origin=ORIGIN), allow_redirects=False)
-        assert d.status == 404
+        assert await mine(client, "222") == []
+        for ext in ("nbt", "litematic"):
+            assert (await client.get(f"/schematics/file/{sid}.{ext}", headers=session_header("222"))).status == 404
+            assert (await client.get(f"/schematics/file/{sid}.{ext}")).status == 401
+        assert (await delete(client, sid, "222")).status == 404
         # outsiders and other sites
         assert (await client.get("/schematics/mine.json")).status == 401
-        assert (await client.get("/schematics", allow_redirects=False)).status == 302
+        assert (await client.post("/schematics/upload", data=b"x", headers={"Origin": ORIGIN})).status == 401
+        assert (await client.delete(f"/schematics/{sid}", headers={"Origin": ORIGIN})).status == 401
         assert (await upload(client, origin="https://evil.example")).status == 403
-        evil = dict(session_header("111"), Origin="https://evil.example")
-        assert (await client.post(f"/schematics/{sid}/delete", headers=evil, allow_redirects=False)).status == 403
+        assert (await delete(client, sid, origin="https://evil.example")).status == 403
+        no_origin = {k: v for k, v in session_header("111").items() if k != "Origin"}
+        assert (await client.post("/schematics/upload", data=schematics.build("T", STAIRS), headers=no_origin)).status == 403
+        assert (await client.delete(f"/schematics/{sid}", headers=no_origin)).status == 403
+        assert len(await mine(client)) == 1
         # the owner of the file deletes it
-        d = await client.post(f"/schematics/{sid}/delete", headers=dict(session_header("111"), Origin=ORIGIN), allow_redirects=False)
-        assert d.status == 303
-        assert await (await client.get("/schematics/mine.json", headers=session_header("111"))).json() == []
+        assert (await delete(client, sid)).status == 200
+        assert await mine(client) == []
+        assert (await delete(client, sid)).status == 404
     run(tmp_path, fn)
 
 
-def test_a_bad_file_comes_back_as_a_message(tmp_path):
+def test_people_who_left_the_discord_can_do_nothing(tmp_path):
+    async def fn(client, db, app, discord):
+        sid = (await (await upload(client)).json())["id"]
+        discord.members.discard("111")
+        discord.cache.clear()                                 # the 5 min membership cache ran out
+        r = await upload(client)
+        assert r.status == 403 and await why(r) == "not in the Discord server"
+        assert (await delete(client, sid)).status == 403
+        for path in ("mine.json", f"file/{sid}.nbt", f"file/{sid}.litematic"):
+            assert (await client.get(f"/schematics/{path}", headers=session_header("111"))).status == 403
+        assert len(schematics.listing(app, "111")) == 1
+    run(tmp_path, fn)
+
+
+def test_a_bad_file_comes_back_as_a_reason(tmp_path):
     async def fn(client, db, app, discord):
         r = await upload(client, data=b"not a schematic")
-        assert r.status == 303 and "?e=" in r.headers["Location"]
-        page = await (await client.get(r.headers["Location"], headers=session_header("111"))).text()
-        assert "not a .litematic file" in page
-        # review GW-11: a crafted message isn't shown (it has to be the gateway's own, signed)
-        fake = await (await client.get("/schematics?error=Your+account+is+flagged", headers=session_header("111"))).text()
-        assert "flagged" not in fake
-        forged = await (await client.get("/schematics?e=eyJtIjoiZmxhZ2dlZCJ9.bad", headers=session_header("111"))).text()
-        assert "flagged" not in forged
-        assert await (await client.get("/schematics/mine.json", headers=session_header("111"))).json() == []
+        assert r.status == 400 and "not a .litematic file" in await why(r)
+        r = await upload(client, data=b"\x1f\x8b" + b"x" * schematics.MAX_UPLOAD)
+        assert r.status == 413 and "too large (max 4 MB)" in await why(r)
+
+        async def chunks():                                  # no Content-Length: counted while it arrives
+            for _ in range(schematics.MAX_UPLOAD // 65536 + 2):
+                yield b"x" * 65536
+        r = await client.post("/schematics/upload", data=chunks(), headers=session_header("111"))
+        assert r.status == 413 and "too large" in await why(r)
+        r = await client.post("/schematics/upload", data=b"", headers=session_header("111"))
+        assert r.status == 400 and await why(r)
+        assert await mine(client) == []
     run(tmp_path, fn)
+
+
+def test_the_file_name_is_used_when_the_schematic_has_none(tmp_path):
+    async def fn(client, db, app, discord):
+        for name, want in (("Château d'été.litematic", "Château d'été"), ("%zz\x7f<b>.litematic", "zz b"), ("", "schematic")):
+            assert (await upload(client, data=schematics.build("", STAIRS), name=name)).status == 200
+            assert want in [m["name"] for m in await mine(client)]
+    run(tmp_path, fn)
+
+
+# ---------------------------------------------------------------- the website page is gone
+def test_an_old_bookmark_goes_into_the_game(tmp_path):
+    async def fn(client, db, app, discord):
+        for path in ("/schematics", "/schematics/", "/schematics?ok=1", "/schematics?e=x"):
+            r = await client.get(path, headers=session_header("111"), allow_redirects=False)
+            assert r.status == 302 and r.headers["Location"] == "/", path         # "/" checks membership, then opens the game
+        r = await client.get("/schematics", allow_redirects=False)
+        assert r.status == 302 and r.headers["Location"] == "/"
+    run(tmp_path, fn)
+
+
+def test_a_client_from_before_the_deploy_is_told_where_it_went(tmp_path):
+    """Its Server Link opens /schematics in a second tab, and a second game tab would throw the first one out: a note
+    instead of the redirect. A form page still open from before gets the same note, its file isn't silently dropped."""
+    async def fn(client, db, app, discord):
+        link = dict(session_header("111"), **{"Sec-Fetch-Site": "same-origin"})
+        r = await client.get("/schematics", headers=link, allow_redirects=False)
+        text = await r.text()
+        assert r.status == 200 and "SMP Settings" in text and "<form" not in text and "http-equiv" not in text
+        form = aiohttp.FormData()
+        form.add_field("file", io.BytesIO(schematics.build("Tower", STAIRS)), filename="t.litematic")
+        r = await client.post("/schematics/upload", data=form, headers=session_header("111"), allow_redirects=False)
+        assert r.status == 410 and "SMP Settings" in await r.text()
+        sid = (await (await upload(client)).json())["id"]
+        r = await client.post(f"/schematics/{sid}/delete", headers=session_header("111"), allow_redirects=False)
+        assert r.status == 410 and "SMP Settings" in await r.text()
+        assert len(await mine(client)) == 1, "nothing happened to the files"
+    run(tmp_path, fn)
+
+
+# ---------------------------------------------------------------- "Save as file": a real .litematic
+def _shape(v):
+    return {k: _shape(x) for k, x in v.items()} if isinstance(v, dict) else type(v).__name__
+
+
+def test_the_download_is_a_complete_litematica_file(tmp_path):
+    """What Litematica writes itself and reads back (LitematicaSchematic.writeToData, SchematicMetadata.writeData;
+    checked against its 26.3 and 1.20.2 sources 12-27): version 6 opens in every release since 1.14."""
+    async def fn(client, db, app, discord):
+        two = litematic({"a": region(["minecraft:air", "minecraft:stone"], schematics.pack([1, 1], 2)),
+                         "b": region(["minecraft:air", "minecraft:chest"], schematics.pack([1, 0], 2), size=(-2, 1, 1))})
+        sid = (await (await upload(client, data=two, name="My castle.litematic")).json())["id"]
+        r = await client.get(f"/schematics/file/{sid}.litematic", headers=session_header("111"))
+        data = await r.read()
+        assert r.status == 200 and r.headers["X-Content-Type-Options"] == "nosniff"
+        assert r.headers["Content-Disposition"] == "attachment; filename=\"x.litematic\"; filename*=UTF-8''x.litematic"
+        parsed, problem = schematics.parse(data)
+        stored, _ = schematics.parse((schematics.player_dir(app, "111") / f"{sid}.nbt").read_bytes())
+        assert problem is None and parsed == stored, "our strict parser reads the very same build back"
+        _, root = nbt.read(gzip.decompress(data))
+        assert root["Version"] == 6 and root["MinecraftDataVersion"] == 4556
+        m = root["Metadata"]
+        assert m["Name"] == "x" and m["Author"] == "" and m["Description"] == ""
+        assert (m["RegionCount"], m["TotalVolume"], m["TotalBlocks"]) == (2, 4, 3)
+        assert m["EnclosingSize"] == {"x": 3, "y": 1, "z": 1}
+        now = __import__("time").time() * 1000
+        assert m["TimeCreated"] == m["TimeModified"] and now - 60_000 < m["TimeCreated"] <= now, "milliseconds"
+        for reg in root["Regions"].values():
+            assert _shape(reg) == {"Position": {"x": "int", "y": "int", "z": "int"}, "Size": {"x": "int", "y": "int", "z": "int"},
+                                   "BlockStatePalette": "list", "BlockStates": "array", "TileEntities": "list",
+                                   "Entities": "list", "PendingBlockTicks": "list", "PendingFluidTicks": "list"}
+    run(tmp_path, fn)
+
+
+def test_a_file_stored_before_this_version_downloads_too(tmp_path):
+    """The stored form didn't change: a file and its json written by the old upload page."""
+    import json
+
+    async def fn(client, db, app, discord):
+        d = schematics.player_dir(app, "111")
+        d.mkdir(parents=True)
+        s, _ = schematics.parse(schematics.build("Old one", STAIRS, data_version=0))
+        (d / "00112233445566aa.nbt").write_bytes(schematics.encode(s))
+        (d / "00112233445566aa.json").write_text(json.dumps({"id": "00112233445566aa", "name": "Old one", "size": [3, 3, 4],
+                                                              "blocks": 4, "regions": 1, "created": 1_765_000_000}))
+        assert [m["name"] for m in await mine(client)] == ["Old one"]
+        data = await (await client.get("/schematics/file/00112233445566aa.litematic", headers=session_header("111"))).read()
+        _, root = nbt.read(gzip.decompress(data))
+        assert schematics.parse(data)[0]["blocks"] == 4 and root["Metadata"]["TimeCreated"] == 1_765_000_000_000
+        assert "MinecraftDataVersion" not in root, "unknown stays unknown: Litematica then uses its own default"
+    run(tmp_path, fn)
+
+
+def test_download_names_are_safe():
+    assert schematics.disposition('a"b\\c\r\nX: y') == "attachment; filename=\"a_b_c__X_ y.litematic\"; filename*=UTF-8''a_b_c__X_%20y.litematic"
+    assert schematics.disposition("Château") == "attachment; filename=\"Ch_teau.litematic\"; filename*=UTF-8''Ch%C3%A2teau.litematic"
 
 
 def test_forget_takes_the_folder_and_startup_never_sweeps(tmp_path):
@@ -160,7 +282,7 @@ def test_forget_takes_the_folder_and_startup_never_sweeps(tmp_path):
 
     async def fn(client, db, app, discord):            # the app has started (and run its startup jobs) by now
         assert (stranger / "0123456789abcdef.nbt").exists(), "a restored older DB must not cost anyone their files"
-        assert (await upload(client)).status == 303
+        assert (await upload(client)).status == 200
         from smpgate.cli import forget_files
         forget_files(tmp_path, "111", [])
         assert not (schematics.root_dir(app) / "111").exists() and stranger.is_dir()
@@ -308,12 +430,12 @@ def test_parallel_uploads_cannot_pass_the_quota_together(tmp_path, monkeypatch):
 
     async def fn(client, db, app, discord):
         got = await asyncio.gather(*(upload(client) for _ in range(12)))
-        where = [r.headers["Location"] for r in got]
-        assert where.count("/schematics?ok=1") == 1, where
-        assert all("one upload at a time" in said(app, w) for w in where if w != "/schematics?ok=1")
+        said = [(r.status, await why(r)) for r in got]
+        assert sum(code == 200 for code, _ in said) == 1, said
+        assert all(code == 429 and "one upload at a time" in text for code, text in said if code != 200)
         assert len(schematics.listing(app, "111")) == 1
         assert threads and all(t.startswith("upload") for t in threads), "never on asyncio's default executor"
-        assert (await upload(client)).headers["Location"] == "/schematics?ok=1", "the hold is released afterwards"
+        assert (await upload(client)).status == 200, "the hold is released afterwards"
     run(tmp_path, fn)
 
 
@@ -341,11 +463,11 @@ def test_refused_files_count_toward_the_hourly_limit(tmp_path, monkeypatch):
 
     async def fn(client, db, app, discord):
         for _ in range(3):
-            assert "?e=" in (await upload(client, data=b"\x1f\x8b junk")).headers["Location"]
+            assert (await upload(client, data=b"\x1f\x8b junk")).status == 400
         r = await upload(client)
-        assert "lot of uploads" in said(app, r.headers["Location"])
+        assert r.status == 429 and "lot of uploads" in await why(r)
         assert schematics.listing(app, "111") == []
-        assert (await upload(client, uid="222")).headers["Location"] == "/schematics?ok=1", "per player"
+        assert (await upload(client, uid="222")).status == 200, "per player"
     run(tmp_path, fn)
 
 
@@ -376,4 +498,16 @@ def test_load_test_accounts_get_no_500_on_schematics(tmp_path):
     async def fn(client, db, app, discord):
         assert schematics.listing(app, "loadtest-1") == []
         assert not schematics.has_dir("loadtest-1") and schematics.has_dir("111")
+    run(tmp_path, fn)
+
+
+def test_a_full_list_refuses_the_next_one_until_a_delete(tmp_path, monkeypatch):
+    monkeypatch.setattr(schematics, "PER_PLAYER", 2)
+
+    async def fn(client, db, app, discord):
+        ids = [(await (await upload(client)).json())["id"] for _ in range(2)]
+        r = await upload(client)
+        assert r.status == 409 and "delete one first" in await why(r)
+        assert (await delete(client, ids[0])).status == 200
+        assert (await upload(client)).status == 200
     run(tmp_path, fn)

@@ -2,7 +2,7 @@
 and it lands in their schematics, as if they had uploaded the file themselves.
 
 POST /internal/schematics/save   smp-polish (Builds.java) on the plot server only: X-SMP-Secret = that server's own secret,
-                                 X-SMP-Player = who ran the command, body = the upload form with the .litematic
+                                 X-SMP-Player = who ran the command, body = the .litematic
                                  -> 201 {"id", "name", "blocks"} or 4xx/503 {"error": what the player is told}
 
 Whose file it is comes from here, not from the server's word alone: the name must be a player whose game connection to
@@ -29,10 +29,6 @@ def _no(status: int, reason: str) -> web.Response:
     return web.json_response({"error": reason[:200]}, status=status)
 
 
-class _Refused(Exception):
-    pass
-
-
 def on_server(app, name: str):
     """The player playing under this name on the plot server right now, or None."""
     for discord_id, conns in app["conns"].items():
@@ -56,17 +52,14 @@ async def save(request: web.Request) -> web.Response:
     except Exception:  # noqa: BLE001 - whatever is wrong with Discord, the player can try again
         return _no(503, "Discord isn't answering, try again in a minute")
 
-    def back(problem: str | None):
-        raise _Refused(problem or "that didn't work, try again")
-
     slots: uploads.Slots = app["schematic_slots"]
     try:
         with slots.hold(player.discord_id):
-            s, sid = await schematics._receive(request, player, slots, back)
+            s, sid = await schematics._receive(request, player, slots)
     except uploads.Busy:
         return _no(429, "one upload at a time: wait for the last one to finish")
-    except _Refused as e:
-        return _no(400, str(e))
+    except schematics.Refused as e:
+        return _no(e.status, str(e))
     log.info("schematics: %s saved a build %s (%s, %d blocks)", player.mc_name, sid, s["name"], s["blocks"])
     return web.json_response({"id": sid, "name": s["name"], "blocks": s["blocks"]}, status=201)
 

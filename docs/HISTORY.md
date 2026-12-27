@@ -10,6 +10,21 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
 - docs/PLOTWORLD-PLAN.md for the owner: FastAsyncWorldEdit and our own plots, both checked on a throwaway Paper 26.3.
 - Built, off everywhere: `/build corner1|corner2|save`, the .litematic writer, `/internal/schematics/save`. Tests:
   `core/schem` (Java), gateway `test_builds.py`, `client/test/test_builds_live.py` (real Paper, Velocity and gateway code).
+## 2026-12-27: schematics moved into the game (schem-ui, not deployed)
+- Options › SMP Settings › Schematics: add, pick, see in 3D, place, save as a real .litematic, delete. The website page and its Server
+  Link are gone. Why and how: DECISIONS.md § Schematics in the game.
+- Found on the way, both on phones: a finger's first drag step turned the skin preview by the whole way from the last tap; jump,
+  attack, use, sneak and "move stacks" lay over every menu and took its taps (CSS order in smp-brand.css).
+- Tests: measure frames with the client's own record (`window.__smpGf`) and `SMP_UNCAP=2`; a page requestAnimationFrame loop and
+  the game's starve each other under `cap_frames`.
+
+## 2026-12-26: the client UI fixes from the owner's playtest (wave2-ui, not deployed)
+- Gold in the food bar only previews what eating would give back; inventory buttons on one grid with our own sprites; the skins screen
+  shows the selected skin on a turning player; Video Settings names the fullscreen key; a Ctrl-sprint tip; "Install app..." in
+  SMP Settings; Complementary no longer prints "Important Error". Why: DECISIONS.md § Playtest fixes in the client's UI.
+- Found on the way: F11 already worked everywhere, Chromium already found the game installable, and Ctrl+W closes the installed
+  app's window too, whatever the page prevents.
+
 ## 2026-12-27 (night): chest shops LIVE
 - Deployed main 07220af5 ~04:00 with the owner's yes, nobody online: backup, pull, `gradlew jar`, the five Paper servers
   restarted, client pushed, gateway + bot rebuilt, backup container with its two hooks. All healthy, no errors in the logs,

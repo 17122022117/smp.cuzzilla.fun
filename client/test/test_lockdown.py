@@ -313,9 +313,9 @@ def test_csp_does_not_break_the_game(game):
     assert not violations, f"CSP blocked something the game needs: {violations[:5]}"
 
 
-# ---------------------------------------------------------------- file pickers: only the PNG skin picker survives
+# ---------------------------------------------------------------- file pickers: only our two survive (skins, schematics)
 
-def test_only_the_skin_picker_survives(game):
+def test_only_our_pickers_survive(game):
     game.open()
     game.wait_booted()
     result = game.js("""() => new Promise(res => {
@@ -324,9 +324,15 @@ def test_only_the_skin_picker_survives(game):
       b.setAttribute('data-smp-skin', '1'); document.body.appendChild(b);
       const c = document.createElement('input'); c.type = 'file'; c.id = 'fake'; c.accept = '.jar';
       c.setAttribute('data-smp-skin', '1'); document.body.appendChild(c);
-      setTimeout(() => res(['rogue', 'skin', 'fake'].filter(id => document.getElementById(id))), 300);
+      const add = (id, accept, mark, parent) => { const e = document.createElement('input'); e.type = 'file'; e.id = id;
+        e.accept = accept; if (mark) { e.setAttribute(mark, '1'); } (parent || document.body).appendChild(e); };
+      const div = document.createElement('div'); document.body.appendChild(div);
+      add('schem', '.litematic', 'data-smp-schem'); add('schemtouch', '.litematic,application/octet-stream', 'data-smp-schem');
+      add('schemany', '', 'data-smp-schem'); add('schemjar', '.litematic,.jar', 'data-smp-schem');
+      add('schembare', '.litematic', null); add('schemdeep', '.litematic', 'data-smp-schem', div);
+      setTimeout(() => res(['rogue', 'skin', 'fake', 'schem', 'schemtouch', 'schemany', 'schemjar', 'schembare', 'schemdeep'].filter(id => document.getElementById(id))), 300);
     })""")
-    assert result == ["skin"], result
+    assert result == ["skin", "schem", "schemtouch"], result
 
 
 # ---------------------------------------------------------------- curated packs from Modrinth (network), sha1-pinned
