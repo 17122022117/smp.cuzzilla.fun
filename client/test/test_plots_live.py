@@ -36,6 +36,8 @@ REPORT: dict = {}
 def s():
     st = PlotStack(Path("."))
     st.start()
+    # grass under a block turns to dirt and back within seconds: no random ticks, so that "exactly as before" can be asked
+    st.console.run("gamerule random_tick_speed 0", expect="is now set to: 0")
     try:
         for n, uid in IDS.items():
             st.ctl("on", uid, n)
@@ -577,34 +579,41 @@ def test_nothing_is_left_after_being_removed(s, who):
 
 
 def test_removed_while_the_edit_waits(s, who):
-    """The answer that counts is the one when the edit starts to run."""
+    """The answer that counts is the one when the edit starts to run, not when it was typed."""
     a, b = who[ANN], who[BEN]
     friend(s, who, True)
     box(s, b, 0, 100, 0, 124, 107, 99)
     before = digest(s, *A)
     mark = s.console.mark
+    s.console.test("state", "plot-bench", 12)          # every worker is busy for a while, far away
     b.command("//set stone")
-    a.command(f"/plot remove {BEN}")
-    wait(lambda: edits(s, mark, BEN), 30)
-    idle(s, BEN)
+    wait(lambda: desk(s, BEN)["busy"], 5, "his edit to wait")
+    assert typed(s, a, f"/plot remove {BEN}") == "plot-remove-done"
+    assert desk(s, BEN)["busy"] and not edits(s, mark, BEN), "it still waits (else this proves nothing)"
+    wait(lambda: edits(s, mark, BEN), 60, "his edit's turn")
     e, = edits(s, mark, BEN)
-    if e["no"] == "null":                              # it had started while he still was her friend: hers to undo by hand
-        box(s, a, 0, 100, 0, 124, 107, 99)
-        assert typed(s, a, "//set air") == "plot-we-done"
+    assert e["no"] == "plot-we-not-here" and e["changed"] == 0
+    wait(lambda: [e for e in s.console.logs("SMPPLOT", mark) if e["event"] == "bench"], 60, "the other edits")
     assert digest(s, *A) == before
-    assert typed(s, b, "//undo") in ("plot-we-undo-gone", "plot-we-no-undo")
 
 
 # ---------------------------------------------------------------- hidden commands, side doors
 def test_faweS_own_commands_do_not_exist_for_players(s, who):
     a = who[ANN]
-    got = s.console.test("state", "plot-labels")
-    ours, theirs = set(got["ours"]), {l.split(":")[-1] for l in got["labels"]}
-    assert len(theirs) > 50, f"FAWE did register its commands (else this proves nothing); all there are: {got['all']}"
-    for l in sorted(theirs - ours - {"help"}):
-        assert not a.has_word(l), f"/{l} is in the command tree"
-    for l in ("fastasyncworldedit", "worldedit", "fawe", "smppolish", "plugins", "version"):
-        assert not a.has_word(l)
+    there = set(s.console.test("state", "plot-labels")["all"])
+    theirs = {"/regen", "/calculate", "/generate", "/forest", "/world", "/limit", "/schematic", "schematic", "butcher", "clearhistory", "brush"} & there
+    assert len(theirs) >= 8, f"FAWE did register its commands (else this proves nothing): {sorted(there)}"
+    tree = set(s.console.test("tree", ANN)["commands"])
+    REPORT["what a player can type"] = sorted(tree)
+    vanilla = {"?", "help", "me", "msg", "teammsg", "tell", "tm", "trigger", "w"}
+    assert tree - vanilla == {
+        "plot", "build", "brush", "/wand", "/pos1", "/pos2", "/hpos1", "/hpos2", "/desel", "/size", "/expand", "/contract", "/shift",
+        "/set", "/replace", "/walls", "/faces", "/overlay", "/hollow", "/smooth", "/move", "/stack", "/copy", "/cut", "/paste",
+        "/rotate", "/flip", "/undo", "/redo", "/mask", "/cyl", "/hcyl", "/sphere", "/hsphere", "/pyramid", "/hpyramid"}, sorted(tree)
+    for l in tree:
+        assert a.has_word(l), f"/{l} reaches the client"
+    for l in ("/regen", "/calculate", "schematic", "butcher", "fastasyncworldedit", "worldedit", "fawe", "smppolish", "plugins", "version"):
+        assert not a.has_word(l), l
     for l in ("plot", "build", "/set", "/wand", "brush"):
         assert a.has_word(l)
     before = digest(s, *A)
@@ -665,28 +674,31 @@ def test_a_strangers_hands_do_nothing(s, who):
     s.console.run(f"setblock 126 {y} 66 cake")
     s.console.run(f"setblock 126 {y} 67 flower_pot")
     s.console.run(f"setblock 126 {y} 68 oak_sapling")
-    s.console.run(f"setblock 126 {y} 69 water")
+    s.console.run(f"fill 125 {y} 73 127 {y} 75 glass")
+    s.console.run(f"setblock 126 {y} 74 water")            # (walled in: it would wash the others away)
     s.console.run(f"summon armor_stand 125.5 {y} 61.5")
     s.console.run(f'summon item_frame 125.5 {y + 1} 63.5 {{Facing:4b,Item:{{id:"minecraft:diamond"}}}}')
     settled(s)                                             # (the water runs for a few seconds)
-    before, out, ents = digest(s, *A), around(s), len(things(s))
+    before, out, ents = digest(s, *A), around(s), sorted(t["type"] for t in things(s))
+    assert ents == ["armor_stand", "item_frame"], ents
     tp(s, b, 128.5, y, 60.5, 90, 40)                       # on the road, an arm's length away
-    for z in (60, 62, 63, 64, 65, 66, 67, 68, 69):
+    time.sleep(1)
+    hers = {e[2] for e in b.since(t0, "add") if e[3] != "player"}
+    assert len(hers) == 2, "he sees her armour stand and her frame"
+    for z in (60, 62, 63, 64, 65, 66, 67, 68, 74):
         tp(s, b, 128.5, y, z + 0.5, 90, 40)
         hands(s, b, 126, y, z)
     hands(s, b, 127, G, 65)                                # her ground
     for x in (128, 130):
         hands(s, b, x, G, 69)                              # the road belongs to nobody
-    hers = [e[2] for e in b.since(t0, "add")]
-    assert len(hers) >= 2, "he sees her armour stand and her frame"
     for c in hers:
         b.attack(c)
         b.interact(c)
     time.sleep(1)
     assert digest(s, *A) == before
     assert around(s) == out
-    assert len(things(s)) == ents, things(s)
-    s.console.run(f"fill 125 {y} 60 127 {y + 2} 70 air")
+    assert sorted(t["type"] for t in things(s)) == ents, things(s)
+    s.console.run(f"fill 125 {y} 60 127 {y + 2} 75 air")
 
 
 def test_ann_can_do_all_that_at_home(s, who):
