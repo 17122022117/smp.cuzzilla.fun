@@ -23,6 +23,9 @@ why things are the way they are: docs/DECISIONS.md._
   base block, 97 / 129 / 193 blocks, border, only you + friends put up shops and mailboxes, strangers' go back to them with everything,
   8-minute raids. A deploy needs the polish jar, `help.yml`, the client (the block's model) and the bot (the raid DM). Wave 4's
   alarm and turrets plug into `Bases.listen(Events)`, `baseAt`, `allowed`.
+- **Animals that stand together + 50 monsters per player: built on branch `stacking` (from wave3), not deployed** (DECISIONS §§ Animals
+  that stand together, Fewer monsters per player). A deploy needs the polish jar, `help.yml`, `tools/` and the limit in
+  `data/smp/config/paper-world-defaults.yml` by hand (the sync skips a file the server has written since); no client build.
 - **Plot server: built on branch `plotworld`, in `wave3`, off until `PLOTS_LIVE=1`** (docs/PLOTWORLD-PLAN.md; how to open it: plots/README.md
   "Order:"). Before that: a real client build and `./ops.sh plots-measure` on the homelab (owner's yes first).
 - **Resumed 2026-12-26.** Owner-approved order: **wave 1** race-fix leftovers (cars left outside a
