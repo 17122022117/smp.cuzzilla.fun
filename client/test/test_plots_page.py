@@ -152,6 +152,7 @@ def test_what_the_plots_look_like(s, tab):
     assert "waking up" not in tab.page.inner_text("body").lower()
     tab.wait_until(lambda: tab.in_world, "being on the plot server", 400000)
     run = s.console.run
+    run("gamerule random_tick_speed 0")                  # grass under the walls turns to dirt in its own time
     run(f"tp {NAME} 40 {G + 1} 40")
     tab.page.wait_for_timeout(1000)
     for line in ("//pos1 40,64,40", "//pos2 60,75,60", "//walls 70%stone_bricks,30%mossy_stone_bricks", "//desel"):
