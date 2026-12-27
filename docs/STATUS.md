@@ -18,7 +18,7 @@ why things are the way they are: docs/DECISIONS.md._
   the browser plays itself. Needs the plugin on smp, fps, kitpvp and museum plus the client; `smp:qol` numbers in QolNet.java
   (client -> server 10 is new, besides the reserved ones). Why: DECISIONS.md § Typing bubble, § Moving pictures play in the browser.
 - **Branch `reel` (12-27, on wave3, not deployed):** the lucky block reel. Needs the polish jar, `help.yml` and the client (either half
-  alone works like today). `smp:qol` 11 both ways, feature bit 8192. DECISIONS § Lucky block reel.
+  alone works like today). `smp:qol` 11 both ways, feature bit 8192. Second round (review, 6 s) is in. DECISIONS § Lucky block reel.
 - **Branch `race-speed` (12-27), waiting for the owner's drive and a deploy:** race cars ×1.2 (DECISIONS § Race cars ×1.2). Plugin jar + race/tracks
   only, no client build. The first start archives the old boards.
 - **Bases: built on branch `bases` (on top of shops + friends), not deployed** (FRIENDS-BASES-PLAN §§ 3-6; DECISIONS § Bases):

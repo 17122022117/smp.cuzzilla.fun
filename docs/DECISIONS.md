@@ -963,6 +963,9 @@ switched off (SMP Settings, Map/waypoints/HUD), opens as before. Nothing of Valv
 - **How big the moment is follows the tier:** a jackpot card is half as big again, stays 4.6 s, with rays, a breathing border and one gold
   flash across the screen; epic is a lighter version (3.4 s); the rest stays plain (2.6 s) on purpose. The game's "Hide Lightning
   Flashes" switches every flash off, "Distortion Effects" turns the shake and the rays' turning down.
+- **No motion blur:** at 60 fps the strip moves 0.19 of an item per frame at its fastest (0.27 at worst), so nothing flickers or seems to run
+  backwards; measured 12-27, 17 ms median, 25 ms at the 99th percentile. A blur would only cost sharpness.
+- **On small phones the strip lies over the stick's side of the screen too:** a tap on it skips there as well, a push still walks.
 - **Loudness by numbers** (ffmpeg ebur128, loudest 0.4 s at our volume and pitch, LUFS): tick -34, unlock (vault, at 0.8) -26,
   trap -18 (being hit -20, a zombie -18), common -28, uncommon -26, rare -14, epic -16, jackpot -10 (an explosion -10). The totem at full
   volume was -7, louder than an explosion.
