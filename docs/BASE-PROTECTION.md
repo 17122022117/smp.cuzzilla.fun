@@ -49,7 +49,8 @@ base instead. An outsider can't light a new one inside.
 A shot or a throw may fly in, and a pearl may land: walking in was never forbidden.
 **Known limits:** rivers don't refill over a border; plants that creep (vines, sculk) do cross it.
 
-**A refusal** says one short line, at most every 2 s, and only when someone tries something. The very first one explains itself (§ 5).
+**A refusal** says one short line, at most every 2 s, and only when someone tries something. The very first one explains itself (§ 5). While a one-time
+tip is on the action bar the line goes to chat, so nobody is refused without a word.
 
 ## 2. Raids
 - **Start:** an outsider right-clicks any block of the base with a **breach charge** (4 TNT, 4 iron, 1 ender pearl: **P**). Needs: the owner or a friend

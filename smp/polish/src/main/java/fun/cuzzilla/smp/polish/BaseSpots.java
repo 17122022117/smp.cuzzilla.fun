@@ -56,29 +56,44 @@ final class BaseSpots {
         ArrayDeque<int[]> left = new ArrayDeque<>();
         for (int x = x1; x <= x2; x++) for (int z = z1; z <= z2; z++) left.add(new int[]{x, z});
         Map<UUID, Integer> chests = new HashMap<>();
-        look(w, a, land, owner, left, chests, then);
+        int chunks = left.size();
+        long t0 = System.nanoTime();
+        long[] mine = new long[2];                                       // main thread: all of it, the longest tick of it
+        look(w, a, land, owner, left, chests, mine, no -> {
+            bases.log("looked", null, Map.of("why", no == null ? "" : no, "chunks", chunks - left.size(), "main-us", mine[0] / 1000, "longest-us", mine[1] / 1000,
+                    "ms", (System.nanoTime() - t0) / 1_000_000));
+            then.accept(no);
+        });
     }
 
     /** Some chunks a tick: a big square has 169 of them. */
-    private void look(World w, Area a, BoundingBox land, UUID owner, ArrayDeque<int[]> left, Map<UUID, Integer> chests, Consumer<String> then) {
+    private void look(World w, Area a, BoundingBox land, UUID owner, ArrayDeque<int[]> left, Map<UUID, Integer> chests, long[] mine, Consumer<String> then) {
         List<CompletableFuture<Chunk>> now = new ArrayList<>();
         for (int i = 0; i < bases.cfg("land.chunks-per-tick", 16) && !left.isEmpty(); i++) {
             int[] c = left.poll();
             now.add(w.getChunkAtAsync(c[0], c[1]));
         }
         CompletableFuture.allOf(now.toArray(CompletableFuture[]::new)).thenRun(() -> {
-            for (CompletableFuture<Chunk> f : now) {
-                Chunk c = f.join();
-                for (BoundingBox b : places(w, c.getX(), c.getZ())) if (b.overlaps(land)) { then.accept("base-land"); return; }
-                for (BlockState s : c.getTileEntities(b -> a.contains(w.getName(), b.getX(), b.getZ()), false)) {
-                    UUID by = s instanceof Container && s instanceof TileState t ? by(t) : null;
-                    if (by != null && !bases.ours(by, owner)) chests.merge(by, 1, Integer::sum);
-                }
-            }
-            if (chests.values().stream().anyMatch(n -> n >= bases.cfg("land.lived-containers", 6))) { then.accept("base-lived"); return; }
-            if (left.isEmpty()) then.accept(null);
-            else Bukkit.getScheduler().runTask(plugin, () -> look(w, a, land, owner, left, chests, then));
+            long t0 = System.nanoTime();
+            String no = places(w, a, land, owner, now, chests);
+            long t = System.nanoTime() - t0;
+            mine[0] += t;
+            mine[1] = Math.max(mine[1], t);
+            if (no != null || left.isEmpty()) then.accept(no);
+            else Bukkit.getScheduler().runTask(plugin, () -> look(w, a, land, owner, left, chests, mine, then));
         });
+    }
+
+    private String places(World w, Area a, BoundingBox land, UUID owner, List<CompletableFuture<Chunk>> now, Map<UUID, Integer> chests) {
+        for (CompletableFuture<Chunk> f : now) {
+            Chunk c = f.join();
+            for (BoundingBox b : places(w, c.getX(), c.getZ())) if (b.overlaps(land)) return "base-land";
+            for (BlockState s : c.getTileEntities(b -> a.contains(w.getName(), b.getX(), b.getZ()), false)) {
+                UUID by = s instanceof Container && s instanceof TileState t ? by(t) : null;
+                if (by != null && !bases.ours(by, owner)) chests.merge(by, 1, Integer::sum);
+            }
+        }
+        return chests.values().stream().anyMatch(n -> n >= bases.cfg("land.lived-containers", 6)) ? "base-lived" : null;
     }
 
     private List<BoundingBox> places(World w, int x, int z) {

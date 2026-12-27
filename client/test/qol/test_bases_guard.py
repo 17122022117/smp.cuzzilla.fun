@@ -62,6 +62,13 @@ def test_only_friends_break_and_build(qol, land):
     mark = qol.con.mark
     assert not breaks(qol, C, x, G, Z)
     assert said(qol, mark, C) == ["base-not-yours"], "later only the short line"
+    # an answer is never swallowed because a tip happens to be on the action bar
+    time.sleep(3.1)
+    qol.con.test("hints", C)
+    assert qol.con.test("state", "base-tip", C)["holds"] is True
+    mark = qol.con.mark
+    assert not breaks(qol, C, x, G, Z)
+    assert "base-not-yours" in said(qol, mark, C), "refused without a word"
     assert breaks(qol, A, x, G, Z) and breaks(qol, B, x, G, Z + 1)
     qol.scene.set(BX + 1, G, Z, "dirt")
     assert breaks(qol, C, BX + 1, G, Z), "one block further it's nobody's"
@@ -145,7 +152,9 @@ def test_nobody_hurts_what_lives_in_a_base(qol, land, what, by):
         mark = qol.con.mark
         qol.con.run(W + f"damage {sel} 1 minecraft:{by} by {who}")
         time.sleep(0.3)
-        return ("base-not-yours" in said(qol, mark, who)) != ok
+        lines = said(qol, mark, who)
+        return ("base-not-yours" in lines) != ok
+    time.sleep(2.1)                                   # the line comes at most every 2 s: not the last test's refusal
     assert hurt(C, False), "refused with a line"
     assert hurt(A, True), "its owner may"
     qol.con.run(W + f"tp {sel} {BX + 4}.5 {G} {Z + 0.5}")
@@ -345,3 +354,25 @@ def test_next_to_no_cost_on_hot_events(qol, three):
     print(f"COST ns per event: no base {none}, 20 bases elsewhere {wild}, inside one {within}")
     for k in none:
         assert wild[k] - none[k] < 2000 and within[k] - none[k] < 3000, (k, none, wild, within)
+
+
+# ------------------------------------------------------------------ the real world's places (last: it makes two worlds)
+
+@pytest.fixture(scope="module")
+def probes(qol):
+    yield
+    qol.con.test("state", "base-probe", "off")
+
+
+@pytest.mark.parametrize("dim,what,radius,no", [
+    ("NORMAL", "stronghold", 48, "base-land"), ("NORMAL", "monument", 48, "base-land"), ("NORMAL", "trial_chambers", 48, "base-land"),
+    ("NORMAL", "ancient_city", 48, "base-land"), ("NETHER", "fortress", 48, "base-land"), ("NETHER", "bastion_remnant", 48, "base-land"),
+    ("NORMAL", "village_plains", 96, "")])
+def test_the_real_places_of_a_real_world(qol, three, probes, dim, what, radius, no):
+    """Worlds of their own, generated with structures (the test worlds have none): the game's own places are recognised."""
+    mark = qol.con.mark
+    at = qol.con.test("state", "base-probe", dim, what, radius, timeout=120)
+    assert at["found"], at
+    e = wait(lambda: [e for e in qol.con.logs("SMPBASE", mark) if e["event"] == "looked"], "looked at", 180)[0]
+    print(f"LAND {what} {at} {e}")
+    assert e["why"] == no, e

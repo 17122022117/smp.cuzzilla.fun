@@ -142,7 +142,9 @@ final class BaseGuard implements Listener {
         told.put(p.getUniqueId(), now);
         String name = bases.book().get(f.owner()).name();
         if (bases.raids().mayRaid(p, f.owner())) { bases.bar(p, "base-raid-not"); return; }
-        if (!plugin.hints().holdsActionBar(p)) bases.bar(p, "base-not-yours", Bases.ph("name", name));
+        // an answer to what they just did is never swallowed: with a one-time tip on the action bar it goes to chat
+        if (plugin.hints().holdsActionBar(p)) bases.chat(p, "base-not-yours", Bases.ph("name", name));
+        else bases.bar(p, "base-not-yours", Bases.ph("name", name));
         plugin.hints().offerChat(p, "base-refused", "hint-base-refused", Bases.ph("name", name));
     }
 

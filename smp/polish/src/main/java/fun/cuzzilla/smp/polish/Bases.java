@@ -1149,6 +1149,26 @@ final class Bases implements Listener {
             spots.pretend(Bukkit.getWorld(v[0]), Integer.parseInt(v[1]), Integer.parseInt(v[2]), Integer.parseInt(v[3]));
             return Map.of("ok", true);
         });
+        t.state("base-probe", a -> {                                    // `<NORMAL|NETHER> <structure> <radius>`: a real world with structures, a base next to the nearest one
+            if (a.trim().equals("off")) {
+                for (World w : List.copyOf(Bukkit.getWorlds())) if (w.getName().startsWith("probe_")) Bukkit.unloadWorld(w, false);
+                return Map.of("ok", true);
+            }
+            String[] v = a.trim().split("\\s+");
+            World w = Bukkit.getWorld("probe_" + v[0].toLowerCase(java.util.Locale.ROOT));
+            if (w == null) w = new org.bukkit.WorldCreator("probe_" + v[0].toLowerCase(java.util.Locale.ROOT)).environment(World.Environment.valueOf(v[0]))
+                    .seed(7).generateStructures(true).createWorld();
+            var hit = w.locateNearestStructure(new Location(w, 0, 64, 0), org.bukkit.Registry.STRUCTURE.getOrThrow(NamespacedKey.minecraft(v[1])), 100, false);
+            if (hit == null) return Map.of("found", false);
+            Location at = hit.getLocation();
+            spots.check(new UUID(7, 7), w, new BaseRules.Area(w.getName(), at.getBlockX(), at.getBlockZ(), Integer.parseInt(v[2])), no -> { });
+            return Map.of("found", true, "x", at.getBlockX(), "z", at.getBlockZ());
+        });
+        t.state("base-tip", a -> {                                      // `<player>`: a one-time tip is on their action bar right now
+            Player p = Bukkit.getPlayerExact(a.trim());
+            plugin.hints().offer(p, "doors");
+            return Map.of("holds", plugin.hints().holdsActionBar(p));
+        });
         t.state("base-ticks", a -> {                                    // the longest tick since the last call (ms), and how many
             double most = 0;
             for (long n : Bukkit.getTickTimes()) most = Math.max(most, n / 1e6);
