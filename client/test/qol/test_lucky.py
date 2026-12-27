@@ -386,7 +386,8 @@ def test_every_outcome_opens_reveals_and_does_what_it_says(qol, opener, pick):
         assert not lucky_events and not ann, (lucky_events, ann)
     tal = lucky(qol)["tally"][p.name]
     assert tal == {"opened": 1, "best": oid}, tal
-    qol.con.run(f"kill @e[type=!player,x={bx - 8},y={y - 12},z={bz - 8},dx=16,dy=40,dz=16]")
+    for _ in range(2):                                   # twice: the sheep, then the wool they drop (it went into the next scene's count)
+        qol.con.run(f"kill @e[type=!player,x={bx - 8},y={y - 12},z={bz - 8},dx=16,dy=40,dz=16]")
 
 
 # ------------------------------------------------------------------ rules + protections
