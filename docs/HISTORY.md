@@ -6,6 +6,15 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
 - docs/FRIENDS-BASES-PLAN.md § 1-2: requests, the Friends page (desktop, phone, controller), `/friend`, heads on the minimap
   and world map, no friendly fire, join pings (side servers too: needs the rebuilt smp-return), shared elevators.
   DECISIONS.md § Friends. Tests: FriendBookTest, FriendPingsTest, qol/test_friends.py, qol/test_friends_client.py.
+## 2026-12-27 (night): chest shops LIVE
+- Deployed main 07220af5 ~04:00 with the owner's yes, nobody online: backup, pull, `gradlew jar`, the five Paper servers
+  restarted, client pushed, gateway + bot rebuilt, backup container with its two hooks. All healthy, no errors in the logs,
+  watchdog ok; one backup by hand: shops paused, copied, running again.
+- Owner: shops before bases (only the test world is live); closing with a full inventory leaves the rest in the shop.
+- Tests on the merge: Java 1098, 0 failed, 2 skipped. Browser: 3 reds, all test setup, fixed: a mailbox left standing took
+  the car of the next test; the new shops hint (30 min of playtime) stood in line before two tests' hints. `test_lockdown`
+  needs the test-pack build. Glint and cloud tests skip silently without `<stack>/fixtures` (copy them in first).
+
 ## 2026-12-27 (night): race leftovers and lucky blocks LIVE
 - Deployed main fd00e536 ~02:03 with the owner's yes, nobody online: backup, pull, `gradlew jar`, bot rebuilt, smp, race,
   fps, kitpvp and museum restarted; all healthy, no errors in the logs, watchdog ok. No client change.
