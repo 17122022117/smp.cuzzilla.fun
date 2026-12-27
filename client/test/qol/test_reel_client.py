@@ -23,6 +23,7 @@ X, Z = 4200, 1900
 ME, PHONE = "smptester", "smpthird"
 PICS = WORKDIR / "webcraft-sites" / "wave1-notes" / "reel-pictures"
 MS = 6000
+UNCAPPED = os.environ.get("SMP_UNCAP") in ("1", "2")     # the harness holds pages at 30 fps otherwise: videos for the review need 60
 
 
 def hud(p):
@@ -197,6 +198,7 @@ RECORD = """() => { const ctxs = [], on = AudioNode.prototype.connect;
     AudioNode.prototype.connect = function (to) { const c = this.context;
       if (to === c.destination) { if (!c.__rec) { c.__rec = c.createMediaStreamDestination(); ctxs.push(c); } on.call(this, c.__rec); }
       return on.apply(this, arguments); };
+    window.__heard = () => ctxs.length;
     window.__record = () => { const v = document.getElementById('game_frame').captureStream(60), all = v.getVideoTracks();
       // one track: every context's sound mixed by the first one
       if (ctxs.length) { const m = ctxs[0].createMediaStreamDestination(); ctxs.forEach(c => on.call(ctxs[0].createMediaStreamSource(c.__rec.stream), m)); all.push(...m.stream.getAudioTracks()); }
@@ -207,26 +209,37 @@ RECORD = """() => { const ctxs = [], on = AudioNode.prototype.connect;
 
 
 @pytest.mark.parametrize("pick, name", [("totem", "jackpot"), ("coal", "trap")])
-def test_recordings_with_sound(qol, me, pick, name):
+def test_recordings_with_sound(qol, me, tmp_path, pick, name):
     """For the review: a whole opening as a video with the game's own sound, taken inside the page (nothing is played on this
     PC), and its frames one by one. Fails if the picture or the sound isn't there."""
     p = me
     p.page.set_viewport_size({"width": 1280, "height": 720})
-    p.g.page.add_init_script(f"({RECORD})()")
+    p.g.page.add_init_script(f"if (!window.__record) ({RECORD})()")
     p.g.page.reload()
     p.g.wait_until(lambda: p.g.in_world, "back in the world")
     p.page.wait_for_timeout(3000)
     p.grab()
+    for k in "wasd":                                     # the tutorial's "move with" toast goes once you have moved
+        p.page.keyboard.down(k)
+        for i in range(20):                              # (and the "look around" one after two seconds of looking)
+            p.page.mouse.move(600 + 80 * (i % 2), 360)
+            p.page.wait_for_timeout(50)
+        p.page.keyboard.up(k)
+    p.page.wait_for_timeout(9000)
     at = spot(qol, p.name)
-    qol.con.run(f"playsound minecraft:ui.button.click master {p.name}")
-    p.page.wait_for_timeout(1500)
+    for _ in range(20):                                  # the page's sound is up once something was heard
+        if p.g.js("() => window.__heard()"):
+            break
+        qol.con.run(f"playsound minecraft:ui.button.click master {p.name}")
+        p.page.wait_for_timeout(500)
     assert p.g.js("() => window.__record()") == 2, "a picture and a sound"
     mark = roll(qol, p, pick, at)
     log(p)
     opened(qol, p, mark)
     p.page.wait_for_timeout(5500)
-    PICS.mkdir(parents=True, exist_ok=True)
-    webm, mp4 = PICS / f"reel-{name}.webm", PICS / f"reel-{name}.mp4"
+    to = PICS if UNCAPPED else tmp_path
+    to.mkdir(parents=True, exist_ok=True)
+    webm, mp4 = to / f"reel-{name}.webm", to / f"reel-{name}.mp4"
     webm.write_bytes(base64.b64decode(p.g.js("() => window.__recorded()")))
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", webm, "-r", "60", "-c:v", "libx264", "-crf", "17", "-pix_fmt", "yuv420p",
                     "-vf", "crop=trunc(iw/2)*2:trunc(ih/2)*2", "-c:a", "aac", "-b:a", "192k", mp4], check=True)
@@ -234,7 +247,7 @@ def test_recordings_with_sound(qol, me, pick, name):
                            "-of", "csv=p=0", webm], capture_output=True, text=True, check=True).stdout.strip().strip(",")
     loud = subprocess.run(["ffmpeg", "-nostats", "-i", mp4, "-af", "volumedetect", "-vn", "-f", "null", "-"], capture_output=True, text=True).stderr
     webm.unlink()
-    out = PICS / "sequence" / name
+    out = to / "sequence" / name
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", mp4, "-vf", "crop=iw*0.6:ih*0.55:iw*0.2:0", "-q:v", "3", out / "%04d.jpg"], check=True)
@@ -254,11 +267,12 @@ def test_smooth(qol, me):
     early = [(b[1] - a[1]) for a, b in zip(l["frames"], l["frames"][1:]) if 0 < a[0] < 1000]
     n = {"frames": len(t), "median": d[len(d) // 2], "p95": d[int(len(d) * 0.95)], "p99": d[int(len(d) * 0.99)], "max": d[-1],
          "items per frame in the first second": round(sorted(early)[len(early) // 2], 3), "worst": round(max(early), 3)}
-    PICS.mkdir(parents=True, exist_ok=True)
-    (PICS / "frame-times.json").write_text(json.dumps(n))
+    if UNCAPPED:
+        PICS.mkdir(parents=True, exist_ok=True)
+        (PICS / "frame-times.json").write_text(json.dumps(n))
     print("frame times (ms):", n)
     if os.environ.get("SMP_GPU") == "1":
-        assert n["median"] < 18 and n["items per frame in the first second"] < 0.5, n
+        assert n["median"] < (18 if UNCAPPED else 40) and n["items per frame in the first second"] < 0.5, n
 
 
 def test_the_minimap_makes_room_and_comes_back(qol, me):
@@ -282,19 +296,24 @@ def test_hide_lightning_flashes_hides_ours(qol, me):
         p.page.wait_for_timeout(300)
         p.g.js("() => { window.__smpReelLog = null; window.__cap = null; }")
         mark = roll(qol, p, "totem")
-        # the page itself grabs the frame right after the reveal (a screenshot from here comes too late)
-        p.g.js("""() => { const c = document.getElementById('game_frame'); const t = setInterval(() => {
-            if (window.__smpReelLog) { clearInterval(t); requestAnimationFrame(() => { const o = document.createElement('canvas'); o.width = 40; o.height = 40;
-              const x = o.getContext('2d'); x.drawImage(c, 10, c.height * 0.25, 40, 40, 0, 0, 40, 40); const d = x.getImageData(0, 0, 40, 40).data;
-              let r = 0, b = 0; for (let i = 0; i < d.length; i += 4) { r += d[i]; b += d[i + 2]; } window.__cap = [r / 1600, b / 1600]; }); } }, 4); }""")
-        corner[hide] = wait(p, lambda: p.g.js("() => window.__cap"), "the frame after the reveal", 12)
+        # the page itself watches the picture's edge for half a second from the reveal (a screenshot from here comes too late):
+        # the most yellow it gets, through a video of the canvas (its own pixels can only be read while a frame is drawn)
+        p.g.js("""async () => { const v = document.createElement('video'); v.muted = true;
+            v.srcObject = document.getElementById('game_frame').captureStream(60); await v.play();
+            const x = Object.assign(document.createElement('canvas'), { width: 8, height: 8 }).getContext('2d', { willReadFrequently: true });
+            let most = -999, end = 0, n = 0; const t = setInterval(() => {
+              if (!window.__smpReelLog) { return; } end = end || performance.now() + 500; n++;
+              x.drawImage(v, 5, v.videoHeight * 0.2, 40, 40, 0, 0, 8, 8); const d = x.getImageData(0, 0, 8, 8).data;
+              let k = 0; for (let i = 0; i < d.length; i += 4) { k += d[i] - d[i + 2]; } most = Math.max(most, k / 64);
+              if (performance.now() > end) { clearInterval(t); v.srcObject.getTracks().forEach(a => a.stop()); window.__cap = [most, n]; } }, 10); }""")
+        corner[hide] = wait(p, lambda: p.g.js("() => window.__cap"), "the half second after the reveal", 14)
         opened(qol, p, mark)
         qol.con.clock(11)
         p.page.wait_for_timeout(5200)
     p.g.js("() => { window.__smpHudCmd = 'calm off'; }")
     p.page.wait_for_timeout(300)
-    warm = lambda c: c[0] - c[1]
-    assert warm(corner[False]) > warm(corner[True]) + 25, f"red minus blue at the screen's edge: {corner}"
+    print("red minus blue at the edge, with and without flashes:", corner)
+    assert corner[False][0] > corner[True][0] + 25 and min(corner[False][1], corner[True][1]) > 5, corner
 
 
 def test_twenty_in_a_row_never_pile_up_sounds(qol, me):
@@ -458,15 +477,30 @@ def test_a_tap_on_the_strip_skips_on_a_phone(qol, phone, size):
     qol.con.test("reset", "lucky")
     mark = roll(qol, p, "diamonds")
     p.page.wait_for_timeout(700)
-    pic(p, f"phone-{size[0]}x{size[1]}-strip")
     b = box_px(p)
     f.tap(size[0] / 2, min(size[1] - 5, b[3] + (size[1] - b[3]) / 2))     # beside it: looking around, no skip
     assert st(p)["phase"] == "strip" and not st(p)["asked"], st(p)
     f.tap((b[0] + b[2]) / 2 - 30, (b[1] + b[3]) / 2)
+    asked = st(p)
     l = log(p)
-    assert l["skipped"] and l["revealed"] < 4000, l["revealed"]
+    assert l["skipped"] and l["revealed"] < 4000, (l["revealed"], b, asked)
     p.page.wait_for_timeout(500)
     pic(p, f"phone-{size[0]}x{size[1]}-card")
     assert 0 <= b[0] and b[2] <= size[0] and b[1] >= 0, b
+    opened(qol, p, mark)
+    for side in (0.12, 0.88):                            # anywhere on it, also where it lies over the stick's side of the screen
+        qol.con.clock(11)
+        p.page.wait_for_timeout(3000)
+        mark = roll(qol, p, "metals")
+        p.page.wait_for_timeout(500)
+        b = box_px(p)
+        f.tap(b[0] + side * (b[2] - b[0]), (b[1] + b[3]) / 2)
+        assert log(p)["skipped"], f"a tap at {side} of its width did nothing"
+        opened(qol, p, mark)
+    qol.con.clock(11)
+    p.page.wait_for_timeout(3000)
+    mark = roll(qol, p, "metals")                        # the picture of the strip: one of its own, a screenshot takes long
+    p.page.wait_for_timeout(700)
+    pic(p, f"phone-{size[0]}x{size[1]}-strip")
     opened(qol, p, mark)
     p.page.set_viewport_size({"width": 844, "height": 390})

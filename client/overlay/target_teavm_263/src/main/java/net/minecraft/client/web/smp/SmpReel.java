@@ -361,7 +361,9 @@ public final class SmpReel {
 		rect(g, l.cx - l.mark / 2, l.y - 4, l.mark, l.tileH + 8, SmpHudKit.GLOW);
 		String s = asked ? "…" : SmpTouch.topBar(g.guiWidth()) >= 0 ? "tap to skip" : SmpGamepad.inUse() ? "d-pad down · skip"
 			: SmpHud.keyName(keySkip).toLowerCase(java.util.Locale.ROOT) + " · skip";
-		centered(g, s, l.cx, y1 + 6, l.cap, SmpHudKit.DIM);
+		int tw = Math.round(Minecraft.getInstance().font.width(s) * l.cap / 2) + 4;
+		g.fill(l.cx - tw, y1 + 4, l.cx + tw, y1 + 8 + Math.round(8 * l.cap), argb(0.6 * in, SmpHudKit.VOID));   // readable against a bright sky
+		centered(g, s, l.cx, y1 + 6, l.cap, SmpHudKit.TEXT);
 		where(g, x0, l.y - 4, x1, y1 + 8 + Math.round(8 * l.cap));
 	}
 
@@ -434,11 +436,11 @@ public final class SmpReel {
 
 	/** A soft light behind the item, or dark things (netherite, coal) sink into the card. */
 	private static void glow(final GuiGraphicsExtractor g, final int cx, final int cy, final int radius, final int rgb, final double alpha) {
-		for (int k = 3; k >= 1; k--) {
-			int rad = radius * k / 3;
+		for (int k = 6; k >= 1; k--) {
+			int rad = radius * k / 6;
 			for (int dy = -rad; dy < rad; dy += 2) {
 				int half = (int) Math.sqrt(rad * rad - (dy + 1) * (dy + 1));
-				g.fill(cx - half, cy + dy, cx + half, cy + dy + 2, argb(alpha / 3, rgb));
+				g.fill(cx - half, cy + dy, cx + half, cy + dy + 2, argb(alpha / 6, rgb));
 			}
 		}
 	}
@@ -449,9 +451,9 @@ public final class SmpReel {
 			g.pose().pushMatrix();
 			g.pose().translate(cx, cy);
 			g.pose().rotate((float) (turn + i * Math.PI / 6));
-			for (int k = 0; k < 4; k++) {                           // wider and fainter going out
-				int a = length * k / 4, b = length * (k + 1) / 4, half = 1 + k * (i % 2 == 0 ? 2 : 1);
-				g.fillGradient(-half, a, half, b, argb(alpha * (1 - k / 4.0), rgb), argb(alpha * (1 - (k + 1) / 4.0), rgb));
+			for (int a = 14; a < length; a += 2) {                   // wider and fainter going out, in steps too small to see
+				float half = a * (i % 2 == 0 ? 0.11F : 0.06F);
+				rect(g, -half, a, 2 * half, 2, argb(alpha * (1 - a / (double) length), rgb));
 			}
 			g.pose().popMatrix();
 		}

@@ -363,18 +363,22 @@
 		takes: function (f) { return !onReel(f.x, f.y) && (S.left ? f.x > window.innerWidth / 2 : f.x < window.innerWidth / 2); },
 		start: function (f) {
 			stick.x = f.x; stick.y = f.y;
+			stick.reel = onReel(f.x, f.y);                        // on a small phone the strip reaches over the stick's side: a tap there skips too
 			joyBase.style.display = "block";
 			joyBase.style.transform = "translate(" + (f.x - joyRadius()) + "px," + (f.y - joyRadius()) + "px)";
 			joyKnob.style.transform = "translate(0px,0px)";
 		},
 		move: function (f) {
 			var R = joyRadius(), dx = f.x - stick.x, dy = f.y - stick.y, d = Math.hypot(dx, dy);
+			if (d > HOLD_SLOP) { stick.reel = false; }
 			var k = d > R ? R / d : 1;
 			st.mx = dx * k / R; st.my = dy * k / R;
 			st.sprint = d > R * 0.92 && st.my < -0.5 ? 1 : 0;      // pushed all the way forward
 			joyKnob.style.transform = "translate(" + (dx * k) + "px," + (dy * k) + "px)";
 		},
-		end: function () {
+		end: function (f, how) {
+			if (stick.reel && how === "up") { ev("reelskip"); }
+			stick.reel = false;
 			st.mx = st.my = 0; st.sprint = 0;
 			joyBase.style.display = "none";
 		}
