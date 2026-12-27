@@ -1,12 +1,15 @@
 """The harness' frame cap (qol_fixtures.FRAME_CAP_JS) lets every loop on a page run. Replayed in node: requestAnimationFrame at
 60 Hz, a "game" that draws from a timer while idle and from animation frames otherwise, and a second loop beside it."""
 import json
+import re
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 
-from qol_fixtures import FRAME_CAP_JS
+# read, not imported: GitHub's job runs this without the harness' own packages
+FRAME_CAP_JS = re.search(r'^FRAME_CAP_JS = """(.*?)"""', (Path(__file__).parent / "qol_fixtures.py").read_text(), re.S | re.M).group(1)
 
 REPLAY = """
 let queue = [], timers = [], now = 0;
