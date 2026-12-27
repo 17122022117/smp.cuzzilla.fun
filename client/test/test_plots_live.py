@@ -388,6 +388,27 @@ def test_one_edit_at_a_time(s, who):
     assert typed(s, a, "//undo") == "plot-we-undone"
 
 
+def test_a_refused_edit_leaves_nothing_behind_for_the_next_ones(s, who):
+    """FAWE keeps failed work in its threads and hands it to whoever's edit comes next there (their blocks then go in, but
+    not into their undo). Several refusals, then many edits across chunk borders: every one counted, every undo complete."""
+    a = who[ANN]
+    before, out = digest(s, *A), around(s)
+    for i in range(40):
+        box(s, a, 0, 100, 0, 127, 103, 127)                      # 64 chunks: several of them in each of FAWE's threads
+        assert typed(s, a, "//set chest") == "plot-we-too-many-tiles"
+        assert blocks(s, 0, 90, 0, 127, 120, 127) == 0, f"round {i}: refused, so nothing changed"
+        for what, n in (("stone", 128 * 128 * 4), ("dirt", 128 * 128 * 4)):
+            s.console.clock(61)
+            mark = s.console.mark
+            assert typed(s, a, f"//set {what}") == "plot-we-done"
+            assert edits(s, mark, ANN)[0]["changed"] == n, (i, what)
+            assert typed(s, a, "//undo") == "plot-we-undone"
+            assert blocks(s, 0, 90, 0, 127, 120, 127) == 0, f"round {i}, {what}: the undo is complete"
+        s.console.clock(61)
+    assert digest(s, *A) == before and around(s) == out
+    assert not [ln for ln in s.procs["plots"].lines if "plots: undo is missing" in ln or "plots: FAWE wanted" in ln]
+
+
 def test_chests_and_signs_have_a_limit_and_contents_never_travel(s, who):
     a = who[ANN]
     before = digest(s, *A)
@@ -885,7 +906,7 @@ def test_ten_players_at_the_edit_limit_at_once(s, who):
         REPORT["ten edits of 100,000 at once"] = {"quiet": quiet, "rounds": rounds}
         assert not [c.kicked for c in crowd if c.closed]
         assert max(max(r["edits p95"], r["undos p95"]) for r in rounds) < 50, rounds
-        assert not [ln for ln in s.procs["plots"].lines if "Exception" in ln], "nothing went wrong inside FAWE"
+        assert not [ln for ln in s.procs["plots"].lines if "Exception" in ln or "plots: undo is missing" in ln or "plots: FAWE wanted" in ln], "nothing went wrong inside FAWE"
     finally:
         for c in more:
             c.close()

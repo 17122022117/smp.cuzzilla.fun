@@ -123,7 +123,7 @@ def shot(g, name):
 
 def waiting_page(g):
     g.open("/plots/")
-    assert "Waking up the plots" in g.page.inner_text("body")
+    assert "waking up the plots" in g.page.inner_text("body").lower()
     g.page.wait_for_function("/^\\d+ s/.test(document.getElementById('plots-wait').textContent)", timeout=5000)
 
 
@@ -149,7 +149,7 @@ def test_opening_the_page_wakes_it_and_lets_the_player_in(s, tab):
 
 def test_what_the_plots_look_like(s, tab):
     tab.open("/plots/")                                  # it is up: straight into the game, no waiting page
-    assert "Waking up" not in tab.page.inner_text("body")
+    assert "waking up" not in tab.page.inner_text("body").lower()
     tab.wait_until(lambda: tab.in_world, "being on the plot server", 400000)
     run = s.console.run
     run(f"tp {NAME} 40 {G + 1} 40")
@@ -165,7 +165,7 @@ def test_what_the_plots_look_like(s, tab):
     tab.page.wait_for_timeout(2500)
     shot(tab, "3-border")
     run(f"gamemode spectator {NAME}")
-    run(f"tp {NAME} 150 105 -30 52 42")
+    run(f"tp {NAME} 105 100 -8 45 32")
     tab.page.wait_for_timeout(6000)
     shot(tab, "4-from-above")
     run(f"gamemode creative {NAME}")

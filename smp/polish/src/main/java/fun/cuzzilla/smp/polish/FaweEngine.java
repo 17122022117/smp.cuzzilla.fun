@@ -1,7 +1,6 @@
 package fun.cuzzilla.smp.polish;
 
 import com.fastasyncworldedit.core.Fawe;
-import com.fastasyncworldedit.core.FaweCache;
 import com.fastasyncworldedit.core.configuration.Settings;
 import com.fastasyncworldedit.core.extent.clipboard.CPUOptimizedClipboard;
 import com.fastasyncworldedit.core.extent.processor.ProcessorScope;
@@ -182,26 +181,50 @@ final class FaweEngine {
     }
 
     /**
-     * Counts the blocks with data (chests, signs, banners) that really get set, chunk by chunk just before they are: FAWE's
-     * own MAX_BLOCKSTATES only counts those that come with their data, so an empty chest from "//set chest" was free.
+     * The last look at every chunk before it is written, in every session. FAWE writes the very object it shows us here
+     * whatever its processors return (ChunkHolder.call), and an exception thrown here stays behind in one of its threads and
+     * breaks somebody's next edit (SingleThreadQueueExtent.reset keeps the failed work). So a chunk that may not be written is
+     * emptied in place, and nothing is ever thrown.
+     * <ul><li>a chunk outside the plot: never. FAWE's own region check has already refused it; this one doesn't rely on that;</li>
+     * <li>blocks with data (chests, signs, banners): FAWE's MAX_BLOCKSTATES only counts those that come with their data, so an
+     * empty chest from "//set chest" was free;</li>
+     * <li>how many blocks go in, to hold against the undo.</li></ul>
      */
-    private static final class TileCount implements IBatchProcessor {
+    private static final class Gate implements IBatchProcessor {
         private static final boolean[] TILE = new boolean[BlockTypesCache.states.length];
         static {
             for (int i = 0; i < TILE.length; i++) TILE[i] = BlockTypesCache.states[i] != null && BlockTypesCache.states[i].getMaterial().isTile();
         }
-        private final AtomicInteger n = new AtomicInteger();
+        private final PlotGrid.Cell plot;
+        private final int maxTiles;
+        private final AtomicInteger tiles = new AtomicInteger(), outside = new AtomicInteger();
+        private final AtomicLong written = new AtomicLong();
 
-        boolean over() { return n.get() > MAX_TILES; }
+        Gate(PlotGrid.Cell plot, int maxTiles) {
+            this.plot = plot;
+            this.maxTiles = maxTiles;
+        }
+
+        boolean over() { return tiles.get() > maxTiles; }
 
         @Override
         public IChunkSet processSet(IChunk chunk, IChunkGet get, IChunkSet set) {
-            int here = 0;
+            int x = chunk.getX() << 4, z = chunk.getZ() << 4;          // plots begin and end on chunk borders
+            if (x < plot.minX() || x + 15 > plot.maxX() || z < plot.minZ() || z + 15 > plot.maxZ()) {
+                outside.incrementAndGet();
+                set.reset();
+                return set;
+            }
+            int data = 0, all = 0;
             for (int layer = set.getMinSectionPosition(); layer <= set.getMaxSectionPosition(); layer++) {
                 char[] in = set.hasSection(layer) ? set.loadIfPresent(layer) : null;
-                if (in != null) for (char c : in) if (TILE[c]) here++;
+                if (in != null) for (char c : in) if (c != BlockTypesCache.ReservedIDs.__RESERVED__) {
+                    all++;
+                    if (TILE[c]) data++;
+                }
             }
-            if (n.addAndGet(here) > MAX_TILES) throw FaweCache.MAX_TILES;
+            if (tiles.addAndGet(data) > maxTiles) set.reset();
+            else written.addAndGet(all);
             return set;
         }
 
@@ -210,6 +233,32 @@ final class FaweEngine {
 
         @Override
         public ProcessorScope getScope() { return ProcessorScope.READING_BLOCKS; }
+    }
+
+    /**
+     * After an edit that went wrong: every one of FAWE's threads forgets its queue, so nothing of it waits there for the next
+     * edit. Nothing else runs in that pool while we hold {@link #ONE}; each task keeps its thread until all of them have one.
+     */
+    private void forgetQueues() {
+        var q = Fawe.instance().getQueueHandler();
+        q.unCache();
+        int n = Settings.settings().QUEUE.PARALLEL_THREADS;
+        var all = new java.util.concurrent.CyclicBarrier(n);
+        var done = new java.util.concurrent.CountDownLatch(n);
+        for (int i = 0; i < n; i++) q.getForkJoinPoolPrimary().execute(() -> {
+            q.unCache();
+            try {
+                all.await(5, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException | java.util.concurrent.BrokenBarrierException | java.util.concurrent.TimeoutException e) {
+                return;
+            }
+            done.countDown();
+        });
+        try {
+            if (!done.await(6, java.util.concurrent.TimeUnit.SECONDS)) log.warning("plots: not every FAWE thread could be cleaned after a failed edit");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private interface Work { void on(EditSession s) throws Exception; }
@@ -221,12 +270,12 @@ final class FaweEngine {
         String no = null;
         long charged = 0;
         EditSession s = null;
-        TileCount tiles = new TileCount();
+        Gate gate = new Gate(j.plot, MAX_TILES);
         try {
             EditSessionBuilder b = session(j.world, j.plot, limit).changeSet(true, j.who);
             s = b.build();
             changes = (AbstractChangeSet) s.getChangeSet();
-            s.addProcessor(tiles);
+            s.addProcessor(gate);
             if (!j.mask.isEmpty()) s.setMask(mask(j.mask, s));
             work.on(s);
         } catch (Throwable t) {
@@ -241,9 +290,12 @@ final class FaweEngine {
         } catch (Throwable t) {
             if (no == null) no = why(t);
         }
-        if (tiles.over()) no = "plot-we-too-many-tiles";
+        if (gate.over()) no = "plot-we-too-many-tiles";
+        check(gate);
+        if (no != null) forgetQueues();
         if (changes == null) return Result.no(no == null ? "plot-we-failed" : no, charged);
         long n = changes.longSize();
+        if (n < gate.written.get()) log.severe("plots: undo is missing " + (gate.written.get() - n) + " of " + gate.written + " blocks (" + j.cmd.name() + ")");
         Undo undo = new Undo(j.plot, changes, n);
         if (no != null) {
             if (n > 0) back(j.world, undo, false);
@@ -279,14 +331,23 @@ final class FaweEngine {
         FaweLimit l = limit(Long.MAX_VALUE / 2);
         l.MAX_BLOCKSTATES = new AtomicInteger(Integer.MAX_VALUE);
         l.STRIP_NBT = Set.of();                     // it was there before: chests get their things back
+        Gate gate = new Gate(u.plot, Integer.MAX_VALUE);
         try (EditSession s = session(world, u.plot, l).changeSetNull().build()) {
+            s.addProcessor(gate);
             u.changes.close();
             s.setBlocks(u.changes, again ? ChangeSetExecutor.Type.REDO : ChangeSetExecutor.Type.UNDO);
             return true;
         } catch (Throwable t) {
             why(t);
+            forgetQueues();
             return false;
+        } finally {
+            check(gate);
         }
+    }
+
+    private void check(Gate gate) {
+        if (gate.outside.get() > 0) log.severe("plots: FAWE wanted to write " + gate.outside + " chunks outside " + gate.plot + "; kept out");
     }
 
     static long onDisk(Undo u) { return u.changes instanceof DiskStorageHistory d ? d.getSizeOnDisk() : 0; }
@@ -471,6 +532,7 @@ final class FaweEngine {
             Operations.complete(copy);
             return new Result(null, box.getVolume(), 0, false, null, new Clip(c, new com.sk89q.worldedit.math.transform.Identity()), null);
         } catch (Throwable t) {
+            forgetQueues();
             return Result.no(why(t), 0);
         }
     }
@@ -483,7 +545,9 @@ final class FaweEngine {
     private boolean clearAlone(World world, PlotGrid.Cell c) {
         FaweLimit l = limit(Long.MAX_VALUE / 2);
         var w = BukkitAdapter.adapt(world);
+        Gate gate = new Gate(c, Integer.MAX_VALUE);
         try (EditSession s = session(world, c, l).changeSetNull().build()) {
+            s.addProcessor(gate);
             layer(s, w, c, PlotGrid.MIN_Y, PlotGrid.MIN_Y, "bedrock");
             layer(s, w, c, PlotGrid.MIN_Y + 1, PlotGrid.GROUND_Y - 4, "stone");
             layer(s, w, c, PlotGrid.GROUND_Y - 3, PlotGrid.GROUND_Y - 1, "dirt");
@@ -492,7 +556,10 @@ final class FaweEngine {
             return true;
         } catch (Throwable t) {
             why(t);
+            forgetQueues();
             return false;
+        } finally {
+            check(gate);
         }
     }
 
