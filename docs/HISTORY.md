@@ -11,6 +11,13 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
   (kill -9 at each step), bot test for the DM.
 - Gate on 7149a269: Java 1141 (0 failed, 2 skipped), fast suites green, browser 247 passed, 1 known red (test_test_plot_world
   no-nether when it runs after test_test_plot). The crash tests found one bug on the way: a place left during a crash kept its dead block.
+## 2026-12-27 (morning): friends and the menu fixes LIVE
+- Deployed main 103909a5 ~09:50 with the owner's yes, nobody online: backup, pull, `gradlew jar`, `build-return`, velocity, smp,
+  race, fps, kitpvp and museum restarted, client pushed. All healthy, no errors in the logs, checksums match, watchdog ok.
+- Tests: Java 1118, 0 failed, 2 skipped. Browser gate 1,145 passed, 12 failed: 2 known (`test_race` corner cut, a wrong test, fixed
+  on `race-speed`; `test_cars_lean` wall), 4 wrong tests fixed (`/shops` missing in two command lists, a vein read too early, the
+  grid measured after the start), 6 passed 3 of 3 reruns, cause not found.
+- Not tried by anyone yet: friends with two real players on the live server, and a real iPhone or controller.
 
 ## 2026-12-26: friends built (branch friends, not deployed)
 - docs/FRIENDS-BASES-PLAN.md § 1-2: requests, the Friends page (desktop, phone, controller), `/friend`, heads on the minimap

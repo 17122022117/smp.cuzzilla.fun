@@ -16,6 +16,8 @@ import time
 import urllib.request
 from pathlib import Path
 
+from ports import free_port
+
 HERE = Path(__file__).resolve().parent
 SMP = HERE.parents[1]
 STACK = HERE / os.environ.get("SMP_STACK", "stack")   # another folder (stack-b) = a second stack beside the first
@@ -50,12 +52,6 @@ view-distance:
   enabled: false   # the test worlds keep server.properties' small distance; qol/test_view_distance.py turns it on
 """
 PLAYER_ID, PLAYER_NAME = "111111111111111111", "smptester"
-
-
-def free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 def fetch_jars() -> None:
@@ -273,10 +269,27 @@ class Stack:
                                          "--gateway", f"http://127.0.0.1:{self.ports['gateway']}"], HERE, env=wenv)
         self.procs["gateway"].wait_for("Running on", timeout=30)
         time.sleep(1)
+        self.wait_for_web()
         # register the test player exactly like a Discord login would
         sys.path.insert(0, str(SMP / "gateway"))
         from smpgate.db import DB
         DB(str(STACK / "gateway.db")).login(PLAYER_ID, PLAYER_NAME)
+
+    def wait_for_web(self, timeout=30):
+        """Our own web server answers (it exits at once when its port is taken: then another program would answer)."""
+        web, deadline = self.procs["web"], time.time() + timeout
+        while time.time() < deadline:
+            try:
+                socket.create_connection(("127.0.0.1", self.ports["web"]), timeout=2).close()
+                up = True
+            except OSError:
+                up = False
+            time.sleep(0.25)
+            if web.p.poll() is not None:
+                raise RuntimeError("the test web server exited: " + " | ".join(web.lines[-3:]))
+            if up:
+                return
+        raise TimeoutError(f"the test web server didn't listen on {self.ports['web']} in {timeout}s")
 
     def start_fake_bot(self):
         """Stands in for bot/'s /event endpoint: records smp-polish's posts (secret checked like the real one)."""
