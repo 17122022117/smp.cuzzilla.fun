@@ -133,6 +133,7 @@ class Canvas:
         for k in range(start, height + 1):
             t = (k - start) / max(1, height - start)
             r = r0 * (1 - t) ** 0.85 * (1.0 if (k - start) % 3 == 0 else 0.72 if (k - start) % 3 == 1 else 0.5) + 0.25
+            r = max(r, 1.0) if k < height else r                   # no bare trunk near the top
             for dx in range(-int(r + 1), int(r + 2)):
                 for dz in range(-int(r + 1), int(r + 2)):
                     if dx * dx + dz * dz <= r * r and (dx or dz or k >= height - 1) and self.get(x + dx, y + k, z + dz) == "":
@@ -229,11 +230,11 @@ def _list_int(name: str, vals) -> bytes:
     return b"\x09" + _s(name) + b"\x03" + struct.pack(">i", len(vals)) + struct.pack(f">{len(vals)}i", *vals)
 
 
-def _state(block: str) -> bytes:
+def _state(block: str) -> bytes:                       # 26.3 spells the palette keys "id" and "properties"
     name, _, props = block.partition("[")
-    b = b"\x08" + _s("Name") + _s(name if ":" in name else "minecraft:" + name)
+    b = b"\x08" + _s("id") + _s(name if ":" in name else "minecraft:" + name)
     if props:
-        b += b"\x0a" + _s("Properties")
+        b += b"\x0a" + _s("properties")
         for kv in props.rstrip("]").split(","):
             k, v = kv.split("=")
             b += b"\x08" + _s(k) + _s(v)

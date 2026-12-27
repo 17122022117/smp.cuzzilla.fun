@@ -11,13 +11,13 @@ FLOOR = 118
 LAKE = 71
 CAMERA = (0.5, 131.6, 0.5)
 GRADE: dict = {}
-YAW = 0.0
+YAW = -90.0                                # what the menu shows first: the ring, with the moon in it
 RING = (68, 147, 0)                        # x, y of the centre, z
 ENV = {
     "layers": [("deepslate", 112)],
-    "sky": "#050d0d", "fog": "#17332c", "fog_start": 50.0, "fog_end": 420.0, "sky_fog_end": 300.0,
+    "sky": "#050d0d", "fog": "#17332c", "fog_start": 50.0, "fog_end": 560.0, "sky_fog_end": 300.0,
     "moon_angle": -76.0, "star_angle": 200.0, "stars": 0.7, "moon_phase": "full_moon",
-    "sky_light": "#86aeb4", "sky_light_factor": 0.33, "ambient": "#090f0f", "block_light": "#9fe8a6",
+    "sky_light": "#86aeb4", "sky_light_factor": 0.42, "ambient": "#090f0f", "block_light": "#9fe8a6",
     "water": "#1f5b50", "grass": "#41684d", "foliage": "#2f5540",
 }
 BRICK = ["stone_bricks", "stone_bricks", "stone_bricks", "cracked_stone_bricks", "mossy_stone_bricks", "andesite"]
@@ -43,6 +43,7 @@ def build() -> Canvas:
     h = np.maximum(h, FLOOR - 1 - np.maximum(0, d - 17) ** 1.1 * 1.9)
     d = np.hypot(x + 4, z - 88) + n2 * 6                                              # the temple's hill
     h = np.maximum(h, 113 - np.maximum(0, d - 19) ** 1.08 * 1.5)
+    h = np.where(r > 244, h - (r - 244) * 1.2, h)                                      # the far side of the mountains
     c.terrain(h, "grass_block", "dirt", ROCK, snow_from=150, steep=1.35)
     water = (c.h < LAKE) & (x < -20)
     ys = np.arange(c.Y0, c.Y0 + c.H)[None, :, None]

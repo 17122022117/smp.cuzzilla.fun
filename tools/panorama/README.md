@@ -16,7 +16,7 @@ photographed in a throwaway world. The sets are invented for this and have nothi
 ```
 PY=client/test/.venv/bin/python; OUT=<work folder>/webcraft-sites/panorama-work
 $PY tools/panorama/preview.py harbour /tmp/p.jpg --jar <minecraft client jar>
-SMP_GPU=1 SMP_STACK=stack-panorama SMP_SITE=<built site> tools/heavy.sh $PY tools/panorama/render.py harbour --out $OUT/harbour
+SMP_GPU=1 SMP_STACK=stack-panorama SMP_SITE=<built site> tools/heavy.sh $PY tools/panorama/render.py harbour --out $OUT
 $PY tools/panorama/finish.py $OUT/harbour --size 1024        # -> $OUT/harbour/faces, seams.json, sheet.jpg
 cp -al <built site> <copy>; python3 client/menu_background.py <copy> $OUT/harbour/faces      # try it without a client build
 SMP_SITE=<copy> tools/heavy.sh $PY tools/panorama/menu.py <out> dirs loop sizes

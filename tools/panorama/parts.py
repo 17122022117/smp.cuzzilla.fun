@@ -4,8 +4,8 @@ from __future__ import annotations
 import numpy as np
 
 GREEN = "verdant_froglight"
-LANTERN = "copper_lantern[hanging=false]"
-LANTERN_HANG = "copper_lantern[hanging=true]"
+LANTERN = "waxed_oxidized_copper_lantern[hanging=false]"
+LANTERN_HANG = "waxed_oxidized_copper_lantern[hanging=true]"
 
 
 def lamp(c, x, y, z, height=4, post="dark_oak_fence", head=GREEN, cap="deepslate_tile_slab[type=bottom]") -> None:
@@ -52,11 +52,15 @@ def house(c, x, z, y, w, d, floors, wall, roof, beam="dark_oak_log", ridge="x", 
                     c.set(lx, yy + 1, lz, light)
         pane = c.pick(glass) if on else "gray_stained_glass"
         for k in range(2, w - 2, 3):
-            for zz in (z, z1):
+            for zz, i in ((z, 1), (z1, -1)):
                 c.box(x + k, yy, zz, x + k, yy + 1, zz, pane)
+                if on:
+                    c.set(x + k, yy + 1, zz + i, light)
         for k in range(2, d - 2, 3):
-            for xx in (x, x1):
+            for xx, i in ((x, 1), (x1, -1)):
                 c.box(xx, yy, z + k, xx, yy + 1, z + k, pane)
+                if on:
+                    c.set(xx + i, yy + 1, z + k, light)
     # gable roof with one block of overhang
     if ridge == "x":
         n = (d + 2 + 1) // 2

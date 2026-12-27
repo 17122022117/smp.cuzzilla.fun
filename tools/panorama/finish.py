@@ -22,11 +22,11 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from panorama import cube  # noqa: E402
 
-GRADE = {"glow": ((0.7, 0.55), (2.4, 0.42), (8.0, 0.30)), "threshold": 0.16, "exposure": 1.0, "saturation": 1.0, "lift": (0, 0, 0)}
+GRADE = {"glow": ((0.7, 0.70), (2.4, 0.60), (8.0, 0.45)), "threshold": 0.16, "exposure": 1.35, "saturation": 1.0, "lift": (0, 0, 0), "mint": 0.85}
 
 
 def load(p: Path) -> np.ndarray:
-    return np.asarray(Image.open(p).convert("RGB"), np.float32)
+    return np.asarray(Image.open(p).convert("RGB"))                  # bytes: eight shots of six faces as floats are 2.4 GB
 
 
 def pick(raw: Path) -> tuple[np.ndarray, dict]:
@@ -35,8 +35,8 @@ def pick(raw: Path) -> tuple[np.ndarray, dict]:
     strips = cube.edge_strips(n, 1)
     cost = {}
     for a, b, ra, ca, rb, cb in strips:
-        A = np.stack([s[ra[0], ca[0]] for s in shots[a]])
-        B = np.stack([s[rb[0], cb[0]] for s in shots[b]])
+        A = np.stack([s[ra[0], ca[0]] for s in shots[a]]).astype(np.float32)
+        B = np.stack([s[rb[0], cb[0]] for s in shots[b]]).astype(np.float32)
         cost[a, b] = np.abs(A[:, None] - B[None]).mean((2, 3))
     total = lambda q: sum(c[q[a], q[b]] for (a, b), c in cost.items())
     best = None
@@ -50,7 +50,7 @@ def pick(raw: Path) -> tuple[np.ndarray, dict]:
                 break
         if best is None or total(q) < total(best):
             best = q
-    return np.stack([shots[f][best[f]] for f in range(6)]), {"shots": best, "edge difference": round(float(total(best)) / 12, 3),
+    return np.stack([shots[f][best[f]] for f in range(6)]).astype(np.float32), {"shots": best, "edge difference": round(float(total(best)) / 12, 3),
                                                              "first shots": round(float(total([0] * 6)) / 12, 3)}
 
 
@@ -67,6 +67,9 @@ def to_srgb(c):
 def finish(big: np.ndarray, size: int, grade: dict) -> np.ndarray:
     g = {**GRADE, **grade}
     lin = cube.shrink(to_linear(big), size)
+    # Lime glass is yellower than the brand's green (#8fd19e): give green-dominant pixels its blue share.
+    green = np.clip((lin[..., 1] - np.maximum(lin[..., 0], lin[..., 2])) / np.maximum(lin[..., 1], 1e-4) * 2.5 - 0.3, 0, 1) * g["mint"]
+    lin[..., 2] += np.maximum(0.53 * lin[..., 1] - lin[..., 2], 0) * green
     low = cube.shrink(lin, 256)
     lum = low.max(-1, keepdims=True)
     light = low * np.clip((lum - g["threshold"]) / (1 - g["threshold"]), 0, 1) / np.maximum(lum, 1e-4) * lum ** 0.5
@@ -81,7 +84,7 @@ def finish(big: np.ndarray, size: int, grade: dict) -> np.ndarray:
         p = cube.pad(level)
         for f in range(6):
             glow[f] += weight * cube.sample(level, cube.directions(f, size), p)
-    out = lin * g["exposure"] + glow * np.array(g.get("glow_tint", (0.80, 1.0, 0.84)), np.float32)
+    out = lin * g["exposure"] + glow * np.array(g.get("glow_tint", (0.52, 1.0, 0.64)), np.float32)
     out = out + np.array(g["lift"], np.float32) / 255 / 12.92
     grey = (out * [0.2126, 0.7152, 0.0722]).sum(-1, keepdims=True)
     out = np.maximum(grey + (out - grey) * g["saturation"], 0)

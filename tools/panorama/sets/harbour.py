@@ -10,12 +10,12 @@ from ..voxels import Canvas
 GRADE: dict = {}
 SEA = 63                                   # y of the water's surface block
 CAMERA = (0.5, 83.2, 0.5)                  # the eye: above the end of the pier, level with the mastheads
-YAW = 0.0
+YAW = -96.0                                # what the menu shows first: the town and its clock tower
 ENV = {
     "layers": [("deepslate", 110), ("water", 18)],    # from y -64: an endless sea around the set, surface at y 63
-    "sky": "#04100c", "fog": "#14302a", "fog_start": 70.0, "fog_end": 430.0, "sky_fog_end": 300.0,
+    "sky": "#04100c", "fog": "#14302a", "fog_start": 70.0, "fog_end": 560.0, "sky_fog_end": 300.0,
     "moon_angle": 75.0, "star_angle": 40.0, "stars": 0.62, "moon_phase": "full_moon",
-    "sky_light": "#7fb4a4", "sky_light_factor": 0.30, "ambient": "#0a120f", "block_light": "#a9e8a4",
+    "sky_light": "#7fb4a4", "sky_light_factor": 0.40, "ambient": "#0a120f", "block_light": "#a9e8a4",
     "water": "#1d5a4c", "grass": "#3f6a4c", "foliage": "#33583f",
 }
 
@@ -34,7 +34,7 @@ def build() -> Canvas:
     mouth = mouth * mouth * (3 - 2 * mouth)
     shore = 50 + wob
     rise = np.clip((r - shore) / 190, -1, 1)
-    hills = 66 + np.clip(r - shore, -60, 60) * 0.42 + np.clip(rise, 0, 1) ** 1.3 * (24 + 92 * c.ridges(120))
+    hills = 66 + np.clip(r - shore, -60, 60) * 0.42 + np.clip(rise, 0, 1) ** 1.3 * (14 + 92 * c.ridges(120))
     sea_floor = 50 + c.noise(30, 3) * 3
     h = np.where(r < shore, np.maximum(sea_floor, 66 - (shore - r) * 0.9), hills)
     h = sea_floor + (h - sea_floor) * mouth

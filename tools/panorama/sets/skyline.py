@@ -11,14 +11,14 @@ STREET = 60
 ROOF = 124
 CAMERA = (0.5, 136.4, 0.5)
 GRADE: dict = {}
-YAW = 0.0
+YAW = 108.0                                # what the menu shows first: the river and the bridge
 RIVER = (-150, -84)                        # x range
-BRIDGE_Z = 23
+BRIDGE_Z = -69
 ENV = {
     "layers": [("deepslate", 118), ("water", 6)],      # water up to y 59 beyond the set
-    "sky": "#040b0b", "fog": "#173329", "fog_start": 60.0, "fog_end": 400.0, "sky_fog_end": 300.0,
+    "sky": "#040b0b", "fog": "#173329", "fog_start": 60.0, "fog_end": 620.0, "sky_fog_end": 300.0,
     "moon_angle": 66.0, "star_angle": 120.0, "stars": 0.45, "moon_phase": "full_moon",
-    "sky_light": "#7fa6ad", "sky_light_factor": 0.22, "ambient": "#0a1110", "block_light": "#a4ecaa",
+    "sky_light": "#7fa6ad", "sky_light_factor": 0.30, "ambient": "#0a1110", "block_light": "#a4ecaa",
     "water": "#1b4c45", "grass": "#446b4f", "foliage": "#3a6347",
 }
 GREEN = ("lime_stained_glass", parts.GREEN)
@@ -75,7 +75,7 @@ def build() -> Canvas:
 def _lot(c, gx, gz, x0, z0, s) -> None:
     rng = c.rng
     d = np.hypot(gx, gz)
-    if (d < 5.5 and rng.random() < 0.1 and d > 1.5) or (gx, gz) in ((-1, 0), (-1, 1)):                                     # a small park
+    if (d < 5.5 and rng.random() < 0.1 and d > 1.5) or (gx, gz) in ((-1, 0), (-1, -1), (-1, -2)):                                     # a small park
         c.box(x0, STREET + 1, z0, x0 + s - 1, STREET + 1, z0 + s - 1, "grass_block")
         for _ in range(16):
             px, pz = x0 + int(rng.integers(3, s - 3)), z0 + int(rng.integers(3, s - 3))
@@ -95,6 +95,8 @@ def _lot(c, gx, gz, x0, z0, s) -> None:
         floors = int(rng.integers(lo, hi))
         if d >= 2.6 and rng.random() < 0.2:
             floors = int(rng.integers(36, 47))
+        if d > 5.4:                                                                    # lower at the far corners
+            floors = int(rng.integers(8, 19))
         body, glass = BODIES[int(rng.integers(len(BODIES)))]
         crown = str(rng.choice(["spire", "band", "mast", "tank", "tank"])) if d >= 1.6 else str(rng.choice(["tank", "band"]))
         if floors > 40 and crown in ("spire", "mast"):
@@ -120,7 +122,7 @@ def _bridge(c) -> None:
             c.set(x, yy, z, "white_concrete")
         if t < 1 and x % 7 == 0:
             c.box(x, STREET + 1, z - 4, x, yy - 2, z + 4, "polished_deepslate")
-    pa, pb, top = a + 10, b - 10, y + 40
+    pa, pb, top = a + 10, b - 10, y + 58
     for px in (pa, pb):
         for s in (-6, 6):
             c.box(px - 1, 49, z + s - 1, px + 1, top, z + s + 1, "polished_deepslate")
@@ -173,7 +175,7 @@ def _roof(c) -> None:
                 if c.rng.random() < 0.85:
                     c.box(i, y + 2, k, i, y + 2 + int(c.rng.random() < 0.45), k, leaf)
     for px, pz, hh in ((-11, -11, 9), (11, 12, 8), (-12, 11, 10), (12, -11, 7)):
-        c.spruce(px, pz, y + 2, hh, lean=0.8)
+        c.spruce(px, pz, y + 2, hh, lean=1.35)
     for px, pz in ((-7, -7), (7, 7), (-7, 7), (7, -7)):
         parts.lamp(c, px, y + 1, pz, 3, post="iron_bars")
     c.box(8, y + 1, -4, 12, y + 3, 2, "deepslate_bricks")                               # stair house
