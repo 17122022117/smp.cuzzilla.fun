@@ -18,18 +18,20 @@ photographed in a throwaway world. The sets are invented for this and have nothi
 PY=client/test/.venv/bin/python; OUT=<work folder>/webcraft-sites/panorama-work
 $PY tools/panorama/preview.py harbour /tmp/p.jpg --jar <minecraft client jar>
 SMP_GPU=1 SMP_STACK=stack-panorama SMP_SITE=<built site> tools/heavy.sh $PY tools/panorama/render.py harbour --out $OUT
-$PY tools/panorama/finish.py $OUT/harbour        # -> $OUT/harbour/faces (1024 px), ship (768 px, for the client), seams.json, sheet.jpg
+$PY tools/panorama/finish.py $OUT/harbour        # -> $OUT/harbour/faces (1024 px), ship (768 px WebP, for the client), seams.json, sheet.jpg
 $PY tools/panorama/legible.py $OUT/harbour/ship
-cp -al <built site> <copy>; python3 client/menu_background.py <copy> $OUT/harbour/ship      # try it without a client build
-SMP_SITE=<copy> tools/heavy.sh $PY tools/panorama/menu.py <out> loop sizes others world
+SMP_SITE=<built site> tools/heavy.sh $PY tools/panorama/menu.py <out> loop sizes others world --set harbour
 ```
 
-**Choosing one:** copy its six 768 px faces (`ship/`) to `client/menu-background/<name>/` and set `PANORAMA = "<name>"` in `client/post_stage.py`.
-The other sets (`sets/*.py`) can be deleted; nothing else refers to them.
+**In the client:** every folder in `client/menu-background/` (0.webp .. 5.webp = `ship/`) is a set the client may show: another one
+each time the game loads and each time a player is back in a menu after a world, never the one seen last. To add or drop one, add or
+delete its folder and build the client; `client/menu_background.py` does the rest: plain dark faces in the asset bundle, each set
+under `objects/menu/<set>-<hash>/` (the browser keeps it for good). `client/smp-menu.js` chooses and fetches, overlay `SmpMenu` puts it
+on the GPU (one set at a time, 512 px on phones and devices with little memory), fades it in and draws the shade behind the text.
 
 **Size:** 768 px. A new player starts on the Low preset, which has no menu blur, so the picture is seen crisp (Medium blurs it a
 little, High by the game's usual 5): 512 px looks soft on a 1080p screen, 768 px nearly like 1024. The game's own faces are 1024 px
-and 4.1 MB. No 256-colour PNGs: they band in the dark sky.
+and 4.1 MB. Lossless WebP: the same pixels as PNG, 27 % smaller. No 256-colour PNGs: they band in the dark sky.
 
 Rules for a set: a sky with constant colours (own dimension type, no timeline), so nothing moves between the six faces; no
 clouds, no mobs, `tick freeze`; something to look at in every direction, straight down included,

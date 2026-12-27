@@ -150,7 +150,11 @@ def main() -> None:
     for name, c in (("faces", out), ("ship", small)):
         (a.folder / name).mkdir(exist_ok=True)
         for f in range(6):
-            Image.fromarray(c[f].astype(np.uint8)).save(a.folder / name / f"panorama_{f}.png", optimize=True)
+            im = Image.fromarray(c[f].astype(np.uint8))
+            if name == "ship":                                       # the same pixels, a quarter smaller than PNG
+                im.save(a.folder / name / f"{f}.webp", lossless=True, quality=100, method=6)
+            else:
+                im.save(a.folder / name / f"panorama_{f}.png", optimize=True)
         print(f"{name}: {c.shape[1]} px, KB:", [round((a.folder / name / f"panorama_{f}.png").stat().st_size / 1000) for f in range(6)])
     raw_rows, rows = cube.seams(cube.shrink(big, a.size)), cube.seams(out)
     info |= {"photographs": summary(raw_rows), "finished": summary(rows), "ship": summary(cube.seams(small)), "edges": rows}
