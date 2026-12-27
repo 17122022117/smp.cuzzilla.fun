@@ -1469,6 +1469,7 @@ page + map heads (smp:qol 9 in, 8 out, feature 2048); FriendFire = no damage. Ot
   - An outsider's lucky block result waits until they are out of the base. Before, whoever opened one outside and walked in while it rolled
     got the pit, the lava or the cage inside the base, because the trap's own question counts it as lit in there.
   - Splashes, clouds and piercing arrows of outsiders don't take a stack apart. Pushes, poison, bait and boats don't move or hurt animals.
+    Lightning they called and a mace smash next to an animal count as theirs too.
   - **Cars (P, not asked yet):** an empty car in a base can't be hurt, entered or opened by outsiders; its owner always may. With one of
     theirs in it, it is a car like any other, or a defender would sit out the raid in one.
 - **Still a proposal:** the breach charge's price (4 TNT, 4 iron ingots, 1 ender pearl), and whatever else has a **P** in docs/BASE-PROTECTION.md.

@@ -2,6 +2,13 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-28: release 3 put together (branch release3, not deployed)
+- bases + server-fixes + reel + stacking (with friends and the plot server, off) + lucky-car-fix on one branch. New test file for where they
+  meet: qol/test_bases_pairs.py. It found, all fixed: a stranger's lucky trap dug inside a base; splashes, clouds and piercing arrows took a stack
+  apart; bait, boats, pushes, poison, called lightning and mace smashes reached a base's animals; empty cars there could be wrecked, opened, driven off.
+- **A bug that was live** (branch lucky-car-fix): a lucky cage near a parked car took 30 of its 40 health, a pit wrecked it. The trap's question to the
+  other features is an explosion event, and cars took it for a blast. It has its own type now (LuckyBlocks.MayChange); test_lucky_cars.py.
+- QolNumbersTest: no two features may claim the same smp:qol number or bit. client/test/base_bench.py: what bases cost on a slow PC.
 ## 2026-12-27: bases protect, raids, Signal Jammer (branch bases, not deployed)
 - docs/BASE-PROTECTION.md: BaseGuard (who may do what), BaseRaids (breach charge, digging, squeezing past, both sides' bars, where the dead come
   back), BaseWalls (the list of dug blocks and putting them back), BaseJammer, BaseSpots (land nobody may claim, safe ground), three cards.
