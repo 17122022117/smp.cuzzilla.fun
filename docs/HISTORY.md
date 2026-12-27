@@ -15,6 +15,12 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
 - Second round (review + owner): 0.5 s still + 6 s roll, the whole result rolled at once (core/LuckyPick: the card showed a pickaxe, the block
   paid a shovel), jackpot and epic cards, hazard tape on traps, soft lens edges, bigger on phones, the minimap makes room, loudness measured.
 - Tests: LuckyReelTest, LuckyPickTest, LuckyDebtsTest, qol/test_reel.py (items counted through quit, switch, death, stop, kill -9), test_reel_client.py.
+## 2026-12-27: animals that stand together (branch stacking, not deployed)
+- Penned cows, pigs, sheep and chickens of one kind are one entity with a "×12" tag; everybody else in it is kept whole in the front's
+  own data. Why, what counts as a pen, and every difference from vanilla: DECISIONS.md § Animals that stand together.
+- Monster limit 50 per player instead of 70 (measured; DECISIONS.md § Fewer monsters per player).
+- The world download lets them out in its copy (tools/unstack_herds.py). Bench: client/test/herd_bench.py.
+- Tests: HerdCoreTest, qol/test_herds.py (every action, counted), test_herds_crash.py (kill -9, no plugin, download), test_herds_client.py.
 
 ## 2026-12-27: bases built (branch bases, not deployed)
 - docs/FRIENDS-BASES-PLAN.md § 3-6: the base block (craft, place, grow, take down), its border, the menus, who may open shops and put up

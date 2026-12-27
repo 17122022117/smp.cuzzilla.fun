@@ -1540,3 +1540,53 @@ reference lap's. Whether it happened hung on where the tick fell (8 of 25 offset
   less than half a second" called about 870 (257 when adding up): out. Any number of wheels for 2 blocks was as good (19 and 107), but it
   makes one cut of two small runs with the car really back in between.
 - The lap itself is a test (`LimitsTest`, with its own copy of the track). The 12 other stored test laps keep their verdict.
+
+## Animals that stand together (owner-approved plan, 2026-12-27)
+Cows, pigs, sheep and chickens of one kind in a pen are one entity with "×12" over it (`Herds`, config `animal-stacking`).
+Why: every animal costs a tick and every viewer's client a model; a farm is the one place where dozens stand still.
+- **The others are inside the front animal.** One stays a real animal, the rest are kept whole in its own data: the bytes a
+  chunk save would write (health, variant, uuid, how it once spawned, everything). No list beside the world, so nothing can
+  disagree with it: they are saved, unloaded and backed up in the same write as the front. Nothing about an animal is
+  averaged or guessed; one that can't be read stays in the data and the log says so.
+- **One uuid always stands for the same animals.** Chunks are saved at different moments, so after a kill -9 an animal that
+  walked can be on disk twice. Paper deletes the second one with the same uuid, and a stack would take everybody inside with
+  it. So a front goes on under a new uuid whenever somebody joins or steps out (it remembers who it was), both copies come in,
+  and they are compared animal by animal: each stays once ("is in the world twice" in the log).
+- **What is a pen:** a flood fill from the animal finds no way out: steps up one block, any drop, swimming, open gates; at most
+  400 spots. An unloaded chunk counts as a way out. One that stands on the gate can leave; the ones inside still can't. **Together:** at least 5 of the exact same kind (species, variant, wool colour,
+  shorn or not), in one chunk, each a minute in the pen without anybody touching, hitting or luring it, within 5 blocks. So a
+  wild herd never stacks, nor do two animals somebody just led home. Later ones join the stack one by one after their minute.
+- **Never in a stack:** a name, a lead, a saddle or anything else worn, a rider, a boat, babies, love, the 5 minutes after breeding, fire,
+  potion effects, a team or tag, any plugin's data on it (pets, the lucky block's sheep).
+- **At most 24 in one.** Vanilla crushes the 25th animal on one spot (`max_entity_cramming`), so a bigger stack could die of coming apart.
+- **What one would do, one does.** Killing brings out the next one. Shears, dye, a name, a lead, food, a saddle: the clicked one
+  stays itself and steps aside, the others are their own stack beside it. Eggs: everyone keeps their own timer.
+  Wool: each shorn sheep rolls vanilla's 1 in 1000 a tick and needs grass on a spot of the pen, which it eats.
+- **What would hit everyone hits everyone** (lava, fire, falls, TNT, drowning, suffocation, a car, splash potions, a sweeping
+  blade, a piercing arrow): they come apart first, and each takes its own damage. They stack again after a calm minute.
+- **The 32 animals per chunk count everyone** (`SeasonGuard`, `TestGuard`).
+- **Off = apart.** `animal-stacking.enabled: false`: stacks in loaded chunks come out, up to 8 every 5 s and only where there is
+  room; the rest when their chunk loads. **Taking the plugin away is not the off switch:** the front lives on as one animal with the
+  others asleep in its data (they wake up when the plugin is back), but if it dies meanwhile they are gone. So switch it off
+  first and keep the jar until the farms were loaded once.
+- **The world download** (`tools/archive_world.py`) lets them out in the copy (`tools/unstack_herds.py`): vanilla would show one cow.
+- **Not like vanilla:** a stack walks, panics, follows food and is pushed as one; no cramming inside it; it goes through
+  a portal whole; when lightning hits, one pig turns and the others step out unhurt; sheep inside a woolly stack don't graze, so the grass
+  stays greener; a shorn one steps out where it ate; eggs drop where the front stands; a baby zombie can't ride a stacked
+  chicken; wild animals in a natural hollow without a way out count as penned; a stack counts as one for natural animal spawns.
+
+## Fewer monsters per player: 50, not 70 (2026-12-27)
+- Bukkit's limit of 70 is made for monsters spread over the 17 x 17 chunks vanilla spawns in. Paper counts it per player, and with our
+  simulation distance of 6 they all stand in 13 x 13: 1.7 times as crowded. 41 would be vanilla's density, 50 stays 1.2 times above.
+- Measured on the owner's PC (`client/test/herd_bench.py mobs`: one player on the surface at night, a fresh server for each value,
+  one run each): see the table. Every player far from the others adds that much.
+
+| limit | monsters | under the sky | ms per tick (average) |
+|---|---|---|---|
+| 70 | 69-71 | 20-24 | 4.1 |
+| 50 | 51-52 | 17-18 | 2.6 |
+| 40 | 39-41 | 4-15 | 2.1 |
+| 0 | 0 | 0 | 1.7 |
+
+- Spawners, raids, patrols and trial chambers don't count and aren't touched. A dark-room farm makes at most as much less as the limit is
+  lower (-29 %), and only while monsters wait in it instead of dying; one that kills at once is held back by the spawn attempts, not the limit.

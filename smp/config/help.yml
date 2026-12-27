@@ -154,13 +154,15 @@ general-topics:
       right-click an empty slot sorts that inventory
       30% of the awake players can skip the night
       /help loot: tools, anvils, bows, fishing, signal drops
-      /help extras: portals, pets, death recap, [item]
+      /help extras: portals, pets, herds, death recap, [item]
   Extras:
-    shortText: portals, pets, death recap, [item]
+    shortText: portals, pets, herds, death recap, [item]
     permission: bukkit.command.help
     fullText: |
       a nether portal leads back to the portal you came through
       your own hits don't hurt your pets (sneak to hit anyway)
+      5+ animals of a kind in a pen stand together as one (×12)
+      hit, shear, feed, lead: one at a time · a name keeps one out
       after a death: who killed you + the last 20 s of hits
       [item] in chat shows what you hold (hover it)
   Loot:
