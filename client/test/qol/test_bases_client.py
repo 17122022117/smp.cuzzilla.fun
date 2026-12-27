@@ -344,7 +344,8 @@ def test_the_hint_next_to_your_bed_comes_once(qol, home):
         mark = qol.con.mark
         qol.con.test("state", "base-hint", A)
         qol.con.test("state", "base-hint", A)
-        time.sleep(0.5)
+        wait(lambda: "hint-base" in said(qol, mark, A), "the hint", 30)      # (hints queue, 3 s each)
+        time.sleep(7)                                      # a second one would have had its turn by now
         assert said(qol, mark, A).count("hint-base") == 1
 
 
