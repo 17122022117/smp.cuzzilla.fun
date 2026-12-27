@@ -90,4 +90,5 @@ stay possible for someone who works for it.
   or 5 real days, "relatively expensive". Proposed: 8 diamonds + redstone / 20 diamonds + gold / 1 netherite ingot + 16 diamonds.
 - Proposed limits: 1 day of break after one runs out, no stacking; starting a raid ends your own; not during a raid; visible on the
   block with the time left. After a base falls, the next base starts with a free 1-day jammer.
-- **Defenders who die:** spawn may be too harsh (owner). Proposed: back about 200 blocks outside the base border instead of at spawn.
+- **Defenders who die:** spawn may be too harsh (owner). **Decided: back 400-500 blocks away from the base** (a safe
+  spot in a random direction), not at spawn.
