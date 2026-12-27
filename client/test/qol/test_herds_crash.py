@@ -1,6 +1,7 @@
 """Animal stacking when the server stops: chunk unload, restart, kill -9 around a merge and a split, saving switched off (a
 backup), a server without the plugin, the world download. The same twelve animals, every uuid once, before and after."""
 import shutil
+import struct
 import sys
 import time
 import zipfile
@@ -15,7 +16,7 @@ from .test_friends import wait
 from .test_herds import COW, X, Z, calm, clean, count, flock, herds, pen, stack
 
 SAVED = "Saved the game"
-UNLOAD = 25          # Paper keeps a chunk nobody needs for 10 s (delay-chunk-unloads-by), then it writes it
+X2 = X + 160         # another farm, far enough that one stays unloaded without the other
 
 
 @pytest.fixture
@@ -32,20 +33,39 @@ def save(qol):
     qol.con.run("save-all flush", expect=SAVED, timeout=60)
 
 
-def only(qol, x, z=Z):
-    """Just this chunk stays loaded (pen() keeps a 5 x 5 around it)."""
-    qol.con.run("forceload remove all")
-    qol.con.run(f"execute in minecraft:overworld run forceload add {x} {z}")
+def saved_chunks(f):
+    """{slot: raw sectors} of a region file."""
+    d, out = f.read_bytes(), {}
+    for n in range(1024):
+        loc = struct.unpack_from(">I", d, 4 * n)[0]
+        if loc:
+            out[n] = d[(loc >> 8) * 4096:((loc >> 8) + (loc & 255)) * 4096]
+    return out
 
 
-def save_unforced(qol, *xs):
-    """Saves with no chunk marked to stay loaded: after the crash the test decides which one loads first."""
-    n = count(qol)["total"]
+def crash_between_two_chunk_saves(qol, change, x=X, z=Z):
+    """kill -9 when every chunk but the farm's was written after `change()`. Paper decides itself when it writes which chunk
+    (one nobody needs any more waited over 70 s), so: save, change, save, kill, and the farm's chunk gets its older bytes back."""
+    qol.con.run("forceload remove all")                   # (saved like this: after the crash the test picks who loads first)
+    save(qol)
+    f = next((stack_mod.STACK / "paper").glob(f"{WORLD}/**/overworld/entities/r.{x >> 9}.{z >> 9}.mca"))
+    slot = (z >> 4 & 31) * 32 + (x >> 4 & 31)
+    old = saved_chunks(f)[slot]
+    for at in (X, X2):
+        qol.con.run(f"execute in minecraft:overworld run forceload add {at} {Z}")
+    change()
     qol.con.run("forceload remove all")
     save(qol)
-    for x in xs:
-        qol.con.run(f"execute in minecraft:overworld run forceload add {x} {Z}")
-    wait(lambda: count(qol)["total"] == n, "still (or again) loaded", 20)
+    qol.stack.procs["paper"].p.kill()
+    qol.stack.procs["paper"].p.wait(30)
+    now = saved_chunks(f)
+    now[slot] = old
+    head, body = bytearray(8192), b""
+    for n, c in now.items():
+        struct.pack_into(">I", head, 4 * n, (2 + len(body) // 4096) << 8 | len(c) // 4096)
+        body += c
+    f.write_bytes(bytes(head) + body)
+    qol.restart_server(hard=True)                         # (it is dead already: this starts it)
 
 
 def back(qol, x=X, z=Z):
@@ -60,6 +80,7 @@ def test_the_chunk_goes_and_comes_back(qol, farm):
     ids, eggs = sorted([h["self"], *h["rest"]]), herds(qol)[0]["eggs"]
     qol.con.run("forceload remove all")
     wait(lambda: count(qol)["entities"] == 0, "unloaded", 90)
+    save(qol)                                              # (Paper hides them at once and writes them when it likes)
     assert qol.con.test("state", "herds")["kept"] == 0
     c = back(qol)
     assert (c["total"], c["entities"]) == (12, 1) and sorted(c["ids"]) == ids, c
@@ -129,59 +150,46 @@ def test_kill_9_while_a_dead_one_still_falls_over(qol, farm):
     assert c["total"] == 11 and sorted(c["ids"]) == sorted(h["rest"]), c
 
 
-def test_kill_9_between_two_chunk_saves(qol, farm):
-    """Twelve animals saved in one chunk walk into another, merge there, and only that one is saved before the crash: on
-    disk they are all there twice. Every one of them exists once afterwards."""
-    x2 = X + 160
-    pen(qol, x2, Z)
-    qol.con.run(f"execute in minecraft:overworld run forceload add {x2} {Z}")
+def walked_and_merged(qol):
+    """Twelve single cows in the farm on disk; then they are one stack in the second pen, and that is on disk too."""
+    pen(qol, X2, Z)
     flock(qol)
     ids = sorted(count(qol)["ids"])
-    save_unforced(qol, X, x2)
-    qol.con.run("save-off")
-    for u in ids:
-        qol.con.run(f"tp {u} {x2 + 0.5} {GROUND} {Z + 0.5}")
-    time.sleep(0.5)
-    calm(qol)
-    assert (count(qol, x2)["entities"], count(qol)["total"]) == (1, 0)
-    qol.con.run("save-on")
-    only(qol, X)                                                         # unloading saves the second chunk alone
-    wait(lambda: count(qol, x2)["entities"] == 0, "the second chunk is unloaded", 90)
-    time.sleep(UNLOAD)
-    qol.restart_server(hard=True)
-    first = back(qol)
-    assert first["total"] == 12, first
-    qol.con.run(f"execute in minecraft:overworld run forceload add {x2} {Z}")
-    time.sleep(5)
-    a, b = count(qol), count(qol, x2)
-    assert sorted(a["ids"] + b["ids"]) == ids, (a, b)
-    assert (a["total"], b["total"]) == (12, 0) and qol.con.test("state", "herds")["duplicates"] == 12
-    clean(qol, x2)
+
+    def walk():
+        wait(lambda: count(qol)["total"] == 12, "still (or again) loaded", 20)
+        for u in ids:
+            qol.con.run(f"tp {u} {X2 + 0.5} {GROUND} {Z + 0.5}")
+        time.sleep(0.5)
+        calm(qol)
+        assert (count(qol, X2)["entities"], count(qol, X2)["total"], count(qol)["total"]) == (1, 12, 0)
+
+    crash_between_two_chunk_saves(qol, walk)
+    return ids
+
+
+def test_kill_9_between_two_chunk_saves(qol, farm):
+    """On disk all twelve are there twice. The single ones load first: the stack is the copy."""
+    ids = walked_and_merged(qol)
+    assert back(qol)["total"] == 12
+    qol.con.run(f"execute in minecraft:overworld run forceload add {X2} {Z}")
+    wait(lambda: qol.con.test("state", "herds")["duplicates"] == 12, "twelve copies found", 20)
+    time.sleep(1)
+    a, b = count(qol), count(qol, X2)
+    assert sorted(a["ids"] + b["ids"]) == ids and (a["total"], b["total"]) == (12, 0), (a, b)
+    clean(qol, X2)
 
 
 def test_the_other_way_round_too(qol, farm):
-    """The same crash, and the chunk with the stack loads first: the twelve single copies go."""
-    x2 = X + 160
-    pen(qol, x2, Z)
-    qol.con.run(f"execute in minecraft:overworld run forceload add {x2} {Z}")
-    flock(qol)
-    ids = sorted(count(qol)["ids"])
-    save_unforced(qol, X, x2)
-    for u in ids:
-        qol.con.run(f"tp {u} {x2 + 0.5} {GROUND} {Z + 0.5}")
-    time.sleep(0.5)
-    calm(qol)
-    only(qol, X)
-    wait(lambda: count(qol, x2)["entities"] == 0, "the second chunk is unloaded", 90)
-    time.sleep(UNLOAD)
-    qol.restart_server(hard=True)
-    assert back(qol, x2)["total"] == 12
+    """The stack loads first: the twelve single ones are the copies."""
+    ids = walked_and_merged(qol)
+    assert back(qol, X2)["total"] == 12
     qol.con.run(f"execute in minecraft:overworld run forceload add {X} {Z}")
-    time.sleep(5)
-    a, b = count(qol), count(qol, x2)
+    wait(lambda: qol.con.test("state", "herds")["duplicates"] == 12, "twelve copies found", 20)
+    time.sleep(1)
+    a, b = count(qol), count(qol, X2)
     assert sorted(a["ids"] + b["ids"]) == ids and (a["total"], b["total"]) == (0, 12), (a, b)
-    assert qol.con.test("state", "herds")["duplicates"] == 12
-    clean(qol, x2)
+    clean(qol, X2)
 
 
 def test_while_a_backup_has_saving_switched_off(qol, farm):
@@ -266,27 +274,27 @@ def animals(u, f):
     return out
 
 
-def test_kill_9_after_one_was_led_away(qol, farm):
+@pytest.mark.parametrize("first", ["the one", "the stack"])
+def test_kill_9_after_one_was_led_away(qol, farm, first):
     """One steps out of a saved stack and is saved elsewhere, the old chunk isn't: the stack on disk still has all twelve."""
-    x2 = X + 160
-    pen(qol, x2, Z)
-    qol.con.run(f"execute in minecraft:overworld run forceload add {x2} {Z}")
+    pen(qol, X2, Z)
     h = stack(qol)
     ids = sorted([h["self"], *h["rest"]])
-    save_unforced(qol, X, x2)
-    qol.con.run(f"data merge entity {h['front']} {{CustomName:\"Walker\"}}")
-    wait(lambda: count(qol)["entities"] == 2, "the named one stands alone", 5)
-    time.sleep(2.5)                                                      # (it gets its new uuid)
-    qol.con.run(f"tp @e[type=cow,name=Walker] {x2 + 0.5} {GROUND} {Z + 0.5}")
-    wait(lambda: count(qol, x2)["total"] == 1, "it is there", 5)
-    assert count(qol, x2)["ids"] == [h["self"]]
-    only(qol, X)
-    wait(lambda: count(qol, x2)["entities"] == 0, "the second chunk is unloaded", 90)
-    time.sleep(UNLOAD)
-    qol.restart_server(hard=True)
-    assert back(qol, x2)["total"] == 1
-    qol.con.run(f"execute in minecraft:overworld run forceload add {X} {Z}")
-    time.sleep(5)
-    a, b = count(qol), count(qol, x2)
-    assert sorted(a["ids"] + b["ids"]) == ids and qol.con.test("state", "herds")["duplicates"] == 1, (a, b)
-    clean(qol, x2)
+
+    def lead():
+        wait(lambda: count(qol)["total"] == 12, "still (or again) loaded", 20)
+        qol.con.run(f"data merge entity {h['front']} {{CustomName:\"Walker\"}}")
+        wait(lambda: count(qol)["entities"] == 2, "the named one stands alone", 5)
+        time.sleep(2.5)                                    # (it gets its new uuid)
+        qol.con.run(f"tp @e[type=cow,name=Walker] {X2 + 0.5} {GROUND} {Z + 0.5}")
+        wait(lambda: count(qol, X2)["ids"] == [h["self"]], "it is there", 5)
+
+    crash_between_two_chunk_saves(qol, lead)
+    a, b = (X2, X) if first == "the one" else (X, X2)
+    assert back(qol, a)["total"] == (1 if a == X2 else 12)
+    qol.con.run(f"execute in minecraft:overworld run forceload add {b} {Z}")
+    wait(lambda: qol.con.test("state", "herds")["duplicates"] == 1, "one copy found", 20)
+    time.sleep(1.5)
+    a, b = count(qol), count(qol, X2)
+    assert sorted(a["ids"] + b["ids"]) == ids, (a, b)
+    clean(qol, X2)
