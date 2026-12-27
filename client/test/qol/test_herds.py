@@ -282,7 +282,7 @@ def test_leading_one(qol, farm):
     wait(lambda: count(qol)["entities"] == 2, "one on the lead", 3)
     calm(qol)
     assert (count(qol)["total"], herds(qol)[0]["size"]) == (12, 11)
-    assert h["front"] not in [x["front"] for x in herds(qol)], "the one on the lead is the one clicked"
+    assert h["self"] not in herds(qol)[0]["rest"] and h["self"] != herds(qol)[0]["self"], "the one on the lead is the one clicked"
 
 
 def test_milking_changes_nothing(qol, farm):
@@ -364,7 +364,7 @@ def test_damage_that_meets_everyone(qol, farm, kind):
     qol.con.test("state", "herd-hurt", h["front"], kind, HURT[kind])
     c = count(qol)
     assert (c["total"], c["entities"], c["hurt"]) == (12, 12, 12), (kind, c)
-    assert sorted(c["ids"]) == sorted([h["front"], *h["rest"]])
+    assert sorted(c["ids"]) == sorted([h["self"], *h["rest"]])
 
 
 @pytest.mark.parametrize("kind", ["mob_attack", "arrow", "magic", "cramming"])
@@ -382,7 +382,7 @@ def test_a_real_fall(qol, farm):
     assert count(qol)["total"] == 12
     calm(qol)
     c = count(qol)
-    assert (c["total"], c["entities"]) == (12, 1) and sorted(c["ids"]) == sorted([h["front"], *h["rest"]]), c
+    assert (c["total"], c["entities"]) == (12, 1) and sorted(c["ids"]) == sorted([h["self"], *h["rest"]]), c
 
 
 def test_real_lava_cooks_everyone(qol, farm):
@@ -458,13 +458,13 @@ def test_a_piston_and_water_move_the_whole_stack(qol, farm):
     qol.con.run(f"setblock {X - 2} {GROUND} {Z} redstone_block")
     time.sleep(1.5)
     c = count(qol)
-    assert c["total"] == 12 and sorted(c["ids"]) == sorted([h["front"], *h["rest"]]), c
+    assert c["total"] == 12 and sorted(c["ids"]) == sorted([h["self"], *h["rest"]]), c
     qol.con.run(f"setblock {X - 2} {GROUND} {Z} air")
     time.sleep(0.5)
     qol.con.run(f"setblock {X} {GROUND} {Z} water")
     time.sleep(6)
     c = count(qol)
-    assert c["total"] == 12 and sorted(c["ids"]) == sorted([h["front"], *h["rest"]]), c
+    assert c["total"] == 12 and sorted(c["ids"]) == sorted([h["self"], *h["rest"]]), c
 
 
 def test_a_boat_takes_two(qol, farm):
@@ -477,7 +477,7 @@ def test_a_boat_takes_two(qol, farm):
 
 def test_through_a_nether_portal_and_back(qol, farm):
     h = stack(qol)
-    ids = sorted([h["front"], *h["rest"]])
+    ids = sorted([h["self"], *h["rest"]])
     qol.con.run(f"execute in minecraft:the_nether run forceload add {X} {Z}")
     qol.con.run(f"execute in minecraft:the_nether run fill {X - 3} 99 {Z - 3} {X + 3} 99 {Z + 3} stone")
     qol.con.run(f"execute in minecraft:the_nether run fill {X - 3} 100 {Z - 3} {X + 3} 103 {Z + 3} air")
@@ -521,7 +521,7 @@ def test_led_out_it_comes_apart_again(qol, farm):
     for _ in range(3):
         qol.con.test("state", "herd-look")
     c = count(qol, r=12)
-    assert (c["total"], c["entities"]) == (12, 12) and sorted(c["ids"]) == sorted([h["front"], *h["rest"]]), c
+    assert (c["total"], c["entities"]) == (12, 12) and sorted(c["ids"]) == sorted([h["self"], *h["rest"]]), c
 
 
 # ---------------------------------------------------------------- eggs and wool
@@ -553,7 +553,7 @@ def test_wool_grows_back_one_by_one(qol, farm):
     for _ in range(6):
         sprint(qol, 400)
         c = count(qol)
-        assert c["total"] == 12 and sorted(c["ids"]) == sorted([h["front"], *h["rest"]]), c
+        assert c["total"] == 12 and sorted(c["ids"]) == sorted([h["self"], *h["rest"]]), c
         woolly.append(c["kinds"].get("sheep/WHITE", 0))
         qol.con.run(f"fill {X - 1} {GROUND - 1} {Z - 1} {X + 1} {GROUND - 1} {Z + 1} grass_block")
     assert woolly == sorted(woolly) and woolly[-1] >= 6, f"1 in 1000 a tick each: ~11 of 12 after 2400, got {woolly}"
@@ -566,7 +566,7 @@ def test_off_brings_them_back(qol, farm):
         for _ in range(8):
             qol.con.test("state", "herd-look")
         c = count(qol)
-        assert (c["total"], c["entities"], c["hurt"]) == (24, 24, 0) and sorted(c["ids"]) == sorted([h["front"], *h["rest"]]), c
+        assert (c["total"], c["entities"], c["hurt"]) == (24, 24, 0) and sorted(c["ids"]) == sorted([h["self"], *h["rest"]]), c
         calm(qol)
         assert count(qol)["entities"] == 24
     calm(qol)

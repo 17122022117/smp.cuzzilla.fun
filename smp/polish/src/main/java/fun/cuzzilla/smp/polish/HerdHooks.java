@@ -38,11 +38,11 @@ final class HerdHooks {
                 entities++;
                 total += herds.size(e);
                 kinds.merge(Herds.kind(e) + (((Ageable) e).isAdult() ? "" : "/baby"), herds.size(e), Integer::sum);
-                ids.add(e.getUniqueId().toString());
+                ids.add(Herds.self(e).toString());
             }
             for (Object h : (List<?>) herds.dump().get("herds")) {
                 Map<?, ?> m = (Map<?, ?>) h;
-                if (ids.contains(String.valueOf(m.get("front")))) for (Object id : (List<?>) m.get("rest")) ids.add(String.valueOf(id));
+                if (ids.contains(String.valueOf(m.get("self")))) for (Object id : (List<?>) m.get("rest")) ids.add(String.valueOf(id));
             }
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("total", total);
@@ -68,6 +68,18 @@ final class HerdHooks {
             out.put("resting", resting);
             out.put("hurt", hurt);
             return out;
+        });
+        // monsters in all worlds, how many of them have a player within 48 blocks, and how many are active (they think)
+        t.state("monsters", a -> {
+            int all = 0, near = 0, surface = 0;
+            for (World w : Bukkit.getWorlds())
+                for (org.bukkit.entity.Monster m : w.getEntitiesByClass(org.bukkit.entity.Monster.class)) {
+                    all++;
+                    Location l = m.getLocation();
+                    if (w.getPlayers().stream().anyMatch(p -> p.getLocation().distanceSquared(l) < 48 * 48)) near++;
+                    if (l.getBlock().getLightFromSky() > 0) surface++;
+                }
+            return Map.of("all", all, "near", near, "under the sky", surface);
         });
         // "<uuid> <damage type> <amount>": hurt that animal like the game does
         t.state("herd-hurt", a -> {

@@ -14,7 +14,7 @@ import sys
 import zlib
 from pathlib import Path
 
-HERD, OURS = "smp:herd", ("smp:herd", "smp:herd-ids", "smp:herd-kind", "smp:herd-eggs")
+HERD, OURS = "smp:herd", ("smp:herd", "smp:herd-ids", "smp:herd-kind", "smp:herd-eggs", "smp:herd-self")
 SECTOR = 4096
 
 

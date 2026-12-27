@@ -93,13 +93,19 @@ import java.util.logging.Level;
  * What only one animal would do or suffer happens to the front (killing it brings out the next one); before anything makes
  * it different from the others (shears, a name, a lead, love) the others step out as their own stack ({@link #peel});
  * what would have met every animal on the spot (lava, a fall, TNT) meets each of them, as real animals ({@link #apart}).
+ * <p>
+ * <b>After a crash</b> an animal that walked can be on disk twice: chunks are saved at different moments. Paper then deletes
+ * the one that loads second when both carry the same uuid, and a stack would take everyone inside with it. So a stack gets
+ * a new uuid whenever somebody joins (what the front really is stays in {@link #SELF}): both copies come in, and
+ * {@link #take} goes through them animal by animal: each one stays once.
  */
 final class Herds implements Listener {
     static final NamespacedKey KIND = new NamespacedKey("smp", "herd-kind");     // what they all are (kind())
     static final NamespacedKey REST = new NamespacedKey("smp", "herd");          // the others: a list of entity bytes
     static final NamespacedKey IDS = new NamespacedKey("smp", "herd-ids");       // ... their uuids (two longs each)
     static final NamespacedKey EGGS = new NamespacedKey("smp", "herd-eggs");     // ... chickens: ticks to the next egg
-    private static final Set<NamespacedKey> OURS = Set.of(KIND, REST, IDS, EGGS);
+    static final NamespacedKey SELF = new NamespacedKey("smp", "herd-self");     // who a front is: its uuid is a new one (joinAll)
+    private static final Set<NamespacedKey> STACK = Set.of(KIND, REST, IDS, EGGS), OURS = Set.of(KIND, REST, IDS, EGGS, SELF);
     private static final NamespacedKey TAG = new NamespacedKey("smp", "herd-tag");
     private static final int PASS_TICKS = 100;
     private static final long BUDGET_NANOS = 1_500_000;
@@ -130,6 +136,7 @@ final class Herds implements Listener {
     private final SmpPolish plugin;
     private final Map<UUID, Herd> herds = new HashMap<>();            // front -> its stack (loaded ones)
     private final Map<UUID, UUID> keptBy = new HashMap<>();           // one of the others -> the front that keeps it
+    private final Map<UUID, UUID> aliases = new HashMap<>();          // who it is -> the entity, for those with a newer uuid
     private final Map<UUID, Long> bothered = new HashMap<>();         // animal -> when somebody last did something with it
     private final Map<UUID, Long> pennedSince = new HashMap<>();
     private final Map<BlockData, Integer> tops = new HashMap<>();
@@ -210,11 +217,32 @@ final class Herds implements Listener {
         return a.isValid() && a.getHealth() > 0 && !special(a) && a.getFireTicks() <= 0 && a.getActivePotionEffects().isEmpty();
     }
 
+    /** Which animal this is: its first uuid, whatever entity it is now. */
+    static UUID self(Entity e) {
+        String s = e.getPersistentDataContainer().get(SELF, PersistentDataType.STRING);
+        return s == null ? e.getUniqueId() : UUID.fromString(s);
+    }
+
+    private void known(Animals a) {
+        UUID who = self(a);
+        if (!who.equals(a.getUniqueId())) aliases.put(who, a.getUniqueId());
+    }
+
+    /** That animal is in the world: on its own feet (another entity than {@code but}) or in a stack. */
+    private boolean here(UUID who, Entity but) {
+        if (keptBy.containsKey(who)) return true;
+        for (UUID u : new UUID[] {who, aliases.get(who)}) {
+            Entity e = u == null ? null : Bukkit.getEntity(u);
+            if (e != null && !e.equals(but) && e.isValid()) return true;
+        }
+        return false;
+    }
+
     // ------------------------------------------------------------------ the data on the front
     private void store(Animals front, Herd h) {
         PersistentDataContainer pdc = front.getPersistentDataContainer();
         if (h == null || h.rest.isEmpty()) {
-            for (NamespacedKey k : OURS) pdc.remove(k);
+            for (NamespacedKey k : STACK) pdc.remove(k);
             return;
         }
         long[] ids = new long[h.rest.size() * 2];
@@ -260,33 +288,29 @@ final class Herds implements Listener {
         untag(h);
     }
 
-    /**
-     * An animal came into the world (its chunk loaded, it walked through a portal, we let it out). After a crash the same
-     * animal can be on disk twice: vanilla saves chunks at different moments, so one that walked is in the old chunk and the
-     * new one, and vanilla then refuses the second uuid. The others inside a stack get the same check here: whoever is
-     * already in the world, alone or in a stack, stays; the copy goes.
-     */
+    /** An animal came into the world (its chunk loaded, it walked through a portal): whoever is already here stays, a copy goes. */
     private void take(Animals a) {
-        UUID id = a.getUniqueId();
-        if (herds.containsKey(id)) return;
-        List<Kept> rest = read(a);
-        UUID twin = keptBy.get(id);
-        if (rest.isEmpty() && twin == null) return;
-        List<Kept> good = new ArrayList<>();
-        Set<UUID> here = new HashSet<>();
+        if (herds.containsKey(a.getUniqueId())) return;
+        UUID who = self(a);
+        List<Kept> rest = read(a), good = new ArrayList<>();
+        boolean twin = here(who, a);
+        Set<UUID> seen = new HashSet<>(Set.of(who));
         for (Kept k : rest) {
-            if (keptBy.containsKey(k.id) || k.id.equals(id) || !here.add(k.id) || Bukkit.getEntity(k.id) != null) copy(k.id, a);
+            if (!seen.add(k.id) || here(k.id, a)) copy(k.id, a);
             else good.add(k);
         }
         if (!good.isEmpty()) {
             Herd h = new Herd(a, a.getPersistentDataContainer().getOrDefault(KIND, PersistentDataType.STRING, kind(a)), good);
             remember(a, h);
             if (good.size() != rest.size()) store(a, h);
-        } else store(a, null);
-        if (twin == null) return;
-        copy(id, a);
+        } else if (!rest.isEmpty()) store(a, null);
+        if (!twin) {
+            known(a);
+            return;
+        }
+        copy(who, a);
         Bukkit.getScheduler().runTask(plugin, () -> {          // (not in the middle of a chunk coming in)
-            if (!a.isValid() || !keptBy.containsKey(id)) return;
+            if (!a.isValid()) return;
             peel(a);
             if (!stacked(a)) vanish(a);
         });
@@ -306,51 +330,89 @@ final class Herds implements Listener {
     }
 
     // ------------------------------------------------------------------ in and out
-    /** {@code from} (alone or a stack) goes into {@code into}, all of it, in this tick. */
-    private void join(Animals into, Animals from) {
-        Herd h = herds.get(into.getUniqueId()), f = herds.get(from.getUniqueId());
-        List<Kept> rest = new ArrayList<>(h == null ? List.of() : h.rest);
-        if (f != null) {
-            rest.addAll(f.rest);
-            store(from, null);                                  // so that its own bytes hold only itself
-            forget(from.getUniqueId());
-        }
+    /** All of {@code from} (alone or stacks) go into {@code into}, in this tick. Returns the front they have now. */
+    private Animals joinAll(Animals into, List<Animals> from) {
+        List<Kept> rest = new ArrayList<>();
+        Animals now;
+        Herd h;
         try {
-            rest.add(new Kept(from.getUniqueId(), Bukkit.getUnsafe().serializeEntity(from), from instanceof Chicken c ? c.getEggLayTime() : 0));
-        } catch (RuntimeException e) {                          // it stays outside, with everything it kept
-            plugin.getLogger().log(Level.WARNING, "animal stacking: could not take in " + from, e);
-            if (f != null) {
-                store(from, f);
-                remember(from, f);
+            if (stacked(into)) rest.addAll(herds.get(into.getUniqueId()).rest);
+            for (Animals a : from) {
+                if (stacked(a)) rest.addAll(herds.get(a.getUniqueId()).rest);
+                rest.add(new Kept(self(a), alone(a), a instanceof Chicken c ? c.getEggLayTime() : 0));
             }
-            return;
+            now = (Animals) Bukkit.getUnsafe().deserializeEntity(alone(into), into.getWorld(), false, false);
+            now.getPersistentDataContainer().set(SELF, PersistentDataType.STRING, self(into).toString());
+            h = new Herd(now, kind(into), rest);
+            store(now, h);
+        } catch (RuntimeException e) {                          // nothing has changed yet: they stay as they are
+            plugin.getLogger().log(Level.WARNING, "animal stacking: could not put animals together at " + into.getLocation(), e);
+            return into;
         }
-        Herd now = new Herd(into, kind(into), rest);
-        store(into, now);
-        remember(into, now);
-        vanish(from);
-        merges++;
-        tag(into, now);
+        if (!enter(now, into.getLocation())) return into;
+        long at = plugin.clock().millis();
+        pennedSince.put(now.getUniqueId(), pennedSince.getOrDefault(into.getUniqueId(), at));
+        for (Animals a : from) leave(a);
+        leave(into);
+        known(now);
+        remember(now, h);
+        tag(now, h);
+        merges += from.size();
+        return now;
     }
 
-    /** One of the others as a real animal again, exactly as it went in. Null: it can't be read (it stays in the data). */
-    private Animals release(Kept k, Location at) {
+    /** Its bytes without whoever it keeps. */
+    private byte[] alone(Animals a) {
+        Herd h = herds.get(a.getUniqueId());
+        store(a, null);
+        try {
+            return Bukkit.getUnsafe().serializeEntity(a);
+        } finally {
+            store(a, h);
+        }
+    }
+
+    private void leave(Animals a) {
+        forget(a.getUniqueId());
+        vanish(a);
+    }
+
+    private boolean enter(Animals a, Location at) {
+        boolean before = ownSpawn;
+        ownSpawn = true;
+        try {
+            return a.spawnAt(at, CreatureSpawnEvent.SpawnReason.CUSTOM);
+        } finally {
+            ownSpawn = before;
+        }
+    }
+
+    /**
+     * One of the others as a real animal again, exactly as it went in; with {@code rest}, as their new front. Null: it can't
+     * be read (it stays in the data).
+     */
+    private Animals release(Kept k, Location at, Herd rest) {
         Animals a;
         try {
-            a = (Animals) Bukkit.getUnsafe().deserializeEntity(k.data, at.getWorld(), true, false);
+            a = (Animals) Bukkit.getUnsafe().deserializeEntity(k.data, at.getWorld(), rest == null, false);
             a.setVelocity(new Vector());
             a.setFallDistance(0);
             if (a instanceof Chicken c) c.setEggLayTime(k.egg);
+            if (rest != null) a.getPersistentDataContainer().set(SELF, PersistentDataType.STRING, k.id.toString());
         } catch (RuntimeException e) {
             plugin.getLogger().log(Level.SEVERE, "animal stacking: can't read a kept animal " + k.id, e);
             return null;
         }
-        boolean before = ownSpawn;
-        ownSpawn = true;
-        try {
-            if (!a.spawnAt(at, CreatureSpawnEvent.SpawnReason.CUSTOM)) return null;
-        } finally {
-            ownSpawn = before;
+        Herd now = rest == null ? null : new Herd(a, rest.kind, rest.rest);
+        if (now != null) {
+            now.openSince = rest.openSince;
+            store(a, now);
+        }
+        if (!enter(a, at)) return null;
+        known(a);
+        if (now != null) {
+            remember(a, now);
+            tag(a, now);
         }
         releases++;
         return a;
@@ -367,25 +429,18 @@ final class Herds implements Listener {
         forget(h.front);
         store(front, null);
         Location at = front.getLocation();
+        rest.removeIf(k -> {
+            boolean copy = here(k.id, front);
+            if (copy) copy(k.id, front);
+            return copy;
+        });
         for (int i = 0; i < rest.size(); i++) {
-            Kept k = rest.get(i);
-            Entity twin = Bukkit.getEntity(k.id);
-            if (twin != null) {                                 // (vanilla would refuse it too)
-                copy(k.id, twin);
-                rest.remove(i--);
-                continue;
-            }
-            Animals next = release(k, at);
-            if (next == null) continue;
-            rest.remove(i);
-            if (!rest.isEmpty()) {
-                Herd now = new Herd(next, h.kind, rest);
-                now.openSince = h.openSince;
-                store(next, now);
-                remember(next, now);
-                tag(next, now);
-            }
-            return next;
+            Kept k = rest.remove(i);
+            Herd others = rest.isEmpty() ? null : new Herd(front, h.kind, List.copyOf(rest));
+            if (others != null) others.openSince = h.openSince;
+            Animals next = release(k, at, others);
+            if (next != null) return next;
+            rest.add(i, k);
         }
         if (rest.isEmpty()) return null;
         if (front.isDead()) {
@@ -423,13 +478,12 @@ final class Herds implements Listener {
         List<Kept> unread = new ArrayList<>();
         while (!stay.isEmpty() && out.size() < room && (out.size() < spots.size() || force)) {
             Kept k = stay.removeFirst();
-            Entity twin = Bukkit.getEntity(k.id);
-            if (twin != null) {
-                copy(k.id, twin);
+            if (here(k.id, front)) {
+                copy(k.id, front);
                 continue;
             }
             Location l = out.size() < spots.size() ? spots.get(out.size()) : at;
-            Animals a = release(k, nudged(l));
+            Animals a = release(k, nudged(l), null);
             if (a == null) unread.add(k);
             else {
                 bother(a);
@@ -590,13 +644,11 @@ final class Herds implements Listener {
             Location l = a.getLocation();
             ones.add(new HerdRules.One(i, size(a), ready, l.getX(), l.getY(), l.getZ()));
         }
-        Set<Integer> grown = new HashSet<>();
-        for (HerdRules.Join j : HerdRules.joins(ones, min, num("max-stack"), dec("reach"))) {
-            join(in.get(j.into()), in.get(j.from()));
-            grown.add(j.into());
-        }
-        for (int i : grown) {
-            Location l = in.get(i).getLocation();
+        Map<Integer, List<Animals>> joins = new LinkedHashMap<>();
+        for (HerdRules.Join j : HerdRules.joins(ones, min, num("max-stack"), dec("reach")))
+            joins.computeIfAbsent(j.into(), k -> new ArrayList<>()).add(in.get(j.from()));
+        for (var j : joins.entrySet()) {
+            Location l = joinAll(in.get(j.getKey()), j.getValue()).getLocation();
             for (Player p : l.getWorld().getPlayers())
                 if (p.getLocation().distanceSquared(l) < 12 * 12) plugin.hints().offer(p, "herds");
         }
@@ -676,7 +728,7 @@ final class Herds implements Listener {
     private void eat(Sheep front, Herd h, Block b, boolean plant, PenFill.Cell c) {
         Kept k = h.rest.getLast();
         World w = front.getWorld();
-        if (Bukkit.getEntity(k.id) != null) return;             // (a copy: the next peel drops it)
+        if (here(k.id, null) && !front.getUniqueId().equals(keptBy.get(k.id))) return;             // (a copy: the next peel drops it)
         List<Kept> rest = new ArrayList<>(h.rest.subList(0, h.rest.size() - 1));
         Herd now = rest.isEmpty() ? null : new Herd(front, h.kind, rest);
         if (now != null) now.openSince = h.openSince;
@@ -686,7 +738,7 @@ final class Herds implements Listener {
             remember(front, now);
             tag(front, now);
         }
-        if (!(release(k, new Location(w, c.x() + 0.5, c.y() + footing(w, c), c.z() + 0.5, front.getYaw(), 0)) instanceof Sheep s)) {
+        if (!(release(k, new Location(w, c.x() + 0.5, c.y() + footing(w, c), c.z() + 0.5, front.getYaw(), 0), null) instanceof Sheep s)) {
             rest.add(k);                                         // not readable: back in
             Herd again = new Herd(front, h.kind, rest);
             forget(h.front);
@@ -745,12 +797,14 @@ final class Herds implements Listener {
     // ------------------------------------------------------------------ in and out of the world
     @EventHandler(priority = EventPriority.MONITOR)
     void onAdd(EntityAddToWorldEvent e) {
-        if (ours(e.getEntity())) take((Animals) e.getEntity());
+        if (!ownSpawn && ours(e.getEntity())) take((Animals) e.getEntity());
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
     void onGone(EntityRemoveFromWorldEvent e) {
-        if (herds.containsKey(e.getEntity().getUniqueId())) forget(e.getEntity().getUniqueId());
+        if (!ours(e.getEntity())) return;
+        aliases.remove(self(e.getEntity()), e.getEntity().getUniqueId());
+        forget(e.getEntity().getUniqueId());
     }
 
     /** Taken out of the world by something else (a command, another plugin, lightning turning a pig): not the others with it. */
@@ -921,6 +975,7 @@ final class Herds implements Listener {
             Location l = f.getLocation();
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("front", h.front.toString());
+            m.put("self", self(f).toString());
             m.put("kind", h.kind);
             m.put("size", h.size());
             m.put("world", l.getWorld().getName());
