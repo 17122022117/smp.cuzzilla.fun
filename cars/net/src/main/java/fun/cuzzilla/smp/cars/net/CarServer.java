@@ -68,6 +68,14 @@ public final class CarServer {
         default void pick(long player, int car, int button, double x, double y, double z) {
         }
 
+        /**
+         * Something threw while this player's message (its type, {@link Net}) was handled: state bytes the physics core
+         * refused, or a bug of ours, the host's rules included. The message is dropped and counted as malformed either
+         * way; this is so that it leaves a trace. As often as a client sends such a message: the host limits its log.
+         */
+        default void failed(long player, int type, RuntimeException e) {
+        }
+
         /** The driver pressed the horn (at most once per hornMs; the watchers' S_FX went out). */
         default void horn(int car) {
         }
@@ -928,9 +936,10 @@ public final class CarServer {
 
     /** A plugin message from a player's client. Never throws: a bad message is counted and dropped. */
     public void receive(long player, byte[] data, long nowMs) {
+        int type = -1;
         try {
             Wire.In in = new Wire.In(data);
-            int type = in.u8();
+            type = in.u8();
             if (type != Net.C_HELLO && !hello.contains(player)) {
                 dropped++;                               // no hello, or one of another version: nothing is half done
                 return;
@@ -1028,8 +1037,11 @@ public final class CarServer {
                 }
                 default -> malformed++;
             }
-        } catch (Wire.Malformed | IllegalArgumentException e) {
-            malformed++;                                 // IllegalArgument: the physics core refused the state bytes
+        } catch (Wire.Malformed e) {
+            malformed++;
+        } catch (IllegalArgumentException e) {
+            malformed++;                                 // the physics core refused the state bytes, or a bug of ours
+            host.failed(player, type, e);                // (the host's rules run in here too)
         }
     }
 
