@@ -91,6 +91,7 @@ def test_not_through_a_wall(qol, farm):
 def test_on_a_phone(qol, farm):
     qol.park_all()
     ctx, g, p, f = phone(qol, A, (844, 390))
+    p.grab = lambda: None                            # (a phone has no mouse to catch)
     try:
         place(qol, p)
         shot(p, "herd-phone")

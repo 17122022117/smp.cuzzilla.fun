@@ -37,6 +37,16 @@ def only(qol, x, z=Z):
     qol.con.run(f"execute in minecraft:overworld run forceload add {x} {z}")
 
 
+def save_unforced(qol, *xs):
+    """Saves with no chunk marked to stay loaded: after the crash the test decides which one loads first."""
+    n = count(qol)["total"]
+    qol.con.run("forceload remove all")
+    save(qol)
+    for x in xs:
+        qol.con.run(f"execute in minecraft:overworld run forceload add {x} {Z}")
+    wait(lambda: count(qol)["total"] == n, "still (or again) loaded", 20)
+
+
 def back(qol, x=X, z=Z):
     qol.con.run(f"execute in minecraft:overworld run forceload add {x} {z}")
     wait(lambda: count(qol, x, z)["entities"] > 0, "the farm's chunk is loaded", 20)
@@ -126,7 +136,7 @@ def test_kill_9_between_two_chunk_saves(qol, farm):
     qol.con.run(f"execute in minecraft:overworld run forceload add {x2} {Z}")
     flock(qol)
     ids = sorted(count(qol)["ids"])
-    save(qol)
+    save_unforced(qol, X, x2)
     qol.con.run("save-off")
     for u in ids:
         qol.con.run(f"tp {u} {x2 + 0.5} {GROUND} {Z + 0.5}")
@@ -136,6 +146,7 @@ def test_kill_9_between_two_chunk_saves(qol, farm):
     qol.con.run("save-on")
     only(qol, X)                                                         # unloading saves the second chunk alone
     wait(lambda: count(qol, x2)["entities"] == 0, "the second chunk is unloaded", 90)
+    time.sleep(5)                                                        # (and written)
     qol.restart_server(hard=True)
     first = back(qol)
     assert first["total"] == 12, first
@@ -143,7 +154,7 @@ def test_kill_9_between_two_chunk_saves(qol, farm):
     time.sleep(5)
     a, b = count(qol), count(qol, x2)
     assert sorted(a["ids"] + b["ids"]) == ids, (a, b)
-    assert a["total"] + b["total"] == 12
+    assert (a["total"], b["total"]) == (12, 0) and qol.con.test("state", "herds")["duplicates"] == 12
     clean(qol, x2)
 
 
@@ -154,16 +165,15 @@ def test_the_other_way_round_too(qol, farm):
     qol.con.run(f"execute in minecraft:overworld run forceload add {x2} {Z}")
     flock(qol)
     ids = sorted(count(qol)["ids"])
-    save(qol)
+    save_unforced(qol, X, x2)
     for u in ids:
         qol.con.run(f"tp {u} {x2 + 0.5} {GROUND} {Z + 0.5}")
     time.sleep(0.5)
     calm(qol)
     only(qol, X)
     wait(lambda: count(qol, x2)["entities"] == 0, "the second chunk is unloaded", 90)
+    time.sleep(5)
     qol.restart_server(hard=True)
-    qol.con.run("forceload remove all")
-    wait(lambda: count(qol)["entities"] == 0, "the first chunk is unloaded", 90)
     assert back(qol, x2)["total"] == 12
     qol.con.run(f"execute in minecraft:overworld run forceload add {X} {Z}")
     time.sleep(5)
@@ -256,25 +266,26 @@ def animals(u, f):
 
 
 def test_kill_9_after_one_was_led_away(qol, farm):
-    """One steps out of a saved stack and is saved next door, the old chunk isn't: the stack on disk still has all twelve."""
-    x2 = X + 16
+    """One steps out of a saved stack and is saved elsewhere, the old chunk isn't: the stack on disk still has all twelve."""
+    x2 = X + 160
     pen(qol, x2, Z)
     qol.con.run(f"execute in minecraft:overworld run forceload add {x2} {Z}")
     h = stack(qol)
     ids = sorted([h["self"], *h["rest"]])
-    save(qol)
+    save_unforced(qol, X, x2)
     qol.con.run(f"data merge entity {h['front']} {{CustomName:\"Walker\"}}")
     wait(lambda: count(qol)["entities"] == 2, "the named one stands alone", 5)
     time.sleep(2.5)                                                      # (it gets its new uuid)
     qol.con.run(f"tp @e[type=cow,name=Walker] {x2 + 0.5} {GROUND} {Z + 0.5}")
-    wait(lambda: count(qol, x2)["total"] == 1, "it is in the next chunk", 5)
+    wait(lambda: count(qol, x2)["total"] == 1, "it is there", 5)
     assert count(qol, x2)["ids"] == [h["self"]]
     only(qol, X)
-    wait(lambda: count(qol, x2)["entities"] == 0, "the next chunk is unloaded", 90)
+    wait(lambda: count(qol, x2)["entities"] == 0, "the second chunk is unloaded", 90)
+    time.sleep(5)
     qol.restart_server(hard=True)
-    qol.con.run(f"execute in minecraft:overworld run forceload add {x2} {Z}")
+    assert back(qol, x2)["total"] == 1
     qol.con.run(f"execute in minecraft:overworld run forceload add {X} {Z}")
     time.sleep(5)
     a, b = count(qol), count(qol, x2)
-    assert sorted(a["ids"] + b["ids"]) == ids, (a, b)
+    assert sorted(a["ids"] + b["ids"]) == ids and qol.con.test("state", "herds")["duplicates"] == 1, (a, b)
     clean(qol, x2)

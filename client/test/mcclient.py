@@ -19,7 +19,7 @@ CB = {"add_entity": 1, "chunk_batch_finished": 11, "custom_payload": 24, "discon
       "keep_alive": 45, "move_entity_pos": 54, "move_entity_pos_rot": 55, "ping": 62, "player_position": 73,
       "remove_entities": 78, "set_entity_data": 101, "set_passengers": 109, "start_configuration": 120, "teleport_entity": 128,
       "command_suggestions": 15, "commands": 16, "system_chat": 124}
-SB = {"accept_teleportation": 0, "attack": 1, "chat": 9, "chat_command": 7, "command_suggestion": 15, "interact": 26, "move_player_pos_rot": 31,
+SB = {"accept_teleportation": 0, "attack": 1, "chat": 9, "chat_command": 7, "client_tick_end": 13, "command_suggestion": 15, "interact": 26, "move_player_pos_rot": 31,
       "player_action": 41, "set_carried_item": 54, "use_item": 67, "use_item_on": 66, "chunk_batch_received": 11, "configuration_acknowledged": 16, "custom_payload": 22,
       "keep_alive": 28, "player_loaded": 44, "pong": 45}
 ENTITY_TYPES = {70: "interaction", 73: "item_display", 159: "player"}
@@ -289,6 +289,7 @@ class McClient:
         self.pos = (x, y, z)
         self.rot = (self.rot[0] if yaw is None else yaw, self.rot[1] if pitch is None else pitch)
         self.send(SB["move_player_pos_rot"], struct.pack(">dddffB", *self.pos, *self.rot, int(ground)))
+        self.send(SB["client_tick_end"])                 # (two positions in one client tick: "Invalid move player packet")
 
     def hold(self, slot: int):
         self.send(SB["set_carried_item"], struct.pack(">h", slot))

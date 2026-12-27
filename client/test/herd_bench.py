@@ -48,14 +48,15 @@ def bot(s, con, x, y, z):
 
 
 def cows(seconds):
-    s = QolStack(Path("/nonexistent"))
+    s = Bench(Path("/nonexistent"))
     s.start()
     con = s.console
     try:
         bot(s, con, 8, GROUND, 8)
         spots = [(dx * 16 + 8, dz * 16 + 8) for dx in (-1, 0, 1) for dz in (-1, 0, 1) if (dx, dz) != (0, 0)]
         for x, z in spots:
-            con.run(f"fill {x - 4} {GROUND} {z - 4} {x + 4} {GROUND} {z + 4} oak_fence hollow")
+            con.run(f"fill {x - 4} {GROUND} {z - 4} {x + 4} {GROUND} {z + 4} oak_fence")
+            con.run(f"fill {x - 3} {GROUND} {z - 3} {x + 3} {GROUND} {z + 3} air")
         time.sleep(1)
         priv = s.private.read_text()
         cfg = yaml.safe_load(priv)
@@ -63,10 +64,14 @@ def cows(seconds):
         s.private.write_text(yaml.safe_dump(cfg))
         con.run("smppolish reload", expect="reloaded")
         print("empty pens", ticks(con, seconds), flush=True)
-        for x, z in spots:
-            for i in range(25):
-                con.run(f"summon cow {x - 2 + i % 5 + 0.5} {GROUND} {z - 2 + i // 5 + 0.5} {{variant:\"minecraft:temperate\"}}")
-        time.sleep(15)
+        def herd():
+            for x, z in spots:
+                for i in range(25):
+                    con.run(f"summon cow {x - 2 + i % 5 + 0.5} {GROUND} {z - 2 + i // 5 + 0.5} {{variant:\"minecraft:temperate\"}}")
+            time.sleep(15)
+
+        herd()
+
         def n():
             return [con.test("state", "herd-count", WORLD, 8, 8, 40)[k] for k in ("total", "entities")]
         print("200 cows apart", n(), ticks(con, seconds), flush=True)
@@ -77,11 +82,24 @@ def cows(seconds):
             con.clock(61)
             time.sleep(3)
         print("200 cows stacked", n(), ticks(con, seconds), flush=True)
+        con.run(f"fill -20 {GROUND} -20 36 {GROUND} 36 air")
+        for _ in range(4):
+            con.run("kill @e[type=!player]")
+            time.sleep(0.5)
+        herd()
+        print("200 cows on a meadow, stacking on", n(), ticks(con, seconds), flush=True)
     finally:
         s.stop()
 
 
-class Wild(QolStack):
+class Bench(QolStack):
+    def write_configs(self):
+        super().write_configs()
+        with (stack_mod.STACK / "paper" / "server.properties").open("a") as f:
+            f.write("\nallow-flight=true\n")               # (the bot sends no movement: a kick for floating)
+
+
+class Wild(Bench):
     limit = 70
 
     def write_configs(self):
@@ -104,12 +122,13 @@ def mobs(seconds):
         s.start()
         con = s.console
         try:
-            for c in ("difficulty normal", "gamerule spawn_mobs true", "time set 18000"):
-                con.run(c)
-            bot(s, con, 0, 200, 0)
+            for line in ("difficulty normal", "gamerule spawn_mobs true", "time set 18000"):
+                con.run(line)
+            c = bot(s, con, 0, 200, 0)
             time.sleep(20)
             con.run(f"execute in minecraft:overworld run spreadplayers 0 0 0 20 false {BOT}")
             time.sleep(90)                       # (the cap fills up)
+            assert not c.kicked and not c.closed, c.kicked
             seen = [con.test("state", "monsters")]
             ms = ticks(con, seconds)
             seen.append(con.test("state", "monsters"))
