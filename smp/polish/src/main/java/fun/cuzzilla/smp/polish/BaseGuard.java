@@ -105,6 +105,7 @@ import org.bukkit.event.entity.PotionSplashEvent;
 import org.bukkit.event.entity.AreaEffectCloudApplyEvent;
 import org.bukkit.projectiles.ProjectileSource;
 import org.bukkit.projectiles.BlockProjectileSource;
+import io.papermc.paper.event.entity.EntityKnockbackEvent;
 import io.papermc.paper.event.entity.EntityPushedByEntityAttackEvent;
 import com.destroystokyo.paper.event.entity.EntityZapEvent;
 
@@ -401,7 +402,15 @@ final class BaseGuard implements Listener {
 
     /** Wind charges, blasts and blows push nothing over the fence. */
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
-    void onKnock(EntityPushedByEntityAttackEvent e) { if (refuses(behind(e.getPushedBy()), e.getEntity())) e.setCancelled(true); }
+    void onKnock(EntityKnockbackEvent e) {
+        if (bases.wild(e.getEntity().getWorld()) || !kept(e.getEntity())) return;
+        Player p = e instanceof EntityPushedByEntityAttackEvent by ? behind(by.getPushedBy()) : null;
+        if (p == null && e.getCause() == EntityKnockbackEvent.Cause.EXPLOSION) {
+            UUID by = plugin.friendFire().nameless(e.getEntity().getLocation());
+            p = by == null ? null : org.bukkit.Bukkit.getPlayer(by);
+        }
+        if (refuses(p, e.getEntity())) e.setCancelled(true);
+    }
 
     /** What a splash does besides its damage: poison, slowness... from an outsider, or a dispenser outside. */
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
@@ -459,6 +468,7 @@ final class BaseGuard implements Listener {
         Entity cause = e.getDamageSource().getCausingEntity(), direct = e.getDamageSource().getDirectEntity();
         Player p = cause == null ? null : behind(cause);
         if (p == null && direct != null) p = behind(direct);
+        if (p == null && e instanceof EntityDamageByEntityEvent by) p = behind(by.getDamager());       // (lightning is only named here)
         if (p != null) { if (!own(p, x)) need(e, p, f); return; }
         if (e.getCause() == EntityDamageEvent.DamageCause.ENTITY_EXPLOSION) { if (direct == null || !blast(direct, f)) e.setCancelled(true); }
         else if (e.getCause() == EntityDamageEvent.DamageCause.BLOCK_EXPLOSION) {
