@@ -73,6 +73,8 @@ LUCKY_ODD = {"sheep", "confetti", "dead-bush"}
 # racing (race/): a new track record posts one line (owner 12-23, records only); the plugin only sends a record that beats
 # the old one by the server's clock, this is the backstop against a flood (per driver / in all, per hour)
 RECORD_PER_NAME, RECORD_PER_HOUR = 6, 20
+# bases: a raid on somebody's base block is a DM to them (the plugin sends at most one per base in 10 min; the backstop)
+BASE_PER_NAME, BASE_PER_HOUR = 8, 60
 CAR_ID = re.compile(r"^[a-z][a-z0-9_]{0,23}$")
 CLASS_ID = re.compile(r"^[a-z][a-z0-9_-]{0,23}$")      # sport, road, off-road, heavy
 
@@ -101,13 +103,23 @@ def make_app(secret: str, outbox: Outbox, post: Callable[[str], Awaitable[None]]
              gallery_post: Callable[[str, str], Awaitable[str | None]] | None = None,
              gallery_delete: Callable[[str], Awaitable[None]] | None = None,
              public_url: str = "", side_secrets: dict[str, str] | None = None,
-             mirror: Callable[..., Awaitable[None]] | None = None) -> web.Application:
+             mirror: Callable[..., Awaitable[None]] | None = None,
+             dm_player: Callable[[str, str], Awaitable[bool]] | None = None) -> web.Application:
     """notify: owner notes from smp-polish (season guard, lag watch) -> the owner's DMs, never the public channel.
+    dm_player(minecraft name, text): a private message to that player's Discord account (a raid on their base).
     gallery_post(shot_id, text) -> message id: the gateway's "X posted a screenshot" post (the link embeds the picture)."""
     background: set[asyncio.Task] = set()        # kept: an unreferenced task can be garbage collected mid-run
     gallery_throttle = Throttle(GALLERY_PER_NAME, GALLERY_PER_HOUR)
     lucky_throttle = Throttle(LUCKY_ODD_PER_NAME, LUCKY_ODD_PER_HOUR)
     record_throttle = Throttle(RECORD_PER_NAME, RECORD_PER_HOUR)
+    base_throttle = Throttle(BASE_PER_NAME, BASE_PER_HOUR)
+
+    async def dm_quietly(player: str, text: str) -> None:
+        """A raid alarm is only worth something now: one try, no retries, and never a word in the channel."""
+        try:
+            await asyncio.wait_for(dm_player(player, text), SEND_TIMEOUT)
+        except Exception as e:  # noqa: BLE001 - DMs closed, Discord down: the in-game line is still there
+            log.warning("raid DM failed: %r", e)
 
     def keep(coro) -> None:
         t = asyncio.get_running_loop().create_task(coro)
@@ -221,6 +233,15 @@ def make_app(secret: str, outbox: Outbox, post: Callable[[str], Awaitable[None]]
                 if outcome in LUCKY_ODD and not lucky_throttle.allow(player.lower()):
                     return web.Response(status=429)
                 keep(post_retrying("lucky", [voice.lucky(outcome, player)]))
+            elif kind == "base-raid":
+                # bases (smp-polish BaseRaids): a DM to the base's owner and nobody else; the words are ours
+                player = d.get("player")
+                if not isinstance(player, str) or not re.fullmatch(r"[A-Za-z0-9_]{1,16}", player):
+                    return web.Response(status=400)
+                if not base_throttle.allow(player.lower()):
+                    return web.Response(status=429)
+                if dm_player is not None:
+                    keep(dm_quietly(player, voice.base_raid()))
             elif kind == "record":
                 # racing: a new track record (the plugin's own clock); one line, the words are ours
                 player, track, car, lap = d.get("player"), d.get("track"), d.get("car"), d.get("lap")

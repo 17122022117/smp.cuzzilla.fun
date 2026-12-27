@@ -132,6 +132,7 @@ final class Mailboxes implements Listener {
     private final Map<UUID, Writing> writing = new HashMap<>();
     private final Set<UUID> takeOwners = new HashSet<>();     // owners whose takes wait for the debounced save
     private final Map<UUID, Long> justPlaced = new HashMap<>();  // the placing click's repeat must not open it
+    private final Set<String> receipts = new java.util.LinkedHashSet<>();   // server mail whose sender may ask again
     private boolean saveQueued, broken;
 
     Mailboxes(SmpPolish plugin) {
@@ -270,6 +271,10 @@ final class Mailboxes implements Listener {
                     Placeholder.unparsed("x", Integer.toString(mine.x())), Placeholder.unparsed("y", Integer.toString(mine.y())),
                     Placeholder.unparsed("z", Integer.toString(mine.z())));
             plugin.testHooks().log("SMPMAIL", Map.of("event", "refused", "player", p.getName(), "why", "OWN_LIMIT"));
+            return;
+        }
+        if (plugin.bases() != null && !plugin.bases().mayPlace(p, bl.getLocation())) {      // somebody else's base
+            e.setCancelled(true);
             return;
         }
         Box b = new Box(p.getUniqueId(), p.getName(), bl.getWorld().getName(), bl.getX(), bl.getY(), bl.getZ(),
@@ -863,6 +868,7 @@ final class Mailboxes implements Listener {
             return;
         }
         fromYaml(loaded.yaml(), boxes, stored, unseen, unreadable, plugin.getLogger());
+        receipts.addAll(loaded.yaml().getStringList("receipts"));
     }
 
     static void fromYaml(YamlConfiguration y, Map<String, Box> boxes, Map<UUID, ItemStack[]> stored,
@@ -942,7 +948,9 @@ final class Mailboxes implements Listener {
         if (broken) return false;
         for (OwnerHolder h : open.values()) stored.put(h.owner, Arrays.copyOf(h.inv.getContents(), size()));
         try {
-            SafeYaml.save(toYaml(boxes.values(), stored, unseen, unreadable), file);
+            YamlConfiguration y = toYaml(boxes.values(), stored, unseen, unreadable);
+            if (!receipts.isEmpty()) y.set("receipts", List.copyOf(receipts));
+            SafeYaml.save(y, file);
             return true;
         } catch (IOException ex) {
             plugin.getLogger().log(Level.SEVERE, "could not save " + file, ex);
@@ -955,7 +963,14 @@ final class Mailboxes implements Listener {
      * or nothing, wherever they are. True only if they have a mailbox, it all fits, and the mail is on disk.
      */
     boolean deliver(UUID owner, String sender, String letter, List<ItemStack> items) {
+        return deliver(owner, sender, letter, items, null);
+    }
+
+    /** The same with a receipt: kept with the mail in one write until {@link #forgetReceipt}, so whoever owes the items
+     *  can ask again after a crash without sending them twice (a known receipt = delivered already). */
+    boolean deliver(UUID owner, String sender, String letter, List<ItemStack> items, String receipt) {
         if (!on() || broken) return false;
+        if (receipt != null && receipts.contains(receipt)) return true;
         Box b = boxOf(owner);
         if (b == null || unreadable.containsKey(owner.toString())) return false;
         List<ItemStack> all = new ArrayList<>();
@@ -969,7 +984,9 @@ final class Mailboxes implements Listener {
         List<Delivery> u = unseen.computeIfAbsent(owner, k -> new ArrayList<>());
         Delivery d = new Delivery(sender, items.stream().mapToInt(ItemStack::getAmount).sum(), letter != null, plugin.clock().millis());
         u.add(d);
+        if (receipt != null) receipts.add(receipt);
         if (!saved()) {
+            receipts.remove(receipt);
             put(owner, was);
             u.remove(d);
             return false;
@@ -982,6 +999,29 @@ final class Mailboxes implements Listener {
             p.playSound(p.getLocation(), Sound.BLOCK_NOTE_BLOCK_BELL, 0.6f, 1.6f);
         }
         plugin.testHooks().log("SMPMAIL", Map.of("event", "sent", "player", sender, "to", b.ownerName(), "items", d.items(), "letter", letter != null, "online", p != null));
+        return true;
+    }
+
+    /** The sender has written down that it arrived. (On disk with the next save; one too many there does no harm.) */
+    void forgetReceipt(String receipt) { receipts.remove(receipt); }
+
+    /**
+     * The owner of the base around it sends a mailbox back (Bases hands its item to its owner): gone from the list and
+     * the file, then from the world. False: nothing happened. The mail in it stays its owner's, unsent parcels go home.
+     */
+    boolean sendBack(String key) {
+        Box b = boxes.get(key);
+        if (b == null || broken) return false;
+        boxes.remove(key);
+        if (!saved()) {
+            boxes.put(key, b);
+            return false;
+        }
+        removeLook(b);
+        closeParcelsFor(key);
+        World w = Bukkit.getWorld(b.world());
+        if (w != null && w.getBlockAt(b.x(), b.y(), b.z()).getType() == BASE) w.getBlockAt(b.x(), b.y(), b.z()).setType(Material.AIR);
+        plugin.testHooks().log("SMPMAIL", Map.of("event", "sent-back", "owner", b.ownerName()));
         return true;
     }
 
@@ -1063,7 +1103,7 @@ final class Mailboxes implements Listener {
             for (ParcelHolder h : List.copyOf(parcels.values())) { Player s = Bukkit.getPlayer(h.sender); if (s != null) s.closeInventory(); }
             for (OwnerHolder h : List.copyOf(open.values())) for (var v : List.copyOf(h.inv.getViewers())) v.closeInventory();
             for (Box b : List.copyOf(boxes.values())) removeLook(b);
-            boxes.clear(); stored.clear(); unseen.clear(); open.clear(); parcels.clear(); writing.clear(); unreadable.clear();
+            boxes.clear(); stored.clear(); unseen.clear(); open.clear(); parcels.clear(); writing.clear(); unreadable.clear(); receipts.clear();
             save();
         });
     }

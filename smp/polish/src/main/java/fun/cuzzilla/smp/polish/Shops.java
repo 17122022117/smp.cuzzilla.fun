@@ -601,6 +601,7 @@ final class Shops implements ShopsApi, Listener {
             return Result.refused("shop-setup-double");
         Inventory inv = ContainerAccess.inventory(b);
         if (inv == null) return Result.refused("shop-setup-kind");
+        if (plugin.bases() != null && !plugin.bases().allowed(p.getUniqueId(), b.getLocation())) return Result.refused("base-not-yours");
         for (ItemStack it : inv.getContents()) if (it != null && !it.isEmpty()) return Result.refused("shop-setup-not-empty");
         int max = cfgInt("per-player", 10);
         if (txn.ownedIn(p.getUniqueId(), b.getWorld().getName()) >= max)
@@ -931,6 +932,28 @@ final class Shops implements ShopsApi, Listener {
             plugin.testHooks().log("SMPSHOP", Map.of("event", "lost", "shop", id));
             fire(new ShopChange(id, ChangeType.LOST, view(txn.get(id)), null, null, 0));
         }
+    }
+
+    /**
+     * The owner of the base around it sends a shop back ({@code Bases} checks whose base and whose shop): lost in one
+     * write with everything in it, collected by its owner in "My shops". Its chest stays, an ordinary empty one. False:
+     * nothing happened (a trade or a backup is in the middle of something).
+     */
+    boolean evict(String id, UUID by) {
+        ShopState s = txn.get(id);
+        if (s == null || s.owner == null || !txn.evict(id, by)) return false;
+        byBody.values().remove(id);
+        World w = Bukkit.getWorld(s.world);                    // (not loaded: stripRetired, when its chunk is)
+        if (w != null && w.isChunkLoaded(s.x >> 4, s.z >> 4)) {
+            Block b = w.getBlockAt(s.x, s.y, s.z);
+            if (b.getState() instanceof TileState t && id.equals(t.getPersistentDataContainer().get(BODY, PersistentDataType.STRING))) {
+                t.getPersistentDataContainer().remove(BODY);
+                t.update(true, false);
+            }
+        }
+        plugin.testHooks().log("SMPSHOP", Map.of("event", "evicted", "shop", id));
+        fire(new ShopChange(id, ChangeType.LOST, view(txn.get(id)), null, null, 0));
+        return true;
     }
 
     /** POP_STRAYS: items in the body's own inventory (only an op command can put any there) are spilled at the body.
@@ -1456,6 +1479,7 @@ final class Shops implements ShopsApi, Listener {
         m.put("x", s.x); m.put("y", s.y); m.put("z", s.z);
         m.put("ended", s.ended);
         m.put("lost", s.lost);
+        m.put("evicted", s.evicted);
         m.put("frozen", txn.shopFrozen(s.id) == null ? "" : txn.shopFrozen(s.id));
         m.put("termsRev", s.termsRev);
         m.put("amount", s.amount);

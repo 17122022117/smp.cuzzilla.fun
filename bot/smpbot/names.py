@@ -44,6 +44,12 @@ def bound_name(db_path: str, discord_id: int | str) -> str | None:
     return found[0] if found and not found[1] else None
 
 
+def discord_id_of(db_path: str, name: str) -> int | None:
+    """The Discord user bound to this Minecraft name (any case); None when nobody is, they're banned, or no DB."""
+    row, _ = _query(db_path, "SELECT discord_id, banned FROM players WHERE lower(mc_name)=lower(?)", (name,))
+    return int(row[0]) if row and not row[1] and str(row[0]).isdigit() else None
+
+
 # letters the Minecraft font draws like Latin ones (Cyrillic, Greek): a nickname built from them reads as a player's name
 _CONFUSABLE = str.maketrans({
     "а": "a", "в": "b", "е": "e", "ё": "e", "к": "k", "м": "m", "н": "h", "о": "o", "р": "p", "с": "c", "т": "t",
