@@ -31,7 +31,7 @@ public final class SmpWorldMap {
 	private static String key = "";
 	private static boolean ceiling;
 	private static int tick, cursor, near, scanned;
-	private static long lastSave, lastChange;
+	private static long lastSave;
 	/** Saves so far, regions written and the milliseconds spent on them on the game's thread (tests, the write cost). */
 	private static int saves, savedRegions;
 	private static double saveMs;
@@ -115,8 +115,9 @@ public final class SmpWorldMap {
 		drainLoads();
 		ceiling = mc.level.dimensionType().hasCeiling();
 		long now = System.currentTimeMillis();
-		// soon after the last change (you stopped digging, building or walking), every 15 s while it keeps changing
-		if (!dirty.isEmpty() && (now - lastSave > 15_000 || now - lastChange > 1_500 && now - lastSave > 5_000)) {
+		// a change is saved at once, the next ones at most 5 s later: a browser doesn't promise to finish the last save of
+		// a closing page. What's around you is read again on the next join, what you travelled past isn't
+		if (!dirty.isEmpty() && now - lastSave > 5_000) {
 			save();
 		}
 		if (ceiling || ++tick % 2 != 0) {
@@ -172,7 +173,6 @@ public final class SmpWorldMap {
 		scanned++;
 		if (changed) {
 			dirty.add(rkey(cx >> 3, cz >> 3));
-			lastChange = System.currentTimeMillis();
 			version++;
 		}
 		return true;

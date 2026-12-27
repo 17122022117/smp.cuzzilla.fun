@@ -322,6 +322,9 @@ def test_an_f5_right_after_a_change_keeps_it_on_the_map(qol, player):
     unsaved = 0
     for n in range(6):
         block, colour = (("diamond_block", DIAMOND), ("gold_block", GOLD))[n % 2]
+        saves = hud(p)["worldmap"]["saves"]
+        qol.scene.set(x, GROUND, z + 3, ("stone", "oak_planks")[n % 2])     # this one is saved, so the next has to wait 5 s
+        wait(lambda: hud(p)["worldmap"]["saves"] > saves and hud(p)["worldmap"]["dirty"] == 0, "a save just before", 20)
         qol.scene.set(x, GROUND, z, block)
         wait(lambda: mapprobe(p, x, z) == looks(block), f"{block} on the map")
         unsaved += hud(p)["worldmap"]["dirty"] > 0                         # else it was stored before the F5
@@ -337,8 +340,8 @@ def test_an_f5_right_after_a_change_keeps_it_on_the_map(qol, player):
     assert not lost, f"(round, stored, expected): {lost}"
 
 
-def test_what_you_build_is_saved_soon_after_you_stop(qol, player):
-    """Not only every 15 s: a crash (no pagehide) costs a few seconds of map."""
+def test_what_you_build_is_saved_within_seconds(qol, player):
+    """A crash (no pagehide) costs a few seconds of map."""
     p = player
     x, z = X + 8, Z - 6
     wait(lambda: hud(p).get("worldmap", {}).get("scanned", 0) >= 25 and hud(p)["worldmap"]["dirty"] == 0, "all saved", 30)
@@ -347,6 +350,36 @@ def test_what_you_build_is_saved_soon_after_you_stop(qol, player):
         t0 = time.time()
         wait(lambda: stored(p, x, z) == colour, f"{block} stored: {stored(p, x, z)}", 9)
         print(f"{block} stored after {time.time() - t0:.1f} s; {hud(p)['worldmap']}")
+
+
+def test_the_map_is_saved_while_it_keeps_changing(qol, player):
+    """On a long drive it never stops changing. What you pass is out of sight on the next join: a save of the closing page
+    that the browser doesn't finish must not cost a stretch longer than you see."""
+    p = player
+    # a patch in each of five chunks around you: the map reads them in turn, so as on a drive there is always news
+    x0, patches = X + 8, [Z - 16 + 16 * k for k in (-1, 0, 1, 2, 3)]
+    fill = lambda b: [qol.scene.fill(x0, GROUND, z, x0 + 7, GROUND, z + 7, b) for z in patches]
+    fill("stone")
+    # (not a patch's northern row: the map shades a step up)
+    wait(lambda: len({mapprobe(p, x0 + 7, z + 7) for z in patches}) == 1 and mapprobe(p, x0 + 7, patches[0] + 7) != mapprobe(p, X + 3, Z + 3),
+         "the stone on the map", 30)
+    wait(lambda: hud(p)["worldmap"]["dirty"] == 0, "all saved", 30)
+    try:
+        saves, t0, at, idle = hud(p)["worldmap"]["saves"], time.time(), [], 0
+        for n in range(64):                    # another block each time (one put back before the map looks is no change)
+            for z in patches:
+                qol.scene.set(x0 + n % 8, GROUND, z + n // 8, "gold_block")
+            time.sleep(max(0, t0 + 0.4 * (n + 1) - time.time()))
+            w = hud(p)["worldmap"]
+            idle += w["dirty"] == 0
+            if w["saves"] > saves:
+                saves = w["saves"]
+                at.append(round(time.time() - t0, 1))
+        end = time.time() - t0
+        print(f"saved at {at} of {end:.1f} s; nothing unsaved in {idle} of 64 looks")
+        assert max(b - a for a, b in zip([0] + at, at + [end])) < 8, f"saved at {at} of {end:.1f} s"
+    finally:
+        fill("air")
 
 
 def test_a_browser_without_commit_still_saves(qol, player):

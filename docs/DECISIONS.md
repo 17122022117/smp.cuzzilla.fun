@@ -663,7 +663,7 @@ saving from the world, pasting). Config `mods:` (each has `enabled`). Season wor
   (5×5 around you + a sweep of the view distance, 2 chunks every other frame) through SmpMinimap.packed — the same
   top-block reader, so the same not-ESP guarantee (test_configs checks the map classes read no blocks/entities of their
   own; the e2e checks a roofed diamond shows as the roof). Stored as vanilla map bytes in 128×128 regions, saved to
-  IndexedDB `smp-worldmap` every 15 s, keyed by server address + dimension + the world's hashed seed (vanilla sends it
+  IndexedDB `smp-worldmap` at most 5 s after a change, keyed by server address + dimension + the world's hashed seed (vanilla sends it
   to every client; ClientPacketListener.webSeed patch) so the test plot's map never shows in the season world.
   Screen: drag, scroll/−/+ zoom (1:16 … 8:1), Space/Me back to you, right-click drops a waypoint, J/Esc closes;
   waypoints drawn with names (off-screen ones pinned to the edge). Also a button in the U screen.
