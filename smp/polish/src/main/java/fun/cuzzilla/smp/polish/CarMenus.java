@@ -115,6 +115,7 @@ final class CarMenus implements Listener {
     // ------------------------------------------------------------------ the trunk
 
     void trunk(Player p, Live l) {
+        if (cars.trunkShut(p, l)) return;                // (in somebody's base: a container like the chests there)
         if (l.trunk != null && p.getOpenInventory().getTopInventory() == l.trunk.inv) {
             return;                                      // (a second click with it open: reopening closed it under them)
         }

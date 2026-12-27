@@ -1213,6 +1213,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         }
         ItemStack hand = p.getInventory().getItemInMainHand();
         boolean inside = net.ridden(p) == b;
+        if (!inside && !mayEnter(b, p)) return true;
         String part = parts.partOf(hand);
         if (CarRules.fuelUnits(hand.getType().getKey().getKey()) > 0 && !hand.hasItemMeta()) {
             if (!busy(p)) refuel(p, l);
@@ -1610,9 +1611,32 @@ final class SurvivalCars implements Listener, CarNet.Rules {
 
     // ------------------------------------------------------------------ damage
 
+    private BaseGuard guard() { return plugin.bases() == null ? null : plugin.bases().guard(); }
+
+    /** In somebody's base an outsider takes no car that isn't theirs, and does nothing to it. */
+    @Override
+    public boolean mayEnter(CarNet.Body b, Player p) { return !kept(byBody.get(b), p); }
+
+    private boolean kept(Live l, Player p) {
+        if (l == null || p == null || guard() == null || !guard().car(p, l.e.owner, l.at(), l.b.riders)) return false;
+        guard().tell(p, plugin.bases().baseAt(l.at()));
+        return true;
+    }
+
+    boolean trunkShut(Player p, Live l) {
+        if (guard() == null || !guard().trunk(p, l.e.owner, l.at())) return false;
+        guard().tell(p, plugin.bases().baseAt(l.at()));
+        return true;
+    }
+
+    private static boolean empty(Live l) {
+        for (Player r : l.b.riders) if (r != null) return false;
+        return true;
+    }
+
     /** Takes health from the car. {@code by}: whose doing it is, if anyone's. */
     void hurt(Live l, double amount, String how, Player by) {
-        if (amount <= 0 || l.wrecked()) return;
+        if (amount <= 0 || l.wrecked() || kept(l, by)) return;
         l.e.health = Math.max(0, l.e.health - amount);
         log("hurt", "car", l.e.id, "how", how, "amount", amount, "health", l.e.health, "by", by == null ? "" : by.getName());
         if (l.wrecked()) {
@@ -1628,7 +1652,8 @@ final class SurvivalCars implements Listener, CarNet.Rules {
 
     /** {@code other}: who drove the car that hit this one (null: a wall, a parked car). A friend's crash hurts nobody in it. */
     private void crash(Live l, double dv, Player other) {
-        hurt(l, CarRules.crashDamage(dv), "crash", null);
+        // (an empty car in a base doesn't drive into anything: somebody shoved it)
+        if (guard() == null || !empty(l) || plugin.bases().baseAt(l.at()) == null) hurt(l, CarRules.crashDamage(dv), "crash", null);
         for (Player r : l.b.riders) {
             if (r == null || r.isDead() || r.getGameMode() == GameMode.CREATIVE) continue;
             double d = CarRules.occupantDamage(dv, r.getHealth());
@@ -1686,6 +1711,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         if (l == null || v instanceof ArmorStand || v.isInvulnerable()) return;
         if (v instanceof Player p && (!mayRam(p) || driver != null && !b.world.getPVP())) return;
         if (driver != null && plugin.friendFire().stops(v, driver.getUniqueId(), "ram")) return;   // (nor the push)
+        if (guard() != null && guard().refused(driver, v)) return;                                 // an animal in somebody's base
         double speed = velocity.length();
         boolean friend = v instanceof AbstractVillager || v instanceof Tameable t && t.isTamed();
         double dmg = friend ? CarRules.ramTame(speed, l.m.ram()) : CarRules.ramDamage(speed, l.m.ram());
@@ -1704,7 +1730,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
 
     @Override
     public void lean(CarNet.Body b, LivingEntity on, Vector velocity) {
-        if (on instanceof ArmorStand || !on.hasAI()) return;
+        if (on instanceof ArmorStand || !on.hasAI() || guard() != null && guard().refuses(b.riders[0], on)) return;
         on.setVelocity(new Vector(velocity.getX() * 0.06, on.getVelocity().getY(), velocity.getZ() * 0.06));
     }
 
@@ -1813,14 +1839,14 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         UUID id = e.getEntity().getUniqueId();
         primed.put(id, e.getRadius());
         Bukkit.getScheduler().runTask(plugin, () -> primed.remove(id));   // (the blast comes in this tick, if at all)
-        explosion(e.getEntity().getLocation(), e.getRadius(), null);
+        explosion(e.getEntity().getLocation(), e.getRadius(), e.getEntity());
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     void onExplode(EntityExplodeEvent e) {
         if (!on) return;
         if (primed.remove(e.getEntity().getUniqueId()) != null) return;   // (onPrime hurt the car already)
-        explosion(e.getLocation(), 3, null);                     // (one without a prime: a power-3 blast)
+        explosion(e.getLocation(), 3, e.getEntity());                     // (one without a prime: a power-3 blast)
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -1829,18 +1855,20 @@ final class SurvivalCars implements Listener, CarNet.Rules {
     }
 
     /** Vanilla's explosion damage at the car's nearest point (cover counts as for anyone). */
-    void explosion(Location at, double power, Player by) {
-        blast(at, power * 2, by, (dist, r) -> {
+    void explosion(Location at, double power, Entity by) {
+        blast(at, power * 2, null, (dist, r) -> {
             double i = 1 - dist / r;
             return (i * i + i) / 2 * 7 * r + 1;
-        });
+        }, l -> guard() != null && empty(l) && guard().carBlast(by, at, l.at()));
     }
 
     interface Falloff {
         double at(double dist, double radius);
     }
 
-    void blast(Location at, double r, Player by, Falloff f) {
+    void blast(Location at, double r, Player by, Falloff f) { blast(at, r, by, f, l -> false); }
+
+    private void blast(Location at, double r, Player by, Falloff f, java.util.function.Predicate<Live> spares) {
         if (!on) return;
         double[] o = new double[3];
         for (Live l : new ArrayList<>(live.values())) {
@@ -1849,7 +1877,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
             var n = PhysCar.bodySpec(l.b.spec);
             M.unrotate(v.qx, v.qy, v.qz, v.qw, at.getX() - v.px, at.getY() - v.py, at.getZ() - v.pz, o);
             double dist = M.len(Math.max(0, Math.abs(o[0] - n.cx) - n.hx), Math.max(0, Math.abs(o[1] - n.cy) - n.hy), Math.max(0, Math.abs(o[2] - n.cz) - n.hz));
-            if (dist >= r) continue;
+            if (dist >= r || spares.test(l)) continue;
             Vector to = l.at().toVector().subtract(at.toVector());
             double len = to.length();
             if (len > 0.5 && at.getWorld().rayTraceBlocks(at, to.normalize(), len - 0.4, org.bukkit.FluidCollisionMode.NEVER, true) != null) continue;

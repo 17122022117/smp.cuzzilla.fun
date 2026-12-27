@@ -17,11 +17,13 @@ Owner's rules are in the plan. **P** marks what is a proposal here; every number
 | Buckets, both ways, also fish | yes | no | no | vanilla | PlayerBucketEmpty/Fill/EntityEvent, CauldronLevelChangeEvent |
 | Crops, bone meal, trampling, turtle eggs | yes | no | no | vanilla | PlayerInteract (physical), PlayerHarvestBlock, BlockFertilize |
 | Frames, paintings, armour stands, end crystals | yes | no | no | vanilla | HangingPlace, HangingBreak(ByEntity), PlayerInteract(At)Entity, ArmorStandManipulate, EntityPlace, EntityDamage |
-| Animals, villagers, golems: hurt, milk, shear, leash, feed, trade | yes | own pets only | own pets only | vanilla | EntityDamage (causing entity), PlayerInteractEntity, PlayerLeash, PlayerShear |
+| Animals, villagers, golems: hurt, milk, shear, leash, feed, trade; push, poison, lure with food, take along in a boat; get a stack apart | yes | own pets only | own pets only | vanilla | EntityDamage (causing entity), PlayerInteractEntity, PlayerLeash, PlayerShear, PotionSplash, AreaEffectCloudApply, EntityPushedByEntityAttack, EntityTarget (TEMPT), VehicleEnter, EntityZap; grenades, cars and stacks ask `BaseGuard.refuses` |
 | Monsters, players | vanilla | vanilla | vanilla | vanilla | - |
 | Boats, minecarts, horses: ride, hit, take | yes | own ones | own ones | vanilla | VehicleEnter/Damage/Destroy, EntityMount |
 | Pick up items | yes | own drops only (**P**) | own drops only | vanilla | EntityPickupItemEvent |
-| Shops, mailboxes, elevators, seats, cars, graves, warps | their own rules, as today | same | same (warps: § 2) | same | the features themselves; `Bases.allowed` for putting one up |
+| A car nobody of theirs sits in: hurt, get in, refuel, paint, turn over (**P**) | yes | own car only | own car only | vanilla | `BaseGuard.car`, asked by SurvivalCars and CarNet |
+| A car's trunk | yes | own car only | own car only | vanilla | `BaseGuard.trunk` |
+| Shops, mailboxes, elevators, seats, graves, warps | their own rules, as today | same | same (warps: § 2) | same | the features themselves; `Bases.allowed` for putting one up |
 | Set a warp | yes | no (**P**) | no | yes | Warps.set |
 
 Things nobody holds in their hands:
@@ -29,7 +31,8 @@ Things nobody holds in their hands:
 |---|---|---|
 | TNT, crystals, creepers, wither, ghasts, wind charges, mace bursts | change nothing in a base, unless ours lit it or the TNT was lit inside that base | EntityExplode, BlockExplode (block list), EntityDamage, HangingBreak, TNTPrime (outsider's arrow) |
 | Beds / anchors blowing up outside | same | BlockExplode |
-| Lucky block traps from outside | same (they already ask with a BlockExplodeEvent) | BlockExplode |
+| Lucky block traps from outside | same (they already ask with a BlockExplodeEvent). An outsider's result waits while they are in there: at their feet it would dig in the base | BlockExplode, `LuckyBlocks.pay` |
+| Blasts and knocks against an empty car | nothing, unless ours set it off or it was lit in there. A car can still be shoved: that is physics | `BaseGuard.carBlast` |
 | Fire | never spreads in over the border, no lightning or outsider's arrow lights anything inside; the owner's own fire burns as usual | BlockIgnite, BlockBurn |
 | Water, lava | don't flow in over the border | BlockFromTo |
 | Pistons, slime, honey | nothing is pushed or pulled over a border into or out of a base from outside | BlockPistonExtend/Retract |
@@ -40,6 +43,9 @@ Things nobody holds in their hands:
 | Endermen, wither, ravagers, zombies at doors | change nothing in a base | EntityChangeBlock, EntityBreakDoor |
 | Trees, bone meal, sponges, nether portals | stop at the border; no portal is made inside for an outsider | StructureGrow, BlockFertilize, SpongeAbsorb, PortalCreate |
 | Two bases next to each other | each is "outside" for the other, also between friends' machines | the same checks |
+
+**Cars in a fight:** as soon as one of theirs sits in it, a car is hurt like anywhere: nobody sits out a raid in one. Guests may ride along then.
+**Guns and grenades** never break blocks; players in a base are hit as everywhere.
 
 **Portals:** one that is there works for everybody, in a base or not. When the other end of a trip would be made inside somebody's base, it is made beside the
 base instead. An outsider can't light a new one inside.

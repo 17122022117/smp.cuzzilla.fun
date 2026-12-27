@@ -1465,6 +1465,12 @@ page + map heads (smp:qol 9 in, 8 out, feature 2048); FriendFire = no damage. Ot
 - **No base on** strongholds, Nether fortresses, bastions, ocean monuments, ancient cities and trial chambers. Villages are allowed.
 - **Raiders who die** come back 400-500 blocks from the base too, like defenders.
 - **Signal Jammer prices:** 1 day = 8 diamonds + a redstone block; 3 days = 20 diamonds + 5 gold ingots; 5 days = 16 diamonds + 1 netherite ingot.
+- **What release 3 brings together, in a base** (found when the branches met; the owner's rule "no griefing until the block falls"):
+  - An outsider's lucky block result waits until they are out of the base. Before, whoever opened one outside and walked in while it rolled
+    got the pit, the lava or the cage inside the base, because the trap's own question counts it as lit in there.
+  - Splashes, clouds and piercing arrows of outsiders don't take a stack apart. Pushes, poison, bait and boats don't move or hurt animals.
+  - **Cars (P, not asked yet):** an empty car in a base can't be hurt, entered or opened by outsiders; its owner always may. With one of
+    theirs in it, it is a car like any other, or a defender would sit out the raid in one.
 - **Still a proposal:** the breach charge's price (4 TNT, 4 iron ingots, 1 ender pearl), and whatever else has a **P** in docs/BASE-PROTECTION.md.
 
 ## The plot server (owner approved docs/PLOTWORLD-PLAN.md, 2026-12-27)

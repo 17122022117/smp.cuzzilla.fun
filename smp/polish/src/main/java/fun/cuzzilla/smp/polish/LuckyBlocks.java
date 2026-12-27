@@ -682,7 +682,7 @@ final class LuckyBlocks implements Listener {
         World w = Bukkit.getWorld(v[0]);
         Location at = w == null ? null : new Location(w, Integer.parseInt(v[1]) + 0.5, Integer.parseInt(v[2]) + 0.5, Integer.parseInt(v[3]) + 0.5);
         boolean near = p.getWorld().equals(w) && p.getLocation().distanceSquared(at) <= NEAR * NEAR && at.isChunkLoaded();
-        LuckyDebts.Pay how = debts.ask(d.id(), new LuckyDebts.Where(true, !p.isDead(), plugin.settings().play(p.getWorld()), near, standing(p)));
+        LuckyDebts.Pay how = debts.ask(d.id(), new LuckyDebts.Where(true, !p.isDead(), plugin.settings().play(p.getWorld()), near, standing(p) && !visiting(p)));
         if (how == LuckyDebts.Pay.WAIT) return;
         String pick = exact(d.pick(), dice);                           // (owed since before the details were rolled along: now)
         boolean late = backAt.remove(d.player()) != null;
@@ -702,6 +702,14 @@ final class LuckyBlocks implements Listener {
         if (p.isDead() || p.isInsideVehicle() || p.isGliding() || p.isInWater() || p.isInLava() || p.isSleeping()
                 || p.getGameMode() == org.bukkit.GameMode.SPECTATOR) return false;
         return p.getWorld().hasCollisionsIn(p.getBoundingBox().expand(-0.01, 0, -0.01).shift(0, -0.2, 0));
+    }
+
+    /**
+     * In somebody else's base nothing is paid at their feet: a trap would dig there, and what falls down they couldn't pick
+     * up. It comes when they are out (the block itself was outside: in there they can't open one).
+     */
+    private boolean visiting(Player p) {
+        return plugin.bases() != null && plugin.bases().guard().stranger(p);
     }
 
     /** A free cell next to the player, for what is handed over where they are. */

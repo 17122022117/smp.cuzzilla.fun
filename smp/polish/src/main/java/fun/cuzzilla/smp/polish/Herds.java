@@ -905,21 +905,27 @@ final class Herds implements Listener {
     /** A piercing arrow flies on into the next one. */
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     void onArrow(ProjectileHitEvent e) {
-        if (e.getHitEntity() != null && stacked(e.getHitEntity()) && e.getEntity() instanceof AbstractArrow a && a.getPierceLevel() > 0)
+        if (e.getHitEntity() != null && stacked(e.getHitEntity()) && e.getEntity() instanceof AbstractArrow a && a.getPierceLevel() > 0
+                && !spared(a.getShooter(), (Animals) e.getHitEntity()))
             apart((Animals) e.getHitEntity(), CROWD, Integer.MAX_VALUE, true);
+    }
+
+    /** In somebody's base, and thrown by an outsider: nothing happens to it, so nobody steps out either. */
+    private boolean spared(org.bukkit.projectiles.ProjectileSource by, Animals a) {
+        return plugin.bases() != null && plugin.bases().guard().spares(by, a);
     }
 
     /** Before the protections look at it: everyone in the stack is in the splash. */
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     void onSplash(PotionSplashEvent e) {
         for (LivingEntity v : List.copyOf(e.getAffectedEntities()))
-            if (stacked(v)) for (Animals a : apart((Animals) v, CROWD, Integer.MAX_VALUE, true)) e.setIntensity(a, e.getIntensity(v));
+            if (stacked(v) && !spared(e.getPotion().getShooter(), (Animals) v)) for (Animals a : apart((Animals) v, CROWD, Integer.MAX_VALUE, true)) e.setIntensity(a, e.getIntensity(v));
     }
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     void onCloud(AreaEffectCloudApplyEvent e) {
         for (LivingEntity v : List.copyOf(e.getAffectedEntities()))
-            if (stacked(v)) e.getAffectedEntities().addAll(apart((Animals) v, CROWD, Integer.MAX_VALUE, true));
+            if (stacked(v) && !spared(e.getEntity().getSource(), (Animals) v)) e.getAffectedEntities().addAll(apart((Animals) v, CROWD, Integer.MAX_VALUE, true));
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)

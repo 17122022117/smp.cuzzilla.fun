@@ -189,6 +189,11 @@ final class CarNet implements Listener, PluginMessageListener {
             return false;
         }
 
+        /** May this player get into it, or change seats in it? (Says why not itself.) */
+        default boolean mayEnter(Body car, Player who) {
+            return true;
+        }
+
         /** A left-click on the car the player's client picked (C_PICK attack): what a punch on its boxes does. */
         default void punched(Body car, Player who) {
         }
@@ -1744,7 +1749,7 @@ final class CarNet implements Listener, PluginMessageListener {
                 break;
             }
         }
-        if (take < 0) {
+        if (take < 0 || !rules.mayEnter(b, p)) {
             return;
         }
         if (change) {

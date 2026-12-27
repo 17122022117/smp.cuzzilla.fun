@@ -98,6 +98,15 @@ import org.bukkit.event.world.StructureGrowEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataHolder;
+import org.bukkit.entity.LightningStrike;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.event.entity.EntityTargetEvent;
+import org.bukkit.event.entity.PotionSplashEvent;
+import org.bukkit.event.entity.AreaEffectCloudApplyEvent;
+import org.bukkit.projectiles.ProjectileSource;
+import org.bukkit.projectiles.BlockProjectileSource;
+import io.papermc.paper.event.entity.EntityPushedByEntityAttackEvent;
+import com.destroystokyo.paper.event.entity.EntityZapEvent;
 
 /**
  * A base protects (docs/BASE-PROTECTION.md § 1): outsiders change nothing in it, by hand, by shot, by machine or by anything they
@@ -154,6 +163,7 @@ final class BaseGuard implements Listener {
         if (e instanceof Projectile s) return s.getShooter() instanceof Entity x && x != e ? behind(x) : null;
         if (e instanceof TNTPrimed t) return t.getSource() == null || t.getSource() == e ? null : behind(t.getSource());
         if (e instanceof AreaEffectCloud c) return c.getSource() instanceof Player p ? p : null;
+        if (e instanceof LightningStrike l) return l.getCausingPlayer();
         if (e instanceof Tameable t && t.getOwner() instanceof Player p) return p;
         return null;
     }
@@ -181,6 +191,21 @@ final class BaseGuard implements Listener {
         return e instanceof Animals || e instanceof AbstractVillager || e instanceof Golem && !(e instanceof Shulker) || e instanceof WaterMob || e instanceof ArmorStand
                 || e instanceof Hanging || e instanceof Vehicle || e instanceof LeashHitch || e instanceof EnderCrystal || e instanceof org.bukkit.entity.Allay;
     }
+
+    /** This entity belongs to a base {@code p} is no part of: whoever hurts, pushes or splits something past the events asks here. */
+    boolean refuses(Player p, Entity x) {
+        return p != null && !bases.wild(x.getWorld()) && kept(x) && !own(p, x) && foreign(p, at(x.getLocation())) != null;
+    }
+
+    /** ... and tells them. */
+    boolean refused(Player p, Entity x) {
+        if (!refuses(p, x)) return false;
+        tell(p, at(x.getLocation()));
+        return true;
+    }
+
+    /** This player stands in a base that isn't theirs. */
+    boolean stranger(Player p) { return foreign(p, at(p.getLocation())) != null; }
 
     // ------------------------------------------------------------------ breaking and building
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
@@ -359,7 +384,43 @@ final class BaseGuard implements Listener {
     void onRod(PlayerFishEvent e) { if (e.getState() == PlayerFishEvent.State.CAUGHT_ENTITY && e.getCaught() != null) touch(e, e.getPlayer(), e.getCaught()); }
 
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
-    void onRide(VehicleEnterEvent e) { if (e.getEntered() instanceof Player p) touch(e, p, e.getVehicle()); }
+    void onRide(VehicleEnterEvent e) {
+        if (e.getEntered() instanceof Player p) { touch(e, p, e.getVehicle()); return; }
+        // an animal into a boat or cart that an outsider sent in, or sits in: that is how animals leave
+        Found f = kept(e.getEntered()) ? at(e.getEntered().getLocation()) : null;
+        if (f == null) return;
+        UUID by = BaseSpots.by((PersistentDataHolder) e.getVehicle());
+        if (by != null && !bases.ours(by, f.owner()) || e.getVehicle().getPassengers().stream().anyMatch(x -> x instanceof Player p && refuses(p, e.getEntered()))) e.setCancelled(true);
+    }
+
+    /** An outsider's wheat leads nothing away (silently: a visitor may well hold some). */
+    @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
+    void onLure(EntityTargetEvent e) {
+        if (e.getReason() == EntityTargetEvent.TargetReason.TEMPT && e.getTarget() instanceof Player p && refuses(p, e.getEntity())) e.setCancelled(true);
+    }
+
+    /** Wind charges, blasts and blows push nothing over the fence. */
+    @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
+    void onKnock(EntityPushedByEntityAttackEvent e) { if (refuses(behind(e.getPushedBy()), e.getEntity())) e.setCancelled(true); }
+
+    /** What a splash does besides its damage: poison, slowness... from an outsider, or a dispenser outside. */
+    @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
+    void onSplash(PotionSplashEvent e) {
+        for (LivingEntity v : e.getAffectedEntities()) if (spares(e.getPotion().getShooter(), v)) e.setIntensity(v, 0);
+    }
+
+    @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
+    void onCloud(AreaEffectCloudApplyEvent e) { e.getAffectedEntities().removeIf(v -> spares(e.getEntity().getSource(), v)); }
+
+    /** What {@code by} threw does nothing to this one. */
+    boolean spares(ProjectileSource by, LivingEntity v) {
+        if (by instanceof BlockProjectileSource d) return !bases.wild(v.getWorld()) && kept(v) && at(v.getLocation()) != null && at(d.getBlock()) != at(v.getLocation());
+        return by instanceof Entity x && refuses(behind(x), v);
+    }
+
+    /** Called lightning turns no pig and no villager into something else. */
+    @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
+    void onZap(EntityZapEvent e) { if (refuses(behind(e.getBolt()), e.getEntity())) e.setCancelled(true); }
 
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
     void onMount(EntityMountEvent e) { if (e.getEntity() instanceof Player p) touch(e, p, e.getMount()); }
@@ -403,7 +464,7 @@ final class BaseGuard implements Listener {
         else if (e.getCause() == EntityDamageEvent.DamageCause.BLOCK_EXPLOSION) {
             Location o = e.getDamageSource().getSourceLocation();
             if (o == null || at(o) != f) e.setCancelled(true);
-        } else if (e instanceof EntityDamageByEntityEvent by && by.getDamager() instanceof Projectile s && s.getShooter() instanceof org.bukkit.projectiles.BlockProjectileSource d
+        } else if (e instanceof EntityDamageByEntityEvent by && by.getDamager() instanceof Projectile s && s.getShooter() instanceof BlockProjectileSource d
                 && at(d.getBlock()) != f) e.setCancelled(true);          // (a dispenser outside)
     }
 
@@ -455,6 +516,28 @@ final class BaseGuard implements Listener {
     }
 
     private static final org.bukkit.NamespacedKey OFF = new org.bukkit.NamespacedKey("smp", "base-off");
+
+    // ------------------------------------------------------------------ cars
+    /**
+     * A car that stands in somebody's base, to someone who is neither one of them nor its owner: nothing but looking at it, until
+     * one of them sits in it. Then a guest may ride along, and in a fight it is a car like any other (or a raid would be
+     * sat out in one).
+     */
+    boolean car(Player p, UUID owner, Location at, Player[] riders) {
+        Found f = p.getUniqueId().equals(owner) ? null : foreign(p, at(at));
+        if (f == null) return false;
+        for (Player r : riders) if (r != null && (r.getUniqueId().equals(owner) || bases.ours(r.getUniqueId(), f.owner()))) return false;
+        return true;
+    }
+
+    /** Its trunk is a container like the chests around it, whoever sits in the car. */
+    boolean trunk(Player p, UUID owner, Location at) { return !p.getUniqueId().equals(owner) && foreign(p, at(at)) != null; }
+
+    /** A blast nobody of theirs set off, or a knock: an empty car in a base takes neither. {@code by} null: a block's blast at {@code from}. */
+    boolean carBlast(Entity by, Location from, Location at) {
+        Found f = at(at);
+        return f != null && (by == null ? at(from) != f : !blast(by, f));
+    }
 
     // ------------------------------------------------------------------ blasts
     /** This may break things in that base: one of us set it off, or it was lit in there. */

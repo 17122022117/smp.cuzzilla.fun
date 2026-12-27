@@ -226,6 +226,7 @@ final class Grenades implements Listener {
             if (v instanceof Player vp && vp != thrower && !plugin.guns().mayHit.test(thrower, vp)) continue;
             if (v instanceof Player vp && plugin.cars() != null && plugin.cars().shielded(vp)) continue;   // the car takes it
             if (plugin.friendFire().stops(v, thrower.getUniqueId(), "grenade")) continue;       // (nor the push)
+            if (plugin.bases() != null && plugin.bases().guard().refused(thrower, v)) continue;   // an animal in somebody's base
             double dist = v.getLocation().add(0, v.getHeight() * 0.5, 0).distance(at);
             double dmg = GrenadeMath.frag(max, dist, r, full);
             if (dmg <= 0) continue;
