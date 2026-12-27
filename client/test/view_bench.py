@@ -32,6 +32,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import mcclient  # noqa: E402
+from ports import free_port  # noqa: E402
 
 SMP = HERE.parents[1]
 JAR = HERE / "stack" / "jars" / "paper.jar"      # the test stack's pinned jar (stack.py fetches it); --jar elsewhere
@@ -68,12 +69,6 @@ class Rcon:
     def cmd(self, c: str) -> str:
         self._send(2, c)
         return self._recv()
-
-
-def free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 # ---------------------------------------------------------------- bots

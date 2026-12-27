@@ -81,3 +81,24 @@ def test_a_killed_test_run_takes_its_servers_with_it(tmp_path):
             os.kill(child, signal.SIGKILL)
         except ProcessLookupError:
             pass
+
+
+def test_a_stopped_stack_leaves_no_server_behind(tmp_path, monkeypatch):
+    """Stopping a stack stops every server it started, side servers included: the race server was missing from a list of
+    names, so each racing run left one behind (12-27: five of them, up to 7 hours old, held 7.7 GB of swap)."""
+    import qol_fixtures
+    import stack as stack_mod
+    monkeypatch.setattr(stack_mod, "STACK", tmp_path)
+    s = object.__new__(qol_fixtures.QolStack)
+    names = ("paper", "museum", "kitpvp", "fps", "race", "a-server-added-later")
+    # like Paper: quits on "stop"
+    s.procs = {n: stack_mod.Proc(n, ["sh", "-c", 'while read l; do [ "$l" = stop ] && exit 0; done'], tmp_path, stdin=True) for n in names}
+    procs = dict(s.procs)
+    try:
+        s.stop()
+        assert [n for n, p in procs.items() if p.p.poll() is None] == []
+        assert {n: p.p.returncode for n, p in procs.items()} == dict.fromkeys(names, 0), "asked to stop, not killed"
+    finally:
+        for p in procs.values():
+            if p.p.poll() is None:
+                p.p.kill()

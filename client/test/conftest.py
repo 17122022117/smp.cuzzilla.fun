@@ -11,6 +11,7 @@ from playwright.sync_api import sync_playwright
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+from ports import free_port  # noqa: E402
 from workdir import WEBCRAFT_BUILD  # noqa: E402  (beside the repo, see workdir.py)
 
 SITE = Path(os.environ.get("SMP_SITE", str(WEBCRAFT_BUILD / "site")))
@@ -18,12 +19,6 @@ SITE = Path(os.environ.get("SMP_SITE", str(WEBCRAFT_BUILD / "site")))
 TREE = Path(os.environ.get("SMP_WEBCRAFT_TREE", str(WEBCRAFT_BUILD)))
 BOOT_TIMEOUT_MS = int(os.environ.get("SMP_BOOT_TIMEOUT_MS", "180000"))
 SCREEN_RE = re.compile(r" screen=(\S+)")
-
-
-def free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 @pytest.fixture(scope="session")
