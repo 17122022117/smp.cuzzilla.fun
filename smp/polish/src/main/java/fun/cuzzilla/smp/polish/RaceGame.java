@@ -42,6 +42,7 @@ import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Sound;
+import org.bukkit.World;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Player;
 
@@ -394,7 +395,7 @@ final class RaceGame {
         Location loc = new Location(world.world(), at.x(), at.y() + 0.1, at.z(), (float) at.yaw(), 0);
         RaceRun r = new RaceRun(p, t, copy, car, mode);
         runs.put(p.getUniqueId(), r);
-        world.world().getChunkAtAsync(loc).thenAccept(c -> {
+        withGround(at, () -> {
             if (runs.get(p.getUniqueId()) != r || r.ending || !p.isOnline()) return;
             p.teleportAsync(loc).thenAccept(ok -> arrive(r, loc, at, ready, 0));
         });
@@ -424,7 +425,7 @@ final class RaceGame {
         BuiltTrack.Pose to = at;
         Location dest = loc;
         boolean there = p.getWorld() == loc.getWorld() && p.getLocation().distanceSquared(loc) < 1
-                && loc.getWorld().isChunkLoaded(loc.getBlockX() >> 4, loc.getBlockZ() >> 4);
+                && groundLoaded(at);
         if (!there) {
             if (ticks == 0 || ticks == 20) p.teleport(loc);
             if (ticks >= 60) {
@@ -732,7 +733,8 @@ final class RaceGame {
                 }
         }
         if (Double.isNaN(p.y())) p = startPose(r.track);
-        place(r, r.track.world(r.copy, p), false);
+        BuiltTrack.Pose to = r.track.world(r.copy, p);
+        jump(r, to, far -> place(r, to, far));
     }
 
     // ------------------------------------------------------------------ hints on the road
@@ -756,7 +758,7 @@ final class RaceGame {
 
     /** Reset to the last checkpoint (the car menu, a stuck or wrong-way car, below the world). */
     void requestReset(RaceRun r, String why) {
-        if (r.ending || !Double.isNaN(r.resetAsked)) return;
+        if (r.ending || r.jumping || !Double.isNaN(r.resetAsked)) return;
         Race race = race(r);
         if (r.mode == RaceRun.Mode.RACE) {
             if (race == null || race.s.phase() != RaceSession.Phase.RACING) return;   // held on the grid: nothing to reset
@@ -802,10 +804,12 @@ final class RaceGame {
         String why = r.resetWhy;
         r.resetAsked = Double.NaN;
         r.resetWhy = null;
-        place(r, pose, true);
-        r.resetLoop.placed(pose.x(), pose.z(), now(), "stuck".equals(why));
-        plugin.hints().offer(r.player, "race-reset");
-        log("reset", r.player, Map.of("why", String.valueOf(why), "x", pose.x(), "z", pose.z(), "at", now()));
+        jump(r, pose, far -> {
+            place(r, pose, true);
+            r.resetLoop.placed(pose.x(), pose.z(), now(), "stuck".equals(why));
+            plugin.hints().offer(r.player, "race-reset");
+            log("reset", r.player, Map.of("why", String.valueOf(why), "x", pose.x(), "z", pose.z(), "at", now()));
+        });
     }
 
     /** Where this run's reset goes (world coordinates): after the last gate passed; races: at the edge off the line. */
@@ -877,14 +881,76 @@ final class RaceGame {
         BuiltTrack.Pose p = standing || !r.track.circuit() ? startPose(r.track)
                 : ResetPoses.flying(r.track.built, cfg().getDouble("trial.flying-back"));
         if (p == null) p = startPose(r.track);
-        r.resetAsked = Double.NaN;
-        place(r, r.track.world(r.copy, p), false);
-        mods.release(r.body);
-        r.holdUntil = Double.NaN;
-        freshTrial(r, r.timing());
-        r.standing = standing || !r.track.circuit();
-        r.flashUntil = Double.NaN;
-        log("restart", r.player, Map.of("standing", r.standing));
+        BuiltTrack.Pose to = r.track.world(r.copy, p);
+        jump(r, to, far -> {
+            r.resetAsked = Double.NaN;
+            place(r, to, far);
+            if (!far) {
+                mods.release(r.body);
+                r.holdUntil = Double.NaN;
+            }
+            freshTrial(r, r.timing());
+            r.standing = standing || !r.track.circuit();
+            r.flashUntil = Double.NaN;
+            log("restart", r.player, Map.of("standing", r.standing, "far", far));
+        });
+    }
+
+    /** Ticks a jump's chunks stay loaded (the player's own view takes over), and the longest hold for the client's. */
+    private static final int JUMP_TICKS = 100;
+
+    /**
+     * A car's jump to a place its driver may be far away from (a sprint's start from its finish). To the physics a chunk
+     * that isn't loaded is a wall, on the server and on the client: a car put there at once is squeezed up out of it and
+     * stays in the air (e2e 2026-12-27). So the ground comes first: {@code then} runs once the chunks around the place
+     * are loaded, with {@code far} = the client doesn't have them yet; such a car is held until it does (tick()).
+     * With everything there already it runs at once, as before. A later jump replaces a waiting one.
+     */
+    private void jump(RaceRun r, BuiltTrack.Pose to, java.util.function.Consumer<Boolean> then) {
+        int id = ++r.jump;
+        r.jumping = false;
+        if (groundLoaded(to) && groundSent(r, to)) {
+            r.ground = null;
+            then.accept(false);
+            return;
+        }
+        r.jumping = true;
+        withGround(to, () -> {
+            if (r.jump != id) return;
+            r.jumping = false;
+            if (runs.get(r.id) != r || r.ending || r.body == null || !r.player.isOnline()) return;
+            then.accept(true);
+            r.ground = to;
+            r.groundBy = ticks + JUMP_TICKS;
+        });
+    }
+
+    /** Loads the chunks a car at this place can touch (its own and the eight around it), keeps them a while, then runs. */
+    private void withGround(BuiltTrack.Pose at, Runnable then) {
+        World w = world.world();
+        int cx = (int) Math.floor(at.x()) >> 4, cz = (int) Math.floor(at.z()) >> 4;
+        w.getChunksAtAsync(cx - 1, cz - 1, cx + 1, cz + 1, true, () -> {
+            for (int x = cx - 1; x <= cx + 1; x++) for (int z = cz - 1; z <= cz + 1; z++) {
+                int tx = x, tz = z;
+                if (w.addPluginChunkTicket(tx, tz, plugin))      // (false: another car's jump holds it already)
+                    Bukkit.getScheduler().runTaskLater(plugin, () -> w.removePluginChunkTicket(tx, tz, plugin), JUMP_TICKS);
+            }
+            then.run();
+        });
+    }
+
+    private boolean groundLoaded(BuiltTrack.Pose at) {
+        int cx = (int) Math.floor(at.x()) >> 4, cz = (int) Math.floor(at.z()) >> 4;
+        for (int x = cx - 1; x <= cx + 1; x++) for (int z = cz - 1; z <= cz + 1; z++) if (!world.world().isChunkLoaded(x, z)) return false;
+        return true;
+    }
+
+    /** Whether the player's client was sent the chunks around a place. */
+    private static boolean groundSent(RaceRun r, BuiltTrack.Pose at) {
+        int cx = (int) Math.floor(at.x()) >> 4, cz = (int) Math.floor(at.z()) >> 4;
+        for (int x = cx - 1; x <= cx + 1; x++) for (int z = cz - 1; z <= cz + 1; z++)
+            if (!r.player.isChunkSent(org.bukkit.Chunk.getChunkKey(x, z))) return false;
+        return true;
     }
 
     // ------------------------------------------------------------------ the clock
@@ -900,7 +966,8 @@ final class RaceGame {
             }
             if (r.body == null) continue;                         // still on its way to the track (spawn → arrive)
             if (!Double.isNaN(r.resetAsked)) tryPlace(r);
-            if (!Double.isNaN(r.holdUntil) && now >= r.holdUntil) {
+            if (r.ground != null && (ticks >= r.groundBy || groundSent(r, r.ground))) r.ground = null;
+            if (!Double.isNaN(r.holdUntil) && now >= r.holdUntil && r.ground == null) {
                 r.holdUntil = Double.NaN;
                 Race race = race(r);
                 if (race == null || !race.s.held()) {

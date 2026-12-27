@@ -1,5 +1,6 @@
 package fun.cuzzilla.smp.polish;
 
+import fun.cuzzilla.smp.polish.core.race.BuiltTrack;
 import fun.cuzzilla.smp.polish.core.race.Limits;
 import fun.cuzzilla.smp.polish.core.race.PoseTrace;
 import fun.cuzzilla.smp.polish.core.race.Proving;
@@ -55,6 +56,12 @@ final class RaceRun {
     String resetWhy;
     double holdUntil = Double.NaN;
     boolean gapShown;
+
+    // a jump to a far place (RaceGame.jump): its number, waiting for the server's chunks, then for the client's
+    int jump;
+    boolean jumping;
+    BuiltTrack.Pose ground;
+    int groundBy;
 
     // HUD
     double flashUntil = Double.NaN;   // a lap time / warning stays on the action bar until then

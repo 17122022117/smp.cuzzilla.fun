@@ -1636,15 +1636,12 @@ final class CarNet implements Listener, PluginMessageListener {
     /**
      * Put a car on a pose the server chose (the racing server's "reset to track", docs/RACING-PLAN.md § Needs 3):
      * {@code pose} gives where (a spawned state: on its springs, at rest); the car stops dead there, the wheels stop
-     * turning, and everything else stays (its driver, the engine running, its modifiers). Only the existing correction
+     * turning, a forward gear, no creep; everything else stays (its driver, the engine running, its modifiers). Only the existing correction
      * path: CarServer.teleport (a correction to the driver, a jump for everyone else; NetSimPlaceTest: one correction on
      * the driver's screen, no rate hold, the watchers see one jump).
      */
     void place(Body b, fun.cuzzilla.smp.cars.physics.CarState pose) {
-        var s = b.sim.state();
-        System.arraycopy(pose.compression, 0, s.compression, 0, Math.min(s.compression.length, pose.compression.length));
-        java.util.Arrays.fill(s.spin, 0);
-        s.offWheels = 0;
+        fun.cuzzilla.smp.polish.core.race.ResetPoses.stand(b.sim.state(), pose);
         CarView v = new CarView();
         v.px = pose.px;
         v.py = pose.py;
