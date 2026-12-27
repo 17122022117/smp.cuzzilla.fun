@@ -832,7 +832,7 @@ animal-stacking:
   max-stack: 24              # animals in one stack. Not more: 25 on one spot and vanilla crushes them when they come apart
                              # (gamerule max_entity_cramming). The chunk's limit, season-guard.animals-per-chunk, counts them all
   calm-seconds: 60           # in the pen this long and nobody fed, hit, led or sheared them; out of the pen this long: apart again
-  reach: 4                   # blocks between two that join
+  reach: 5                   # blocks between two that join
   pen-blocks: 400            # a pen has at most this many spots to stand on (20 x 20); bigger is a meadow
 
 # Lag watchdog (season worlds). Tick time = average ms per tick (50 = full speed). The view distance: view-distance.

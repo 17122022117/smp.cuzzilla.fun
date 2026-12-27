@@ -285,10 +285,10 @@ class McClient:
     def look(self, yaw: float, pitch: float):
         self.move(*self.pos, yaw, pitch)
 
-    def move(self, x, y, z, yaw=None, pitch=None):
+    def move(self, x, y, z, yaw=None, pitch=None, ground=False):
         self.pos = (x, y, z)
         self.rot = (self.rot[0] if yaw is None else yaw, self.rot[1] if pitch is None else pitch)
-        self.send(SB["move_player_pos_rot"], struct.pack(">dddffB", *self.pos, *self.rot, 0))
+        self.send(SB["move_player_pos_rot"], struct.pack(">dddffB", *self.pos, *self.rot, int(ground)))
 
     def hold(self, slot: int):
         self.send(SB["set_carried_item"], struct.pack(">h", slot))

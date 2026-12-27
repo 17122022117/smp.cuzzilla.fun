@@ -563,8 +563,16 @@ final class Herds implements Listener {
                 return w.isChunkLoaded(x >> 4, z >> 4) && w.getBlockAt(x, y, z).isLiquid();
             }
         };
+        PenFill.Cell c = spot(a);
+        return PenFill.fill(grid, c.x(), c.y(), c.z(), a.getHeight() > 1, num("pen-blocks"));
+    }
+
+    /** The spot it stands on. A chicken pressed against a fence has its middle inside the fence's block: then the one beside it. */
+    private PenFill.Cell spot(Animals a) {
+        World w = a.getWorld();
         Location l = a.getLocation();
-        return PenFill.fill(grid, l.getBlockX(), (int) Math.floor(l.getY() + 0.01), l.getBlockZ(), a.getHeight() > 1, num("pen-blocks"));
+        int y = (int) Math.floor(l.getY() + 0.01);
+        return PenFill.standing(l.getX(), l.getZ(), y, (x, z) -> top(w, x, y, z) <= (l.getY() - y) * 16 + 1);
     }
 
     private int top(World w, int x, int y, int z) {
@@ -648,8 +656,7 @@ final class Herds implements Listener {
                 List<Animals> in = new ArrayList<>();
                 for (var it = todo.iterator(); it.hasNext(); ) {
                     Animals a = it.next();
-                    Location l = a.getLocation();
-                    if (in.isEmpty() || cells.contains(new PenFill.Cell(l.getBlockX(), (int) Math.floor(l.getY() + 0.01), l.getBlockZ()))) {
+                    if (in.isEmpty() || cells.contains(spot(a))) {
                         in.add(a);
                         it.remove();
                     }
@@ -815,7 +822,7 @@ final class Herds implements Listener {
                 d.setShadowed(true);
                 d.setBackgroundColor(org.bukkit.Color.fromARGB(0, 0, 0, 0));
                 d.setViewRange(0.4f);
-                d.setTransformation(new Transformation(new Vector3f(0, 0.25f, 0), new AxisAngle4f(), new Vector3f(0.8f, 0.8f, 0.8f), new AxisAngle4f()));
+                d.setTransformation(new Transformation(new Vector3f(0, 0.25f, 0), new AxisAngle4f(), new Vector3f(1.2f, 1.2f, 1.2f), new AxisAngle4f()));
                 d.text(text);
             }));
             front.addPassenger(t);

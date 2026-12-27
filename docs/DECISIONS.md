@@ -1467,7 +1467,7 @@ Why: every animal costs a tick and every viewer's client a model; a farm is the 
   and they are compared animal by animal: each stays once ("is in the world twice" in the log).
 - **What is a pen:** a flood fill from the animal finds no way out: steps up one block, any drop, swimming, open gates; at most
   400 spots. An unloaded chunk counts as a way out. **Together:** at least 5 of the exact same kind (species, variant, wool colour,
-  shorn or not), in one chunk, each a minute in the pen without anybody touching, hitting or luring it, within 4 blocks. So a
+  shorn or not), in one chunk, each a minute in the pen without anybody touching, hitting or luring it, within 5 blocks. So a
   wild herd never stacks, nor do two animals somebody just led home. Later ones join the stack one by one after their minute.
 - **Never in a stack:** a name, a lead, a saddle or anything else worn, a rider, a boat, babies, love, the 5 minutes after breeding, fire,
   potion effects, a team or tag, any plugin's data on it (pets, the lucky block's sheep).

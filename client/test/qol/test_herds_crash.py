@@ -31,6 +31,12 @@ def save(qol):
     qol.con.run("save-all flush", expect=SAVED, timeout=60)
 
 
+def only(qol, x, z=Z):
+    """Just this chunk stays loaded (pen() keeps a 5 x 5 around it)."""
+    qol.con.run("forceload remove all")
+    qol.con.run(f"execute in minecraft:overworld run forceload add {x} {z}")
+
+
 def back(qol, x=X, z=Z):
     qol.con.run(f"execute in minecraft:overworld run forceload add {x} {z}")
     wait(lambda: count(qol, x, z)["entities"] > 0, "the farm's chunk is loaded", 20)
@@ -128,7 +134,7 @@ def test_kill_9_between_two_chunk_saves(qol, farm):
     calm(qol)
     assert (count(qol, x2)["entities"], count(qol)["total"]) == (1, 0)
     qol.con.run("save-on")
-    qol.con.run(f"execute in minecraft:overworld run forceload remove {x2} {Z}")     # unloading saves this one chunk
+    only(qol, X)                                                         # unloading saves the second chunk alone
     wait(lambda: count(qol, x2)["entities"] == 0, "the second chunk is unloaded", 90)
     qol.restart_server(hard=True)
     first = back(qol)
@@ -153,10 +159,10 @@ def test_the_other_way_round_too(qol, farm):
         qol.con.run(f"tp {u} {x2 + 0.5} {GROUND} {Z + 0.5}")
     time.sleep(0.5)
     calm(qol)
-    qol.con.run(f"execute in minecraft:overworld run forceload remove {x2} {Z}")
+    only(qol, X)
     wait(lambda: count(qol, x2)["entities"] == 0, "the second chunk is unloaded", 90)
     qol.restart_server(hard=True)
-    qol.con.run(f"execute in minecraft:overworld run forceload remove {X} {Z}")
+    qol.con.run("forceload remove all")
     wait(lambda: count(qol)["entities"] == 0, "the first chunk is unloaded", 90)
     assert back(qol, x2)["total"] == 12
     qol.con.run(f"execute in minecraft:overworld run forceload add {X} {Z}")
@@ -229,7 +235,7 @@ def test_the_world_download_has_single_animals(qol, farm, tmp_path):
                 f = tmp_path / Path(n).name
                 f.write_bytes(z.read(n))
                 ids += [e for e in animals(u, f) if e[0] == b"minecraft:chicken"]
-    want = {x.replace("-", "") for x in [h["self"], *h["rest"]]}
+    want = {x.replace("-", "") for x in [h["front"], *h["rest"]]}
     got = [i for _, i in ids if i in want]
     assert sorted(got) == sorted(want), "each of the twelve once"
 
@@ -263,7 +269,7 @@ def test_kill_9_after_one_was_led_away(qol, farm):
     qol.con.run(f"tp @e[type=cow,name=Walker] {x2 + 0.5} {GROUND} {Z + 0.5}")
     wait(lambda: count(qol, x2)["total"] == 1, "it is in the next chunk", 5)
     assert count(qol, x2)["ids"] == [h["self"]]
-    qol.con.run(f"execute in minecraft:overworld run forceload remove {x2} {Z}")
+    only(qol, X)
     wait(lambda: count(qol, x2)["entities"] == 0, "the next chunk is unloaded", 90)
     qol.restart_server(hard=True)
     qol.con.run(f"execute in minecraft:overworld run forceload add {x2} {Z}")

@@ -40,29 +40,35 @@ def farm(qol):
     qol.con.run("forceload remove all")
 
 
-def place(qol, name):
+def place(qol, p, back=5.5):
+    """In front of the pen, eyes on the cow's head, the world standing still."""
+    name = p.name
+    qol.con.run("tick unfreeze")
     qol.con.run(f"gamemode survival {name}")
     qol.scene.clear_inv(name)
-    cow = herds(qol, X, Z)[0]["at"]
-    qol.con.run(f"execute in minecraft:overworld run tp {name} {cow[0]} {GROUND} {Z - 5.5} facing {cow[0]} {GROUND + 1.2} {cow[2]}")
-    return cow
+    qol.con.run(f"execute in minecraft:overworld run tp {name} {X + 0.5} {GROUND} {Z - 5.5}")
+    p.page.wait_for_timeout(9000)                    # (chunks, the first toasts)
+    qol.con.run("tick freeze")
+    h = herds(qol, X, Z)[0]
+    assert h["riding"] and h["tag"] == "×12", h
+    x, _, z = h["at"]
+    p.aim(x - 0.5, GROUND, max(z - back, Z - 5.5) - 0.5, at=(x - 0.5, GROUND, z - 0.5), dy=1.2)
+    p.page.wait_for_timeout(1200)
+    return x, z
 
 
 def test_the_tag_and_the_look_at_line(qol, farm):
     p = qol.player(A)
     p.close_any_screen()
-    qol.con.run("tick freeze")
     try:
-        place(qol, A)
-        p.page.wait_for_timeout(2500)
+        x, z = place(qol, p)
         shot(p, "herd-desktop")
-        qol.con.run(f"execute in minecraft:overworld run tp {A} {X + 8} {GROUND + 3} {Z - 14} facing {X + 8} {GROUND} {Z}")
-        qol.con.run(f"gamemode spectator {A}")
-        p.page.wait_for_timeout(2000)
+        p.aim(X + 8, GROUND, Z - 8, at=(X + 8, GROUND, Z))
+        p.page.wait_for_timeout(1200)
         shot(p, "herd-both-pens")
+        qol.con.run(f"gamemode spectator {A}")         # (inside the pen, wherever the cow is)
+        p.aim(x - 0.5, GROUND, z - 3, at=(x - 0.5, GROUND, z - 0.5), dy=0.8)
         qol.con.run(f"gamemode survival {A}")
-        cow = herds(qol, X, Z)[0]["at"]
-        qol.con.run(f"execute in minecraft:overworld run tp {A} {cow[0]} {GROUND} {cow[2] - 2.5} facing {cow[0]} {GROUND + 1} {cow[2]}")
         wait_lines(p, lambda l: "12 standing together" in l, "the look-at line")
         shot(p, "herd-close")
     finally:
@@ -72,9 +78,8 @@ def test_the_tag_and_the_look_at_line(qol, farm):
 def test_not_through_a_wall(qol, farm):
     p = qol.player(A)
     p.close_any_screen()
-    qol.con.run("tick freeze")
     try:
-        place(qol, A)
+        place(qol, p)
         qol.con.run(f"fill {X - 6} {GROUND} {Z - 4} {X + 6} {GROUND + 4} {Z - 4} stone")
         p.page.wait_for_timeout(2500)
         shot(p, "herd-wall")
@@ -87,9 +92,7 @@ def test_on_a_phone(qol, farm):
     qol.park_all()
     ctx, g, p, f = phone(qol, A, (844, 390))
     try:
-        qol.con.run("tick freeze")
-        place(qol, A)
-        g.page.wait_for_timeout(3000)
+        place(qol, p)
         shot(p, "herd-phone")
     finally:
         qol.con.run("tick unfreeze")

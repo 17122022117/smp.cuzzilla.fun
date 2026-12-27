@@ -178,4 +178,13 @@ class HerdCoreTest {
         assertEquals(0.001, HerdRules.eats(1), 1e-9);
         assertEquals(0.0198, HerdRules.eats(20), 1e-4);
     }
+
+    /** A one-spot pen: fences all around the free cell 0, 0. A chicken (0.4 wide) gets its middle into the fence's block. */
+    @Test
+    void aChickenAgainstTheFenceStandsInThePen() {
+        PenFill.Free free = (x, z) -> Math.max(Math.abs(x), Math.abs(z)) != 1;
+        for (double[] at : new double[][] {{0.5, 0.5}, {-0.17, 0.5}, {1.17, 0.5}, {-0.17, -0.17}, {1.17, 1.17}, {0.5, 1.17}})
+            assertEquals(new PenFill.Cell(0, 5, 0), PenFill.standing(at[0], at[1], 5, free), at[0] + " " + at[1]);
+        assertEquals(new PenFill.Cell(2, 5, 0), PenFill.standing(1.83, 0.5, 5, free), "the one outside stays outside");
+    }
 }

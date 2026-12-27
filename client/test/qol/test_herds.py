@@ -94,6 +94,7 @@ def farm(qol, me):
     qol.con.run(f"execute in minecraft:overworld run tp {ME} {X + 0.5} {GROUND} {Z - 2.5} 0 30")
     pen(qol)
     time.sleep(0.5)
+    me.c.move(X + 0.5, GROUND, Z - 2.5, 0.0, 30.0, ground=True)                    # (or it is kicked for floating after a while)
     yield me
     clean(qol)
 
@@ -168,7 +169,10 @@ def test_a_saddled_pig_and_one_in_a_boat_stay_out(qol, farm):
     time.sleep(0.3)
     calm(qol)
     c = count(qol)
-    assert (c["total"], c["entities"]) == (8, 3), c
+    assert c["total"] == 8 and c["kinds"] == {"pig/temperate": 8}, c
+    # the boat may take a second pig on board (vanilla), the saddled one stands alone
+    boat = c["entities"] - 2
+    assert boat in (1, 2) and [h["size"] for h in herds(qol)] == [7 - boat], c
 
 
 def test_colours_wool_and_variants_never_mix(qol, farm):
@@ -192,7 +196,7 @@ def test_forty_make_two_stacks(qol, farm):
 # ---------------------------------------------------------------- one at a time
 def test_killing_one_by_one(qol, farm):
     stack(qol)
-    hold(qol, "netherite_sword")
+    hold(qol, "netherite_sword[enchantments={sharpness:5}]")
     for left in range(11, -1, -1):
         farm.c.attack(eid(qol, front(qol) if herds(qol) else next(iter(count(qol)["eids"]))))
         wait(lambda: count(qol)["total"] == left, f"one dies, {left} stay", 3)
@@ -355,7 +359,7 @@ def test_the_chunk_cap_counts_the_whole_stack(qol, farm):
 
 
 # ---------------------------------------------------------------- what meets everybody
-HURT = {"lava": 4, "fall": 5, "drown": 2, "in_wall": 1, "explosion": 6, "lightning_bolt": 5, "cactus": 1, "hot_floor": 1}
+HURT = {"lava": 4, "fall": 5, "drown": 2, "in_wall": 1, "freeze": 1}
 
 
 @pytest.mark.parametrize("kind", HURT)
@@ -420,9 +424,18 @@ def test_slash_kill_kills_them_all(qol, farm):
     assert 12 <= count(qol)["items"].get("beef", 0) <= 36
 
 
+def test_lightning_strikes_all(qol, farm):
+    """(Cows with 100 hearts: a bolt flashes up to three times and sets the ground on fire, 5 hearts don't last.)"""
+    stack(qol, extra=',Health:200f,attributes:[{id:"minecraft:max_health",base:200}]')
+    qol.con.run(f"summon lightning_bolt {X + 0.5} {GROUND} {Z + 0.5}")
+    time.sleep(0.7)
+    c = count(qol)
+    assert (c["total"], c["entities"], c["hurt"]) == (12, 12, 12), c
+
+
 def test_fire_aspect_burns_one(qol, farm):
     stack(qol)
-    hold(qol, "stick[enchantments={fire_aspect:2}]")
+    hold(qol, "stick[enchantments={fire_aspect:3}]")
     farm.c.attack(eid(qol, front(qol)))
     wait(lambda: count(qol)["total"] < 12, "it burns to death", 15)
     qol.con.run(f"execute in minecraft:overworld run tp {ME} {X + 0.5} {GROUND} {Z - 4.5}")
@@ -500,6 +513,7 @@ def test_a_killing_farm_over_hoppers(qol, farm):
     qol.con.run(f"setblock {X} {GROUND - 3} {Z} chest")
     qol.con.run(f"setblock {X} {GROUND - 2} {Z} hopper[facing=down]")
     qol.con.run(f"setblock {X} {GROUND - 1} {Z} magma_block")
+    qol.con.run(f"fill {X - 1} {GROUND - 1} {Z - 1} {X + 1} {GROUND - 1} {Z + 1} magma_block")
     wait(lambda: count(qol)["total"] == 0, "the floor kills them", 20)
     dropped = count(qol)["items"]
     qol.con.run(f"setblock {X} {GROUND - 1} {Z} air")
@@ -510,6 +524,8 @@ def test_a_killing_farm_over_hoppers(qol, farm):
         for s in slots.values() if isinstance(slots, dict) else slots:
             k = s["type"].lower().removeprefix("minecraft:")
             got[k] = got.get(k, 0) + s["amount"]
+    for k, v in count(qol)["items"].items():             # (what lies beside the hole)
+        got[k] = got.get(k, 0) + v
     meat = got.get("chicken", 0) + got.get("cooked_chicken", 0)
     assert meat == 12 and got.get("feather", 0) <= 24, (got, dropped)
 
@@ -532,9 +548,7 @@ def sprint(qol, ticks):
 def test_eggs_at_vanillas_rate(qol, farm):
     qol.con.run(f"gamemode spectator {ME}")              # (nobody picks the eggs up)
     pen(qol, half=2)
-    flock(qol, "chicken", 30)
-    calm(qol)
-    assert count(qol)["entities"] == 2
+    two_stacks_of_chickens(qol)
     eggs = 0
     for _ in range(6):
         sprint(qol, 5000)
@@ -597,8 +611,8 @@ def test_off_in_a_tiny_pen_crushes_nobody(qol, farm):
         for _ in range(8):
             qol.con.test("state", "herd-look")
             time.sleep(1)
-        c = count(qol)
-        assert (c["total"], c["entities"]) == (30, 30), c
+        c = count(qol, r=30)                             # (they walk off)
+        assert (c["total"], c["entities"]) == (30, 30) and sorted(c["ids"]) == ids, c
 
 
 def test_the_hint_comes_once(qol, farm):

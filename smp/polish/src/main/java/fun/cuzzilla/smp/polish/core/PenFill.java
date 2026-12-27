@@ -61,6 +61,28 @@ public final class PenFill {
         return new Pen(!f.open, List.copyOf(cells));
     }
 
+    public interface Free {
+        boolean at(int x, int z);
+    }
+
+    /** The cell an animal at x, z stands in: the one under its middle, or, when a fence fills that one, the nearest free one. */
+    public static Cell standing(double x, double z, int y, Free free) {
+        int cx = (int) Math.floor(x), cz = (int) Math.floor(z);
+        if (free.at(cx, cz)) return new Cell(cx, y, cz);
+        Cell best = new Cell(cx, y, cz);
+        double near = 0.5 * 0.5;                                // (further away and it can't be standing there)
+        for (int dx = -1; dx <= 1; dx++)
+            for (int dz = -1; dz <= 1; dz++) {
+                double ox = dx == 0 ? 0 : dx > 0 ? cx + 1 - x : x - cx, oz = dz == 0 ? 0 : dz > 0 ? cz + 1 - z : z - cz;
+                double d = ox * ox + oz * oz;
+                if ((dx | dz) != 0 && d < near && free.at(cx + dx, cz + dz)) {
+                    near = d;
+                    best = new Cell(cx + dx, y, cz + dz);
+                }
+            }
+        return best;
+    }
+
     private void reach(Cell c) {
         if (seen.add(c)) todo.add(c);
     }
