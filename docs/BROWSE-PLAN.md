@@ -34,6 +34,10 @@ One shared browse screen (search, tabs, cards, preview) for both; mouse, touch a
 ## Decided (owner 2026-12-27)
 - Sources as above for both. Friends may copy each other's skins; the wearer has an off switch.
 - Famous list: Minecraft YouTubers of about 2012-2014. Many accounts changed their skin since: look at each one before it goes in.
+  Looked up 2026-12-27, all with their own skin: SkyDoesMinecraft, JeromeASF, BajanCanadian, CaptainSparklez, deadlox, TrueMU, Huskymudkipz, SSundee, AntVenom,
+  stampylongnose, IballisticSquid, DanTDM, Xephos, Honeydew, popularmmos, gamingwithjen, Vikkstar123, SethBling, EthoLab, ihasCupquake, Aphmau,
+  Chimneyswift11, AshleyMariee, NoahCraftFTW, Docm77, paulsoaresjr, Notch, Dinnerbone. Keep our own copy of the skin as it was on that day: the owner
+  wants that era, and accounts change. That an account belongs to the YouTuber is judged from the name and skin, not proven.
 - **Friends' builds are private unless they press share themselves**: a private build that's easy to copy would be lame. Nothing about an unshared
   build shows anywhere (no name, no count), un-sharing takes it out at once, and only whoever added a schematic can share it.
 - Starts after the small update and bases.
