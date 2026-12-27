@@ -71,7 +71,7 @@ final class PlotWorldEdit implements Listener {
     private final Map<UUID, Desk> desks = new HashMap<>();
     private final Set<String> off;
     private final List<String> offers;
-    private final ExecutorService workers = Executors.newFixedThreadPool(2, r -> {
+    private final ExecutorService workers = Executors.newSingleThreadExecutor(r -> {      // one edit at a time: FaweEngine.ONE
         Thread t = new Thread(r, "smp-polish plots");
         t.setDaemon(true);
         t.setPriority(Thread.MIN_PRIORITY + 1);
@@ -260,7 +260,7 @@ final class PlotWorldEdit implements Listener {
         Desk d = desk(p);
         var job = new FaweEngine.Job(who, p.getWorld(), cell, c, box, at, step, d.mask, limit, d.clip);
         work(who, () -> {
-            // asked again here: they may have been removed from the plot while this waited for a free thread
+            // asked again here: they may have been removed from the plot while this waited for its turn
             FaweEngine.Result r = plots.mayBuild(who, cell) ? engine.run(job) : FaweEngine.Result.no("plot-we-not-here", 0);
             main(() -> finished(job, r, brush), r.undo());
         });

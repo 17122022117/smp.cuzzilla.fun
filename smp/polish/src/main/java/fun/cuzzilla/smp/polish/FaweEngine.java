@@ -70,7 +70,13 @@ import java.util.stream.Collectors;
  * can write, our own limit, and block patterns built from words {@link EditCommands} has checked. What it reads is the
  * marked box ({@link PlotWorldEdit} has checked that it lies in that plot) or the player's own clipboard.
  *
- * <p>Everything but the constructor runs on {@link PlotWorldEdit}'s worker threads; FAWE hands finished chunks to the main
+ * <p><b>Never two sessions at once</b> ({@link #ONE}). FAWE's bulk edits share a small pool of threads with one queue each
+ * (QueueHandler.queuePool). When two edits overlap, a thread that helps out with the second one in the middle of the first
+ * resets that queue: chunks of the first are lost, and the rest of it runs with the second one's plot and undo history
+ * (seen live, 2.16.3: ten edits at once, one 24 chunks short, another with a chunk too many). One at a time, each session
+ * is finished to its last chunk before the next one starts.
+ *
+ * <p>Everything but the constructor runs on {@link PlotWorldEdit}'s worker thread; FAWE hands finished chunks to the main
  * thread itself.
  */
 final class FaweEngine {
@@ -119,6 +125,9 @@ final class FaweEngine {
     record Result(String no, long changed, long charged, boolean cut, Undo undo, Clip clip, BlockBox lands) {
         static Result no(String key, long charged) { return new Result(key, 0, charged, false, null, null, null); }
     }
+
+    /** Held from before a session is built until its last chunk and its undo file are written. */
+    private static final Object ONE = new Object();
 
     private final Logger log;
     private final Set<String> off;
@@ -263,6 +272,10 @@ final class FaweEngine {
 
     /** Takes an edit back, or makes it again. True when it went through. */
     boolean back(World world, Undo u, boolean again) {
+        synchronized (ONE) { return backAlone(world, u, again); }
+    }
+
+    private boolean backAlone(World world, Undo u, boolean again) {
         FaweLimit l = limit(Long.MAX_VALUE / 2);
         l.MAX_BLOCKSTATES = new AtomicInteger(Integer.MAX_VALUE);
         l.STRIP_NBT = Set.of();                     // it was there before: chests get their things back
@@ -349,6 +362,10 @@ final class FaweEngine {
 
     // ------------------------------------------------------------------ the commands
     Result run(Job j) {
+        synchronized (ONE) { return runAlone(j); }
+    }
+
+    private Result runAlone(Job j) {
         List<String> a = j.cmd.args();
         Set<Character> flags = j.cmd.flags();
         BlockVector3 at = BlockVector3.at(j.at[0], j.at[1], j.at[2]);
@@ -460,6 +477,10 @@ final class FaweEngine {
 
     /** The whole plot back to grass. No undo: whoever wants that saves the build first. */
     boolean clear(World world, PlotGrid.Cell c) {
+        synchronized (ONE) { return clearAlone(world, c); }
+    }
+
+    private boolean clearAlone(World world, PlotGrid.Cell c) {
         FaweLimit l = limit(Long.MAX_VALUE / 2);
         var w = BukkitAdapter.adapt(world);
         try (EditSession s = session(world, c, l).changeSetNull().build()) {

@@ -639,7 +639,7 @@ def test_faweS_own_commands_do_not_exist_for_players(s, who):
     assert "plot-we-unknown" in [m["key"] for m in msgs(s, 0, ANN)]
     chat = b"".join(e[2] for e in a.since(0, "chat"))
     for w in (b"WorldEdit version", b"FastAsyncWorldEdit", b"commons.message", b"worldedit."):
-        assert w not in chat, w
+        assert w not in chat, chat[max(0, chat.index(w) - 300):chat.index(w) + 300]
 
 
 def test_tab_offers_ours(s, who):
@@ -838,34 +838,56 @@ def bulk(s, lines: list[str]):
 
 
 def test_ten_players_at_the_edit_limit_at_once(s, who):
+    """Again and again, all ten in the same moment. FAWE mixes edits up that overlap (FaweEngine.ONE): every block of every
+    edit and every undo is checked, and so is the ground between and around them."""
     crowd = [who[ANN], who[BEN]]
     more = [s.join(f"builder{i}") for i in range(8)]
+    kinds = ["glass", "oak_planks", "bricks", "white_wool", "sea_lantern", "stone", "cobblestone", "gold_block", "clay", "blue_ice"]
+    everything = (-160, -160, 303, 303)
+    rounds = []
     try:
         crowd += more
-        cells = {p["owner"]: (p["x"], p["z"]) for p in reversed(s.console.test("state", "plots")["plots"])}
+        cells = {p["owner"]: (144 * p["x"], 144 * p["z"]) for p in reversed(s.console.test("state", "plots")["plots"])}
         for c in crowd:
-            x, z = (144 * v for v in cells[c.name])
+            x, z = cells[c.name]
+            assert all(everything[0] <= v <= everything[2] - 127 for v in (x, z)), cells
             tp(s, c, x + 64.5, G + 1, z + 64.5)
             box(s, c, x, 100, z, x + 124, 107, z + 99)            # 125 x 8 x 100: exactly 100,000
         time.sleep(6)
-        quiet, mark, t0 = ticks(s), s.console.mark, time.time()
-        for c in crowd:
-            c.command("//set 50%oak_stairs[facing=east],50%stone")
-        wait(lambda: len([e for e in s.console.logs("SMPPLOT", mark) if e["event"] == "edit"]) == 10, 90, "ten edits")
-        done = {e["player"]: (e["no"], e["changed"]) for e in s.console.logs("SMPPLOT", mark)}
-        assert done == {c.name: ("null", 100_000) for c in crowd}
-        took = time.time() - t0
-        busy = ticks(s)
-        for c in crowd:
-            c.command("//undo")
-        wait(lambda: all(msgs(s, mark, c.name)[-1]["key"] != "plot-we-done" and not desk(s, c.name)["busy"] for c in crowd), 90, "ten undos")
-        back = ticks(s)
-        REPORT["ten edits of 100,000 at once"] = {"s": round(took, 2), "quiet": quiet, "edits": busy, "undos": back}
-        for c in crowd:
-            assert not c.closed, (c.name, c.kicked)
-            x, z = (144 * v for v in cells[c.name])
-            assert blocks(s, x, 90, z, x + 127, 120, z + 127) == 0, "all of it is taken back"
-        assert busy["p95"] < 50 and back["p95"] < 50, REPORT["ten edits of 100,000 at once"]
+        empty, quiet = digest(s, *everything, 48, 130), ticks(s)
+
+        def seen(c):
+            x, z = cells[c.name]
+            d = s.console.test("state", "plot-digest", x - 16, 90, z - 16, x + 143, 120, z + 143)
+            return d["kinds"]
+
+        def all_done(mark, event):
+            return wait(lambda: len(got := [e for e in s.console.logs("SMPPLOT", mark) if e["event"] == event]) == 10 and got, 90, f"ten {event}s")
+
+        for n in range(6):
+            s.console.clock(61)                                    # a new minute's budget
+            # every other round a pattern instead of one block: FAWE goes another way there
+            want = {c.name: kinds[(i + n) % 10] for i, c in enumerate(crowd)}
+            mark, t0 = s.console.mark, time.time()
+            for c in crowd:
+                c.command(f"//set {want[c.name]}" if n % 2 else f"//set 50%{want[c.name]},50%dirt")
+            got = {e["player"]: (e["no"], e["changed"]) for e in all_done(mark, "edit")}
+            took, busy = time.time() - t0, ticks(s)
+            assert got == {c.name: ("null", 100_000) for c in crowd}, n
+            for c in crowd:
+                k = seen(c)
+                assert set(k) <= {want[c.name], "dirt"} and sum(k.values()) == 100_000, (n, c.name, k)
+            mark = s.console.mark
+            for c in crowd:
+                c.command("//undo")
+            assert {e["player"]: e["changed"] for e in all_done(mark, "undo")} == {c.name: 100_000 for c in crowd}, n
+            back = ticks(s)
+            assert digest(s, *everything, 48, 130) == empty, f"round {n}: not everything is as it was"
+            rounds.append({"s for ten": round(took, 2), "edits p95": busy["p95"], "edits worst": busy["worst"], "undos p95": back["p95"], "undos worst": back["worst"]})
+        REPORT["ten edits of 100,000 at once"] = {"quiet": quiet, "rounds": rounds}
+        assert not [c.kicked for c in crowd if c.closed]
+        assert max(max(r["edits p95"], r["undos p95"]) for r in rounds) < 50, rounds
+        assert not [ln for ln in s.procs["plots"].lines if "Exception" in ln], "nothing went wrong inside FAWE"
     finally:
         for c in more:
             c.close()

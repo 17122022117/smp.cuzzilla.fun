@@ -1284,6 +1284,10 @@ SmpRecover never saw it.
   every FAWE command, tool, pattern and alias would be ours to keep shut, on every update. Now players have none of it: our own
   parser, wand, box, clipboard, undo and brushes; `FaweEngine` opens one session per edit that can write in one plot only.
   An edit is all or nothing. Undo belongs to a plot and is refused once you can't build there any more.
+- **One FAWE edit at a time.** FAWE 2.16.3 can't run two bulk edits at once: they share its pool threads, and each thread has one
+  queue that the second edit resets in the middle of the first. Seen in our ten-player test (one edit lost 24 chunks of undo,
+  another got a foreign one); its plot limit can't be trusted then either. Everybody's edits wait in one line (a full
+  100,000 blocks take about 0.2 s). Don't raise that to two threads, and check it again before any FAWE update.
 - **Copying is the owner's.** `//copy`, `//cut` and `/build save` need your own plot; `//move` and `//stack` stay inside the plot
   they start in, otherwise a friend could carry a build home with them.
 - **Two rules guard the borders** (PlotGuard): a player needs the plot they touch; whatever moves by itself stays in the plot it
