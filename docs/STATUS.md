@@ -32,6 +32,7 @@ why things are the way they are: docs/DECISIONS.md._
   governor today); (3) gold is far too easy (owner beat it by 6-8 s on lap one): better bot, new medal times LAST, after the physics is final; target: first
   laps bronze at most, gold 5-10 s ahead of them; (4) slipstream more forgiving for keyboards; (5) race physics for the SMP, confirmed by the owner: gears + manual/automatic, softer fade to top speed, wind/view, wall fix; NOT speed, power, grip, slower
   steering, slipstream; fuel and tyre wear stay. SMP cars are slower by nature (own gearing and drag, all gears used), never by a limiter one can feel.
+  Night Shift gets 2-3 real braking corners (owner yes 12-27; it's nearly flat out today, so no medal can be hard there); The Cauldron stays flat out.
   Decided 12-27: shift on left/right click or X/Z, RB/LB, phone buttons; one board with an "M" for manual; drag strip manual on phones too; slower approach to
   top speed; SMP handbrake gets a spin catcher HALFWAY between today's and the racing one.
 - **Browse skins / schematics in the game:** approved, `docs/BROWSE-PLAN.md`; starts after the small update and bases.
