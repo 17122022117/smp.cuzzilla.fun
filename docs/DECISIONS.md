@@ -1490,3 +1490,15 @@ game, so on the creative test plot people broke whatever they looked at.
 - **Moving the mouse before that click doesn't turn the view either** (measured 12-27: 320 px on a fresh page = 48 degrees). The browser also
   sends one jump to the page's corner when it gives the lock, now and then before it says so (2 of 10 in headless Chromium: 96 degrees); both are
   dropped. For 600 ms after a menu closes small moves still count, because the lock comes back about 350 ms after an Esc.
+
+## Track limits: a clipped edge is no return to the road (2026-12-27)
+A cut of 0.44 s counted as a valid best lap (e2e, Quarry Dash): the road's edge is jagged (whole blocks), and right after leaving,
+one wheel clipped a corner of it for one tick. `Limits` took that as "back on", forgot the driver's pace and judged the rest at the
+reference lap's. Whether it happened hung on where the tick fell (8 of 25 offsets missed it). Races too.
+- **Now:** one wheel, for at most 2 blocks (or a single step): the same excursion, at the pace it began with; what its pieces saved is
+  added up, and it is called once. Two wheels back on is a return, however short.
+- **Compared** on 18,000 random drives along the edges of three tracks, judged against the same road with a smooth edge (2,170 cuts,
+  14,577 clean, the rest too close to call): the old rule missed 196 cuts and called 85 clean drives; this one 23 and 120. "Back for
+  less than half a second" called about 870 (257 when adding up): out. Any number of wheels for 2 blocks was as good (19 and 107), but it
+  makes one cut of two small runs with the car really back in between.
+- The lap itself is a test (`LimitsTest`, with its own copy of the track). The 12 other stored test laps keep their verdict.
