@@ -40,6 +40,9 @@ why things are the way they are: docs/DECISIONS.md._
 - **Drift handling: the MIX stays (owner, third drive 12-27 ~19:35):** "just stick to the mixed drifting physics", feel 2 and 3 "just felt off", the mix was the "only decent
   one". Drives like the first handling until a slide starts, slides like the loose one (drift-next 90ea20a1). **The owner expects to change it later,** after
   friends have played it: keep the values in one config place. Still to come: the new gears for drift cars, phones, every car on every map.
+- **Gears drive (owner, 12-27 19:45): acceleration is far too fast, on the smp and in racing.** The gears fly by, in manual one has to "spam the X button". Wanted: feel each
+  shift; top speeds stay. They like the wind effect. Next: a proposal with time per gear for every car, then a drive with two strengths to compare. Gold is still
+  too easy (old times); new medals come last, set by the owner's laps.
 - **SMP handbrake:** halfway = strength 2.5 (spins on flat ground 22 % -> 10 %), reviewer agreed; built on top of the gearbox.
 - **Racing HUD: D** (owner): minimap and sidebar hidden while driving, back on the grid, standing still and at the results.
 - **Night Shift draft A** (hairpin, tight street corner, last corner) is being built; the owner has seen the map.
