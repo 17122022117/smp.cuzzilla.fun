@@ -265,7 +265,7 @@ def test_only_friends_open_shops_and_put_up_mailboxes_inside(qol, three):
         time.sleep(0.6)
         assert (qol.con.block(X + dx, GROUND, Z + 3)["type"] == "smooth_stone") is ok, who
         if not ok:
-            assert "base-not-yours" in said(qol, mark, C) and "hint-base-refused" in said(qol, mark, C)
+            assert "hint-base-refused" in said(qol, mark, C), "why, and what to do about it"
             assert held(qol, C, "smooth_stone") == 1
     # building and breaking stay vanilla: a stranger puts a block down
     put(qol, C, "hotbar.0", "dirt", 1)

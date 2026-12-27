@@ -1190,6 +1190,10 @@ final class Bases implements Listener {
                     org.bukkit.event.inventory.ClickType.LEFT, org.bukkit.event.inventory.InventoryAction.PICKUP_ALL));
             return Map.of("result", r.getResult().getType().name());
         });
+        t.state("base-inputs", a -> {                                   // `{"name": "touch"}`: what the gateway tells us live (it doesn't run in these tests)
+            plugin.inputs().update(com.google.gson.JsonParser.parseString(a).getAsJsonObject());
+            return Map.of("ok", true);
+        });
         t.state("base-jammer", a -> {                                   // `<player> <tier>`
             String[] v = a.trim().split("\\s+");
             Bukkit.getPlayerExact(v[0]).getInventory().addItem(items.jammer(Integer.parseInt(v[1])));

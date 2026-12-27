@@ -97,6 +97,8 @@ final class BaseRaids implements Listener {
         final BossBar in = BossBar.bossBar(Component.empty(), 1, BossBar.Color.RED, BossBar.Overlay.PROGRESS);
         final BossBar out = BossBar.bossBar(Component.empty(), 1, BossBar.Color.RED, BossBar.Overlay.PROGRESS);
         final Map<Player, BossBar> shown = new HashMap<>();
+        /** On a phone the buttons lie over the bar: the same words go above the hotbar. */
+        final Set<Player> phones = new HashSet<>();
         final Set<Player> cracks = new HashSet<>();
         final Set<UUID> raiders = new HashSet<>();
         /** Who died in it: they come back somewhere else. */
@@ -398,7 +400,7 @@ final class BaseRaids implements Listener {
         Player p = e.getPlayer();
         holds.remove(p.getUniqueId());
         normal(p);
-        raids.values().forEach(r -> { r.shown.remove(p); r.cracks.remove(p); });
+        raids.values().forEach(r -> { r.shown.remove(p); r.phones.remove(p); r.cracks.remove(p); });
     }
 
     /** Still at it: there, in reach, looking at the block, swinging. */
@@ -543,7 +545,7 @@ final class BaseRaids implements Listener {
                 bases.chat(p, "base-fell-safe");
                 bases.chat(p, "base-fell-next", bases.fellValues());
             } else if (bases.ours(u, owner)) bases.chat(p, "base-fell-friend", Bases.ph("name", name));
-            else if (r.raiders.contains(u) || r.shown.containsKey(p)) bases.chat(p, "base-fell-raider");
+            else if (r.raiders.contains(u) || r.shown.containsKey(p) || r.phones.contains(p)) bases.chat(p, "base-fell-raider");
         }
         World w = Bukkit.getWorld(b.world());
         if (w != null) {
@@ -650,6 +652,7 @@ final class BaseRaids implements Listener {
         double see = bases.cfg("raid.see", 48), wide = bases.cfg("raid.back-max", 500) + 100;
         boolean second = now / 250 % 4 == 0, near = false, hit = !who.isEmpty();
         Map<Player, BossBar> to = new HashMap<>();
+        r.phones.clear();
         for (Player p : Bukkit.getOnlinePlayers()) {
             boolean raider = r.raiders.contains(p.getUniqueId());
             double far = p.getWorld().equals(w) ? p.getLocation().distance(at) : Double.MAX_VALUE;
@@ -664,8 +667,10 @@ final class BaseRaids implements Listener {
             // the bar is the same for all raiders; the way there is each one's own (never over a hint or what a hold says)
             if (second && !hit && raider && far > 6 && far < wide && !holds.containsKey(p.getUniqueId()) && !plugin.hints().holdsActionBar(p)) {
                 Location l = p.getLocation();
-                bases.bar(p, "base-way", Bases.ph("way", way(l.getX(), l.getY(), l.getZ(), l.getYaw(), b)));
-            }
+                bases.bar(p, plugin.messenger().keyFor(p, "base-way"), Bases.ph("way", way(l.getX(), l.getY(), l.getZ(), l.getYaw(), b)), Bases.ph("end", clock(r.siege.left(now))));
+            } else if (second && to.containsKey(p) && "touch".equals(plugin.inputs().mode(p)) && !plugin.hints().holdsActionBar(p)
+                    && (!holds.containsKey(p.getUniqueId()) || holds.get(p.getUniqueId()).what == What.BLOCK)) p.sendActionBar(to.get(p).name());
+            if (to.containsKey(p) && "touch".equals(plugin.inputs().mode(p))) { r.phones.add(p); to.remove(p); }
         }
         boolean atBlock = hit || near;
         Block d = r.digging == null ? w.getBlockAt(b.x(), b.y(), b.z()) : r.digging;
@@ -697,8 +702,9 @@ final class BaseRaids implements Listener {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("progress", r.clock.progress());
         m.put("falling", r.clock.falling(bases.now()));
-        m.put("seen", r.shown.keySet().stream().map(Player::getName).sorted().toList());
+        m.put("seen", java.util.stream.Stream.concat(r.shown.keySet().stream(), r.phones.stream()).map(Player::getName).sorted().toList());
         m.put("raiders", r.raiders.stream().map(u -> String.valueOf(Bukkit.getOfflinePlayer(u).getName())).sorted().toList());
+        m.put("phones", r.phones.stream().map(Player::getName).sorted().toList());
         m.put("dug", walls.dug(owner));
         m.put("left", r.siege.left(bases.now()));
         m.put("spots", r.spots.size());

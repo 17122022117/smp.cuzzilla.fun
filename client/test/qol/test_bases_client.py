@@ -69,7 +69,8 @@ def put_up(qol, p, level=0):
     p.aim(X - 2, GROUND, Z, at=(X, GROUND - 1, Z), dy=0.95)
     p.use()
     wait(lambda: base(qol, p.name), "the base block")
-    if wait_card(qol, p, "base"):
+    # (a new player's card; never while the last test's fight is still warm, so it can take its time)
+    if wait_card(qol, p, "base", 25):
         close_dialog(p)
     time.sleep(1.6)                                   # (the click that put it up doesn't open it)
 
@@ -140,7 +141,7 @@ def test_the_menu_by_mouse(qol, home):
     put(qol, A, "inventory.4", "diamond", 20)
     open_menu(qol, pa)
     pa.screenshot("base-menu")
-    press(pa, "strangers' shops and mailboxes")
+    press(pa, "strangers' things")
     find(pa, lambda s: s.startswith("shop: "))
     pa.page.wait_for_timeout(400)
     pa.screenshot("base-menu-strangers")
@@ -155,7 +156,7 @@ def test_the_menu_by_mouse(qol, home):
     find(pa, lambda s: s == "back")
     pa.page.wait_for_timeout(400)
     press(pa, "back")
-    press(pa, "make it 129")
+    press(pa, "grow")
     find(pa, lambda s: s.startswith("pay 16"))
     pa.page.wait_for_timeout(400)
     pa.screenshot("base-menu-upgrade")
@@ -208,7 +209,7 @@ def test_the_menu_on_a_phone(qol, home):
         wait_screen(p, "Dialog", n, timeout=40)
         p.page.wait_for_timeout(600)
         p.screenshot("base-phone-menu")
-        f.tap(*widget_xy(p, "make it 129", exact=False))
+        f.tap(*widget_xy(p, "grow", exact=False))
         find(p, lambda s: s.startswith("pay 16"))
         p.page.wait_for_timeout(500)
         p.screenshot("base-phone-upgrade")
@@ -248,7 +249,7 @@ def test_the_menu_with_a_controller(qol, home):
         wait_screen(p, "Dialog", n, timeout=40)
         p.page.wait_for_timeout(500)
         assert wake_cursor(pad) is not None, "no controller cursor on the base menu"
-        pad.steer_to(list(widget_xy(p, "make it 129", exact=False)))
+        pad.steer_to(list(widget_xy(p, "grow", exact=False)))
         pad.tap(PAD_A)
         find(p, lambda s: s.startswith("pay 16"))
         p.page.wait_for_timeout(500)
@@ -314,12 +315,14 @@ def test_a_raid_with_the_attack_button_on_a_phone(qol, home):
         qol.scene.clear_inv(C)
         qol.con.run(f"tp {C} {X - 2}.5 {GROUND} {Z}.5 -90 32")
         p.page.wait_for_timeout(1500)
+        qol.con.test("state", "base-inputs", '{"%s":"touch"}' % C)
         with qol.override(HELD):
             start_raid(qol, p, aim=False)
             x, y = center(g, ".st-attack")
             f.start(1, x, y)
             try:
                 wait(lambda: (bases(qol)[A]["raid"] or {}).get("progress", 0) > 0.4, "a finger on attack raids", 30)
+                assert bases(qol)[A]["raid"]["phones"] == [C], "no bar under the touch buttons"
                 p.screenshot("base-phone-raid")
             finally:
                 f.end(1)
@@ -332,6 +335,7 @@ def test_a_raid_with_the_attack_button_on_a_phone(qol, home):
                 wait(lambda: base(qol, A) is None, "it fell", 30)
             finally:
                 f.end(1)
+                qol.con.test("state", "base-inputs", "{}")
     finally:
         ctx.close()
         time.sleep(1.5)
@@ -369,18 +373,19 @@ def test_a_raid_with_the_right_trigger(qol, home):
     wait(lambda: held(qol, A, "bedrock") == 1, "its owner has it again")
 
 
-def test_a_raid_for_two_who_have_read_nothing(qol, home):
+def test_a_raid_for_two_who_have_read_nothing(qol, home, request):
     """Every step says what it is and what comes next, to both sides, with real mice: the first refusal, the charge, digging a
     wall, the bars, dying in it, the end."""
     pa, pc = home
-    qol.scene.fill(X + 3, GROUND, Z - 1, X + 3, GROUND + 2, Z + 1, "stone")
+    qol.scene.fill(X + 13, GROUND, Z - 1, X + 13, GROUND + 2, Z + 1, "stone")
+    request.addfinalizer(lambda: qol.scene.fill(X + 13, GROUND, Z - 1, X + 13, GROUND + 2, Z + 1, "air"))
     put_up(qol, pa)
     qol.scene.clear_inv(A)
     qol.con.run(f"tp {A} {X - 1}.5 {GROUND} {Z + 5}.5 -140 15")
     qol.scene.clear_inv(C)
     qol.scene.give(C, "iron_pickaxe")
-    wall = (X + 3, GROUND, Z)
-    pc.aim(X + 5, GROUND, Z, at=wall)
+    wall = (X + 13, GROUND, Z)
+    pc.aim(X + 15, GROUND, Z, at=wall)
     # 1. somebody else's: the first try says so, and what to do about it
     mark = qol.con.mark
     pc.grab()
@@ -403,7 +408,7 @@ def test_a_raid_for_two_who_have_read_nothing(qol, home):
     qol.con.test("state", "base-charge", C)
     qol.scene.give(C, "iron_pickaxe")
     pc.key("1")
-    pc.aim(X + 5, GROUND, Z, at=(X + 4, GROUND - 1, Z + 1), dy=0.95)
+    pc.aim(X + 15, GROUND, Z, at=(X + 14, GROUND - 1, Z + 1), dy=0.95)
     mark = qol.con.mark
     with qol.override({"bases.raid.minutes": 0.1}):
         pc.use()
@@ -412,15 +417,15 @@ def test_a_raid_for_two_who_have_read_nothing(qol, home):
         r = bases(qol)[A]["raid"]
         assert "get to the base block" in r["in"] and "keep them away" in r["out"], r
         pc.key("2")
-        pc.aim(X + 5, GROUND, Z, at=(X + 3, GROUND + 1, Z))
+        pc.aim(X + 15, GROUND, Z, at=(X + 13, GROUND + 1, Z))
         pc.page.wait_for_timeout(1200)
         pc.screenshot("base-raid-way")
-        took = pc.mine_until_gone((X + 3, GROUND + 1, Z), timeout=10)
+        took = pc.mine_until_gone((X + 13, GROUND + 1, Z), timeout=10)
         assert 0.5 < took < 3, f"an iron pickaxe on stone, twice as long as normal: {took}"
-        pc.aim(X + 5, GROUND, Z, at=wall)
+        pc.aim(X + 15, GROUND, Z, at=wall)
         pc.mine_until_gone(wall, timeout=10)
         pa.page.wait_for_timeout(600)
-        assert f"they dig at {X + 3} {GROUND} {Z}" in bases(qol)[A]["raid"]["out"]
+        assert f"they dig at {X + 13} {GROUND} {Z}" in bases(qol)[A]["raid"]["out"]
         pa.screenshot("base-raid-defender")
         qol.con.run(f"tp {C} {X + 2}.5 {GROUND} {Z}.5")
         pc.aim(X + 2, GROUND, Z, at=AT)

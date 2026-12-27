@@ -296,6 +296,17 @@ class ConfigTest {
     /** A keyboard key or a mouse button named in a line. */
     private static final java.util.regex.Pattern KEYS = java.util.regex.Pattern.compile("right-click|left-click|scroll|\\bF\\d+\\b|\\b[A-Z]\\b(?!')|\\b(Space|Shift|Ctrl|Tab)\\b");
 
+    /** The base menu's main page fits a small window and a phone without scrolling: single lines, two buttons side by side. */
+    @Test void baseMenuNeedsNoScrolling() throws Exception {
+        YamlConfiguration c = config();
+        java.util.function.ToIntFunction<String> px = k -> fun.cuzzilla.smp.polish.core.FontWidth.px(java.util.Objects.requireNonNull(c.getString("messages." + k), k)
+                .replace("<side>", "193").replace("<cost>", "4× netherite ingot").replace("<count>", "99").replace("<time>", "4 d 23 h").replaceAll("<[^>]+>", ""));
+        for (String k : new String[]{"what", "raids", "raids-jammed", "raids-now", "raids-rest", "next", "next-break", "next-now", "title", "title-max"})
+            assertTrue(px.applyAsInt("base-menu-" + k) <= 300, k + " takes two lines");
+        for (String k : new String[]{"border", "grow", "strangers", "how", "down"})
+            assertTrue(px.applyAsInt("base-menu-" + k) <= BaseMenu.HALF - 8, k + " doesn't fit its button");
+    }
+
     /** The base's action-bar lines, with the longest values they get, fit the bar (it never wraps). */
     @Test void baseLinesFitTheActionBar() throws Exception {
         YamlConfiguration c = config();

@@ -218,12 +218,12 @@ Cost: the chunks of the square (49 to 169) are fetched in the background, 16 a t
 - on the block: "jammed · <time> left"
 
 **Base menu**
-- "protected: only you + friends break, build and open chests here"
+- "protected: only you + friends build and open chests here"
 - "raids: possible while you or a friend are online"
 - "raids: off for <time> (jammer)"
 - "raids: off for <time> (you just held one off)"
 - "raids: someone is raiding you now"
-- "next: craft a Signal Jammer (recipe book) to stop raids for days"
+- "next: craft a Signal Jammer to stop raids for days"
 - "next: a new jammer works in <time>"
 - "next: keep them away from this block"
 
