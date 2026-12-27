@@ -976,8 +976,11 @@ class Driver:
 # browser process: two game pages animating at full rate (a gun in hand animates every frame) outran it, the frame
 # backlog grew by ~15 MB/s and the browsers stopped answering input (found 2026-12-15, bisected with a rAF throttle).
 # Players never run two game pages on a software compositor, so this is a test-machine limit, not a game one.
+# Every loop on the page runs in the frames the cap lets through (t === last): with one shot per frame for all of them, a
+# second loop (a test's frame counter) took every frame once the game came back from its idle limit, and the game stood
+# still for good (12-27; test_harness_frame_cap.py).
 FRAME_CAP_JS = """(() => { const raf = window.requestAnimationFrame.bind(window); let last = 0;
-  const capped = cb => raf(t => { if (t - last < 30) { capped(cb); return; } last = t; cb(t); });
+  const capped = cb => raf(t => { if (t !== last && t - last < 30) { capped(cb); return; } last = t; cb(t); });
   window.requestAnimationFrame = capped; })();"""
 
 
