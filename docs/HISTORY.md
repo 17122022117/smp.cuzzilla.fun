@@ -6,7 +6,10 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
 - Open menus float in front of players, items fly, arms type, AFK players sleep, "name is typing" over the chat line. The why and the
   privacy rules: DECISIONS.md § Live activity. Server `LiveNet` + core `LiveLook`, `ItemFlow`, `LiveMenus`; client `SmpLive*`.
   smp:qol type 12 both ways, feature bits 16384, 32768.
-- Tests: LiveActivityTest, qol/test_live_net.py (raw clients: what each player is sent), qol/test_live.py (two browsers).
+- Tests: LiveActivityTest, qol/test_live_net.py (raw clients: what each player is sent), qol/test_live.py (two browsers, a controller, a
+  phone). By hand: probe_live_gifs.py (GIFs + pictures), probe_live_cost.py, probe_live_car.py.
+- Found on the way and fixed: a controller's cursor was drawn on a slot when a menu opened, but the game's own mouse stood in the corner
+  until the stick moved, so a first press missed the slot.
 
 ## 2026-12-27: bases built (branch bases, not deployed)
 - docs/FRIENDS-BASES-PLAN.md § 3-6: the base block (craft, place, grow, take down), its border, the menus, who may open shops and put up

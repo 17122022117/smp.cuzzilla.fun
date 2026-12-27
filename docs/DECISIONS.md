@@ -1335,6 +1335,9 @@ SmpRecover never saw it.
   The tab list already had its "zzz"; there is no chat line about it.
 - **Smooth by construction:** every state is a spring towards its goal, stepped by time. The mouse is played back 170 ms late by the
   sender's own clock, so ten updates a second glide and up to that much jitter doesn't show.
+- **Cost, measured** (ten friends side by side, 27 stacks each, all mice moving; the owner's PC): 1.5 ms of script a frame against 0.8
+  with the same ten just standing; 0.26 ms a server round, ten rounds a second; 1.5 KB/s to a player who watches all ten. Drawing the
+  items' models whole cost 4.7 ms: a flat item's outline is up to a hundred faces, which on a panel nobody can see (`SmpLiveItem`).
 - One switch in SMP Settings: **ON** / **READ** (you see others, nothing of yours is sent) / **OFF**. Switches for everyone:
   `qol4-client.live.{enabled, menu, flying-items, typing-pose, typing-names, afk-pose, sounds}`.
 
