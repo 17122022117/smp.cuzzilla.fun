@@ -10,6 +10,8 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
 - Tests on the final build: 69 browser tests, 7 more on the production client with the real packs, 0 failed. Java 1,220, 0 failed, 2 skipped (before the map
   merge, which touches only client code). Racing e2e 24 of 24, mouse set 157 of 157 on the build before it.
 - Not tried by anyone yet: the menu background in Safari (iPhone).
+- Correction: commit 130420bf says the map's F5 rounds also passed "on slow frames". Not proven: the helper didn't always slow the frames down. 60 of 60
+  at normal speed stands (old client 5 of 20). The slow rounds are being repeated.
 - Rollback: `smp/polish/build/rollback-e89fbc70.jar` on the homelab, client `wave2-next-prod`.
 
 ## 2026-12-27 (late morning): typing bubble, GIFs, faster race cars, schematics LIVE
