@@ -19,6 +19,7 @@ import shutil
 import time
 import uuid
 from dataclasses import dataclass
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import yaml
@@ -46,7 +47,7 @@ KITPVP_PLAYERS = [("555555555555555555", "smpfighter"), ("666666666666666666", "
 FPS_PLAYERS = [("777777777777777777", "smpgunner"), ("888888888888888888", "smpsniper")]
 # The racing server (docs/RACING-PLAN.md): started only when a test asks (start_race); a void world, the plugin builds
 # the lobby and the tracks. Two drivers of its own.
-RACE_PLAYERS = [("121212121212121212", "smpdriver"), ("343434343434343434", "smprivalcar")]
+RACE_PLAYERS = [("121212121212121212", "smpdriver"), ("343434343434343434", "smprivalcar"), ("565656565656565656", "smpthirdcar")]
 KITPVP_BOX = "-1026 -176 -854 -4"
 # flat world: bedrock y=-64, dirt -63..-62, grass -61, so players stand at y=-60
 GROUND = -60
@@ -456,9 +457,12 @@ class QolStack(stack_mod.Stack):
     def stop(self):
         if "realbot" in self.procs:
             self.procs.pop("realbot").stop()
-        for side in ("museum", "kitpvp", "fps"):           # Stack.stop only knows its own processes: a leaked side server held
-            if side in self.procs:                  # memory and the next stack's world lock
-                self.procs[side].stop("stop", timeout=60)
+        # Stack.stop only knows its own processes. Every other server we started goes too, whatever its name: a leaked one
+        # held memory and the next stack's world lock (12-27: the race server was missing from a list of names here).
+        own = ("velocity", "paper", "limbo", "web", "gateway", "discord")
+        side = [p for n, p in self.procs.items() if n not in own]
+        with ThreadPoolExecutor(max(1, len(side))) as pool:
+            list(pool.map(lambda p: p.stop("stop" if p.p.stdin else None, timeout=60), side))
         super().stop()
         plugins = stack_mod.STACK / "paper" / "plugins"
         for jar in QOL_JARS:

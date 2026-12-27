@@ -1455,3 +1455,38 @@ page + map heads (smp:qol 9 in, 8 out, feature 2048); FriendFire = no damage. Ot
 - **A damaged plots.json stops all building** and is never overwritten: better nobody builds for an evening than everybody's
   plot counted as free.
 - **Saving a build copies one chunk a tick at most** (it was "as many as fit in 2 ms"): no tick can carry more than one copy.
+
+## Menu background: three pictures, one at a time (owner 2026-12-27)
+- **Another one at every load and every time a player is back in a menu after a world**, never the one seen last. No change while
+  somebody sits in a menu: a crossfade needs two sets on the GPU at once and a second panorama pass; not worth it.
+- **Not in the asset bundle.** Everybody downloads that, so it holds only plain dark faces in the splash colour (the game's own were
+  4.1 MB). The chosen set comes from `objects/menu/<set>-<hash>/`: the one folder nginx already lets browsers keep for good, behind
+  the login, so nginx needs no change. A page and files from different builds only mean the dark background.
+- **All six faces or none**, decoded off the main thread, then faded in from exactly the plain faces' colour.
+- **Phones and devices with little memory get 512 px** (6 MB of video memory instead of 14; the game's own took 25 everywhere).
+- **A soft shade behind the text** instead of darker pictures: the text has a contrast of at least 4.5 all the way round.
+
+## Race sessions: nobody left behind (2026-12-27)
+Rules in `core/race/RaceSession` and `RaceVote` (RaceLifeTest plays whole races with 1, 2, 3 and 8 drivers); with real clients: `qol/test_race_session.py`.
+- **Race again:** everyone joins the next race first, then everyone is ready. One by one, the first two started it without the third.
+- **The vote is part of the session**, on one clock. Before, the session closed itself just before the vote's own time was
+  looked at, so one silent friend left everybody on the finished track. Whoever leaves is no longer waited for.
+- **Who comes along:** everyone still there, answered or not (the dialog says so). The lobby for whoever neither answered nor
+  drove off the start, and for a last one who didn't ask for another race.
+- **"Next track"** skips tracks with a race on and tracks with too few grid slots (Quarry Dash has four).
+- **Time after the winner:** 60 s or 1.3 reference laps of the driver's own car, whichever is longer. Whoever still drives then
+  gets a place by distance ("time was up · 87 % of the race"), not "out". Out = left the race.
+- **A race nobody drives** (no gate reached by anyone for 2 minutes, no winner yet) ends without places; it used to block the track for good.
+- **Reverse grid:** drivers without a time start in the middle. They were on pole, in front of the whole field.
+- **Alone on the server** the time trial is on top of the menu; a race needs a second driver.
+
+## The click that takes the cursor does nothing else (owner 2026-12-27)
+Browsers only hand a page the mouse on a click or key press, and refuse for about a second after Esc. That click also reached the
+game, so on the creative test plot people broke whatever they looked at.
+- While the game wants the mouse and doesn't have it, a mouse press only asks for it (any button, held or not). "click to play"
+  under the crosshair after 0.6 s, so a click without effect explains itself. A key press still takes the mouse too.
+- Menus, touch and controllers are untouched. A browser that never gives the mouse gets its clicks back after 3 tries and 3 s.
+- Price: a hit in the same moment a menu closes can be lost. Rejected: only in creative (a wrong hit on a villager, pet or friend is as bad).
+- **Moving the mouse before that click doesn't turn the view either** (measured 12-27: 320 px on a fresh page = 48 degrees). The browser also
+  sends one jump to the page's corner when it gives the lock, now and then before it says so (2 of 10 in headless Chromium: 96 degrees); both are
+  dropped. For 600 ms after a menu closes small moves still count, because the lock comes back about 350 ms after an Esc.

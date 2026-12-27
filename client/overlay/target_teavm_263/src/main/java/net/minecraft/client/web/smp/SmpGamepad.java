@@ -38,6 +38,7 @@ public final class SmpGamepad {
 		UP = 12, DOWN = 13, LEFT = 14, RIGHT = 15, BUTTONS = 17;
 	static double DEADZONE = 0.18;                    // the player's setting (Controller page), see settings()
 	static double lookSpeed = 1.0;
+	static long lastActive;             // the last time a controller did something (SmpClick)
 	static boolean invertY;
 	private static long settingsAt;
 	static final double MOVE_THRESHOLD = 0.35;
@@ -158,6 +159,7 @@ public final class SmpGamepad {
 		}
 		boolean active = freshInput(pad);
 		if (active) {
+			lastActive = System.currentTimeMillis();
 			markPad();                                       // input badge (smp-guard.js section 11)
 		}
 		if (active && !greeted && mc.player != null) {     // not from a loading or connect screen: it'd never show

@@ -724,7 +724,7 @@ race:
     max-players: 8            # (never more than the track's grid slots)
     warnings: 3               # free warnings, then penalty-seconds per cut
     penalty-seconds: 5
-    finish-timeout: 60
+    finish-timeout: 60        # after the winner, at least; 1.3 reference laps of the driver's car where that is longer
     results-seconds: 25       # results (title + chat table), then the race-again dialog from vote-after-seconds on
     vote-after-seconds: 7     # the results stay on screen alone this long before the race-again dialog opens
   menus:
@@ -1880,7 +1880,8 @@ messages:
   race-joined: "<iron><who> joined the race (<n>/<max>)</iron>"
   race-ready: "<iron><who> is ready</iron>"
   race-full: "<iron>that race is full or already started</iron>"
-  race-cancelled: "<iron>not enough drivers · the race is off</iron>"
+  race-cancelled: "<iron>nobody else joined, so the race is off · a time trial works alone</iron>"
+  race-already-in: "<iron>you're in that race already · R: ready</iron>"
   race-grid-slot: "<text>you start <place></text> <iron>· held until lights out · Shift twice leaves</iron>"   # action bar, GRID
   race-finished-title: "<glow><place></glow>"
   race-finished-sub: "<text><t></text>"
@@ -1892,11 +1893,17 @@ messages:
   race-results-row: "<text><p>. <who></text> <iron><t></iron><pen>"
   race-results-pen: " <blood>(+<p> s)</blood>"
   race-results-dnf: "<iron><p>. <who> · out</iron>"
+  race-results-time-up: "<text><p>. <who></text> <iron>time was up · <pct> % of the race</iron>"
+  race-results-title-time-up: "<glow><place> · time was up</glow>"
+  race-time-up-title: "<text>time's up</text>"
+  race-time-up-sub: "<iron>your place counts by how far you got</iron>"
+  race-bar-time-up: "<text>time's up</text> <iron>· results when all are in</iron>"
   race-results-fastest: "<iron>fastest lap</iron> <text><who> <t></text>"
   race-podium-sub: "<text><track></text>"
   race-voted: "<iron><who>: <choice></iron>"
   race-vote-result: "<iron>next up: <track></iron>"
   race-vote-title: "<doom>race again?</doom>"
+  race-vote-note: "<iron>no answer: you race again with the others</iron>"
   race-vote-later: "<iron>Close</iron> <iron>· R opens it again</iron>"
   race-vote-same: "<glow>Race again</glow> <text>· same track</text>"
   race-vote-next: "<text>Next track</text>"
@@ -1905,6 +1912,7 @@ messages:
   race-menu-quick-join-button: "<glow>Quick race</glow> <text>· join</text>"
   race-menu-quick-join: "<text>join the race on <track></text> <iron>(<n>/<max>, <s> s)</iron>"
   race-menu-quick-open: "<text>opens a race on <track></text>"
+  race-menu-quick-alone: "<iron>a race needs 2 drivers · you're the only one here</iron>"
   race-menu-car: "<iron>car: <car></iron>"
   race-menu-one-click: "<iron>one click: you're in the car</iron>"
   race-menu-trial-last: "<glow>Time trial:</glow> <text><track></text>"

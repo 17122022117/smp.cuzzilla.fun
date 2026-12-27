@@ -22,6 +22,34 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
 - Gaps closed afterwards: qol/test_bases_hard.py (a shop sent back in the same tick as a trade, changes during a backup, AFK defenders,
   pistons, crystal, wither, dragon, the Nether and the End, a raid at its real 8 minutes), kill -9 inside a shop's send-back, raids by
   touch and controller. No new bug. `state together <ticks> a ;; b` (test hook) runs two hooks in one tick.
+## 2026-12-27 (evening): menu backgrounds, first click, map saves, race again LIVE
+- Deployed main 8246129f ~18:40 with the owner's yes, nobody online: backup, pull, `gradlew jar`, smp, race, fps, kitpvp and museum
+  restarted, client `hotfix-prod2` pushed (index md5 08a49ebb). All healthy, no errors in the logs, checksums match, watchdog ok.
+- In it: three night scenes behind the menu (one at random), the click that takes the cursor does nothing else ("click to play"), no jump of the
+  view at the lock, an F5 keeps the last map changes, "race again" with 3+ players, slow drivers, grid order, no car in the air or creeping back.
+- Tests on the final build: 69 browser tests, 7 more on the production client with the real packs, 0 failed. Java 1,220, 0 failed, 2 skipped (before the map
+  merge, which touches only client code). Racing e2e 24 of 24, mouse set 157 of 157 on the build before it.
+- Not tried by anyone yet: the menu background in Safari (iPhone).
+- Correction: commit 130420bf says the map's F5 rounds also passed "on slow frames". Not proven: the helper didn't always slow the frames down. 60 of 60
+  at normal speed stands (old client 5 of 20). The slow rounds are being repeated.
+- Rollback: `smp/polish/build/rollback-e89fbc70.jar` on the homelab, client `wave2-next-prod`.
+
+## 2026-12-27 (late morning): typing bubble, GIFs, faster race cars, schematics LIVE
+- Deployed main e89fbc70 ~11:20 with the owner's yes, nobody online: backup, pull, `gradlew jar`, smp, race, fps, kitpvp and
+  museum restarted, client pushed, nginx synced, gateway rebuilt. Checksums match, watchdog ok.
+- Tests: Java 1161, 0 failed, 2 skipped. Browser gate 1,177 passed, 19 failed or errored: 15 from one test web server that didn't answer
+  (probably a port clash; ports are now reserved), 1 timeout in the same session, `test_cars_lean` (known, was red before), mace smash and
+  gear lever sound once each (cause not found). All but the known one passed when rerun; mace + gear lever 3 of 3 more times.
+- Harness: test stacks now stop their race server too (leftovers had filled the PC's swap).
+- Not tried by anyone yet: the new race speed by hand, the typing bubble between two real players on the live server.
+
+## 2026-12-27 (morning): friends and the menu fixes LIVE
+- Deployed main 103909a5 ~09:50 with the owner's yes, nobody online: backup, pull, `gradlew jar`, `build-return`, velocity, smp,
+  race, fps, kitpvp and museum restarted, client pushed. All healthy, no errors in the logs, checksums match, watchdog ok.
+- Tests: Java 1118, 0 failed, 2 skipped. Browser gate 1,145 passed, 12 failed: 2 known (`test_race` corner cut, a wrong test, fixed
+  on `race-speed`; `test_cars_lean` wall), 4 wrong tests fixed (`/shops` missing in two command lists, a vein read too early, the
+  grid measured after the start), 6 passed 3 of 3 reruns, cause not found.
+- Not tried by anyone yet: friends with two real players on the live server, and a real iPhone or controller.
 
 ## 2026-12-26: friends built (branch friends, not deployed)
 - docs/FRIENDS-BASES-PLAN.md § 1-2: requests, the Friends page (desktop, phone, controller), `/friend`, heads on the minimap
