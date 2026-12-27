@@ -5,11 +5,12 @@ why things are the way they are: docs/DECISIONS.md._
 ## NEXT SESSION
 - **Local files moved 2026-12-24:** the repo, every smp-* worktree and all webcraft-* folders now live in one work folder
   (CLAUDE.md § Work folder; path in CLAUDE.local.md), no longer in `~`. Start Claude Code there.
-- **LIVE 2026-12-27 ~02:03: main fd00e536** (nobody online, backup first): cars and the world border, scarier lucky blocks
-  (45 % traps) with car parts, gadgets and a chunk loader jackpot; on top of touch move + look and the cheaper 4-car pile
-  (12-26). Rollback jar on the homelab: `smp/polish/build/rollback-20cd9d93.jar`.
-- **Next:** `chest-shops` (gate green; owner decides: before or after bases), `wave2-ui` (done; full browser gate once more
-  before its deploy, needs a client push), `friends` (final gate), `bubble-gifs` and `race-speed` (being built).
+- **LIVE 2026-12-27 ~04:00: main 07220af5: CHEST SHOPS** (nobody online, backup first; plugin, gateway, bot, client and the
+  backup container's shop pause). Hoppers feed shops (`disable-move-event: false`). On top of the 02:03 deploy: cars and the
+  world border, scarier lucky blocks. Rollback jar on the homelab: `smp/polish/build/rollback-fd00e536.jar` (the client before:
+  site `wave1-prod`); the old plugin doesn't know shops, so empty them first once players use them.
+- **Next:** branch `wave2` = shops + `wave2-ui` + `friends`, full browser gate running, one deploy together. Being built:
+  `bubble-gifs`, `race-speed`, `schem-ui` (schematics in game, no website page), `plotworld` (plan approved 12-27), `bases`.
 - **Friends: built on branch `friends`, not deployed** (FRIENDS-BASES-PLAN §§ 1-2): /friend, sneak + right-click, the Friends
   page, heads on the minimap + world map, no friendly fire, join pings, linked elevators. A deploy needs all three: the
   polish jar, velocity-return (friends on the side servers) and the client. The base block builds on `Friends.areFriends/friendsOf/onChange`.
