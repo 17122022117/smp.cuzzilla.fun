@@ -247,3 +247,28 @@ def animals(u, f):
             root = u.parse(zlib.decompress(data[at + 5:at + 4 + size]))
             out += [(e["id"][1], e["UUID"][1].hex()) for e in root["Entities"][1][1]]
     return out
+
+
+def test_kill_9_after_one_was_led_away(qol, farm):
+    """One steps out of a saved stack and is saved next door, the old chunk isn't: the stack on disk still has all twelve."""
+    x2 = X + 16
+    pen(qol, x2, Z)
+    qol.con.run(f"execute in minecraft:overworld run forceload add {x2} {Z}")
+    h = stack(qol)
+    ids = sorted([h["self"], *h["rest"]])
+    save(qol)
+    qol.con.run(f"data merge entity {h['front']} {{CustomName:\"Walker\"}}")
+    wait(lambda: count(qol)["entities"] == 2, "the named one stands alone", 5)
+    time.sleep(2.5)                                                      # (it gets its new uuid)
+    qol.con.run(f"tp @e[type=cow,name=Walker] {x2 + 0.5} {GROUND} {Z + 0.5}")
+    wait(lambda: count(qol, x2)["total"] == 1, "it is in the next chunk", 5)
+    assert count(qol, x2)["ids"] == [h["self"]]
+    qol.con.run(f"execute in minecraft:overworld run forceload remove {x2} {Z}")
+    wait(lambda: count(qol, x2)["entities"] == 0, "the next chunk is unloaded", 90)
+    qol.restart_server(hard=True)
+    qol.con.run(f"execute in minecraft:overworld run forceload add {x2} {Z}")
+    qol.con.run(f"execute in minecraft:overworld run forceload add {X} {Z}")
+    time.sleep(5)
+    a, b = count(qol), count(qol, x2)
+    assert sorted(a["ids"] + b["ids"]) == ids, (a, b)
+    clean(qol, x2)

@@ -95,9 +95,10 @@ import java.util.logging.Level;
  * what would have met every animal on the spot (lava, a fall, TNT) meets each of them, as real animals ({@link #apart}).
  * <p>
  * <b>After a crash</b> an animal that walked can be on disk twice: chunks are saved at different moments. Paper then deletes
- * the one that loads second when both carry the same uuid, and a stack would take everyone inside with it. So a stack gets
- * a new uuid whenever somebody joins (what the front really is stays in {@link #SELF}): both copies come in, and
- * {@link #take} goes through them animal by animal: each one stays once.
+ * the one that loads second when both carry the same uuid, and a stack would take everyone inside with it. So one uuid
+ * always stands for the same animals: whenever somebody joins or steps out, the front goes on with a new one
+ * ({@link #joinAll}, {@link #renew}; who it really is stays in {@link #SELF}). Both copies come in, and {@link #take} goes
+ * through them animal by animal: each one stays once.
  */
 final class Herds implements Listener {
     static final NamespacedKey KIND = new NamespacedKey("smp", "herd-kind");     // what they all are (kind())
@@ -140,6 +141,7 @@ final class Herds implements Listener {
     private final Map<UUID, Long> bothered = new HashMap<>();         // animal -> when somebody last did something with it
     private final Map<UUID, Long> pennedSince = new HashMap<>();
     private final Map<BlockData, Integer> tops = new HashMap<>();
+    private final Set<UUID> left = new HashSet<>();                   // fronts somebody stepped away from: due for a new uuid
     private final ArrayDeque<Runnable> jobs = new ArrayDeque<>();
     private boolean ownSpawn, ownRemove;
     private long merges, releases, duplicates, lost;
@@ -331,7 +333,7 @@ final class Herds implements Listener {
 
     // ------------------------------------------------------------------ in and out
     /** All of {@code from} (alone or stacks) go into {@code into}, in this tick. Returns the front they have now. */
-    private Animals joinAll(Animals into, List<Animals> from) {
+    private Animals joinAll(Animals into, List<Animals> from, java.util.function.Consumer<Animals> handOver) {
         List<Kept> rest = new ArrayList<>();
         Animals now;
         Herd h;
@@ -343,7 +345,7 @@ final class Herds implements Listener {
             }
             now = (Animals) Bukkit.getUnsafe().deserializeEntity(alone(into), into.getWorld(), false, false);
             now.getPersistentDataContainer().set(SELF, PersistentDataType.STRING, self(into).toString());
-            h = new Herd(now, kind(into), rest);
+            h = rest.isEmpty() ? null : new Herd(now, kind(into), rest);
             store(now, h);
         } catch (RuntimeException e) {                          // nothing has changed yet: they stay as they are
             plugin.getLogger().log(Level.WARNING, "animal stacking: could not put animals together at " + into.getLocation(), e);
@@ -352,11 +354,14 @@ final class Herds implements Listener {
         if (!enter(now, into.getLocation())) return into;
         long at = plugin.clock().millis();
         pennedSince.put(now.getUniqueId(), pennedSince.getOrDefault(into.getUniqueId(), at));
+        handOver.accept(now);
         for (Animals a : from) leave(a);
         leave(into);
         known(now);
-        remember(now, h);
-        tag(now, h);
+        if (h != null) {
+            remember(now, h);
+            tag(now, h);
+        }
         merges += from.size();
         return now;
     }
@@ -375,6 +380,27 @@ final class Herds implements Listener {
     private void leave(Animals a) {
         forget(a.getUniqueId());
         vanish(a);
+    }
+
+    /**
+     * The same animal(s) under a new uuid: a chunk on disk may still have the old one with everybody who has left since.
+     * Its lead, rider and boat stay with it.
+     */
+    private void renew(Animals a) {
+        Entity holder = a.isLeashed() ? a.getLeashHolder() : null, vehicle = a.getVehicle();
+        List<Entity> riders = a.getPassengers().stream().filter(p -> !isTag(p)).toList();
+        Long bother = bothered.get(a.getUniqueId());
+        Herd before = herds.get(a.getUniqueId());
+        Vector push = a.getVelocity();
+        Animals now = joinAll(a, List.of(), n -> {
+            if (holder != null && n.setLeashHolder(holder)) a.setLeashHolder(null);         // (null: no lead drops)
+        });
+        if (now == a) return;
+        now.setVelocity(push);
+        if (bother != null) bothered.put(now.getUniqueId(), bother);
+        if (before != null) herds.get(now.getUniqueId()).openSince = before.openSince;
+        for (Entity e : riders) now.addPassenger(e);
+        if (vehicle != null) vehicle.addPassenger(now);
     }
 
     private boolean enter(Animals a, Location at) {
@@ -427,6 +453,7 @@ final class Herds implements Listener {
         if (h == null) return null;
         List<Kept> rest = new ArrayList<>(h.rest);
         forget(h.front);
+        left.add(h.front);
         store(front, null);
         Location at = front.getLocation();
         rest.removeIf(k -> {
@@ -463,6 +490,7 @@ final class Herds implements Listener {
         if (h == null) return List.of();
         List<Kept> stay = new ArrayList<>(h.rest);
         forget(h.front);
+        left.add(h.front);
         store(front, null);
         Location at = front.getLocation();
         List<Location> spots = new ArrayList<>();
@@ -613,12 +641,12 @@ final class Herds implements Listener {
                 for (Animals a : same) pennedSince.remove(a.getUniqueId());
                 continue;
             }
-            List<Animals> left = new ArrayList<>(same);
-            while (!left.isEmpty()) {
-                PenFill.Pen pen = pen(left.getFirst());
+            List<Animals> todo = new ArrayList<>(same);
+            while (!todo.isEmpty()) {
+                PenFill.Pen pen = pen(todo.getFirst());
                 Set<PenFill.Cell> cells = new HashSet<>(pen.cells());
                 List<Animals> in = new ArrayList<>();
-                for (var it = left.iterator(); it.hasNext(); ) {
+                for (var it = todo.iterator(); it.hasNext(); ) {
                     Animals a = it.next();
                     Location l = a.getLocation();
                     if (in.isEmpty() || cells.contains(new PenFill.Cell(l.getBlockX(), (int) Math.floor(l.getY() + 0.01), l.getBlockZ()))) {
@@ -648,7 +676,7 @@ final class Herds implements Listener {
         for (HerdRules.Join j : HerdRules.joins(ones, min, num("max-stack"), dec("reach")))
             joins.computeIfAbsent(j.into(), k -> new ArrayList<>()).add(in.get(j.from()));
         for (var j : joins.entrySet()) {
-            Location l = joinAll(in.get(j.getKey()), j.getValue()).getLocation();
+            Location l = joinAll(in.get(j.getKey()), j.getValue(), n -> { }).getLocation();
             for (Player p : l.getWorld().getPlayers())
                 if (p.getLocation().distanceSquared(l) < 12 * 12) plugin.hints().offer(p, "herds");
         }
@@ -666,6 +694,14 @@ final class Herds implements Listener {
 
     /** Once a second for each stack: its tag, the others' eggs and wool, and whether the front still is one of them. */
     private void second() {
+        for (UUID id : List.copyOf(left)) {
+            Entity e = Bukkit.getEntity(id);
+            if (e instanceof Animals a && a.isValid() && a.getHealth() > 0) {
+                if (a.getNoDamageTicks() > 0) continue;         // vanilla's half second of protection isn't saved: wait it out
+                renew(a);
+            }
+            left.remove(id);
+        }
         for (Herd h : List.copyOf(herds.values())) {
             if (!(Bukkit.getEntity(h.front) instanceof Animals a) || !a.isValid()) continue;
             if (plugin.museum().here(a.getWorld())) {
@@ -733,6 +769,7 @@ final class Herds implements Listener {
         Herd now = rest.isEmpty() ? null : new Herd(front, h.kind, rest);
         if (now != null) now.openSince = h.openSince;
         forget(h.front);
+        left.add(h.front);
         store(front, now);
         if (now != null) {
             remember(front, now);
