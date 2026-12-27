@@ -2,6 +2,10 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-27: the plot server (branch `plotworld`, not live, `PLOTS_LIVE=0`)
+- The owner approved the plan; built: plots, guard, WorldEdit (FAWE as a library), the sleeping container, the gateway's waiting
+  page, backups, watchdog, `./ops.sh plots-install|plots-restore|plots-measure`. Runbook: plots/README.md.
+
 ## 2026-12-27: plotworld plan, saving a build (branch `plotworld`, not live)
 - docs/PLOTWORLD-PLAN.md for the owner: FastAsyncWorldEdit and our own plots, both checked on a throwaway Paper 26.3.
 - Built, off everywhere: `/build corner1|corner2|save`, the .litematic writer, `/internal/schematics/save`. Tests:

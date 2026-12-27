@@ -1276,3 +1276,24 @@ SmpRecover never saw it.
 - `tools/heavy.sh`: gradle no longer waits for the single build lock (only client builds need it, for their memory).
 - `tools/e2e.py`: whole browser test files dealt out over several stacks. Files stay whole and in one stack: tests inside a
   file may build on each other. No skips, no retries.
+
+## The plot server (owner approved docs/PLOTWORLD-PLAN.md, 2026-12-27)
+- **Decided by the owner:** our own plots in smp-polish, no plot plugin; 128 x 128, two each; added friends build and use
+  WorldEdit but can't save or `//copy`; 100,000 blocks an edit, 500,000 a minute.
+- **FAWE is a library, not a plugin players use.** The plan said "give players exactly these permissions and hide the rest". Then
+  every FAWE command, tool, pattern and alias would be ours to keep shut, on every update. Now players have none of it: our own
+  parser, wand, box, clipboard, undo and brushes; `FaweEngine` opens one session per edit that can write in one plot only.
+  An edit is all or nothing. Undo belongs to a plot and is refused once you can't build there any more.
+- **Copying is the owner's.** `//copy`, `//cut` and `/build save` need your own plot; `//move` and `//stack` stay inside the plot
+  they start in, otherwise a friend could carry a build home with them.
+- **Two rules guard the borders** (PlotGuard): a player needs the plot they touch; whatever moves by itself stays in the plot it
+  started in. Everything that isn't a player has a home plot and is removed the tick it is anywhere else. No bypass, not for ops.
+- **Asleep by default.** The container's script (plots/run.sh) starts Minecraft when the time of one file changes, in a folder it
+  sees read-only. The gateway only touches that file: no Docker, no RCON, no words passed on. Whoever takes over the gateway can
+  wake the plots and nothing else.
+- **Nothing of the season in it:** own flat world (seed 0), own RCON password without the usual fallback to the smp's, own event
+  secret, none of the smp's folders. Velocity's forwarding secret is the one thing all servers behind the proxy share.
+- **FAWE pinned by sha512**, checked by the container before every start: another file and it doesn't start.
+- **A damaged plots.json stops all building** and is never overwritten: better nobody builds for an evening than everybody's
+  plot counted as free.
+- **Saving a build copies one chunk a tick at most** (it was "as many as fit in 2 ms"): no tick can carry more than one copy.

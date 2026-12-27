@@ -1,21 +1,19 @@
-# Plotworld plan (proposal of 2026-12-27, waiting for the owner)
+# Plotworld plan (approved by the owner on 2026-12-27, all four recommendations)
 
 A separate creative server where everyone has their own plot and WorldEdit. Decided by the owner: separate server, block
 limit per edit, light (the homelab has 4 weak cores) so it starts on demand; a player can save the build on their **own**
 plot into their Schematics list and as a file, never someone else's, never from the smp. Only blocks are saved, not chest
 contents or sign text.
 
-**Built already (off):** saving a build, § 5. **Not built:** the server and everything else here.
+**Built** on branch `plotworld`, off until `PLOTS_LIVE=1`: everything here. How to run it: `plots/README.md`.
 
-## Decisions for the owner
-| # | Question | Recommendation |
+## Decided
+| # | Question | Decision |
 |---|---|---|
 | 1 | Plots: our own small system, or a plot plugin? | **Our own**, in smp-polish (§ 1). |
-| 2 | Plot size and how many each? | **128 x 128, two each.** One full-size save covers 128 x 128 x 128. Both are config values, but the size can't change once people have built. |
+| 2 | Plot size and how many each? | **128 x 128, two each.** One full-size save covers 128 x 128 x 128. Fixed in the code (`core/plot/PlotGrid`): the size can't change once people have built. |
 | 3 | What may a friend you add to your plot do? | **Build, including WorldEdit.** Not save it and not `//copy` from it, otherwise they could paste your build on their plot and save it there. |
 | 4 | Biggest single WorldEdit edit? | **100,000 blocks** (about 46 x 46 x 46), and at most 500,000 a minute. |
-
-Everything else below happens as written unless you object.
 
 ## 1. What runs it
 Checked 2026-12-27 on a throwaway local Paper 26.3 build 277 (the build we run), 4 cores, 1 to 1.5 GB heap.
@@ -58,14 +56,20 @@ hard (§ 6). If you'd rather not, PlotMe is the fallback; the save feature would
 //replace //walls //faces //overlay //hollow //move //stack //smooth`, `//copy //cut //paste //rotate //flip`, `//undo //redo`,
 `//cyl //hcyl //sphere //hsphere //pyramid //hpyramid`, sphere and cylinder brushes up to radius 6, `//mask`.
 **Not given:** `//schem` and `//download` (files, uploads to outside sites), `//generate //deform //calc` (formulas), `//regen`,
-`//image`, scripts, biome, `/butcher /remove`, everything named admin or bypass. Tab-completion shows only the first list: each
-player gets exactly those permissions, everything else is taken out of the command tree and refused. No other server has the plugin.
+`//image`, scripts, biome, `/butcher /remove`, everything named admin or bypass.
+
+**How it is held to that** (better than first planned): players get no FAWE permission, command, tool or session at all. The
+commands above are ours: our parser knows that list and plain block names, nothing else (`core/plot/EditCommands`), and the
+marked box, clipboard, undo and brushes are ours too. FAWE is a library behind them (`FaweEngine`, the only class that names
+it): each edit gets a fresh session that can write in exactly one plot, and reads only a box that was checked to lie inside
+it. An edit happens completely or not at all. FAWE's own commands don't exist for players. No other server has the plugin.
 
 ## 3. Limits
 | What | Limit |
 |---|---|
-| WorldEdit | 100,000 blocks an edit and one edit at a time (FAWE's own settings); 500,000 a minute and only on your plots (ours to build) |
-| Undo | on disk, 20 MB per player, deleted on logout |
+| WorldEdit | 100,000 blocks an edit, one edit at a time, 500,000 a minute (undo counts too), always inside one plot |
+| Undo | the last 15 edits, on disk, 20 MB per player, deleted on logout |
+| Chests, signs, banners | 2,000 in one edit, 4,000 on a plot |
 | Entities | `TestGuard`'s caps per chunk (item frames 32, armor stands 8, ...), no mobs, no TNT |
 | Redstone | `TestGuard`'s budget per chunk; too much pauses that chunk for 30 s, then longer |
 | Banned items | the test plot's list (spawners, command blocks, crystals, ...) |
@@ -74,33 +78,37 @@ player gets exactly those permissions, everything else is taken out of the comma
 
 ## 4. Running it
 - **Start on demand.** The `plots` container is always up but only holds a tiny waiting script. Opening `/plots/` makes the
-  gateway put a file in a shared folder; the script sees it and starts Minecraft. The gateway gets no control over Docker.
-  Only logged-in members can start it, and opening the page again while it starts does nothing.
+  gateway touch one file in a folder the container sees read-only; the script looks at that file's time, never at what is in it,
+  and starts Minecraft. The gateway gets no control over Docker. Only logged-in members can start it, and opening the page
+  again while it starts does nothing. Three failed starts in a row: it rests ten minutes and the owner gets a message.
 - **What the player sees:** "waking up the plots" with the seconds counting, then they join by themselves. After 3 minutes:
   "this is taking too long", and the watchdog tells you. Starting took 9 to 12 s here, so expect **about a minute** on the homelab (not measured there).
 - **Stop when empty:** 10 minutes without players, then it saves and stops.
 - **Cost, measured here:** 1 GB heap is enough for the edits above, 1.4 to 1.5 GB of RAM in total, 1 to 3 % of one core with nobody on. Stopped: nearly nothing.
 - **Backups:** after every stop, while nothing is running, the world and the plot list are packed into their own backup folder
-  (the last 14 kept). If it runs longer than 6 hours, one is made while it runs. The restore drill covers it.
+  (the last 14 kept). If it runs longer than 6 hours, one is made while it runs. Somebody who wants in while it packs doesn't
+  wait for it. The weekly restore drill reads the newest one (`tools/plots_backup.py`).
 - **Watchdog:** the container must be up; RCON is only checked while Minecraft runs; an alert if a start takes over 3 minutes.
 - **Same as the other side servers:** own RCON password and secret (`PLOTS_EVENT_SECRET`), forced host, Server Links, chat tag `[plots]`,
   tab list, ban kicks. The launch wipe doesn't touch it.
 
 ## 5. Saving a build (built, branch `plotworld`)
-- `/build corner1`, `/build corner2`, `/build save <name>`. On the plot server the WorldEdit selection will work as the corners too.
+- `/build corner1`, `/build corner2`, `/build save <name>`. The box marked with the wand or `//pos1`, `//pos2` is the same box.
 - The whole box must be inside one plot you own. This is checked when you ask, on every tick while it is read, and once more
   before the file leaves. If the plot changes hands or you leave the game before that, nothing is saved.
 - The file goes to the gateway over the internal route, through the same parser, size limits, 50-file quota and hourly limits as an upload.
   The gateway accepts it only from the plot server, and only for a player who is connected to it at that moment.
 - Saving the same name twice keeps both files, as uploads do.
-- A server where nothing says who owns which plot doesn't have the command at all. Today that is every server.
+- A server where nothing says who owns which plot doesn't have the command at all: every server but this one.
 - **Measured:** the biggest box (128 x 128 x 128, 2,097,152 blocks, its 81 chunks not loaded), saved 9 times: about 7 s in the
   background, 22 to 58 ms on the main thread in total. Worst tick 0.3 to 4.5 ms in eight of them, 17 ms in one while the PC was
   very busy with other work. A chunk copy itself needs at most 0.44 ms of processor time (567 copies); the rest looks like waiting for a free core.
 
-## 6. Abuse, and what must be tested before it opens
-- Copying someone's build: WorldEdit must read nothing outside your plots (FAWE's code returns air there; to be proven with two
-  players), also through brushes, `//stack`, `//move`, undo after being removed from a plot, and a selection made before that.
+## 6. Abuse, and what is tested
+Everything here is a test: `client/test/test_plots_live.py` (the real server, two protocol clients), `test_plots_run.py`
+(starts and stops), `gateway/tests/test_plots.py`, `core/plot` (Java).
+- Copying someone's build: nothing outside your plots is ever read (FAWE itself only guarantees that with some settings, so we
+  check the box before it starts), also through brushes, `//stack`, `//move`, undo after being removed from a plot, and a selection made before that.
   Rebuilding something by hand can't be prevented.
 - Grief: every way to change a block across a border (list in § 3), projectiles, vehicles, `/plot clear` by a non-owner.
 - Lag: ten players at the edit limit at once, full entity caps, redstone clocks; measured on the homelab before opening.

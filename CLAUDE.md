@@ -49,7 +49,8 @@ browser ─(smp.cuzzilla.fun Worker → link/redirect)→ https://play.smp.cuzzi
                                                         ├─ smp    (Paper 26.3, modern forwarding)
                                                         ├─ limbo  (NanoLimbo, fallback/waiting room)
                                                         ├─ museum (Season 0, forced host season0.museum)
-                                                        └─ kitpvp (arena, forced host kitpvp.arena)
+                                                        ├─ kitpvp (arena, forced host kitpvp.arena)
+                                                        └─ plots  (everyone's creative plot, asleep until wanted: plots/README.md)
 ```
 - Client: https://github.com/chiikabu/webcraft, **pinned at `7852f0e72294c99cf772c73f90d1de1174e4d26f`**
   (2026-12-15 upstream; moved from c892cb0 on 2026-12-21 by the owner after the trial: ~16 % less memory, all 429 browser tests pass; see client/UPSTREAM.md). It is a young, single-author project, so do not bump it casually. It ships an
@@ -71,6 +72,7 @@ docker-compose.yml   velocity, smp, limbo, museum, kitpvp, gateway, bot, backup
 velocity/            velocity.toml            velocity-return/  our Velocity plugin (limbo return, newest tab wins)
 smp/                 config/ (Paper yml, help.yml), plugins/, polish/ (our Paper plugin smp-polish)
 museum/, kitpvp/     Season 0 and the arena (config + install helpers)
+plots/               the plot server: run.sh (sleeps until the gateway touches a file), config, README
 limbo/               NanoLimbo settings.yml + Dockerfile (jar pinned by sha256)
 gateway/             Python aiohttp: login, WS bridge, voice relay, skins, stats, self-backup + tests
 bot/                 Discord bot (chat bridge, transmissions, slash commands) + tests
@@ -84,7 +86,7 @@ brand/               login + error pages (the gateway serves them)      .github/
 ## Gateway notes
 - Package `gateway/smpgate/`: `mcproto.py` (framing, rewrite, PROXY v2), `bridge.py` (/connect),
   `app.py` (routes + revocation loop), `discord.py`, `db.py`, `names.py`, `sessions.py`, `config.py`, `cli.py`,
-  `voice.py` (relay), `skins.py`, `stats.py`, `gallery.py` (screenshot gallery), `schematics.py` + `nbt.py`, `builds.py` (builds saved on the plot server, docs/PLOTWORLD-PLAN.md),
+  `voice.py` (relay), `skins.py`, `stats.py`, `gallery.py` (screenshot gallery), `plots.py` (/plots/: waiting page, wakes the plot server), `schematics.py` + `nbt.py`, `builds.py` (builds saved on the plot server, docs/PLOTWORLD-PLAN.md),
   `uploads.py` (upload worker + per-player hold), `inputs.py` (input badges: POST /input), `backup.py`.
 - Dev: `cd gateway && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-dev.txt`,
   then `.venv/bin/python -m pytest`.
