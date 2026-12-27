@@ -224,6 +224,13 @@ def tower(c, x, z, y, w, d, floors, body, glass_dark, lit=0.42, lights=(("lime_s
         for yy in (top + 3,):
             c.box(x0 + 1, yy, z0 + 1, x1 - 1, yy, z1 - 1, GREEN)
         c.box(x0 + 2, top + 3, z0 + 2, x1 - 2, top + 3, z1 - 2, body)
+        c.box(x0 + 1, top + 6, z0 + 1, x1 - 1, top + 6, z1 - 1, body), c.box(x0 + 2, top + 6, z0 + 2, x1 - 2, top + 6, z1 - 2, "")
+        c.box(x0 + 2, top + 5, z0 + 2, x1 - 2, top + 5, z1 - 2, "deepslate_tiles")          # the roof itself: a dark deck with plant on it
+        for _ in range((x1 - x0) * (z1 - z0) // 45):
+            vx, vz = int(c.rng.integers(x0 + 3, max(x0 + 4, x1 - 5))), int(c.rng.integers(z0 + 3, max(z0 + 4, z1 - 5)))
+            vw, vd, vh = (int(q) for q in c.rng.integers(1, 4, 3))
+            c.box(vx, top + 6, vz, vx + vw, top + 5 + vh, vz + vd, str(c.rng.choice(["polished_andesite", "polished_deepslate", "oxidized_cut_copper"])))
+        c.set(x0 + 3, top + 6, z0 + 3, "polished_deepslate_wall"), c.set(x0 + 3, top + 7, z0 + 3, GREEN)
     elif crown == "mast":
         c.box(cx - 2, top + 1, cz - 2, cx + 2, top + 4, cz + 2, body)
         c.box(cx, top + 5, cz, cx, top + 18, cz, "iron_bars")

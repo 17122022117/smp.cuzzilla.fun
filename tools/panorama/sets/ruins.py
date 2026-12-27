@@ -10,7 +10,7 @@ from ..voxels import Canvas
 FLOOR = 118
 LAKE = 71
 CAMERA = (0.5, 131.6, 0.5)
-GRADE: dict = {}
+GRADE = {"floor": 0.24}                      # a pale stone floor: darker than the others need
 YAW = -76.0                                # what the menu shows first: the ring, a little left (at -90 the columns' corners lie exactly on the face edges)
 RING = (68, 147, 0)                        # x, y of the centre, z
 ENV = {

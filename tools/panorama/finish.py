@@ -25,7 +25,7 @@ from panorama import cube  # noqa: E402
 
 GRADE = {"glow": ((0.7, 0.70), (2.4, 0.60), (8.0, 0.45)), "threshold": 0.16, "exposure": 1.35, "saturation": 1.0, "lift": (0, 0, 0), "mint": 0.85,
          "floor": 0.4,           # brightness straight down: the menu's small print lies over the ground
-         "text": (0.075, 0.3)}   # linear light above the first number is kept by the second, in the band behind the menu's text
+         "text": (0.075, 0.3)}   # linear light above the first number is kept by the second, in the band behind the menu's text and on the ground
 
 
 def load(p: Path) -> np.ndarray:
@@ -112,6 +112,7 @@ def finish(big: np.ndarray, size: int, grade: dict) -> np.ndarray:
     out = out * (1 - (1 - g["floor"]) * down * down * (3 - 2 * down))
     edge, keep = g["text"]
     band = np.clip(1.5 - np.abs(up - 6) / 9, 0, 1)                    # full from 1.5 to 10.5 degrees up, gone at 7.5 below and 19.5 above
+    band = np.maximum(band, np.clip((-up - 16) / 14, 0, 1))            # and on the ground, for the small print
     lum = np.maximum((out * [0.2126, 0.7152, 0.0722]).sum(-1, keepdims=True), 1e-5)
     capped = np.where(lum > edge, edge + (lum - edge) * keep, lum)
     out = out * (1 + (capped / lum - 1) * band)
