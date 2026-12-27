@@ -133,7 +133,7 @@ class Canvas:
         for k in range(start, height + 1):
             t = (k - start) / max(1, height - start)
             r = r0 * (1 - t) ** 0.85 * (1.0 if (k - start) % 3 == 0 else 0.72 if (k - start) % 3 == 1 else 0.5) + 0.25
-            r = max(r, 1.0) if k < height else r                   # no bare trunk near the top
+            r = 0 if k >= height - 1 else max(r, 1.0)              # a one-block tip, no bare trunk under it
             for dx in range(-int(r + 1), int(r + 2)):
                 for dz in range(-int(r + 1), int(r + 2)):
                     if dx * dx + dz * dz <= r * r and (dx or dz or k >= height - 1) and self.get(x + dx, y + k, z + dz) == "":

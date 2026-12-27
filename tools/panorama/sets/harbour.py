@@ -14,7 +14,7 @@ YAW = -96.0                                # what the menu shows first: the town
 ENV = {
     "layers": [("deepslate", 110), ("water", 18)],    # from y -64: an endless sea around the set, surface at y 63
     "sky": "#04100c", "fog": "#14302a", "fog_start": 70.0, "fog_end": 560.0, "sky_fog_end": 300.0,
-    "moon_angle": 75.0, "star_angle": 40.0, "stars": 0.62, "moon_phase": "full_moon",
+    "moon_angle": 64.0, "star_angle": 40.0, "stars": 0.62, "moon_phase": "full_moon",
     "sky_light": "#7fb4a4", "sky_light_factor": 0.40, "ambient": "#0a120f", "block_light": "#a9e8a4",
     "water": "#1d5a4c", "grass": "#3f6a4c", "foliage": "#33583f",
 }

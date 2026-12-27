@@ -11,12 +11,12 @@ FLOOR = 118
 LAKE = 71
 CAMERA = (0.5, 131.6, 0.5)
 GRADE: dict = {}
-YAW = -90.0                                # what the menu shows first: the ring, with the moon in it
+YAW = -76.0                                # what the menu shows first: the ring, a little left (at -90 the columns' corners lie exactly on the face edges)
 RING = (68, 147, 0)                        # x, y of the centre, z
 ENV = {
     "layers": [("deepslate", 112)],
     "sky": "#050d0d", "fog": "#17332c", "fog_start": 50.0, "fog_end": 560.0, "sky_fog_end": 300.0,
-    "moon_angle": -76.0, "star_angle": 200.0, "stars": 0.7, "moon_phase": "full_moon",
+    "moon_angle": -71.0, "star_angle": 200.0, "stars": 0.7, "moon_phase": "full_moon",
     "sky_light": "#86aeb4", "sky_light_factor": 0.42, "ambient": "#090f0f", "block_light": "#9fe8a6",
     "water": "#1f5b50", "grass": "#41684d", "foliage": "#2f5540",
 }

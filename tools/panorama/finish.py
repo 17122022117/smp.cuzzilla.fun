@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Turns the raw photographs of a set (render.py) into the six finished faces.
 
-  client/test/.venv/bin/python tools/panorama/finish.py <folder of render.py> [--size 1024]
+  client/test/.venv/bin/python tools/panorama/finish.py <folder of render.py> [--size 1024] [--ship 512]
 
 1. Of the shots of each face, picks the combination whose shared edges match best (water and lamps move a little between shots).
 2. Shrinks them (the photographs are taken at twice the size or more).
 3. Adds the glow around lights and a slight grade. Both work on the sphere (cube.py), so they can't make a seam.
-4. Measures every shared edge, before and after, and writes faces/panorama_<n>.png, seams.json and sheet.jpg.
+4. Measures every shared edge, before and after, and writes faces/panorama_<n>.png (1024 px), the same at the size for the
+   client in ship/ (512 px: under the menu's blur nobody can tell them apart, at a third of the download), seams.json and sheet.jpg.
 """
 from __future__ import annotations
 
@@ -22,7 +23,9 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from panorama import cube  # noqa: E402
 
-GRADE = {"glow": ((0.7, 0.70), (2.4, 0.60), (8.0, 0.45)), "threshold": 0.16, "exposure": 1.35, "saturation": 1.0, "lift": (0, 0, 0), "mint": 0.85}
+GRADE = {"glow": ((0.7, 0.70), (2.4, 0.60), (8.0, 0.45)), "threshold": 0.16, "exposure": 1.35, "saturation": 1.0, "lift": (0, 0, 0), "mint": 0.85,
+         "floor": 0.4,           # brightness straight down: the menu's small print lies over the ground
+         "text": (0.075, 0.3)}   # linear light above the first number is kept by the second, in the band behind the menu's text
 
 
 def load(p: Path) -> np.ndarray:
@@ -52,6 +55,23 @@ def pick(raw: Path) -> tuple[np.ndarray, dict]:
             best = q
     return np.stack([shots[f][best[f]] for f in range(6)]).astype(np.float32), {"shots": best, "edge difference": round(float(total(best)) / 12, 3),
                                                              "first shots": round(float(total([0] * 6)) / 12, 3)}
+
+
+def horizon(big: np.ndarray) -> np.ndarray:
+    """The game leaves a band of its plain clear colour between the sky's lower edge and the land, a few levels brighter than the
+    sky above it: a hard line all round. Brings that one colour to the sky's."""
+    n = big.shape[1]
+    up = np.degrees(np.arctan((n / 2 - 0.5 - np.arange(n)) / (n / 2)))      # elevation in the middle column of a side face
+    def usual(lo, hi):
+        px = big[:4, (up > lo) & (up < hi)][:, :, n // 2 - n // 8: n // 2 + n // 8].reshape(-1, 3).astype(np.int64)
+        v, k = np.unique(px @ [65536, 256, 1], return_counts=True)
+        return np.array([v[k.argmax()] >> 16, v[k.argmax()] >> 8 & 255, v[k.argmax()] & 255], np.float32)
+    sky, clear = usual(2.3, 3.0), usual(0.2, 1.4)
+    if not 0 < np.abs(sky - clear).max() < 14:
+        return big
+    w = np.clip(1.5 - np.abs(big - clear).max(-1, keepdims=True) / 2, 0, 1)
+    print("horizon:", clear, "->", sky)
+    return big - w * (clear - sky)
 
 
 def to_linear(c):
@@ -86,6 +106,15 @@ def finish(big: np.ndarray, size: int, grade: dict) -> np.ndarray:
             glow[f] += weight * cube.sample(level, cube.directions(f, size), p)
     out = lin * g["exposure"] + glow * np.array(g.get("glow_tint", (0.52, 1.0, 0.64)), np.float32)
     out = out + np.array(g["lift"], np.float32) / 255 / 12.92
+    up = np.stack([cube.directions(f, size)[..., 1] for f in range(6)])[..., None]
+    up = np.degrees(np.arcsin(np.clip(up, -1, 1)))
+    down = np.clip((-up - 22) / 30, 0, 1)
+    out = out * (1 - (1 - g["floor"]) * down * down * (3 - 2 * down))
+    edge, keep = g["text"]
+    band = np.clip(1.5 - np.abs(up - 6) / 9, 0, 1)                    # full from 1.5 to 10.5 degrees up, gone at 7.5 below and 19.5 above
+    lum = np.maximum((out * [0.2126, 0.7152, 0.0722]).sum(-1, keepdims=True), 1e-5)
+    capped = np.where(lum > edge, edge + (lum - edge) * keep, lum)
+    out = out * (1 + (capped / lum - 1) * band)
     grey = (out * [0.2126, 0.7152, 0.0722]).sum(-1, keepdims=True)
     out = np.maximum(grey + (out - grey) * g["saturation"], 0)
     knee = 0.7                                          # soft shoulder: lights don't clip to flat white
@@ -109,20 +138,23 @@ def main() -> None:
     a = argparse.ArgumentParser()
     a.add_argument("folder", type=Path)
     a.add_argument("--size", type=int, default=1024)
+    a.add_argument("--ship", type=int, default=512)
     a = a.parse_args()
     mod = importlib.import_module(f"panorama.sets.{a.folder.name}")
     big, info = pick(a.folder / "raw")
+    big = horizon(big)
     out = np.clip(finish(big, a.size, getattr(mod, "GRADE", {})), 0, 255).round()
-    faces = a.folder / "faces"
-    faces.mkdir(exist_ok=True)
-    for f in range(6):
-        Image.fromarray(out[f].astype(np.uint8)).save(faces / f"panorama_{f}.png", optimize=True)
+    small = cube.shrink(out, a.ship).round()
+    for name, c in (("faces", out), ("ship", small)):
+        (a.folder / name).mkdir(exist_ok=True)
+        for f in range(6):
+            Image.fromarray(c[f].astype(np.uint8)).save(a.folder / name / f"panorama_{f}.png", optimize=True)
+        print(f"{name}: {c.shape[1]} px, KB:", [round((a.folder / name / f"panorama_{f}.png").stat().st_size / 1000) for f in range(6)])
     raw_rows, rows = cube.seams(cube.shrink(big, a.size)), cube.seams(out)
-    info |= {"photographs": summary(raw_rows), "finished": summary(rows), "edges": rows}
+    info |= {"photographs": summary(raw_rows), "finished": summary(rows), "ship": summary(cube.seams(small)), "edges": rows}
     (a.folder / "seams.json").write_text(json.dumps(info, indent=1) + "\n")
     sheet(out, a.folder / "sheet.jpg")
     print(json.dumps({k: v for k, v in info.items() if k != "edges"}, indent=1))
-    print("KB:", [round((faces / f"panorama_{f}.png").stat().st_size / 1000) for f in range(6)])
 
 
 if __name__ == "__main__":

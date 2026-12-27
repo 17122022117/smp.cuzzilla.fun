@@ -75,7 +75,7 @@ def build() -> Canvas:
 def _lot(c, gx, gz, x0, z0, s) -> None:
     rng = c.rng
     d = np.hypot(gx, gz)
-    if (d < 5.5 and rng.random() < 0.1 and d > 1.5) or (gx, gz) in ((-1, 0), (-1, -1), (-1, -2)):                                     # a small park
+    if (d < 5.5 and rng.random() < 0.1 and d > 1.5) or (gx, gz) in ((-1, 0), (-1, -1), (-1, -2)):      # a small park
         c.box(x0, STREET + 1, z0, x0 + s - 1, STREET + 1, z0 + s - 1, "grass_block")
         for _ in range(16):
             px, pz = x0 + int(rng.integers(3, s - 3)), z0 + int(rng.integers(3, s - 3))
@@ -97,6 +97,9 @@ def _lot(c, gx, gz, x0, z0, s) -> None:
             floors = int(rng.integers(36, 47))
         if d > 5.4:                                                                    # lower at the far corners
             floors = int(rng.integers(8, 19))
+        bx, bz = x0 + s / 2, z0 + s / 2
+        if bx < RIVER[0] and abs(np.degrees(np.arctan2(bz - BRIDGE_Z * 0.95, bx)) % 360 - 180) < 28 and bz < 10:   # behind the bridge: low, so it stands out
+            floors = int(rng.integers(4, 8))
         body, glass = BODIES[int(rng.integers(len(BODIES)))]
         crown = str(rng.choice(["spire", "band", "mast", "tank", "tank"])) if d >= 1.6 else str(rng.choice(["tank", "band"]))
         if floors > 40 and crown in ("spire", "mast"):
