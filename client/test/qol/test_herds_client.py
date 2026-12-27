@@ -1,0 +1,96 @@
+"""Animal stacking as a player sees it: the tag over the animals, the look-at line, not through a wall, on a phone too.
+HERD_SHOTS=<folder> keeps the pictures."""
+import os
+import shutil
+from pathlib import Path
+
+import pytest
+
+from qol_fixtures import GROUND
+
+from .test_chest_peek import lookat, wait_lines
+from .test_herds import calm, clean, count, flock, herds, pen
+from .test_shops_inputs import phone
+
+A = "smptester"
+X, Z = 5208, 2408
+
+
+def shot(p, name):
+    path = p.screenshot(name)
+    if d := os.environ.get("HERD_SHOTS"):
+        Path(d).mkdir(parents=True, exist_ok=True)
+        shutil.copy(path, d)
+
+
+@pytest.fixture
+def farm(qol):
+    """Two pens in two chunks: cows, and sheep in two colours."""
+    for x in (X, X + 16):
+        pen(qol, x, Z, half=4)
+        qol.con.run(f"execute in minecraft:overworld run forceload add {x} {Z}")
+    flock(qol, "cow", 12, x=X, z=Z)
+    flock(qol, "sheep", 9, x=X + 16, z=Z)
+    qol.scene.con.run(f"fill {X - 3} {GROUND - 1} {Z - 3} {X + 3} {GROUND - 1} {Z + 3} grass_block")
+    calm(qol)
+    assert count(qol, X, Z)["entities"] == 1 and count(qol, X + 16, Z)["entities"] == 1
+    yield
+    for x in (X, X + 16):
+        clean(qol, x, Z)
+    qol.con.run("forceload remove all")
+
+
+def place(qol, name):
+    qol.con.run(f"gamemode survival {name}")
+    qol.scene.clear_inv(name)
+    cow = herds(qol, X, Z)[0]["at"]
+    qol.con.run(f"execute in minecraft:overworld run tp {name} {cow[0]} {GROUND} {Z - 5.5} facing {cow[0]} {GROUND + 1.2} {cow[2]}")
+    return cow
+
+
+def test_the_tag_and_the_look_at_line(qol, farm):
+    p = qol.player(A)
+    p.close_any_screen()
+    qol.con.run("tick freeze")
+    try:
+        place(qol, A)
+        p.page.wait_for_timeout(2500)
+        shot(p, "herd-desktop")
+        qol.con.run(f"execute in minecraft:overworld run tp {A} {X + 8} {GROUND + 3} {Z - 14} facing {X + 8} {GROUND} {Z}")
+        qol.con.run(f"gamemode spectator {A}")
+        p.page.wait_for_timeout(2000)
+        shot(p, "herd-both-pens")
+        qol.con.run(f"gamemode survival {A}")
+        cow = herds(qol, X, Z)[0]["at"]
+        qol.con.run(f"execute in minecraft:overworld run tp {A} {cow[0]} {GROUND} {cow[2] - 2.5} facing {cow[0]} {GROUND + 1} {cow[2]}")
+        wait_lines(p, lambda l: "12 standing together" in l, "the look-at line")
+        shot(p, "herd-close")
+    finally:
+        qol.con.run("tick unfreeze")
+
+
+def test_not_through_a_wall(qol, farm):
+    p = qol.player(A)
+    p.close_any_screen()
+    qol.con.run("tick freeze")
+    try:
+        place(qol, A)
+        qol.con.run(f"fill {X - 6} {GROUND} {Z - 4} {X + 6} {GROUND + 4} {Z - 4} stone")
+        p.page.wait_for_timeout(2500)
+        shot(p, "herd-wall")
+        assert "12 standing together" not in lookat(p).get("lines", [])
+    finally:
+        qol.con.run("tick unfreeze")
+
+
+def test_on_a_phone(qol, farm):
+    qol.park_all()
+    ctx, g, p, f = phone(qol, A, (844, 390))
+    try:
+        qol.con.run("tick freeze")
+        place(qol, A)
+        g.page.wait_for_timeout(3000)
+        shot(p, "herd-phone")
+    finally:
+        qol.con.run("tick unfreeze")
+        ctx.close()
