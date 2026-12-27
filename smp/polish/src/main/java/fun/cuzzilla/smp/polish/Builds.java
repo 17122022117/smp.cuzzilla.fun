@@ -47,13 +47,13 @@ import static com.mojang.brigadier.Command.SINGLE_SUCCESS;
  * chest contents, no sign text. Exists only where something says who owns which plot ({@link #plots}); on every other
  * server the command isn't there at all.
  *
- * <p>The main thread only copies chunks (ChunkSnapshot), a few per tick inside {@link #BUDGET_NS}; reading the copies,
+ * <p>The main thread only copies chunks (ChunkSnapshot), one per tick at most; reading the copies,
  * writing the file and sending it happen on one worker thread. Who the file belongs to is the player who ran the
  * command, never something typed.
  */
 final class Builds implements Listener {
-    /** Main-thread time per tick for copying chunks: at least one chunk, then until this is used up. */
-    private static final long BUDGET_NS = 2_000_000;
+    /** For the test hook: what a copy costs in processor time, without the waiting for a free core. */
+    private static final java.lang.management.ThreadMXBean CPU = java.lang.management.ManagementFactory.getThreadMXBean();
     /** Copies waiting for the worker: more would only pile up memory. */
     private static final int MAX_AHEAD = 16;
     private static final long CHUNK_WAIT_NS = Duration.ofSeconds(20).toNanos();
@@ -72,7 +72,7 @@ final class Builds implements Listener {
         int asked;                      // chunks copied so far
         boolean loading;
         long loadingSince;
-        long worstTickNs, mainNs;       // measured, for the test hook
+        long worstTickNs, worstCpuNs, mainNs;       // measured, for the test hook
         final long startedNs = System.nanoTime();
 
         Reading(SaveLine.Order o) {
@@ -205,35 +205,30 @@ final class Builds implements Listener {
         }
         World w = Bukkit.getWorld(r.order.world);
         if (w == null) { end(r, SaveLine.No.UNREADABLE); return; }
-        long t0 = System.nanoTime(), spent = 0;
-        while (r.asked < r.chunks && r.ahead.get() < MAX_AHEAD && spent < BUDGET_NS) {
-            int cx = r.cx1 + r.asked % r.wide, cz = r.cz1 + r.asked / r.wide;
-            if (!w.isChunkLoaded(cx, cz)) {                          // far side of the plot: loaded off the main thread
-                r.loading = true;
-                r.loadingSince = System.nanoTime();
-                w.getChunkAtAsync(cx, cz).whenComplete((chunk, err) -> {        // (Paper completes it on the main thread)
-                    if (reading != r) return;
-                    r.loading = false;
-                    if (chunk == null) r.failed = SaveLine.No.UNREADABLE;
-                    else measured(r, () -> copy(r, chunk));
-                });
-                break;
-            }
-            copy(r, w.getChunkAt(cx, cz));
-            spent = System.nanoTime() - t0;
+        if (r.asked >= r.chunks || r.ahead.get() >= MAX_AHEAD) return;
+        // one chunk a tick, never more: the biggest save takes four seconds of ticks, and no tick carries more than one copy
+        int cx = r.cx1 + r.asked % r.wide, cz = r.cz1 + r.asked / r.wide;
+        if (w.isChunkLoaded(cx, cz)) {
+            measured(r, () -> copy(r, w.getChunkAt(cx, cz)));
+            return;
         }
-        note(r, System.nanoTime() - t0);
+        r.loading = true;                                            // far side of the plot: loaded off the main thread
+        r.loadingSince = System.nanoTime();
+        w.getChunkAtAsync(cx, cz).whenComplete((chunk, err) -> {     // (Paper completes it on the main thread)
+            if (reading != r) return;
+            r.loading = false;
+            if (chunk == null) r.failed = SaveLine.No.UNREADABLE;
+            else measured(r, () -> copy(r, chunk));
+        });
     }
 
     private static void measured(Reading r, Runnable work) {
-        long t0 = System.nanoTime();
+        long t0 = System.nanoTime(), cpu0 = CPU.getCurrentThreadCpuTime();
         work.run();
-        note(r, System.nanoTime() - t0);
-    }
-
-    private static void note(Reading r, long ns) {
+        long ns = System.nanoTime() - t0;
         r.mainNs += ns;
         r.worstTickNs = Math.max(r.worstTickNs, ns);
+        r.worstCpuNs = Math.max(r.worstCpuNs, CPU.getCurrentThreadCpuTime() - cpu0);
     }
 
     private void copy(Reading r, Chunk chunk) {
@@ -307,7 +302,7 @@ final class Builds implements Listener {
         if (reading == r) reading = null;
         if (no != null) { end(r, no); return; }
         lastRun = Map.of("chunks", r.chunks, "blocks", r.cells.solid(), "bytes", body.length, "mainMs", r.mainNs / 1e6,
-                "worstTickMs", r.worstTickNs / 1e6, "totalMs", (System.nanoTime() - r.startedNs) / 1e6);
+                "worstTickMs", r.worstTickNs / 1e6, "worstTickCpuMs", r.worstCpuNs / 1e6, "totalMs", (System.nanoTime() - r.startedNs) / 1e6);
         Player p = Bukkit.getPlayer(r.order.player);
         if (p == null) { line.done(r.order); return; }
         HttpRequest req = HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(30))

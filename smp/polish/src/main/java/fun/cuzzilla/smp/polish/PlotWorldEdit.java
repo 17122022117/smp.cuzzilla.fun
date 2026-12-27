@@ -507,5 +507,33 @@ final class PlotWorldEdit implements Listener {
             m.put("off", new TreeSet<>(off));
             return m;
         });
+        // <n>: the biggest edit there is, at once on n plots far out where nobody builds, taken back again; the answer comes as
+        // SMPPLOT {"event":"bench"} when all are done. For tools/plots-measure.sh and the lag test: no player needed.
+        plugin.testHooks().state("plot-bench", a -> {
+            int n = Integer.parseInt(a.strip());
+            org.bukkit.World w = Bukkit.getWorlds().getFirst();
+            var set = EditCommands.parse("//set 50%oak_stairs[facing=east],50%stone", PlotWorldEdit::known, b -> true);
+            long began = System.nanoTime();
+            var left = new java.util.concurrent.atomic.AtomicInteger(n);
+            var edits = new java.util.concurrent.ConcurrentLinkedQueue<Long>();
+            var backs = new java.util.concurrent.ConcurrentLinkedQueue<Long>();
+            for (int i = 0; i < n; i++) {
+                PlotGrid.Cell c = new PlotGrid.Cell(20 + i, 20);
+                BlockBox b = new BlockBox(c.minX(), 100, c.minZ(), c.minX() + 124, 107, c.minZ() + 99);     // 100,000
+                var job = new FaweEngine.Job(new UUID(7, i), w, c, set, b, new int[]{c.minX(), 100, c.minZ()}, null, "", EditBudget.PER_EDIT, null);
+                workers.execute(() -> {
+                    long t = System.nanoTime();
+                    FaweEngine.Result r = engine.run(job);
+                    edits.add((System.nanoTime() - t) / 1_000_000);
+                    t = System.nanoTime();
+                    if (r.undo() != null) { engine.back(w, r.undo(), false); engine.forget(r.undo()); }
+                    backs.add((System.nanoTime() - t) / 1_000_000);
+                    if (left.decrementAndGet() == 0) main(() -> plugin.testHooks().log("SMPPLOT", Map.of("event", "bench", "player", "",
+                            "plots", n, "changed", r.changed(), "editMs", List.copyOf(edits), "undoMs", List.copyOf(backs),
+                            "allMs", (System.nanoTime() - began) / 1_000_000)), null);
+                });
+            }
+            return Map.of("started", n);
+        });
     }
 }
