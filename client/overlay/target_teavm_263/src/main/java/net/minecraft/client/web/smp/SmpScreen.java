@@ -141,7 +141,9 @@ public final class SmpScreen extends Screen {
 			int seconds = Math.max(1, (this.countdownTicks + 19) / 20);
 			graphics.centeredText(this.font, Component.literal("Retrying in " + seconds + "s"), cx, this.height / 2 + 8, GREY);
 		}
-		graphics.text(this.font, "Powered by webcraft (github.com/chiikabu/webcraft)", 2, this.height - 10, GREY);
+		String credit = "Powered by webcraft (github.com/chiikabu/webcraft)";
+		int x = SmpTouch.keyboardButton(this.width) + 2;           // on touch screens: beside that button, not under it
+		graphics.text(this.font, x + this.font.width(credit) <= this.width ? credit : "Powered by webcraft", x, this.height - 10, GREY);
 	}
 
 	/** The gateway's reason when it would refuse this connection (null = transient: keep retrying). Small and rare

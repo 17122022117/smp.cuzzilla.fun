@@ -581,6 +581,33 @@ INDEX_EDITS = [
 # Mojang-class patch edits: (manifest family, [(anchor, replacement), ...]) applied to the generated source.
 TWIN = "target_teavm_263/"   # an edit for a class's browser twin only (it can reference our classes)
 PATCH_EDITS = [
+    # --- menu background: one of our pictures in place of the bundle's plain dark faces (SmpMenu, client/smp-menu.js)
+    ("net/minecraft/client/renderer/texture/CubeMapTexture", [
+        ("   private static boolean isVanillaPanoramaLocation(final Identifier location) {\n",
+         "   private boolean smpPlain; // SmpMenu: what the bundle (or a resource pack) has is in the texture\n\n"
+         "   public static boolean smpWantsPicture(final @Nullable Minecraft mc) {\n"
+         "      CubeMapTexture inst = vanillaInstance;\n"
+         "      if (inst == null || !inst.smpPlain || inst.evictedForWorld || inst.texture == null || mc == null) {\n"
+         "         return false;\n      }\n"
+         "      if (!canUploadExternalCubemap() || !isUnoverriddenVanillaPanorama(mc.getResourceManager(), inst.resourceId())) {\n"
+         "         inst.smpPlain = false; // a pack's own panorama stays\n"
+         "      }\n"
+         "      return inst.smpPlain;\n   }\n\n"
+         "   public static boolean smpShowPicture(final Minecraft mc, final int size) {\n"
+         "      CubeMapTexture inst = vanillaInstance;\n"
+         "      if (inst.doLoadPredecodedPanorama(size)) {\n"
+         "         inst.smpPlain = false;\n         return true;\n      }\n"
+         "      releasePanoramaBitmaps();\n"
+         "      inst.evictedForWorld = true;\n"
+         "      inst.ensurePanoramaLoaded(mc.getResourceManager());\n"
+         "      if (inst.texture == null) {\n         inst.installDummyCubemap();\n      }\n"
+         "      return false;\n   }\n\n"
+         "   private static boolean isVanillaPanoramaLocation(final Identifier location) {\n"),
+        ("         this.doLoadFaceByFace(resourceManager);\n         this.evictedForWorld = false;\n",
+         "         this.doLoadFaceByFace(resourceManager);\n         this.evictedForWorld = false;\n         this.smpPlain = true; // SmpMenu\n"),
+        ("   protected void doLoad(final NativeImage image) {\n",
+         "   protected void doLoad(final NativeImage image) {\n      this.smpPlain = true; // SmpMenu\n"),
+    ]),
     # Cars (SmpCarPick): the moment a mouse button goes down (between frames), the car picture on screen is noted, so the
     # click on a passing car is judged on what the player saw, not on the tick that runs it up to 50 ms later.
     ("net/minecraft/client/MouseHandler", [
@@ -806,7 +833,11 @@ PATCH_EDITS = [
     ("net/minecraft/client/gui/Gui", [
         ("   public static java.util.function.@Nullable Consumer<Screen> webScreenChangeHook;\n",
          "   public static java.util.function.@Nullable Consumer<Screen> webScreenChangeHook;\n"
-         "   public static java.util.function.@Nullable UnaryOperator<Screen> webScreenFilter; // SmpLock\n"),
+         "   public static java.util.function.@Nullable UnaryOperator<Screen> webScreenFilter; // SmpLock\n"
+         "   public static java.util.function.@Nullable BiConsumer<GuiGraphicsExtractor, Screen> webScreenUnder; // SmpMenu\n"),
+        ("            this.screen.extractRenderStateWithTooltipAndSubtitles(graphics, xMouse, yMouse, deltaTracker.getGameTimeDeltaTicks());\n",
+         "            if (webScreenUnder != null) { // SmpMenu\n               webScreenUnder.accept(graphics, this.screen);\n            }\n\n"
+         "            this.screen.extractRenderStateWithTooltipAndSubtitles(graphics, xMouse, yMouse, deltaTracker.getGameTimeDeltaTicks());\n"),
         ("      this.screen = screen;\n      if (this.screen != null) {\n         this.screen.added();\n",
          "      if (webScreenFilter != null) { // SmpLock\n         screen = webScreenFilter.apply(screen);\n      }\n\n"
          "      this.screen = screen;\n      if (this.screen != null) {\n         this.screen.added();\n"),
@@ -1611,9 +1642,10 @@ def apply_index_edits(root: Path) -> None:
     perf = (HERE / "smp-perf.js").read_text(encoding="utf-8")     # browser settings check (owner 2026-12-09), same block
     signal = (HERE / "smp-signal.js").read_text(encoding="utf-8") # season finale on screen (owner 2026-12-10), same block
     crash = (HERE / "smp-crash.js").read_text(encoding="utf-8")   # "the game closed by itself" tip (owner 2026-12-14)
-    if "</script" in (guard + voice + touch + perf + signal + crash).lower():
-        fail("smp-guard.js / smp-voice.js / smp-touch.js / smp-perf.js / smp-signal.js / smp-crash.js must not contain a closing script tag")
-    guard = "\n".join(strip_js_comments(js).strip() for js in (guard, voice, touch, perf, signal, crash))
+    menu = (HERE / "smp-menu.js").read_text(encoding="utf-8")     # the pictures behind the menus (owner 2026-12-27)
+    if "</script" in (guard + voice + touch + perf + signal + crash + menu).lower():
+        fail("smp-guard.js / smp-voice.js / smp-touch.js / smp-perf.js / smp-signal.js / smp-crash.js / smp-menu.js must not contain a closing script tag")
+    guard = "\n".join(strip_js_comments(js).strip() for js in (guard, voice, touch, perf, signal, crash, menu))
     brand = (HERE / "smp-brand.css").read_text(encoding="utf-8")
     if "</style" in brand.lower():
         fail("smp-brand.css must not contain a closing style tag")

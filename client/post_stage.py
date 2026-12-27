@@ -5,7 +5,7 @@
   so even a console call can't load them from our server.
 * Pin wasm-profiles.json to vanilla only.
 * Brand the page (docs/BRANDING.md): smp.cuzzilla.fun favicon, self-hosted fonts in site/brand/, no Mojang boot logo.
-* Our own menu background, if one is chosen (PANORAMA below, client/menu_background.py).
+* Our own menu backgrounds (client/menu-background/, client/menu_background.py): in place of the game's panorama.
 * Write site/smp-packs/manifest.json: pinned Modrinth packs (client/packs.json) + local zips (client/packs/).
 
 Usage: post_stage.py <site dir> <packs dir> [packs.json]
@@ -26,9 +26,6 @@ REMOVE_PREFIXES = (
     "minecraft-web-touch.js",  # touch controls are ours (client/smp-touch.js)
 )
 HERE = Path(__file__).resolve().parent
-# The moving menu background: a folder in client/menu-background/ holding panorama_0.png .. panorama_5.png, "" = the game's own.
-# The candidates and how to render them again: tools/panorama/README.md.
-PANORAMA = ""
 BRAND = HERE.parent / "brand"
 VANILLA_PROFILES = {"profiles": [{"id": "vanilla", "name": "vanilla", "clientWasm": "wasm-gc/classes263.wasm"}]}
 
@@ -79,9 +76,8 @@ def main() -> None:
         shutil.copyfile(BRAND / "fonts" / font, site / "brand" / font)
     print(f"post_stage: removed {len(removed)} files: {', '.join(sorted(removed)) or '-'}")
 
-    if PANORAMA:
-        from menu_background import install
-        install(site, HERE / "menu-background" / PANORAMA)
+    import menu_background
+    menu_background.stage(site, HERE / "menu-background")
 
     out = site / "smp-packs"
     shutil.rmtree(out, ignore_errors=True)

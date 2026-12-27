@@ -47,6 +47,13 @@ public final class SmpTouch {
 		+ "return Math.max(0, Math.floor((r.left - g.left) * k)) * 10000 + Math.max(0, Math.ceil((r.bottom - g.top) * k));")
 	static native int topBar(int guiWidth);
 
+	/** The right edge of the menus' keyboard button (bottom left) in GUI px; 0 = no such button on this screen. */
+	@JSBody(params = "guiWidth", script = "var b = document.querySelector('#smp-touch.st-on .tc-kb'), c = document.getElementById('game_frame');"
+		+ "if (!b || !c) { return 0; }"
+		+ "var r = b.getBoundingClientRect(), g = c.getBoundingClientRect();"
+		+ "return r.width < 1 || g.width < 1 ? 0 : Math.max(0, Math.ceil((r.right - g.left) * guiWidth / g.width));")
+	static native int keyboardButton(int guiWidth);
+
 	private static long rightAt;                       // when a menu long-press last sent a right click
 
 	/** The right click being handled came from a touch long-press (the world map asks twice then: review CMAP-17). */

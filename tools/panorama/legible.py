@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """How readable the menu's text stays over a set of faces during a whole turn (no game needed).
 
-  client/test/.venv/bin/python tools/panorama/legible.py <folder with panorama_0..5.png> [...] [--blur 1.6] [--check <menu shot at yaw 0, 1920x1080>]
+  client/test/.venv/bin/python tools/panorama/legible.py <folder in client/menu-background/, or with panorama_0..5.png> [...] [--blur 1.6] [--check <menu shot at yaw 0, 1920x1080>]
 
-Draws the menu's view every 3 degrees the way the game does (85 degrees, 10 down, a quarter darker; not
+Draws the menu's view every 3 degrees the way the game does (85 degrees, 10 down, a quarter darker, our soft shade behind the text; not
 blurred: that is the Low preset every new player starts with, --blur 1.6 is High), looks at the
 brightest letter-sized patch behind each line of text and prints its WCAG contrast (1 = invisible, 3 = fine for large text).
 """
@@ -30,13 +30,25 @@ def luminance(rgb):
 
 
 def load(folder: Path) -> np.ndarray:
-    return np.stack([np.asarray(Image.open(folder / f"panorama_{i}.png").convert("RGB"), np.float32) for i in range(6)])
+    return np.stack([np.asarray(Image.open(next(f for f in (folder / f"{i}.webp", folder / f"panorama_{i}.png") if f.is_file()))
+                                .convert("RGB"), np.float32) for i in range(6)])
+
+
+def shade() -> np.ndarray:
+    """How much light SmpMenu.under leaves at each GUI pixel (the clouds behind the text and the small print)."""
+    x, y = np.abs(np.arange(W) + 0.5 - W / 2), np.arange(H) + 0.5
+    t = np.clip(1 - (np.floor((x - 150) / 8) + 0.5) / 12, 0, 1)
+    across = np.where(x < 150, 1, t * t * (3 - 2 * t))
+    y0, y1 = H / 2 - 92, H / 2 + 26
+    cloud = 0.45 * np.clip(np.minimum(y - y0, y1 - y) / 28, 0, 1)
+    foot = 0x8C / 255 * np.clip((y - (H - 40)) / 28, 0, 1)
+    return (1 - cloud[:, None] * across) * (1 - foot[:, None])
 
 
 def menu_view(faces: np.ndarray, yaw: float, blur: float = 0) -> np.ndarray:
     im = Image.fromarray(np.clip(cube.view(faces, W, H, yaw, 10), 0, 255).astype(np.uint8))
     im = im.filter(ImageFilter.GaussianBlur(blur)) if blur else im
-    return np.asarray(im, np.float32) * DARK
+    return np.asarray(im, np.float32) * DARK * shade()[..., None]
 
 
 def contrasts(faces: np.ndarray, blur: float = 0, step: int = 3) -> dict:
