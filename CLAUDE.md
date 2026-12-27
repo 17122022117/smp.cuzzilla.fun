@@ -172,4 +172,6 @@ brand/               login + error pages (the gateway serves them)      .github/
 - Every player-facing feature gets a light discovery path (owner rule, DECISIONS.md § Season QoL): one-time hint per
   player in the brand voice + /help (`smp/config/help.yml`, Features). The first-join welcome stays short (3-4 items) and
   points to /help features (owner 2026-12-13). Never in their face, never repeated.
+- **The game explains itself (owner, 2026-12-27):** assume a player reads nothing beforehand. Every feature says what it does and what to do
+  next at the moment it's needed: item tooltip, menu line, small first-use card, a refusal that says why. /help alone doesn't count.
 - Game version is a variable (`SMP_VERSION`): by launch we may be past 26.3 (Paper + webcraft + Velocity all update).

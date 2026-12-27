@@ -5,6 +5,10 @@ why things are the way they are: docs/DECISIONS.md._
 ## NEXT SESSION
 - **Local files moved 2026-12-24:** the repo, every smp-* worktree and all webcraft-* folders now live in one work folder
   (CLAUDE.md § Work folder; path in CLAUDE.local.md), no longer in `~`. Start Claude Code there.
+- **LIVE 2026-12-27 ~11:20: main e89fbc70: typing bubble, smooth GIFs, race cars x1.2, schematics in SMP Settings** (nobody
+  online, backup first; plugin on the five Paper servers, race tracks, gateway, client `wave2-next-prod`, help pages, nginx).
+  Old race boards archived in `race-records.json`. Rollback on the homelab: `smp/polish/build/rollback-103909a5.jar`; client before:
+  site `wave2-prod`. Owner to try: braking and corners at the new race speed, the typing bubble (on by default).
 - **LIVE 2026-12-27 ~09:50: main 103909a5: FRIENDS + the playtest menu fixes** (nobody online, backup first; plugin on the five
   Paper servers, velocity-return, client `wave2-prod`, help pages). Friends: /friend, sneak + right-click, the Friends page in
   SMP Settings, heads on the maps, no friendly fire, join pings, linked elevators. Rollback on the homelab:
@@ -12,15 +16,14 @@ why things are the way they are: docs/DECISIONS.md._
 - **LIVE 2026-12-27 ~04:00: main 07220af5: CHEST SHOPS** (plugin, gateway, bot, client and the backup container's shop
   pause). Hoppers feed shops (`disable-move-event: false`). The plugin before `fd00e536` doesn't know shops: empty them first
   if you ever roll back that far.
-- **Next release: branch `wave2-next`** (typing bubble, smooth GIFs, race cars x1.2, schematics in SMP Settings): full browser gate
-  run, its failures being checked; needs a production client and the gateway rebuilt with it. **After it: branch `wave3`**
-  (bases + plotworld, the plots switched off with `PLOTS_LIVE=0`): the full browser gate still to run. Being built: lucky block
-  reel, animal stacking + mob cap, menu background, more bases tests.
-- **Branch `bubble-gifs` (2026-12-27, merged into `wave2-next`, not deployed):** typing bubble over heads (never commands; ON/READ/OFF) and GIFs
-  the browser plays itself. Needs the plugin on smp, fps, kitpvp and museum plus the client; `smp:qol` numbers in QolNet.java
-  (client -> server 10 is new, besides the reserved ones). Why: DECISIONS.md § Typing bubble, § Moving pictures play in the browser.
-- **Branch `race-speed` (12-27), waiting for the owner's drive and a deploy:** race cars ×1.2 (DECISIONS § Race cars ×1.2). Plugin jar + race/tracks
-  only, no client build. The first start archives the old boards.
+- **Next release: branch `wave3`** (bases + plotworld, the plots switched off with `PLOTS_LIVE=0`): full browser gate running;
+  then merge `bases` (tests), run the shops + bases files, production client, owner's yes. Needs the bot too (raid DM).
+- **Bases must protect before release 3 (owner 12-27):** outsiders can't break blocks or open chests until the base block falls, and raids must stay
+  possible. Rules proposed in docs/FRIENDS-BASES-PLAN.md § 9, waiting for the owner's OK, then built on `bases`.
+- **Menu background, owner 12-27: all three (Harbour, Ruins, Skyline), a random one each time.** Branch `panorama`; only the chosen one is downloaded.
+- **The game explains itself:** audit + fixes on branch `explain` (docs/EXPLAIN-AUDIT.md there): fewer, spaced hints, device texts, a "how it works" card.
+- **Being built (branches):** `reel` (CS2 lucky reel, second round after the review), `panorama`, `activity` (menus and
+  AFK shown live), `tv`, `drift`, `engage-design` (docs/ENGAGE-DESIGN.md with the owner's answers § 9a).
 - **Bases: built on branch `bases` (on top of shops + friends), not deployed** (FRIENDS-BASES-PLAN §§ 3-6; DECISIONS § Bases):
   base block, 97 / 129 / 193 blocks, border, only you + friends put up shops and mailboxes, strangers' go back to them with everything,
   8-minute raids. A deploy needs the polish jar, `help.yml`, the client (the block's model) and the bot (the raid DM). Wave 4's
@@ -68,12 +71,22 @@ why things are the way they are: docs/DECISIONS.md._
   (docs/ENGAGEMENT-PLAN.md), chest shops brainstorm, TV step 2 (needs the vault iframe exception).
 - **Known open (skeptics):** no GPU context-loss handling upstream; aiming flag trusted by the server; eye tolerance 1.5 vs
   passengers shooting from fast cars (revisit with cars); iPhone/Safari, real lag and real mics untested by agents.
+- **TVs, owner 12-27: YouTube only for now, and it must play on the TV itself.** Twitch refuses pages that aren't on port 443 (ours is 8443);
+  parked, look for a legitimate way later. A Twitch tab next to the game is not wanted.
+  Watching TOGETHER is the point: everyone at a TV sees the same video at the same moment. Inspiration: Garry's Mod Cinema (link requests,
+  queue, vote-skip, server clock) and Metastream; behaviour only, no code copied (GPL / no licence found).
+  Decided 12-27: craftable TV sizes in tiers, proposed 3x2, 5x3, 7x4, 9x5 (2x1 was "a monitor"; bigger = prestige, same videos), plus a last one that needs its own
+  cinema: 16x9, working name "The Colossus" (nether star, 4 netherite ingots, 8 diamond blocks proposed), fullscreen while watching without
+  a restart, sound that fades with distance and is cut by walls and doors.
+- **New bigger race tracks (owner 12-27):** branch `race-maps`, for the x1.2 cars; drift maps and the card race menu are on `drift`.
+- **Game console for the TV (owner's idea 12-27):** docs/CONSOLE-PLAN.md; brainstorm with the owner, built after the TV's blocks.
 - **TV:** spike works without shader packs (docs/TV-PLAN.md § Steps); step 2a (shader packs, leaks, edge cases)
   done and in main, switched off; the full build (plastic, screens, cable, YouTube/Twitch) not started, needs the
   owner's go-ahead (vault iframe exception + CSP).
 - **Cars (owner 12-21, later):** research done (docs/CARS-RESEARCH.md): no mod can be reused like TaCZ (all assets reserved), so our own engine with Ultimate Car Mod-style survival; owner chose the detailed Immersive Vehicles look (permission granted, private pack only), simple fuel, tyre wear + repairs, elytra-cruise top speed, faster on roads.
 - **Racing mode (owner 12-22, after the cars are finished):** a side server with tracks, a car selection menu, time trials,
   sprints and circuits. Also a proving ground for tuning the cars. Not started; idea only.
+- **Owner 12-27: build ALL of docs/ENGAGEMENT-PLAN.md + the small parked ideas, before the season where possible** (waves A-F there; designs first).
 - **Engagement features (owner 12-22, after launch):** 15 picked from a research list (advancements, records, weekly paper,
   gun kill counters, trophies + shiny mobs, Field Log, Saturday event night, radio hunts, ...): docs/ENGAGEMENT-PLAN.md.
 - **KitPvP bug (owner 12-23, to fix):** a player standing on the very edge of the spawn can get stuck between spawn
