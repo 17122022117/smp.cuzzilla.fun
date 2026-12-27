@@ -9,6 +9,12 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
 - The owner of a shop or mailbox that was sent back is told for sure, also when the server dies right then (said first, then written down).
 - Gate: Java on pc2 1416 (0 failed, 2 skipped), browser: all six bases files, shops, mailboxes, friends, graves, warps, Signal Drops, new
   player, configs, launch. Found on the way: a refusal was silent while a tip was on the action bar; Signal Drops could land in a base.
+## 2026-12-27: the lucky block reel (branch reel, not deployed)
+- A CS2-style strip for the opener (server LuckyReelNet + core/LuckyReel, client SmpReel), results owed in lucky.yml until paid
+  (core/LuckyDebts): leaving mid-opening no longer skips a trap, and loot waits for its opener. DECISIONS.md § Lucky block reel.
+- Second round (review + owner): 0.5 s still + 6 s roll, the whole result rolled at once (core/LuckyPick: the card showed a pickaxe, the block
+  paid a shovel), jackpot and epic cards, hazard tape on traps, soft lens edges, bigger on phones, the minimap makes room, loudness measured.
+- Tests: LuckyReelTest, LuckyPickTest, LuckyDebtsTest, qol/test_reel.py (items counted through quit, switch, death, stop, kill -9), test_reel_client.py.
 
 ## 2026-12-27: bases built (branch bases, not deployed)
 - docs/FRIENDS-BASES-PLAN.md § 3-6: the base block (craft, place, grow, take down), its border, the menus, who may open shops and put up

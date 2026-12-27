@@ -87,6 +87,11 @@ public final class SmpHudScreen extends Screen {
 				case 1 -> "You see what others type. Yours stays with you until you send it.";
 				default -> "No bubbles: you don't see them, and yours stays with you until you send it.";
 			}))).bounds(sx(158), y, sw(158, 152), 20).build());
+		y += 22;
+		this.addRenderableWidget(Button.builder(Component.literal(onOff("Lucky block reel", SmpReel.on)), b -> { SmpReel.on = !SmpReel.on; SmpReel.tellServer(); done(); })
+			.tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(SmpReel.on
+				? "Opening a lucky block rolls a strip of items past a marker. " + SmpHud.keyName(SmpReel.keySkip) + ", a tap on it or d-pad down skips it."
+				: "The block just spins and opens. What's inside and the odds are the same."))).bounds(sx(0), y, sw(0, 152), 20).build());
 		y += 30;
 		this.listTop = y;
 		// nearest first (review CMAP-20); the order is taken when the screen is built, so rows don't jump while you type
@@ -202,7 +207,7 @@ public final class SmpHudScreen extends Screen {
 			g.centeredText(this.font, Component.literal(hints()), this.width / 2, 19, GREY);
 		}
 		if (SmpWaypoints.list().isEmpty()) {
-			g.centeredText(this.font, Component.literal("no waypoints here yet: press B where you want one"), this.width / 2, 92, GREY);
+			g.centeredText(this.font, Component.literal("no waypoints here yet: press B where you want one"), this.width / 2, this.listTop + 6, GREY);
 		}
 		for (int i = 0; i < this.rows.size(); i++) {               // each row's distance, between the name and the buttons
 			String d = dist(SmpWaypoints.distance(this.minecraft, this.rows.get(i)));

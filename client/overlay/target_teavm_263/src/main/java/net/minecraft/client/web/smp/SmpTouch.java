@@ -54,6 +54,11 @@ public final class SmpTouch {
 		+ "return r.width < 1 || g.width < 1 ? 0 : Math.max(0, Math.ceil((r.right - g.left) * guiWidth / g.width));")
 	static native int keyboardButton(int guiWidth);
 
+	/** CSS px per GUI px, as of this frame. */
+	static double cssPerGui() {
+		return lastF > 0 ? lastF : 1;
+	}
+
 	private static long rightAt;                       // when a menu long-press last sent a right click
 
 	/** The right click being handled came from a touch long-press (the world map asks twice then: review CMAP-17). */
@@ -226,6 +231,9 @@ public final class SmpTouch {
 		if (screen instanceof net.minecraft.client.gui.screens.ChatScreen) {
 			b.append("chat ");
 		}
+		if (playing && SmpReel.showing()) {
+			b.append("reel ");                  // a tap on the strip skips it
+		}
 		if (playing && mc.player != null) {
 			if (mc.player.getAbilities().flying) {
 				b.append("fly ");
@@ -327,6 +335,7 @@ public final class SmpTouch {
 			case "pause" -> { if (playing) mc.pauseGame(false); }
 			case "persp" -> SmpKeys.click(o.keyTogglePerspective);
 			case "ping" -> SmpPings.request();                          // QoL batch 4 #14
+			case "reelskip" -> SmpReel.skip();
 			case "pick" -> SmpKeys.click(o.keyPickItem);
 			case "offhand" -> SmpKeys.click(o.keySwapOffhand);
 			// the capture itself (owner 2026-12-14: a synthetic F2 press did nothing on iPhones, Safari and home-screen app)

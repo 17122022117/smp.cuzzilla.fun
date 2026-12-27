@@ -1076,15 +1076,19 @@ class QolEnv:
         except Exception:
             pass
 
-    def restart_server(self, timeout=180, hard=False):
+    def restart_server(self, timeout=180, hard=False, between=None):
         """Stop and start Paper with the same world (persistence tests). Browser players fall back to the limbo and
         smp-return brings them back, like in production. Waits until every booted player is back.
-        hard=True: kill -9 instead of /stop (a power cut: no save on the way down)."""
+        hard=True: kill -9 instead of /stop (a power cut: no save on the way down).
+        between: called with the server's folder while it is down (a file as an older version left it)."""
         if hard:
             self.stack.procs["paper"].p.kill()
             self.stack.procs["paper"].p.wait(30)
         else:
             self.stack.procs["paper"].stop("stop", timeout=90)
+        if between:
+            from stack import STACK
+            between(STACK / "paper")
         self.stack.start_paper()
         self.con = Console(self.stack.procs["paper"])
         self.stack.console = self.con

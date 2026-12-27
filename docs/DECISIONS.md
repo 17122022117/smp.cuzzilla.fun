@@ -932,6 +932,44 @@ and `/smppolish lucky`. The tier colours are the one place off the brand palette
 Traps change blocks anywhere (owner), but never what other features guard. What a trap digs (pit shaft, lava ring)
 is deleted, built blocks included (owner 12-22: "delete like before"; the skeptic pass had made built blocks drop, reverted). Table + rules: docs/LUCKY-PLAN.md.
 
+## Lucky block reel: like opening a CS2 case (owner, 2026-12-26)
+The opener's own client shows a strip of items rolling past a marker: half a second of standing still
+with one unlock sound, then 6 s of rolling ("like cs2", owner 12-27). For everyone else the block spins as long.
+Server `LuckyReelNet` (smp:qol 11, feature bit 8192) and `core/LuckyReel`, client `SmpReel`. A client without it, or with it
+switched off (SMP Settings, Map/waypoints/HUD), opens as before. Nothing of Valve's is used: Minecraft sounds, our drawing.
+- **The numbers are the real one's, measured** in two 60 fps clips and read from the game's public UI files: 38 items, the
+  result the fourth from the end, 31 items of way, the marker stops anywhere in the middle 80 % of the result, never on purpose
+  in the centre. What is left of the way shrinks like (1 - t)^2.45 (measured 2.4 to 2.55; the stylesheet's own bezier is not
+  what is on screen). One tick for every item that passes, about 13 a second at the start.
+- **The filler:** every item but the result is rolled on its own from the same table, with the same odds, as the result.
+  So the strip shows traps, blues and golds as often as they really come, and gold beside the marker is plain luck: nothing is
+  staged, unlike the block's glow (its last flicker is the tier above). CS2 never shows a gold on the strip unless it is won; ours may (owner),
+  at its real 3 %. Gold is one emblem on the strip; what it is comes with the reveal.
+- **The result is owed, not scheduled** (`core/LuckyDebts`, `owed:` in lucky.yml). One file write forgets the block and notes the
+  result; it leaves the file when it is handed out. Quitting, switching servers, dying, /stop and kill -9 only make it wait for
+  the opener (dropped beside them, 3 s after they join). If a crash rolled the world back and the block is there again, the debt is
+  void: one block, one result. Until it is paid no other lucky block opens for that player.
+- **Knowing it early is worth nothing.** The strip has to show the result before it lands, so a modified client could read it up
+  to ~3.7 s ahead (it is sent 0.4 s before it can roll into view; anyone sees it come in after that). So a trap can't be dodged
+  instead of being kept secret: it springs when its opener stands on solid ground, however long that takes. Leaving, a boat, a ladder, water or a
+  jump only postpone it. The roll has a secure random generator of its own; the filler uses another, so the one says nothing about the other.
+- **Never in the way:** it is a HUD piece above the crosshair. The opener can walk, fight and open menus; Enter, a tap on it or d-pad
+  down skips to the same result. Traps leave half a second after the reveal to read it.
+- **Everything about a result is rolled with it** (`core/LuckyPick`, 12-27): amounts, which tool, discs, ammo kind, grenades, tier, car
+  part. The debt keeps it ("tool:diamond_axe", "diamonds:13"); tile, card, chat and payout read it. Before, the card always
+  showed a pickaxe and the payout then picked one of four tools. A debt from before that gets its details when it is paid.
+- **Red means trap here, the best tier in CS2:** so a trap's bar is hazard tape, on the tile and on the card, and the card says what
+  became of the diamonds ("your diamonds. now coal"), with the colour draining out and a short shake.
+- **How big the moment is follows the tier:** a jackpot card is half as big again, stays 4.6 s, with rays, a breathing border and one gold
+  flash across the screen; epic is a lighter version (3.4 s); the rest stays plain (2.6 s) on purpose. The game's "Hide Lightning
+  Flashes" switches every flash off, "Distortion Effects" turns the shake and the rays' turning down.
+- **No motion blur:** at 60 fps the strip moves 0.19 of an item per frame at its fastest (0.27 at worst), so nothing flickers or seems to run
+  backwards; measured 12-27, 17 ms median, 25 ms at the 99th percentile. A blur would only cost sharpness.
+- **On small phones the strip lies over the stick's side of the screen too:** a tap on it skips there as well, a push still walks.
+- **Loudness by numbers** (ffmpeg ebur128, loudest 0.4 s at our volume and pitch, LUFS): tick -34, unlock (vault, at 0.8) -26,
+  trap -18 (being hit -20, a zombie -18), common -28, uncommon -26, rare -14, epic -16, jackpot -10 (an explosion -10). The totem at full
+  volume was -7, louder than an explosion.
+
 ## Hand radios (owner, 2026-12-21)
 A craftable radio (smp-polish `Radios`, recipe: lightning rod over iron / redstone / iron, iron / copper / iron) on an
 open channel 1-99. Built on proximity voice: smp-polish adds `rtx`/`rrx` to its 5 Hz position post, the gateway relay
