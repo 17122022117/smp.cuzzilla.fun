@@ -48,6 +48,7 @@ def the_car(qol, cid):
 @pytest.mark.parametrize("war", [False, True], ids=["peace", "raid"])
 def test_an_outsider_does_nothing_to_an_animal(qol, three, garage, war):
     pen(qol, PX, PZ)
+    qol.scene.fill(PX - 7, G - 1, PZ - 7, PX + 7, G - 1, PZ + 7, "obsidian")      # (a friend's TNT may dig in here, also under their feet)
     car = spawn_car(qol, A, X + 12, Z + 12)
     home(qol, three, war)
     summon(qol, "cow", 1, SPECIES["cow"] + BIG, x=PX, z=PZ)
@@ -72,6 +73,7 @@ def test_an_outsider_does_nothing_to_an_animal(qol, three, garage, war):
     assert {h: t for h, t in theirs.items() if t} == {}
     assert count(qol, PX, PZ)["ids"] == [cow]
     clean(qol, PX, PZ, r=6)
+    qol.scene.fill(PX - 7, G - 1, PZ - 7, PX + 7, G - 1, PZ + 7, "grass_block")
 
 
 def herd(qol, n=6):
