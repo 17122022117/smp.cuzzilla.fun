@@ -92,6 +92,9 @@ class PlotStack(stack_mod.Stack):
         write_plots(self.folder, self.ports["plots"], self.forwarding)
 
     def start_plots(self, **env: str) -> Console:
+        old = stack_mod.STACK / "plots.log"
+        if old.exists():                                       # every start keeps its own log
+            old.rename(stack_mod.STACK / f"plots-before-{time.time():.0f}.log")
         self.procs["plots"] = stack_mod.Proc("plots", java_args(), self.folder, env=java_env(self.ports, **env), stdin=True)
         self.procs["plots"].wait_for("Done (", timeout=600)
         self.console = Console(self.procs["plots"])
@@ -100,7 +103,7 @@ class PlotStack(stack_mod.Stack):
     def start(self):
         stack_mod.STACK.mkdir(exist_ok=True)
         stack_mod.fetch_jars()
-        for f in stack_mod.STACK.glob("builds.db*"):
+        for f in [*stack_mod.STACK.glob("builds.db*"), *stack_mod.STACK.glob("plots*.log")]:
             f.unlink()
         shutil.rmtree(stack_mod.STACK / "schematics", ignore_errors=True)
         self.write_configs()

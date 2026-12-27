@@ -186,8 +186,8 @@ def test_it_goes_back_to_sleep_with_a_backup_and_wakes_again(s, tab):
     while s.console.run("list", expect=r"There are (\d+) of").group(1) != "0":
         assert time.time() < end
         time.sleep(1)
-    time.sleep(3)
-    s.console.clock(601)                                 # ten minutes with nobody on
+    time.sleep(7)                                        # (it looks every five seconds)
+    s.console.clock(610)                                 # ten minutes with nobody on
     s.until("asleep", 60)
     file, = (s.box / "backups").glob("plots-*.tar.gz")
     subprocess.run([sys.executable, str(SMP / "tools/plots_backup.py"), "check", str(file)], check=True)

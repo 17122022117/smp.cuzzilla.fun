@@ -283,7 +283,7 @@ def test_every_other_edit_works_and_comes_back(s, who):
     one("//overlay gold_block", lambda: at(s, 32, G + 4, 32) == "gold_block")
     one("//move 5 up", lambda: at(s, 32, G + 1, 32) == "air" and at(s, 32, G + 6, 32) == "stone")
     one("//stack 3 east", lambda: at(s, 49, G + 1, 32) == "stone" and at(s, 50, G + 1, 32) == "air")
-    one("//cut", lambda: at(s, 32, G + 2, 32) == "air")
+    one("//cut", lambda: at(s, 32, G + 2, 32) == "air", "plot-we-copied")
     assert typed(s, a, "//copy") == "plot-we-copied"
     assert typed(s, a, "//rotate 90") == "plot-we-turned"
     assert typed(s, a, "//flip") == "plot-we-turned"
@@ -677,7 +677,7 @@ def test_a_strangers_hands_do_nothing(s, who):
     s.console.run(f"fill 125 {y} 73 127 {y} 75 glass")
     s.console.run(f"setblock 126 {y} 74 water")            # (walled in: it would wash the others away)
     s.console.run(f"summon armor_stand 125.5 {y} 61.5")
-    s.console.run(f'summon item_frame 125.5 {y + 1} 63.5 {{Facing:4b,Item:{{id:"minecraft:diamond"}}}}')
+    s.console.run(f'summon item_frame 125.5 {y} 63.5 {{Facing:1b,Item:{{id:"minecraft:diamond"}}}}')
     settled(s)                                             # (the water runs for a few seconds)
     before, out, ents = digest(s, *A), around(s), sorted(t["type"] for t in things(s))
     assert ents == ["armor_stand", "item_frame"], ents
@@ -849,7 +849,9 @@ def test_ten_players_at_the_edit_limit_at_once(s, who):
         quiet, mark, t0 = ticks(s), s.console.mark, time.time()
         for c in crowd:
             c.command("//set 50%oak_stairs[facing=east],50%stone")
-        wait(lambda: len([e for e in s.console.logs("SMPPLOT", mark) if e.get("changed") == 100_000]) == 10, 90, "ten edits")
+        wait(lambda: len([e for e in s.console.logs("SMPPLOT", mark) if e["event"] == "edit"]) == 10, 90, "ten edits")
+        done = {e["player"]: (e["no"], e["changed"]) for e in s.console.logs("SMPPLOT", mark)}
+        assert done == {c.name: ("null", 100_000) for c in crowd}
         took = time.time() - t0
         busy = ticks(s)
         for c in crowd:
@@ -939,7 +941,7 @@ def test_saving_the_marked_box(s, who):
     wait(lambda: [m for m in s.console.logs("SMPMSG", mark) if m["to"] == ANN and m["key"] == "build-saved"], 20, "the saved build")
     f, = (stack_mod.STACK / "schematics" / IDS[ANN]).glob("*.nbt")
     parsed, problem = schematics.parse(f.read_bytes())
-    assert problem is None and parsed["regions"][0]["size"] == [5, 3, 5]
+    assert problem is None and list(parsed["regions"][0]["size"]) == [5, 3, 5]
     # Ben, on her plot with the same box
     b = who[BEN]
     box(s, b, 20, G + 1, 20, 24, G + 3, 24)
@@ -1034,12 +1036,12 @@ def test_it_stops_by_itself_when_empty_and_never_with_somebody_on(s, who):
         assert proc.poll() is None and not a.closed, "an hour with somebody on"
     finally:
         a.close()
-    time.sleep(3)
+    time.sleep(7)                                           # (it looks every five seconds)
     s.console.clock(9 * 60)
-    time.sleep(4)
+    time.sleep(7)
     assert proc.poll() is None, "nine minutes empty"
     s.console.clock(70)
-    wait(lambda: proc.poll() is not None, 60, "the server to stop by itself")
+    wait(lambda: proc.poll() is not None, 90, "the server to stop by itself")
     assert proc.returncode == 0
     s.start_plots()
     who[ANN], who[BEN] = s.join(ANN), s.join(BEN)

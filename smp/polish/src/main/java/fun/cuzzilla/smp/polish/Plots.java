@@ -410,6 +410,9 @@ final class Plots implements Listener {
         if (!active() || e.getPlayer().hasPermission("smppolish.admin")) return;
         Set<String> own = own();
         e.getCommands().removeIf(c -> !CommandNames.sideServerShows(c, own));
+        // FastAsyncWorldEdit's own listener has just taken "/set", "/copy", … away (its commands of these names need a permission
+        // nobody has here): these are ours, and without them the client shows them red and offers nothing on Tab
+        e.getCommands().addAll(own);
     }
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
