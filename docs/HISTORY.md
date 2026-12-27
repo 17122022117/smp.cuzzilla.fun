@@ -14,7 +14,7 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
   back), BaseWalls (the list of dug blocks and putting them back), BaseJammer, BaseSpots (land nobody may claim, safe ground), three cards.
   Two new items (icons in client/icons: a client build is needed). Tests: SiegeTest, qol/test_bases_guard.py, qol/test_bases_raid.py.
 - The owner of a shop or mailbox that was sent back is told for sure, also when the server dies right then (said first, then written down).
-- Gate: Java on pc2 1416 (0 failed, 2 skipped), browser: all six bases files, shops, mailboxes, friends, graves, warps, Signal Drops, new
+- Gate: Java on pc2 1278 (0 failed, 2 skipped; the results on disk, an earlier note said 1416), browser: all six bases files, shops, mailboxes, friends, graves, warps, Signal Drops, new
   player, configs, launch. Found on the way: a refusal was silent while a tip was on the action bar; Signal Drops could land in a base.
 ## 2026-12-27: the lucky block reel (branch reel, not deployed)
 - A CS2-style strip for the opener (server LuckyReelNet + core/LuckyReel, client SmpReel), results owed in lucky.yml until paid

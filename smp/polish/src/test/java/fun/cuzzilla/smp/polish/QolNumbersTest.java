@@ -23,7 +23,7 @@ class QolNumbersTest {
     private static Map<String, String> files() throws Exception {
         Map<String, String> out = new TreeMap<>();
         try (var l = Files.list(SRC)) {
-            for (Path p : l.toList()) {
+            for (Path p : l.filter(x -> x.toString().endsWith(".java")).toList()) {
                 String s = Files.readString(p);
                 if (s.contains("qolNet()") || p.endsWith("QolNet.java")) out.put(p.getFileName().toString(), s);
             }
