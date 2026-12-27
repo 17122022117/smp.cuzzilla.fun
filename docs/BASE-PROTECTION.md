@@ -1,0 +1,123 @@
+# Bases protect: design (for FRIENDS-BASES-PLAN.md § 9 / 9b)
+
+Owner's rules are in the plan. **P** marks what is a proposal here; every number is in config under `bases.*`.
+"Ours" = the owner and their friends. "Outsider" = anyone else. A raider is an outsider who did something in that base during its raid.
+
+## 1. Who may do what, and which event covers it
+| What | Ours | Outsider | Raider, raid on | After the fall | Covered by |
+|---|---|---|---|---|---|
+| Break a block | yes | no | digs (§ 2) | vanilla | BlockBreakEvent |
+| Place, ladders, two-block things | yes | no | plain blocks, ladders, torches; gone again after a failed raid | vanilla | BlockPlaceEvent, BlockMultiPlaceEvent |
+| Open containers, furnaces, lecterns, take books | yes | only ones they placed themselves (**P**, § 4) | same as outsider | vanilla | PlayerInteractEvent, PlayerTakeLecternBookEvent |
+| Doors opened by hand | yes | yes (**P**: visitors reach shops) | yes | vanilla | PlayerInteractEvent |
+| Plates, tripwires | yes | they work (**P**: the owner's traps) | they work | vanilla | - |
+| Buttons, levers, gates, trapdoors, other redstone | yes | no (**P**: no freed animals, no broken machines) | no | vanilla | PlayerInteractEvent, EntityInteractEvent (arrows) |
+| Crafting table, ender chest | yes | yes (**P**: only their own things in it) | yes | vanilla | PlayerInteractEvent |
+| Beds, signs, jukebox, campfire, cake, composter | yes | no | no | vanilla | PlayerInteractEvent, SignChangeEvent |
+| Buckets, both ways, also fish | yes | no | no | vanilla | PlayerBucketEmpty/Fill/EntityEvent, CauldronLevelChangeEvent |
+| Crops, bone meal, trampling, turtle eggs | yes | no | no | vanilla | PlayerInteract (physical), PlayerHarvestBlock, BlockFertilize |
+| Frames, paintings, armour stands, end crystals | yes | no | no | vanilla | HangingPlace, HangingBreak(ByEntity), PlayerInteract(At)Entity, ArmorStandManipulate, EntityPlace, EntityDamage |
+| Animals, villagers, golems: hurt, milk, shear, leash, feed, trade | yes | own pets only | own pets only | vanilla | EntityDamage (causing entity), PlayerInteractEntity, PlayerLeash, PlayerShear |
+| Monsters, players | vanilla | vanilla | vanilla | vanilla | - |
+| Boats, minecarts, horses: ride, hit, take | yes | own ones | own ones | vanilla | VehicleEnter/Damage/Destroy, EntityMount |
+| Pick up items | yes | own drops only (**P**) | own drops only | vanilla | EntityPickupItemEvent |
+| Shops, mailboxes, elevators, seats, cars, graves, warps | their own rules, as today | same | same (warps: § 2) | same | the features themselves; `Bases.allowed` for putting one up |
+| Set a warp | yes | no (**P**) | no | yes | Warps.set |
+
+Things nobody holds in their hands:
+| What | Rule | Event |
+|---|---|---|
+| TNT, crystals, creepers, wither, ghasts, wind charges, mace bursts | change nothing in a base, unless ours lit it or the TNT was lit inside that base | EntityExplode, BlockExplode (block list), EntityDamage, HangingBreak, TNTPrime (outsider's arrow) |
+| Beds / anchors blowing up outside | same | BlockExplode |
+| Lucky block traps from outside | same (they already ask with a BlockExplodeEvent) | BlockExplode |
+| Fire | never spreads in over the border, no lightning or outsider's arrow lights anything inside; the owner's own fire burns as usual | BlockIgnite, BlockBurn |
+| Water, lava | don't flow in over the border | BlockFromTo |
+| Pistons, slime, honey | nothing is pushed or pulled over a border into or out of a base from outside | BlockPistonExtend/Retract |
+| Dispensers | one outside can't act on a block inside; what it shot hurts nothing inside | BlockDispense, EntityDamage, BlockIgnite |
+| Hoppers | a hopper takes from straight above it, so from the same land: nothing to do. No cost on hopper moves | - |
+| Hopper and chest minecarts of outsiders | the hopper is off while the cart is in a base that isn't its owner's | VehicleMove (carts with a hopper only) |
+| Falling blocks from outside | don't land in a base | EntityChangeBlock (where it started) |
+| Endermen, wither, ravagers, zombies at doors | change nothing in a base | EntityChangeBlock, EntityBreakDoor |
+| Trees, bone meal, sponges, nether portals | stop at the border; no portal is made inside for an outsider | StructureGrow, BlockFertilize, SpongeAbsorb, PortalCreate |
+| Two bases next to each other | each is "outside" for the other, also between friends' machines | the same checks |
+
+A shot or a throw may fly in, and a pearl may land: walking in was never forbidden.
+**Known limits:** rivers don't refill over a border; plants that creep (vines, sculk) do cross it.
+
+**A refusal** says one short line, at most every 2 s, and only when someone tries something. The very first one explains itself (§ 5).
+
+## 2. Raids
+- **Start:** an outsider right-clicks any block of the base with a **breach charge** (4 TNT, 4 iron, 1 ender pearl: **P**). Needs: the owner or a friend
+  on and not AFK; no jammer; no raid on it; 30 min since its last raid (**P**); 24 h since this player's last failed raid on it. Refused = charge kept.
+- **Raiders:** everybody not ours who digs, builds or hits in there. One who still has their 24 h can't.
+- **Digging:** twice as long as normal, but never over 4 s a block (**P**): obsidian is worth building with, yet a base made of nothing but obsidian can
+  still be dug through (96 blocks × 2 high = 13 min + 8 min at the block, of 30). No drops. The tool wears.
+- **What can't be dug** (containers, signs, beds, shops, mailboxes, elevators...) would be a wall nobody can beat. So: hold the button on it for 3 s per
+  block of thickness and you **squeeze past** to the first free spot behind it (**P**). Nothing is opened or moved.
+- **Raiders build** with plain blocks, ladders, torches (else a moat or a floating base block can't be beaten). Used up; gone after a failed raid.
+- **Finding it:** the raiders' bar shows how far the base block is and in which direction (**P**: the land is up to 193 wide and 384 high).
+- **Dug blocks and physics:** taken out without block updates; while the raid runs, nothing in that base falls, pops off, decays, flows or is pushed
+  into a hole. So nothing beside the hole changes, and nothing drops.
+- **Filling a hole:** a defender who places any block into a hole gets the **original block back there; the block in hand isn't used** (one every 2 s: **P**).
+  That can't dupe or lose anything. Elsewhere they build as usual, and it stays.
+- **Someone stands where a block comes back:** they are moved up to the first free spot, before the block is there.
+- **The block:** 8 min of hitting as before. Once started, the raid runs to its end even if all defenders log off (was 10 min): logging off must not win.
+- **It ends:** block broken → base fallen. No dig or hit for 5 min, or 30 min in total → failed, everything comes back, 24 h wait for each raider.
+  Server restart → everything comes back, the starter gets the charge back, no wait for anybody.
+- **Dying:** a defender whose way back is in the base or within 400 blocks, or who died in it, comes back 400-500 blocks from the base block, random
+  direction, safe ground (spots are looked for in the background when the raid starts). **P: the same for raiders**, else a bed next door wins the raid.
+- **Warps** to within 100 blocks of the base are off for everyone while it runs.
+- **After a fall** the land is open to all. For 1 h nobody can put a base there (also no raider), and the owner can't put one up anywhere.
+
+### Nothing lost, nothing twice
+`raids/<owner>.yml`-style journal, one per raid: a line with the place and the original block data is on disk **before** the block changes. Back it goes from that
+list, whatever the world says, so it doesn't matter which chunks were saved at a kill -9. The list is kept until the world has been saved after the repair;
+a block its owner breaks or replaces in between leaves the list first. The charge and the jammer are taken with `BaseBook.commit` (as base blocks are); the
+charge is written as "owed to its owner" for as long as the raid runs, so a crash gives it back once.
+
+## 3. Signal Jammer
+- Three sizes, the proposed prices exactly, each in one 3 x 3 grid (shapes and items in config): 1 day = 8 diamonds around a redstone block; 3 days = 2 diamond
+  blocks + 2 diamonds (20) + 5 gold ingots; 5 days = 1 netherite ingot + 1 diamond block + 7 diamonds (16).
+- Right-click your base block with it. Real time. Its end is kept with the owner, so moving the base keeps the rest.
+- Not while one runs, not during a raid, not until 1 day after the last one ended. Starting a raid ends your own (asked first: click again within 10 s).
+- After a fall the next base starts with 1 free day; the 1-day break doesn't stand in its way.
+- Seen on the block: a small antenna with a blinking lamp and "jammed · 2 d 4 h left" above it, readable from 8 blocks.
+
+## 4. Things of someone else inside a new base
+From now on a container, stand, boat, cart or frame remembers who placed it (in its own data). Inside a base its placer may still open, use and take it, both halves
+of a double chest being theirs. Pets are known by their tamer. Shops and mailboxes: as today (they stay, or the owner sends them back).
+
+## 5. Texts (each explanation once per player; short lines always)
+**Tooltips**
+- Base Block: "only you + friends can break, build and open chests on this land" / "hold it to see the border, then place it"
+- Breach Charge: "starts a raid on someone's base" / "right-click any block in their base while they're online"
+- Signal Jammer: "nobody can raid your base for 1 day" / "right-click your base block with it"
+
+**Placing a base**, card (closes by itself after 15 s or with one button), border shown: title "this land is yours now"
+1. "others can't break, build or open chests here"
+2. "with a breach charge they can raid you while you're online: keep them away from your base block"
+3. "right-click the block for its menu · a Signal Jammer stops raids for days"
+
+**Base menu:** "protected: only you + friends break, build and open chests here" · "raids: possible while you or a friend are online" / "raids: off for 2 d 4 h (jammer)" /
+"raids: someone is raiding you now" · next step: "next: craft a Signal Jammer to stop raids" / "next: a new jammer works from tomorrow (5 h)".
+
+**Refused, first time (chat):** "this is Name's base · you can't break, build or open things here · a breach charge starts a raid". **Later (one line):** "Name's base · not yours to touch".
+
+**Charge refused:** "nobody is home: raids only start while the owner or a friend is online" · "a Signal Jammer protects this base for 2 d 4 h" · "you raided this base already · again in 23 h" ·
+"this base was just raided · again in 20 min" · "use it on a block inside someone's base" · "that's your own base" · "this ends your own jammer · click again to raid".
+
+**Raid, bar (always):** raiders "get to the base block · 34 blocks ↗ · raid ends in 21:40", at the block "break the base block · 6:12 left"; defenders "stop them · they're digging in at x y z · 21:40 left",
+"stop them at the base block · 6:12 left".
+**Raid, once (chat):** raider "dig in: walls take longer than normal and drop nothing · chests stay shut until the base block breaks"; defender "place any block into a hole to put the wall back · hold out
+until the time is up"; first undiggable block "you can't dig this · keep holding to squeeze past".
+
+**Dying in it:** "you're 430 blocks from the base because it's being raided · your bed works again after the raid".
+**End, raiders:** "raid over: nobody dug or hit for 5 minutes" / "raid over: 30 minutes are up" + "the walls are back · you can raid this base again in 24 h"; won: "the base block broke: everything here is open now".
+**End, defenders:** "you held them off · everything they dug is back". Restart: "the raid ended with the restart · the walls are back" (+ starter "your charge is back").
+**After a fall:** "your base fell · chests and blocks on that land are open to everyone now" / "safe: your vault, shops, mailbox and the base block (on its way back to you)" / "in 1 h you can put it up again, with a free
+1-day jammer". Same words at the next login if they were away.
+**Warp refused:** "that warp is next to a base that's being raided · try again after the raid".
+
+## 6. Cost
+Land lookup: per world a short array of squares, no config and no map lookups; most events end there. No listener on hopper moves, block physics or player moves. Attributes and bars only for
+people in a raid. Measured by a gradle bench (ns per lookup at 20 bases) and an e2e tick measurement (fluids, pistons, mobs in a base, with and without bases).
