@@ -611,7 +611,9 @@ def test_a_two_player_race_counts_down_and_gives_results(race, driver, rival, bu
     assert [e["on"] for e in lit][:5] == [1, 2, 3, 4, 5], lit
     pts = path(race, 0)["points"]
     # R slower than D, so both finish inside the race's 60 s after the first finisher whatever our client's keys do
-    drivers = [KeyPursuit(race, D, driver.page, pts, v=12.0), Pursuit(race, R, pts, v=9.0)]
+    # (D's keys are taps of a whole steering step, 150-300 ms: aimed further ahead and steered gently, or a race car, faster
+    # since 2026-12-27, weaves into the barriers. Simulated on the physics core: no wall up to 300 ms a step; as it was, one a lap)
+    drivers = [KeyPursuit(race, D, driver.page, pts, v=10.0, ahead=11.0, gain=1.5), Pursuit(race, R, pts, v=9.0)]
     deadline, shotted, off = time.time() + 300, False, None
     while not events(race, since, "results"):
         assert time.time() < deadline, game(race)["races"]
