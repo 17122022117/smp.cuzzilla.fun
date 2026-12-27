@@ -52,12 +52,24 @@ def main():
         out["no base, ns"] = state("base-cost", *at)
         state("base-many", 20)
         out["20 bases elsewhere, ns"] = state("base-cost", *at)
-        time.sleep(6)
-        state("base-item", "bench0", 0)
-        click(s.players[0], X, G - 1, Z)
-        until("the base stands", lambda: (state("bases").get("bench0") or {}).get("base"))
-        time.sleep(1)
-        out["putting it up"] = state("base-ticks")
+        out["putting it up"] = []
+        for n in range(4):                                  # (the first one is cold: nothing of it has run before)
+            time.sleep(7)                                   # (what came before is out of the last hundred ticks)
+            row = {"before": state("base-ticks")["worst"]}
+            state("base-item", "bench0", 0)
+            time.sleep(6)
+            row["item given"] = state("base-ticks")["worst"]
+            click(s.players[0], X, G - 1, Z)
+            until("the base stands", lambda: (state("bases").get("bench0") or {}).get("base"))
+            time.sleep(2)
+            row["put up"] = state("base-ticks")["worst"]
+            out["putting it up"].append(row)
+            if n < 3:
+                time.sleep(6)
+                assert state("base-down", "bench0")["ok"]
+                time.sleep(1)
+                row["taken down"] = state("base-ticks")["worst"]
+                s.run("clear bench0")
         out["inside one, ns"] = state("base-cost", *at)
         x1, z1, x2, z2 = X - 40, Z - 40, X + 9, Z - 21      # 50 x 20 x 20
         for y in range(G, G + 20, 5):
@@ -66,10 +78,10 @@ def main():
         state("base-charge", "bench1")
         click(s.players[1], X + 1, G - 1, Z + 1)
         until("a raid", lambda: state("bases")["bench0"]["raid"], 10)
-        worst = 0
+        worst = []
         for x in range(x1, x2 + 1):
-            worst = max(worst, state("base-break", "bench1", x, G, z1, x, G + 19, z2)["worst-us"])
-        out["dug"], out["one dug block at most, us"] = state("bases")["bench0"]["dug"], worst
+            worst.append(state("base-break", "bench1", x, G, z1, x, G + 19, z2)["worst-us"])
+        out["dug"], out["slowest dug block of each 400, us"] = state("bases")["bench0"]["dug"], worst
         time.sleep(8)
         out["idle before"] = state("base-ticks")
         s.test("clock", 1200)
