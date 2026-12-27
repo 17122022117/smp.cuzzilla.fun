@@ -267,10 +267,11 @@ def test_only_friends_open_shops_and_put_up_mailboxes_inside(qol, three):
         if not ok:
             assert "hint-base-refused" in said(qol, mark, C), "why, and what to do about it"
             assert held(qol, C, "smooth_stone") == 1
-    # building and breaking stay vanilla: a stranger puts a block down
+    # and nobody else builds here (the owner's decision of 12-27; everything else about it: test_bases_guard.py)
     put(qol, C, "hotbar.0", "dirt", 1)
     c.click_block(X + 9, GROUND - 1, Z + 3)
-    assert wait(lambda: qol.con.block(X + 9, GROUND, Z + 3)["type"] == "dirt", "strangers build here like anywhere")
+    time.sleep(0.6)
+    assert qol.con.block(X + 9, GROUND, Z + 3)["type"] == "air" and held(qol, C, "dirt") == 1
 
 
 def test_a_strangers_older_shop_goes_back_with_everything(qol, three):

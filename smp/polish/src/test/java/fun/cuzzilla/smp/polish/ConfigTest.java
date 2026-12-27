@@ -302,7 +302,7 @@ class ConfigTest {
         java.util.function.ToIntFunction<String> px = k -> fun.cuzzilla.smp.polish.core.FontWidth.px(java.util.Objects.requireNonNull(c.getString("messages." + k), k)
                 .replace("<side>", "193").replace("<cost>", "4× netherite ingot").replace("<count>", "99").replace("<time>", "4 d 23 h").replaceAll("<[^>]+>", ""));
         for (String k : new String[]{"what", "raids", "raids-jammed", "raids-now", "raids-rest", "next", "next-break", "next-now", "title", "title-max"})
-            assertTrue(px.applyAsInt("base-menu-" + k) <= 300, k + " takes two lines");
+            assertTrue(px.applyAsInt("base-menu-" + k) <= 290, k + " takes two lines");
         for (String k : new String[]{"border", "grow", "strangers", "how", "down"})
             assertTrue(px.applyAsInt("base-menu-" + k) <= BaseMenu.HALF - 8, k + " doesn't fit its button");
     }

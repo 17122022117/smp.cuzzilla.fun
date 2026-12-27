@@ -1508,7 +1508,7 @@ messages:
   base-menu-title: "<glow>your base</glow> <text>· <side> × <side> blocks</text>"
   base-menu-title-max: "<glow>your base</glow> <text>· <side> × <side>, as big as it gets</text>"
   base-menu-title-friend: "<glow><name>'s base</glow>"
-  base-menu-what: "<text>protected: only you + friends build and open chests here</text>"
+  base-menu-what: "<text>only you + friends build and open chests here</text>"
   base-menu-friend: "<text><side> × <side> blocks</text> <iron>· you're a friend: build, open chests and put up shops here</iron>"
   base-menu-border: "<text>show the border</text>"
   base-menu-grow: "<text>grow</text> <iron>· <cost></iron>"
