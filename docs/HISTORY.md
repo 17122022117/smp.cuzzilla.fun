@@ -9,6 +9,8 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
 - Shops: `evict` (a shop goes back to its owner whole, collected from "My shops").
 - Tests: BaseBookTest, BaseRulesTest, BaseRaidTest, ShopTxnTest (evict), qol/test_bases.py, test_bases_client.py, test_bases_crash.py
   (kill -9 at each step), bot test for the DM.
+- Gate on 7149a269: Java 1141 (0 failed, 2 skipped), fast suites green, browser 247 passed, 1 known red (test_test_plot_world
+  no-nether when it runs after test_test_plot). The crash tests found one bug on the way: a place left during a crash kept its dead block.
 
 ## 2026-12-26: friends built (branch friends, not deployed)
 - docs/FRIENDS-BASES-PLAN.md § 1-2: requests, the Friends page (desktop, phone, controller), `/friend`, heads on the minimap
