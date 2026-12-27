@@ -15,8 +15,12 @@ releases already under way are out; each wave is its own release with the owner'
 | C | Discord and pages: weekly paper + "Wrapped" (3), "the boys are on" ping (9), screenshot of the week (10), join-a-friend link, world timelapse |
 | D | Saturday event night (7), radio hunts (8), bounties (14), world bosses (13) |
 | E | Deathmatch killcam, clips; KitPvP: duels, kit of the day, King of the Hill, supply drops, kit unlocks, kill effects, spectating, weekly board |
-| F | Car culture (15) with drift mode, and racing: night series, chase races, speed traps, track of the week |
+| F | Car culture (15), and racing: night series, chase races, speed traps, track of the week. **Drift mode is not part of this wave:** the owner asked for it earlier (12-26) as its own feature on the race server (below); F only reuses its scoring |
 | later | gun cosmetics from lucky blocks (part of 4) |
+
+**Drift mode (owner 12-26, own feature, before wave F):** players call the handbrake in racing "unusable". A mode that collects drift
+points, with a more forgiving handbrake and drift-oriented physics. The smp's cars and their handbrake stay exactly as they
+are. Handling first, driven by the owner, then points and boards.
 
 Things that build on each other: kill counters, records and the Field Log share one per-player counter store (built in wave A);
 the paper, the title and the event night read from it. The derby in D needs B's fish sizes. Speed traps and drift scores are
