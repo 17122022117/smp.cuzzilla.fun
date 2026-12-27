@@ -24,6 +24,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private final Hints hints = new Hints(this);
     private final Quiet quiet = new Quiet(this);            // is this a moment to read something?
     private ActivityNet activity;
+    private Elevators elevators;
     private HowTo howTo;                                   // the how-it-works card
     private TestHooks testHooks = new TestHooks(this, false);
     private Afk afk;
@@ -181,7 +182,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         seats = new Seats(this);
         getServer().getPluginManager().registerEvents(seats, this);
         new HorseStats(this);
-        Elevators elevators = new Elevators(this);
+        elevators = new Elevators(this);
         HangGlider glider = new HangGlider(this);
         getServer().getPluginManager().registerEvents(elevators, this);
         getServer().getPluginManager().registerEvents(glider, this);
@@ -194,7 +195,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         // special items on vanilla bases never feed a vanilla recipe or the stonecutter (review MODS-14)
         getServer().getPluginManager().registerEvents(new SpecialItems(this, s -> elevators.isElevatorItem(s) || glider.isGlider(s) || radios.isRadio(s) || armored.isArmored(s) || guns.isGun(s) || guns.isAmmo(s) || gunsmith.isPart(s) || grenades.isGrenade(s)
                 || (loaders != null && loaders.isLoaderItem(s)) || lucky.isLuckyItem(s) || gunBench.isBenchItem(s) || carWorkshop.isWorkshopItem(s) || cars.parts().ours(s)
-                || (mailboxes != null && mailboxes.isMailboxItem(s)) || (shops != null && shops.isShopSign(s)) || (bases != null && bases.isBaseItem(s))), this);
+                || (mailboxes != null && mailboxes.isMailboxItem(s)) || (shops != null && shops.isShopSign(s)) || (bases != null && (bases.isBaseItem(s) || bases.items().ours(s)))), this);
         new LightOverlay(this);
         getServer().getPluginManager().registerEvents(new DynamicLights(this), this);
         drops = new SignalDrops(this);
@@ -437,6 +438,18 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     fun.cuzzilla.smp.polish.core.Clock clock() { return clock; }
     Messenger messenger() { return messenger; }
     Hints hints() { return hints; }
+    /** This block belongs to a feature with rules of its own (a shop, a mailbox, a grave...): bases leave it to that. */
+    boolean guarded(org.bukkit.block.Block b) {
+        return shops != null && shops.guarded(b) || mailboxes != null && mailboxes.guarded(b) || graves != null && graves.guarded(b) || loaders != null && loaders.guarded(b)
+                || elevators != null && elevators.guarded(b) || lucky != null && lucky.isLucky(b) || gunBench != null && gunBench.isBench(b)
+                || carWorkshop != null && carWorkshop.isWorkshop(b) || drops != null && drops.guarded(b);
+    }
+
+    /** ... and lets only its own owner break it: a stranger's mailbox in a base stays theirs to move. */
+    boolean keepsItself(org.bukkit.block.Block b) {
+        return shops != null && shops.guarded(b) || mailboxes != null && mailboxes.guarded(b) || graves != null && graves.guarded(b);
+    }
+
     Quiet quiet() { return quiet; }
     ActivityNet activity() { return activity; }
     /** The how-it-works card: {@code add} one per feature, {@code offer} or {@code first} it once, {@code open} it from a menu. */

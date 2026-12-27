@@ -1,6 +1,7 @@
 package fun.cuzzilla.smp.polish;
 
 import fun.cuzzilla.smp.polish.core.BaseBook.Base;
+import fun.cuzzilla.smp.polish.core.BaseShield;
 import io.papermc.paper.dialog.Dialog;
 import io.papermc.paper.registry.data.dialog.ActionButton;
 import io.papermc.paper.registry.data.dialog.DialogBase;
@@ -69,9 +70,28 @@ final class BaseMenu implements Listener {
             if (now == null) dismiss(x); else grow(x, now);
         }), Bases.ph("side", n.side()), Bases.ph("cost", Bases.cost(n))));
         l.add(button("base-menu-strangers", 200, act(p, t, x -> strangers(x, 0)), Bases.ph("count", strange)));
+        l.add(button("base-menu-how", 200, act(p, t, x -> plugin.howTo().open(x, "base", this::main))));
         l.add(button("base-menu-down", 200, act(p, t, this::down)));
         send(p, t, "base-menu-title", List.of(text(n == null ? "base-menu-size-max" : "base-menu-size", Bases.ph("side", bases.level(b.level()).side())),
-                text("base-menu-what")), l, "base-menu-close", BaseMenu::dismiss, "main");
+                text("base-menu-what"), raids(p), next(p)), l, "base-menu-close", BaseMenu::dismiss, "main");
+    }
+
+    /** Can they be raided right now? */
+    private Component raids(Player p) {
+        BaseShield s = bases.book().get(p.getUniqueId()).shield();
+        long now = bases.now();
+        if (bases.raids().running(p.getUniqueId())) return text("base-menu-raids-now");
+        if (s.jamUntil() > now) return text("base-menu-raids-jammed", Bases.ph("time", Bases.time(s.jamUntil() - now)));
+        if (s.restUntil() > now) return text("base-menu-raids-rest", Bases.ph("time", Bases.time(s.restUntil() - now)));
+        return text("base-menu-raids");
+    }
+
+    /** What to do about it. */
+    private Component next(Player p) {
+        BaseShield s = bases.book().get(p.getUniqueId()).shield();
+        long now = bases.now();
+        if (bases.raids().running(p.getUniqueId())) return text("base-menu-next-now");
+        return s.jam(now) == BaseShield.Jam.OK ? text("base-menu-next") : text("base-menu-next-break", Bases.ph("time", Bases.time(s.jamFrom() - now)));
     }
 
     private void friend(Player p, Bases.Found f) {
@@ -97,7 +117,7 @@ final class BaseMenu implements Listener {
         int from = b.level();
         send(p, t, "base-grow-title", List.of(text("base-grow-body", Bases.ph("from", bases.level(from).side()), Bases.ph("side", n.side()),
                         Bases.ph("cost", Bases.cost(n)))),
-                List.of(button("base-grow-yes", 200, act(p, t, x -> { dismiss(x); bases.upgrade(x, from); }), Bases.ph("cost", Bases.cost(n)))),
+                List.of(button("base-grow-yes", 200, act(p, t, x -> { dismiss(x); bases.grow(x, from); }), Bases.ph("cost", Bases.cost(n)))),
                 "base-menu-back", this::main, "grow");
     }
 

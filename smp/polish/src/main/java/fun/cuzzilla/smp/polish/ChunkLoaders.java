@@ -295,7 +295,7 @@ final class ChunkLoaders implements Listener {
     }
 
     // an expensive block: nothing but a player's pickaxe takes it away (like graves)
-    private boolean guarded(Block b) { return at(b) != null; }
+    boolean guarded(Block b) { return at(b) != null; }
     @EventHandler(priority = EventPriority.HIGHEST) void onExplode(EntityExplodeEvent e) { e.blockList().removeIf(this::guarded); }
     @EventHandler(priority = EventPriority.HIGHEST) void onBlockExplode(BlockExplodeEvent e) { e.blockList().removeIf(this::guarded); }
     @EventHandler(priority = EventPriority.HIGHEST) void onPiston(BlockPistonExtendEvent e) {

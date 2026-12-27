@@ -1,8 +1,16 @@
 package fun.cuzzilla.smp.polish;
 
+import fun.cuzzilla.smp.polish.core.BaseBook;
 import fun.cuzzilla.smp.polish.core.BaseBook.Base;
+import fun.cuzzilla.smp.polish.core.BaseBook.Kind;
+import fun.cuzzilla.smp.polish.core.BaseBook.Owed;
 import fun.cuzzilla.smp.polish.core.BaseRaid;
+import fun.cuzzilla.smp.polish.core.BaseRules.Area;
+import fun.cuzzilla.smp.polish.core.BaseShield;
+import fun.cuzzilla.smp.polish.core.ShopItems.Stack;
+import fun.cuzzilla.smp.polish.core.Siege;
 import io.papermc.paper.event.player.PlayerArmSwingEvent;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -10,240 +18,706 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 import net.kyori.adventure.bossbar.BossBar;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.Particle;
 import org.bukkit.Sound;
 import org.bukkit.SoundCategory;
 import org.bukkit.World;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.attribute.AttributeInstance;
+import org.bukkit.attribute.AttributeModifier;
 import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.block.TileState;
+import org.bukkit.block.data.Bisected;
+import org.bukkit.block.data.BlockData;
+import org.bukkit.block.data.type.Bed;
+import org.bukkit.block.data.type.Piston;
+import org.bukkit.block.data.type.Stairs;
+import org.bukkit.block.data.type.TrapDoor;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockDamageAbortEvent;
 import org.bukkit.event.block.BlockDamageEvent;
+import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerRespawnEvent;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.util.RayTraceResult;
 
 /**
- * Raids (docs/FRIENDS-BASES-PLAN.md § 5): strangers breaking a base block. How far it is and when it counts are
- * core/BaseRaid's rules; this looks four times a second who is hitting which block, and shows it: a bar and cracks for
- * everyone near, one line to the owner and their friends, one Discord DM to the owner. Progress lives in memory only: a
- * restart starts a raid over.
+ * Raids (docs/BASE-PROTECTION.md § 2): a breach charge opens a base for whoever wants in. They dig (slower, nothing drops), build
+ * a little, squeeze past what can't be dug, and win by breaking the base block; the owner's side wins by keeping them off
+ * until the time is up, and then every block comes back ({@link BaseWalls}). The clocks are core/Siege's and core/BaseRaid's; this
+ * looks four times a second who does what and tells both sides what to do now and how long it takes.
+ * <p>
+ * A raid lives in memory: a restart ends it, with everything back and the charge returned. What must survive (the charge,
+ * who has to wait, what was dug) is on disk before it happens.
  */
 final class BaseRaids implements Listener {
     private static final int EVERY = 5;                       // ticks
     /** A held-down mine button swings every tick; this long without a swing is no hitting (lag included). */
     private static final long SWING_MS = 1500;
+    private static final NamespacedKey DIG = new NamespacedKey("smp", "raid-dig");
+    /** On a raider's own data: whose base they are in, until they are out of it again. */
+    private static final NamespacedKey RAIDS = new NamespacedKey("smp", "raids");
+    private static final String[] ARROWS = {"↑", "↗", "→", "↘", "↓", "↙", "←", "↖"};
 
-    /** A player who started on a base block: whose, and their last swing at it. */
-    private static final class Hit {
+    /** What holding the button does: break the base block, squeeze past a block, get out of a base one is locked in. */
+    private enum What { BLOCK, PAST, OUT }
+
+    private static final class Hold {
         final UUID owner;
+        final What what;
+        final Block block;
+        final BlockFace face;
+        final long since;
         long swung;
-        Hit(UUID owner, long at) { this.owner = owner; this.swung = at; }
+        Hold(UUID owner, What what, Block block, BlockFace face, long now) {
+            this.owner = owner; this.what = what; this.block = block; this.face = face; this.since = now; this.swung = now;
+        }
     }
 
     private static final class Raid {
+        final Siege siege;
+        final Siege.Config cfg;
         final BaseRaid clock;
-        final BossBar bar = BossBar.bossBar(Component.empty(), 0, BossBar.Color.RED, BossBar.Overlay.NOTCHED_20);
-        final Set<Player> shown = new HashSet<>();
+        final BossBar in = BossBar.bossBar(Component.empty(), 1, BossBar.Color.RED, BossBar.Overlay.PROGRESS);
+        final BossBar out = BossBar.bossBar(Component.empty(), 1, BossBar.Color.RED, BossBar.Overlay.PROGRESS);
+        final Map<Player, BossBar> shown = new HashMap<>();
+        final Set<Player> cracks = new HashSet<>();
+        final Set<UUID> raiders = new HashSet<>();
+        /** Who died in it: they come back somewhere else. */
+        final Set<UUID> dead = new HashSet<>();
+        /** The owner's side: when each may put up the next block. */
+        final Map<UUID, Long> wall = new HashMap<>();
+        final List<Location> spots = new ArrayList<>();
+        final UUID starter;
+        final String charge;
         final int crackId;
-        Base base;
-        Raid(BaseRaid.Config c, Base b, int id) { clock = new BaseRaid(c); base = b; crackId = id; }
+        final Base base;
+        Block digging;
+        Raid(Siege.Config s, BaseRaid.Config c, Base b, UUID starter, String charge, int id, long now) {
+            siege = new Siege(s, now); cfg = s; clock = new BaseRaid(c); base = b; this.starter = starter; this.charge = charge; crackId = id;
+        }
     }
 
     private final SmpPolish plugin;
     private final Bases bases;
-    private final Map<UUID, Hit> hits = new HashMap<>();
+    private final BaseWalls walls;
+    private final Map<UUID, Hold> holds = new HashMap<>();
     private final Map<UUID, Raid> raids = new HashMap<>();
-    private final Map<UUID, Long> alarmed = new HashMap<>(), dmed = new HashMap<>();
+    private final Map<UUID, Long> dmed = new HashMap<>(), sure = new HashMap<>();
+    /** When somebody was last really there (not AFK): an AFK switch at the sight of a raider doesn't close the base. */
+    private final Map<UUID, Long> awake = new HashMap<>();
+    private final Set<UUID> slowed = new HashSet<>();
     private int nextCrack = -7_300_000;                       // (entity ids are positive: never anybody's own cracks)
 
-    BaseRaids(SmpPolish plugin, Bases bases) {
+    BaseRaids(SmpPolish plugin, Bases bases, BaseWalls walls) {
         this.plugin = plugin;
         this.bases = bases;
+        this.walls = walls;
         Bukkit.getScheduler().runTaskTimer(plugin, this::tick, EVERY, EVERY);
+        Bukkit.getScheduler().runTaskTimer(plugin, () -> {
+            for (Player p : Bukkit.getOnlinePlayers()) if (!afk(p)) awake.put(p.getUniqueId(), bases.now());
+        }, 20, 20);
     }
 
-    boolean running(UUID owner) {
+    private boolean afk(Player p) { return plugin.afk() != null && plugin.afk().isAfk(p); }
+
+    boolean running(UUID owner) { return raids.containsKey(owner); }
+
+    private double num(String k, double def) { return plugin.settings().merged().getDouble("bases." + k, def); }
+    private long minutes(String k, double def) { return (long) (num(k, def) * 60_000); }
+
+    private Siege.Config siege() {
+        return new Siege.Config(num("raid.dig-slower", 2), (long) (num("raid.dig-max-seconds", 4) * 1000), num("raid.wall-times", 2.5),
+                (long) (num("raid.past-seconds", 3) * 1000), minutes("raid.idle-minutes", 5), minutes("raid.total-minutes", 30));
+    }
+
+    private BaseRaid.Config block() {
+        // (once it runs it goes on whoever logs off or goes AFK: the raid's own time ends it)
+        return new BaseRaid.Config(minutes("raid.minutes", 8), bases.cfg("raid.keep-seconds", 30) * 1000L, Long.MAX_VALUE / 4, num("raid.fall", 0.5));
+    }
+
+    /** May this player go at this base's walls and block right now: a raid is on and they don't have to wait. */
+    boolean mayRaid(Player p, UUID owner) {
+        return raids.containsKey(owner) && p.getGameMode() == GameMode.SURVIVAL && !p.isDead()
+                && !bases.ours(p.getUniqueId(), owner)
+                && bases.book().get(owner).shield().raided().getOrDefault(p.getUniqueId(), 0L) <= bases.now();
+    }
+
+    /** Somebody who could come and defend it: the owner or a friend, on this server and there within the last minutes. */
+    private boolean home(UUID owner) {
+        long now = bases.now(), ago = minutes("raid.afk-minutes", 5);
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            if (!bases.ours(p.getUniqueId(), owner)) continue;
+            Long t = awake.get(p.getUniqueId());
+            if (!afk(p) || t != null && now - t < ago) return true;
+        }
+        return false;
+    }
+
+    // ------------------------------------------------------------------ the charge
+    /** Somebody right-clicked a block with a breach charge. */
+    void charge(Player p, Block at) {
+        UUID me = p.getUniqueId();
+        Bases.Found f = bases.at(at);
+        long now = bases.now();
+        if (f == null) { bases.bar(p, bases.on(p.getWorld()) ? "base-charge-where" : "base-world"); return; }
+        UUID owner = f.owner();
+        BaseShield s = bases.book().get(owner).shield(), mine = bases.book().get(me).shield();
+        long again = s.raided().getOrDefault(me, 0L) - now, time = 0;
+        String no = null;
+        if (bases.ours(me, owner)) no = me.equals(owner) ? "base-charge-own" : "base-charge-friend";
+        else if (again > 0) { no = "base-charge-again"; time = again; }
+        else if (raids.containsKey(owner)) no = "base-charge-on";
+        else switch (s.raid(me, now)) {
+            case JAMMED -> { no = "base-charge-jammed"; time = s.jamUntil() - now; }
+            case RESTING -> { no = "base-charge-resting"; time = s.restUntil() - now; }
+            default -> { if (!home(owner)) no = "base-charge-nobody"; }
+        }
+        if (no == null && walls.restoring(owner)) no = "base-busy";
+        if (no == null && mine.jamUntil() > now) {                       // (their own jammer ends: asked first)
+            Long t = sure.get(me);
+            if (t == null || now - t > 10_000 || now - t < 400) {
+                if (t == null || now - t > 10_000) sure.put(me, now);
+                bases.bar(p, "base-charge-sure");
+                return;
+            }
+        }
+        if (no == null && bases.busy(p)) no = "base-busy";
+        if (no != null) {
+            bases.bar(p, no, Bases.ph("time", Bases.time(time)));
+            bases.log("charge-refused", p, Map.of("why", no));
+            return;
+        }
+        sure.remove(me);
+        start(p, owner, f.base(), now);
+    }
+
+    private void start(Player p, UUID owner, Base b, long now) {
+        boolean free = p.getGameMode() == GameMode.CREATIVE;
+        Stack[] slots = bases.slots(p);
+        Stack[] after = free ? slots : BaseBook.without(slots, ShopFiles.stack(p.getInventory().getItemInMainHand().asOne()), 1, p.getInventory().getHeldItemSlot());
+        if (after == null || !walls.open(owner, b)) { bases.bar(p, "base-failed"); return; }
+        String id = UUID.randomUUID().toString();
+        // (owed to its owner while the raid runs, so a crash gives it back; settled together with the raid's end)
+        if (bases.commit(p, after, r -> {
+            BaseBook.Rec n = r.withName(p.getName()).withShield(r.shield().unjammed(now, bases.jammer().breakMs()));
+            return free ? n : n.plus(new Owed(id, Kind.CHARGE, 0, owner.toString(), false));
+        }, "charge") != BaseBook.Result.OK) {
+            walls.restore(owner);                                        // (nothing was dug: this only closes the list)
+            bases.bar(p, "base-failed");
+            return;
+        }
+        bases.crash("charged");
+        Raid r = new Raid(siege(), block(), b, p.getUniqueId(), free ? null : id, nextCrack--, now);
+        raids.put(owner, r);
+        raider(r, owner, p);
+        World w = p.getWorld();
+        bases.spots().around(w, b.x(), b.z(), bases.cfg("raid.back-min", 400), bases.cfg("raid.back-max", 500), bases.cfg("raid.back-spots", 6), r.spots);
+        Location at = p.getLocation();
+        w.playSound(at, Sound.ENTITY_WITHER_SPAWN, SoundCategory.HOSTILE, 0.5f, 1.6f);
+        w.spawnParticle(Particle.EXPLOSION, at, 3, 1, 1, 1);
+        bases.log("raid", p, Map.of("owner", bases.book().get(owner).name()));
+        alarm(owner, b, now);
+    }
+
+    /** From now on they count as one of the raiders. */
+    private void raider(Raid r, UUID owner, Player p) {
+        if (!r.raiders.add(p.getUniqueId())) return;
+        p.getPersistentDataContainer().set(RAIDS, PersistentDataType.STRING, owner.toString());
+        plugin.hints().offerChat(p, "base-raid", "hint-base-raid", Bases.ph("minutes", bases.cfg("raid.minutes", 8)));
+    }
+
+    /** The line and the bell for the owner's side, the DM at most every dm-minutes. */
+    private void alarm(UUID owner, Base b, long now) {
+        String name = bases.book().get(owner).name();
+        bases.log("alarm", null, Map.of("owner", name));
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            if (!bases.ours(p.getUniqueId(), owner)) continue;
+            bases.chat(p, p.getUniqueId().equals(owner) ? "base-alarm" : "base-alarm-friend", Bases.ph("name", name),
+                    Bases.ph("x", b.x()), Bases.ph("y", b.y()), Bases.ph("z", b.z()));
+            plugin.hints().offerChat(p, "base-defend", "hint-base-defend");
+            p.playSound(p.getLocation(), Sound.BLOCK_BELL_USE, SoundCategory.PLAYERS, 0.8f, 0.7f);
+        }
+        Long dm = dmed.get(owner);
+        if (dm == null || now - dm >= minutes("raid.dm-minutes", 10)) {
+            dmed.put(owner, now);
+            plugin.relay().baseRaid(name);
+            bases.log("dm", null, Map.of("owner", name));
+        }
+    }
+
+    // ------------------------------------------------------------------ digging
+    /** Not dug, only squeezed past: whatever holds things, and blocks that belong to a feature. */
+    boolean diggable(Block b) {
+        Material m = b.getType();
+        if (m.getHardness() < 0 || b.isLiquid() || m.isAir() || m == Material.PISTON_HEAD || m == Material.MOVING_PISTON) return false;
+        BlockData d = b.getBlockData();
+        return !(d instanceof Piston p && p.isExtended()) && !(d instanceof Bed) && !(b.getState(false) instanceof TileState) && !plugin.guarded(b);
+    }
+
+    /** The other half of a door or a tall plant. */
+    static Block half(Block b) {
+        BlockData d = b.getBlockData();
+        if (!(d instanceof Bisected h) || d instanceof Stairs || d instanceof TrapDoor) return null;
+        Block o = b.getRelative(0, h.getHalf() == Bisected.Half.TOP ? -1 : 1, 0);
+        return o.getType() == b.getType() ? o : null;
+    }
+
+    /** A raider got through this block: gone, nothing dropped, written down first. */
+    void dig(Player p, UUID owner, Block b) {
         Raid r = raids.get(owner);
-        return r != null && r.clock.running();
+        if (r == null || !diggable(b)) return;
+        Block o = half(b);
+        BlockData was = b.getBlockData();
+        if (!walls.was(owner, b, was) || o != null && !walls.was(owner, o, o.getBlockData())) { bases.bar(p, "base-raid-full"); return; }
+        if (o != null) o.setType(Material.AIR, false);
+        b.setType(Material.AIR, false);
+        bases.crash("dug");
+        for (Player n : b.getWorld().getNearbyPlayers(b.getLocation(), 32)) if (n != p) {
+            Location at = b.getLocation().add(0.5, 0.5, 0.5);
+            n.playSound(at, was.getSoundGroup().getBreakSound(), SoundCategory.BLOCKS, 1, 0.8f);
+            n.spawnParticle(Particle.BLOCK, at, 30, 0.25, 0.25, 0.25, was);
+        }
+        if (was.getMaterial().getHardness() > 0 && p.getInventory().getItemInMainHand().getType().getMaxDurability() > 0) p.damageItemStack(EquipmentSlot.HAND, 1);
+        r.digging = b;
+        r.siege.act(bases.now());
+        raider(r, owner, p);
+        bases.log("dug", p, Map.of("x", b.getX(), "y", b.getY(), "z", b.getZ(), "type", was.getMaterial().name()));
     }
 
-    // ------------------------------------------------------------------ who is hitting
+    /** What a raider may put down: plain blocks to get up and across, and light. Nothing that falls, holds things or does things. */
+    boolean mayBuild(Material m) {
+        if (m == Material.LADDER || m == Material.TORCH || m == Material.WALL_TORCH) return true;
+        return m.isOccluding() && m.isSolid() && !m.hasGravity() && !m.isInteractable() && m.getHardness() >= 0 && m != Material.TNT && m != Material.REDSTONE_BLOCK
+                && m != Material.TARGET && m != Material.OBSERVER && !(m.createBlockData().createBlockState() instanceof TileState);
+    }
+
+    /** A raider built here ({@code was}: what it replaced). False: it couldn't be written down, so it can't stay. */
+    boolean built(Player p, UUID owner, Block b, BlockData was) {
+        Raid r = raids.get(owner);
+        if (r == null || !walls.was(owner, b, was)) return false;
+        raider(r, owner, p);
+        return true;
+    }
+
+    /** The owner's side and their next block during a raid: how long until they may put it up (0 = now). */
+    long wallWait(Player p, UUID owner) {
+        Raid r = raids.get(owner);
+        return r == null ? 0 : Math.max(0, r.wall.getOrDefault(p.getUniqueId(), 0L) - bases.now());
+    }
+
+    /** ... and they put this one up. */
+    void walled(Player p, UUID owner, Block b) {
+        Raid r = raids.get(owner);
+        if (r == null || b.isPassable()) return;
+        r.wall.put(p.getUniqueId(), bases.now() + Siege.wallMs(r.cfg, b.getType().getHardness(), !diggable(b)));
+    }
+
+    // ------------------------------------------------------------------ holding the button
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     void onDamage(BlockDamageEvent e) {
-        Bases.Found f = bases.blockOf(e.getBlock());
-        if (f == null) return;
         Player p = e.getPlayer();
-        if (!bases.on(p.getWorld())) return;
-        if (bases.ours(p.getUniqueId(), f.owner())) { bases.bar(p, "base-use-menu"); return; }
-        if (p.getGameMode() != GameMode.SURVIVAL) return;
-        hits.put(p.getUniqueId(), new Hit(f.owner(), bases.now()));
+        Block b = e.getBlock();
+        UUID me = p.getUniqueId();
+        Bases.Found f = bases.at(b);
+        Hold h = holds.get(me);
+        if (h != null && !h.block.equals(b)) { holds.remove(me); h = null; }
+        if (f == null || p.getGameMode() != GameMode.SURVIVAL) { normal(p); return; }
+        boolean block = bases.isBase(b);
+        if (bases.ours(me, f.owner())) { normal(p); if (block) bases.bar(p, "base-use-menu"); return; }
+        long now = bases.now();
+        Raid r = mayRaid(p, f.owner()) ? raids.get(f.owner()) : null;
+        if (r != null && block) {
+            normal(p);
+            hold(h, me, new Hold(f.owner(), What.BLOCK, b, e.getBlockFace(), now), now);
+            raider(r, f.owner(), p);
+        } else if (r != null && diggable(b)) {
+            normal(p);
+            float speed = b.getBreakSpeed(p);
+            if (speed > 0) speed(p, Siege.speed(r.cfg, Math.max(50, 50 / speed)));
+        } else if (r != null) {
+            speed(p, 0);
+            hold(h, me, new Hold(f.owner(), What.PAST, b, e.getBlockFace(), now), now);
+            plugin.hints().offerChat(p, "base-past", "hint-base-past");
+        } else if (BaseGuard.own(p, b)) {
+            normal(p);
+        } else {
+            speed(p, 0);                                                 // (no cracks: nothing gives here)
+            if (block) bases.bar(p, "base-theirs"); else bases.guard().tell(p, f);
+            if (bases.at(p.getLocation().getBlock()) == f) hold(h, me, new Hold(f.owner(), What.OUT, b, e.getBlockFace(), now), now);
+        }
+    }
+
+    /** Going on with the same thing counts on; anything new starts anew. */
+    private void hold(Hold was, UUID who, Hold is, long now) {
+        if (was != null && was.what == is.what && now - was.swung <= SWING_MS) was.swung = now;
+        else holds.put(who, is);
+    }
+
+    private void normal(Player p) {
+        if (!slowed.remove(p.getUniqueId())) return;
+        AttributeInstance a = p.getAttribute(Attribute.BLOCK_BREAK_SPEED);
+        if (a != null) a.removeModifier(DIG);
+    }
+
+    private void speed(Player p, double times) {
+        AttributeInstance a = p.getAttribute(Attribute.BLOCK_BREAK_SPEED);
+        if (a == null) return;
+        a.removeModifier(DIG);
+        a.addTransientModifier(new AttributeModifier(DIG, times - 1, AttributeModifier.Operation.MULTIPLY_SCALAR_1));
+        slowed.add(p.getUniqueId());
     }
 
     @EventHandler
-    void onStop(BlockDamageAbortEvent e) { hits.remove(e.getPlayer().getUniqueId()); }
+    void onStop(BlockDamageAbortEvent e) { holds.remove(e.getPlayer().getUniqueId()); }
 
     @EventHandler
     void onSwing(PlayerArmSwingEvent e) {
-        Hit h = hits.get(e.getPlayer().getUniqueId());
+        Hold h = holds.get(e.getPlayer().getUniqueId());
         if (h != null) h.swung = bases.now();
     }
 
     @EventHandler
     void onQuit(PlayerQuitEvent e) {
-        hits.remove(e.getPlayer().getUniqueId());
-        raids.values().forEach(r -> r.shown.remove(e.getPlayer()));
+        Player p = e.getPlayer();
+        holds.remove(p.getUniqueId());
+        normal(p);
+        raids.values().forEach(r -> { r.shown.remove(p); r.cracks.remove(p); });
     }
 
     /** Still at it: there, in reach, looking at the block, swinging. */
-    private boolean hitting(UUID who, Hit h, long now) {
-        Player p = Bukkit.getPlayer(who);
-        Base b = bases.baseOf(h.owner);
-        if (p == null || b == null || p.isDead() || p.getGameMode() != GameMode.SURVIVAL || now - h.swung > SWING_MS
-                || bases.ours(who, h.owner) || !p.getWorld().getName().equals(b.world()) || !bases.on(p.getWorld())) return false;
+    private boolean holding(Player p, Hold h, long now) {
+        if (p.isDead() || p.getGameMode() != GameMode.SURVIVAL || now - h.swung > SWING_MS || bases.ours(p.getUniqueId(), h.owner)
+                || !p.getWorld().equals(h.block.getWorld())) return false;
         RayTraceResult t = p.rayTraceBlocks(bases.cfg("raid.reach", 6));
-        Block at = t == null ? null : t.getHitBlock();
-        return at != null && at.getX() == b.x() && at.getY() == b.y() && at.getZ() == b.z();
+        return t != null && h.block.equals(t.getHitBlock());
     }
 
-    /** Somebody who could come and defend it: the owner or a friend, on this server and not AFK. */
-    private boolean defended(UUID owner) {
-        for (Player p : Bukkit.getOnlinePlayers())
-            if (bases.ours(p.getUniqueId(), owner) && (plugin.afk() == null || !plugin.afk().isAfk(p))) return true;
-        return false;
+    /** Behind this block, in the direction they push: where they could stand, and how many blocks it is. */
+    private record Past(Location to, int blocks) { }
+
+    private Past past(Player p, Hold h) {
+        BlockFace d = h.face.getOppositeFace();
+        for (int i = 1; i <= bases.cfg("raid.past-blocks", 16); i++) {
+            Block b = h.block.getRelative(d, i);
+            for (Block feet : new Block[]{b, b.getRelative(0, -1, 0)})
+                if (feet.getY() > feet.getWorld().getMinHeight() && feet.isPassable() && feet.getRelative(0, 1, 0).isPassable() && feet.getType() != Material.LAVA) {
+                    Location to = feet.getLocation().add(0.5, 0, 0.5);
+                    to.setYaw(p.getLocation().getYaw());
+                    to.setPitch(p.getLocation().getPitch());
+                    return new Past(to, i);
+                }
+        }
+        return null;
+    }
+
+    private void squeeze(Player p, Hold h, long now) {
+        Raid r = raids.get(h.owner);
+        Past to = r == null ? null : past(p, h);
+        if (r == null) { holds.remove(p.getUniqueId()); return; }
+        if (to == null) { bases.bar(p, "base-past-no"); return; }
+        long left = h.since + r.cfg.pastMs() * to.blocks - now;
+        r.siege.act(now);
+        raider(r, h.owner, p);
+        if (left > 0) { bases.bar(p, "base-past", Bases.ph("seconds", (left + 999) / 1000)); return; }
+        holds.remove(p.getUniqueId());
+        normal(p);
+        if (p.isInsideVehicle()) p.leaveVehicle();
+        p.teleport(to.to);
+        p.getWorld().playSound(to.to, Sound.ENTITY_ENDERMAN_TELEPORT, SoundCategory.PLAYERS, 0.4f, 0.7f);
+        bases.log("past", p, Map.of("blocks", to.blocks));
+    }
+
+    /** A visitor who holds on long enough gets out of a base they can't leave; only ever out, and not out of a fight. */
+    private void out(Player p, Hold h, long now) {
+        if (now - h.since < 3000) return;
+        long left = Math.max(plugin.vault().tagLeft(p), h.since + bases.cfg("way-out-seconds", 10) * 1000L - now);
+        if (left > 0) { bases.bar(p, "base-out", Bases.ph("seconds", (left + 999) / 1000)); return; }
+        holds.remove(p.getUniqueId());
+        putOut(p, h.owner, "base-out-done");
+    }
+
+    private void putOut(Player p, UUID owner, String key) {
+        normal(p);
+        Bases.Found f = bases.at(p.getLocation().getBlock());
+        if (f == null || !f.owner().equals(owner) || bases.ours(p.getUniqueId(), owner)) return;
+        bases.spots().outside(p, bases.area(f.base()), () -> {
+            if (key != null) bases.bar(p, key);
+            bases.log("put-out", p, Map.of());
+        });
     }
 
     // ------------------------------------------------------------------ the clock
     private void tick() {
-        if (hits.isEmpty() && raids.isEmpty()) return;
+        if (holds.isEmpty() && raids.isEmpty()) return;
         long now = bases.now();
-        Map<UUID, Set<Player>> at = new LinkedHashMap<>();
-        for (var e : Map.copyOf(hits).entrySet()) {
-            // (aiming past the block for a moment keeps the button's hit: the client says when it lets go)
-            if (now - e.getValue().swung > SWING_MS || Bukkit.getPlayer(e.getKey()) == null) { hits.remove(e.getKey()); continue; }
-            if (hitting(e.getKey(), e.getValue(), now)) at.computeIfAbsent(e.getValue().owner, k -> new HashSet<>()).add(Bukkit.getPlayer(e.getKey()));
+        Map<UUID, Set<Player>> at = new HashMap<>();
+        for (var e : Map.copyOf(holds).entrySet()) {
+            Player p = Bukkit.getPlayer(e.getKey());
+            Hold h = e.getValue();
+            // (aiming past the block for a moment keeps the button's hold: the client says when it lets go)
+            if (p == null || now - h.swung > SWING_MS) { holds.remove(e.getKey()); continue; }
+            if (!holding(p, h, now)) continue;
+            switch (h.what) {
+                case BLOCK -> { if (mayRaid(p, h.owner)) at.computeIfAbsent(h.owner, k -> new HashSet<>()).add(p); }
+                case PAST -> squeeze(p, h, now);
+                case OUT -> out(p, h, now);
+            }
         }
-        for (UUID owner : at.keySet())
-            raids.computeIfAbsent(owner, k -> new Raid(config(), bases.baseOf(k), nextCrack--));
         for (UUID owner : List.copyOf(raids.keySet())) {
             Raid r = raids.get(owner);
             Base b = bases.baseOf(owner);
-            if (b == null || !b.key().equals(r.base.key())) { end(owner); continue; }     // taken down, or gone some other way
+            if (b == null || !b.key().equals(r.base.key())) { gone(owner, r); continue; }
             Set<Player> who = at.getOrDefault(owner, Set.of());
-            switch (r.clock.step(now, !who.isEmpty(), defended(owner))) {
-                case STARTED -> {
-                    alarm(owner, b, now);
-                    who.forEach(p -> plugin.hints().offerChat(p, "base-raid", "hint-base-raid", Bases.ph("minutes", bases.cfg("raid.minutes", 8))));
-                }
-                case UNDEFENDED -> { if (now / 1000 % 3 == 0) who.forEach(p -> bases.bar(p, "base-raid-nobody")); }
-                case FALLEN -> {
-                    if (bases.fall(owner)) { fallen(owner, b, r); continue; }              // (else: the next look tries again)
-                }
-                default -> { }
-            }
-            if (!r.clock.running()) end(owner);
-            else show(owner, r, b, who, now);
+            if (!who.isEmpty()) r.siege.act(now);
+            if (r.clock.step(now, !who.isEmpty(), true) == BaseRaid.Step.FALLEN && bases.fall(owner, r.starter, r.charge)) { fallen(owner, r); continue; }
+            Siege.End end = r.siege.over(now);
+            if (end == Siege.End.NONE || !held(owner, r, end, now)) show(owner, r, who, now);
         }
     }
 
-    private BaseRaid.Config config() {
-        return new BaseRaid.Config((long) (plugin.settings().merged().getDouble("bases.raid.minutes", 8) * 60_000), bases.cfg("raid.keep-seconds", 30) * 1000L,
-                (long) (plugin.settings().merged().getDouble("bases.raid.grace-minutes", 10) * 60_000), plugin.settings().merged().getDouble("bases.raid.fall", 0.5));
+    /** It failed: written down first (who has to wait, the charge is used up), then everybody out and everything back. */
+    private boolean held(UUID owner, Raid r, Siege.End end, long now) {
+        if (bases.busy(null)) return false;                              // (a backup copies the files: ended a moment later)
+        long again = now + (long) (num("raid.again-hours", 24) * 3_600_000), rest = now + minutes("raid.rest-minutes", 30);
+        boolean away = Bukkit.getPlayer(owner) == null;
+        if (!bases.settle(owner, x -> {
+            BaseBook.Rec n = x.withShield(x.shield().held(r.raiders, again, rest, now));
+            return away ? n.tell("base-news-held") : n;
+        }, r.starter, r.charge)) return false;
+        bases.crash("held");
+        boolean time = end == Siege.End.TIME;
+        String name = bases.book().get(owner).name();
+        for (UUID u : r.raiders) {
+            Player p = Bukkit.getPlayer(u);
+            if (p != null) bases.chat(p, time ? "base-over-time" : "base-over-idle", Bases.ph("minutes", (time ? r.cfg.totalMs() : r.cfg.idleMs()) / 60_000),
+                    Bases.ph("time", Bases.time(again - now)));
+        }
+        for (Player p : Bukkit.getOnlinePlayers()) if (bases.ours(p.getUniqueId(), owner)) {
+            bases.chat(p, p.getUniqueId().equals(owner) ? "base-held" : "base-held-friend", Bases.ph("name", name));
+            p.playSound(p.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, SoundCategory.PLAYERS, 0.6f, 1.2f);
+        }
+        bases.log("held", null, Map.of("owner", name, "why", end.name()));
+        close(owner, r);
+        walls.restore(owner);
+        return true;
     }
 
-    /** The first hit. The line at most every 2 minutes, the DM at most every dm-minutes: somebody tapping it is no siren. */
-    private void alarm(UUID owner, Base b, long now) {
-        bases.log("alarm", null, Map.of("owner", bases.book().get(owner).name()));
-        Long last = alarmed.get(owner);
-        if (last == null || now - last >= 120_000) {
-            alarmed.put(owner, now);
-            for (Player p : Bukkit.getOnlinePlayers()) {
-                if (!bases.ours(p.getUniqueId(), owner)) continue;
-                boolean mine = p.getUniqueId().equals(owner);
-                bases.chat(p, mine ? "base-alarm" : "base-alarm-friend", Bases.ph("name", bases.book().get(owner).name()),
-                        Bases.ph("x", b.x()), Bases.ph("y", b.y()), Bases.ph("z", b.z()));
-                p.playSound(p.getLocation(), Sound.BLOCK_BELL_USE, SoundCategory.PLAYERS, 0.8f, 0.7f);
-            }
-            if (Bukkit.getPlayer(owner) == null) bases.book().change(owner, r -> r.news().contains("base-news-raid") ? r : r.tell("base-news-raid"));
-        }
-        Long dm = dmed.get(owner);
-        if (dm == null || now - dm >= bases.cfg("raid.dm-minutes", 10) * 60_000L) {
-            dmed.put(owner, now);
-            plugin.relay().baseRaid(bases.book().get(owner).name());
-            bases.log("dm", null, Map.of("owner", bases.book().get(owner).name()));
-        }
+    /** Its base isn't there any more (a test's reset; nobody can take it down during a raid): the charge goes back. */
+    private void gone(UUID owner, Raid r) {
+        if (r.charge != null) bases.book().change(r.starter, x -> x.withOwed(x.owed().stream().map(o -> o.id().equals(r.charge) ? o.confirmed() : o).toList()));
+        close(owner, r);
+        walls.discard(owner);
     }
 
-    private void fallen(UUID owner, Base b, Raid r) {
+    private void fallen(UUID owner, Raid r) {
+        Base b = r.base;
+        String name = bases.book().get(owner).name();
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            UUID u = p.getUniqueId();
+            if (u.equals(owner)) {
+                bases.chat(p, "base-fell");
+                bases.chat(p, "base-fell-safe");
+                bases.chat(p, "base-fell-next", bases.fellValues());
+            } else if (bases.ours(u, owner)) bases.chat(p, "base-fell-friend", Bases.ph("name", name));
+            else if (r.raiders.contains(u) || r.shown.containsKey(p)) bases.chat(p, "base-fell-raider");
+        }
         World w = Bukkit.getWorld(b.world());
-        Location at = new Location(w, b.x() + 0.5, b.y() + 0.5, b.z() + 0.5);
-        Set<Player> hear = new HashSet<>(r.shown);
-        for (Player p : Bukkit.getOnlinePlayers()) if (bases.ours(p.getUniqueId(), owner)) hear.add(p);
-        for (Player p : hear) {
-            String key = p.getUniqueId().equals(owner) ? "base-fell" : bases.ours(p.getUniqueId(), owner) ? "base-fell-friend" : "base-fell-raider";
-            bases.chat(p, key, Bases.ph("name", bases.book().get(owner).name()), Bases.ph("time", Friends.hours(bases.cfg("lock-minutes", 60) * 60_000L)));
-        }
         if (w != null) {
+            Location at = new Location(w, b.x() + 0.5, b.y() + 0.5, b.z() + 0.5);
             w.playSound(at, Sound.BLOCK_BEACON_DEACTIVATE, SoundCategory.BLOCKS, 1.5f, 0.6f);
             w.spawnParticle(Particle.BLOCK, at, 60, 0.4, 0.4, 0.4, Bases.BLOCK.createBlockData());
         }
-        bases.log("fallen", null, Map.of("owner", bases.book().get(owner).name()));
-        end(owner);
+        bases.log("fallen", null, Map.of("owner", name));
+        close(owner, r);
+        walls.discard(owner);
     }
 
-    // ------------------------------------------------------------------ what everyone near sees
-    private void show(UUID owner, Raid r, Base b, Set<Player> who, long now) {
+    /** The bars go, and every raider who is still in there is put outside (whoever is offline at their next login). */
+    private void close(UUID owner, Raid r) {
+        raids.remove(owner);
+        for (Player p : Set.copyOf(r.shown.keySet())) p.hideBossBar(r.shown.remove(p));
+        for (Player p : Set.copyOf(r.cracks)) uncrack(r, p);
+        for (UUID u : r.raiders) {
+            Player p = Bukkit.getPlayer(u);
+            if (p != null) leave(p);
+        }
+    }
+
+    /** They raided: out of that base now, unless it isn't one any more or the raid still runs. */
+    private void leave(Player p) {
+        String s = p.getPersistentDataContainer().get(RAIDS, PersistentDataType.STRING);
+        if (s == null) return;
+        UUID owner = UUID.fromString(s);
+        if (raids.containsKey(owner)) return;
+        p.getPersistentDataContainer().remove(RAIDS);
+        if (p.isDead()) return;                                          // (they come back somewhere else anyway)
+        putOut(p, owner, null);
+    }
+
+    @EventHandler
+    void onJoin(PlayerJoinEvent e) {
+        Player p = e.getPlayer();
+        Bukkit.getScheduler().runTaskLater(plugin, () -> { if (p.isOnline()) leave(p); }, 20);
+    }
+
+    // ------------------------------------------------------------------ dying in one
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void onDeath(PlayerDeathEvent e) {
+        if (raids.isEmpty()) return;
+        Bases.Found f = bases.at(e.getEntity().getLocation().getBlock());
+        Raid r = f == null ? null : raids.get(f.owner());
+        if (r != null) r.dead.add(e.getEntity().getUniqueId());
+    }
+
+    @EventHandler(priority = EventPriority.HIGH)
+    void onRespawn(PlayerRespawnEvent e) {
+        if (raids.isEmpty()) return;
+        Player p = e.getPlayer();
+        UUID me = p.getUniqueId();
+        for (var x : raids.entrySet()) {
+            Raid r = x.getValue();
+            boolean ours = bases.ours(me, x.getKey()), died = r.dead.remove(me);
+            if (!ours && (!r.raiders.contains(me) || !plugin.settings().merged().getBoolean("bases.raid.back-raiders", true))) continue;
+            Location to = e.getRespawnLocation();
+            World w = Bukkit.getWorld(r.base.world());
+            boolean near = to.getWorld().equals(w) && Math.hypot(to.getX() - r.base.x(), to.getZ() - r.base.z()) < bases.cfg("raid.back-min", 400);
+            // (a base in the Nether: whoever died in it wakes up in the overworld as always, unless that is near it too)
+            if (!near && !(died && w != null && w.getEnvironment() == World.Environment.NORMAL)) continue;
+            if (r.spots.isEmpty()) { bases.log("no-spot", p, Map.of()); continue; }
+            Location spot = r.spots.get(ThreadLocalRandom.current().nextInt(r.spots.size())).clone();
+            e.setRespawnLocation(spot);
+            long far = Math.round(Math.hypot(spot.getX() - r.base.x(), spot.getZ() - r.base.z()));
+            Bukkit.getScheduler().runTaskLater(plugin, () -> { if (p.isOnline()) bases.chat(p, ours ? "base-back-far" : "base-back-far-raider", Bases.ph("blocks", far)); }, 10);
+            bases.log("respawn", p, Map.of("blocks", far));
+            return;
+        }
+    }
+
+    /** No warping next to a base that is being raided. */
+    boolean noWarp(Location to) {
+        for (Raid r : raids.values()) {
+            Area a = bases.area(r.base);
+            int far = a.r() + bases.cfg("raid.no-warp", 100);
+            if (to.getWorld().getName().equals(a.world()) && Math.abs(to.getBlockX() - a.x()) <= far && Math.abs(to.getBlockZ() - a.z()) <= far) return true;
+        }
+        return false;
+    }
+
+    // ------------------------------------------------------------------ what both sides see
+    static String clock(long ms) {
+        long s = (Math.max(0, ms) + 999) / 1000;
+        return s / 60 + ":" + String.format("%02d", s % 60);
+    }
+
+    /** Where it is from here: how far, which way (from where they look), and how much higher or lower. */
+    static String way(double x, double y, double z, float yaw, Base b) {
+        double dx = b.x() + 0.5 - x, dz = b.z() + 0.5 - z;
+        int i = (int) Math.floorMod(Math.round((Math.toDegrees(Math.atan2(-dx, dz)) - yaw) / 45), 8L);
+        long up = Math.round(b.y() - y);
+        return Math.round(Math.hypot(dx, dz)) + " blocks " + ARROWS[i] + (up > 3 ? " · " + up + " up" : up < -3 ? " · " + -up + " down" : "");
+    }
+
+    private void show(UUID owner, Raid r, Set<Player> who, long now) {
+        Base b = r.base;
         World w = Bukkit.getWorld(b.world());
         if (w == null) return;
         float part = (float) r.clock.progress();
-        long left = (r.clock.left() + 999) / 1000;
-        String key = !who.isEmpty() ? "base-raid-bar" : r.clock.falling(now) ? "base-raid-bar-falling" : "base-raid-bar-waiting";
-        Component text = plugin.messenger().render(key, Messenger.Channel.ACTIONBAR, Bases.ph("percent", (int) (part * 100)),
-                Bases.ph("left", left / 60 + ":" + String.format("%02d", left % 60)));
-        if (text != null) r.bar.name(text);
-        r.bar.progress(part);
         Location at = new Location(w, b.x() + 0.5, b.y() + 0.5, b.z() + 0.5);
-        double see = bases.cfg("raid.see", 48);
-        Set<Player> near = new HashSet<>(w.getNearbyPlayers(at, see));
-        for (Player p : Set.copyOf(r.shown)) if (!near.contains(p)) hide(r, p);
-        for (Player p : near) {
-            if (r.shown.add(p)) p.showBossBar(r.bar);
-            // (each player's client forgets cracks nobody renews)
-            p.sendBlockDamage(at, Math.max(0.05f, part), r.crackId);
+        double see = bases.cfg("raid.see", 48), wide = bases.cfg("raid.back-max", 500) + 100;
+        boolean second = now / 250 % 4 == 0, near = false, hit = !who.isEmpty();
+        Map<Player, BossBar> to = new HashMap<>();
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            boolean raider = r.raiders.contains(p.getUniqueId());
+            double far = p.getWorld().equals(w) ? p.getLocation().distance(at) : Double.MAX_VALUE;
+            if (bases.ours(p.getUniqueId(), owner)) { if (p.getUniqueId().equals(owner) || far < wide) to.put(p, r.out); }
+            else if (raider && far < wide || far < see) to.put(p, r.in);
+            if (far < see && part > 0) {
+                r.cracks.add(p);
+                p.sendBlockDamage(at, Math.max(0.05f, part), r.crackId);   // (a client forgets cracks nobody renews)
+            } else if (r.cracks.contains(p)) uncrack(r, p);
+            near |= raider && far < 8;
+            if (second && far < wide && to.containsKey(p)) plugin.quiet().fighting(p);     // (no cards and tips in the middle of it)
+            // the bar is the same for all raiders; the way there is each one's own (never over a hint or what a hold says)
+            if (second && !hit && raider && far > 6 && far < wide && !holds.containsKey(p.getUniqueId()) && !plugin.hints().holdsActionBar(p)) {
+                Location l = p.getLocation();
+                bases.bar(p, "base-way", Bases.ph("way", way(l.getX(), l.getY(), l.getZ(), l.getYaw(), b)));
+            }
         }
-        if (!who.isEmpty() && now / 250 % 4 == 0) w.playSound(at, Sound.BLOCK_DEEPSLATE_HIT, SoundCategory.BLOCKS, 0.7f, 0.6f);
+        boolean atBlock = hit || near;
+        Block d = r.digging == null ? w.getBlockAt(b.x(), b.y(), b.z()) : r.digging;
+        TagResolver[] v = {Bases.ph("x", d.getX()), Bases.ph("y", d.getY()), Bases.ph("z", d.getZ()), Bases.ph("left", clock(r.clock.left())), Bases.ph("end", clock(r.siege.left(now)))};
+        r.in.name(text(atBlock ? "base-bar-in-block" : "base-bar-in", v));
+        r.out.name(text(atBlock ? "base-bar-out-block" : r.digging != null ? "base-bar-out-dig" : "base-bar-out", v));
+        float full = atBlock ? 1 - part : Math.clamp(r.siege.left(now) / (float) r.cfg.totalMs(), 0f, 1f);
+        r.in.progress(full);
+        r.out.progress(full);
+        for (Player p : Set.copyOf(r.shown.keySet())) if (r.shown.get(p) != to.get(p)) p.hideBossBar(r.shown.remove(p));
+        to.forEach((p, bar) -> { if (r.shown.put(p, bar) == null) p.showBossBar(bar); });
+        if (hit && second) w.playSound(at, Sound.BLOCK_DEEPSLATE_HIT, SoundCategory.BLOCKS, 0.7f, 0.6f);
     }
 
-    private void hide(Raid r, Player p) {
-        r.shown.remove(p);
-        p.hideBossBar(r.bar);
+    private Component text(String key, TagResolver... v) {
+        Component c = plugin.messenger().render(key, Messenger.Channel.ACTIONBAR, v);
+        return c == null ? Component.empty() : c;
+    }
+
+    private void uncrack(Raid r, Player p) {
+        r.cracks.remove(p);
         World w = Bukkit.getWorld(r.base.world());
         if (w != null && p.getWorld().equals(w)) p.sendBlockDamage(new Location(w, r.base.x(), r.base.y(), r.base.z()), 0, r.crackId);
     }
 
-    private void end(UUID owner) {
-        Raid r = raids.remove(owner);
-        if (r != null) for (Player p : Set.copyOf(r.shown)) hide(r, p);
-    }
-
     Map<String, Object> state(UUID owner) {
         Raid r = raids.get(owner);
-        return r == null ? Map.of() : Map.of("progress", r.clock.progress(), "falling", r.clock.falling(bases.now()),
-                "seen", r.shown.stream().map(Player::getName).sorted().toList());
+        if (r == null) return Map.of();
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("progress", r.clock.progress());
+        m.put("falling", r.clock.falling(bases.now()));
+        m.put("seen", r.shown.keySet().stream().map(Player::getName).sorted().toList());
+        m.put("raiders", r.raiders.stream().map(u -> String.valueOf(Bukkit.getOfflinePlayer(u).getName())).sorted().toList());
+        m.put("dug", walls.dug(owner));
+        m.put("left", r.siege.left(bases.now()));
+        m.put("spots", r.spots.size());
+        m.put("in", plain(r.in));
+        m.put("out", plain(r.out));
+        return m;
     }
+
+    private static String plain(BossBar b) { return net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(b.name()); }
 
     void reset() {
-        shutdown();
-        hits.clear();
-        alarmed.clear();
+        for (UUID u : List.copyOf(raids.keySet())) {
+            Raid r = raids.get(u);
+            r.raiders.forEach(x -> { Player p = Bukkit.getPlayer(x); if (p != null) p.getPersistentDataContainer().remove(RAIDS); });
+            gone(u, r);
+        }
+        holds.clear();
         dmed.clear();
+        sure.clear();
+        awake.clear();
     }
 
-    void shutdown() { List.copyOf(raids.keySet()).forEach(this::end); }
+    /** The server stops: the lists and what is owed stay on disk as they are, like after a kill. */
+    void shutdown() {
+        for (Raid r : raids.values()) for (Player p : Set.copyOf(r.shown.keySet())) p.hideBossBar(r.shown.get(p));
+        for (Player p : Bukkit.getOnlinePlayers()) normal(p);
+        raids.clear();
+    }
 }

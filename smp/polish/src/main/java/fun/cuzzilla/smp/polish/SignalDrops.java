@@ -561,7 +561,7 @@ final class SignalDrops implements Listener {
     /** The pod and the block under it: hoppers and hopper minecarts can only drain a container from right below, and
      *  the smp runs with Paper's hopper.disable-move-event (CPU), so onHopper never fires there; with the support
      *  block unbreakable nothing can get under the pod in survival. */
-    private boolean guarded(Block b) { return isPod(b) || isPod(b.getRelative(org.bukkit.block.BlockFace.UP)); }
+    boolean guarded(Block b) { return isPod(b) || isPod(b.getRelative(org.bukkit.block.BlockFace.UP)); }
     @EventHandler(priority = EventPriority.HIGHEST) void onBreak(BlockBreakEvent e) {
         if (!guarded(e.getBlock())) return;
         e.setCancelled(true);

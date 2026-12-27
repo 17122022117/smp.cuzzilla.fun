@@ -41,6 +41,9 @@ Things nobody holds in their hands:
 | Trees, bone meal, sponges, nether portals | stop at the border; no portal is made inside for an outsider | StructureGrow, BlockFertilize, SpongeAbsorb, PortalCreate |
 | Two bases next to each other | each is "outside" for the other, also between friends' machines | the same checks |
 
+**Portals:** one that is there works for everybody, in a base or not. When the other end of a trip would be made inside somebody's base, it is made beside the
+base instead. An outsider can't light a new one inside.
+
 A shot or a throw may fly in, and a pearl may land: walking in was never forbidden.
 **Known limits:** rivers don't refill over a border; plants that creep (vines, sculk) do cross it.
 
@@ -48,7 +51,7 @@ A shot or a throw may fly in, and a pearl may land: walking in was never forbidd
 
 ## 2. Raids
 - **Start:** an outsider right-clicks any block of the base with a **breach charge** (4 TNT, 4 iron, 1 ender pearl: **P**). Needs: the owner or a friend
-  on and not AFK; no jammer; no raid on it; 30 min since its last raid (**P**); 24 h since this player's last failed raid on it. Refused = charge kept.
+  on, and there within the last 5 minutes (see AFK below); no jammer; no raid on it; 30 min since its last raid (**P**); 24 h since this player's last failed raid on it. Refused = charge kept.
 - **Raiders:** everybody not ours who digs, builds or hits in there. One who still has their 24 h can't.
 - **Digging:** twice as long as normal, but never over 4 s a block (**P**): obsidian is worth building with, yet a base made of nothing but obsidian can
   still be dug through (96 blocks × 2 high = 13 min + 8 min at the block, of 30). No drops. The tool wears.
@@ -58,8 +61,18 @@ A shot or a throw may fly in, and a pearl may land: walking in was never forbidd
 - **Finding it:** the raiders' bar shows how far the base block is and in which direction (**P**: the land is up to 193 wide and 384 high).
 - **Dug blocks and physics:** taken out without block updates; while the raid runs, nothing in that base falls, pops off, decays, flows or is pushed
   into a hole. So nothing beside the hole changes, and nothing drops.
-- **Filling a hole:** a defender who places any block into a hole gets the **original block back there; the block in hand isn't used** (one every 2 s: **P**).
+- **Filling a hole:** a defender who places any block into a hole gets the **original block back there; the block in hand isn't used** (with a short wait, below).
   That can't dupe or lose anything. Elsewhere they build as usual, and it stays.
+- **Holding out:** a flat "one block every 2 s" loses to obsidian (4 s to dig) with one defender against one raider. So the wait after a block is 2.5 times what
+  digging **that** block takes a raider (dirt 0.5 s, stone 1.4 s, obsidian and things that can't be dug 10 s and 7.5 s). Then with equal numbers a raider who keeps
+  digging gets through whatever the wall is made of, and one who is kept off the wall for two thirds of the time doesn't. `SiegeTest` plays it for
+  1-4 on each side, walls 3 to 48 thick, stone and obsidian.
+- **AFK** protects exactly like being offline (no raid can start), never better, and only after 5 minutes of it: switching to AFK at the sight of a raider
+  doesn't close the base, and going AFK or offline during a raid doesn't stop it.
+- **Nobody stays shut in:** when a raid fails, every raider still in the base is put just outside the border, whoever is offline at their next login. And at any
+  time, a visitor who can't get out holds the mine button on any block for 10 s and is put outside too (only ever outside; not within 15 s of a fight). The first
+  refusal tells them.
+- **A raider's grave** never lands in the base they died in but just outside its border, so their things aren't behind a wall that came back.
 - **Someone stands where a block comes back:** they are moved up to the first free spot, before the block is there.
 - **The block:** 8 min of hitting as before. Once started, the raid runs to its end even if all defenders log off (was 10 min): logging off must not win.
 - **It ends:** block broken → base fallen. No dig or hit for 5 min, or 30 min in total → failed, everything comes back, 24 h wait for each raider.
@@ -70,9 +83,12 @@ A shot or a throw may fly in, and a pearl may land: walking in was never forbidd
 - **After a fall** the land is open to all. For 1 h nobody can put a base there (also no raider), and the owner can't put one up anywhere.
 
 ### Nothing lost, nothing twice
-`raids/<owner>.yml`-style journal, one per raid: a line with the place and the original block data is on disk **before** the block changes. Back it goes from that
+`raids/<owner>.log`, one per base: a line with the place and the original block data is on disk **before** the block changes. Back it goes from that
 list, whatever the world says, so it doesn't matter which chunks were saved at a kill -9. The list is kept until the world has been saved after the repair;
-a block its owner breaks or replaces in between leaves the list first. The charge and the jammer are taken with `BaseBook.commit` (as base blocks are); the
+a block its owner breaks or replaces in between leaves the list first.
+A line is in the file (so safe from a kill -9) before its block changes; it is forced to the disk by another thread within two ticks, and at the latest before a
+world is saved, so a power cut can't leave a saved hole without its line either. At most 20 000 blocks a raid (about 1.5 MB). Putting back: 200 blocks a tick,
+chunk by chunk, chunks loaded in the background. bases.yml itself is written the way it always was (temp file, fsync, atomic move, journal, player read-back). The charge and the jammer are taken with `BaseBook.commit` (as base blocks are); the
 charge is written as "owed to its owner" for as long as the raid runs, so a crash gives it back once.
 
 ## 3. Signal Jammer
@@ -87,16 +103,34 @@ charge is written as "owed to its owner" for as long as the raid runs, so a cras
 From now on a container, stand, boat, cart or frame remembers who placed it (in its own data). Inside a base its placer may still open, use and take it, both halves
 of a double chest being theirs. Pets are known by their tamer. Shops and mailboxes: as today (they stay, or the owner sends them back).
 
+Six or more containers of one player who isn't a friend on the land mean that somebody lives there: no base ("someone who isn't your friend lives here"), like
+with a bed. They count while they stand, so nobody can block land for good that way: until it is a base anybody can break them.
+
+## 4b. Land that can't be anybody's
+| Structure | Base on it? | Why |
+|---|---|---|
+| Stronghold (End portal) | no | everybody needs the one way into the End |
+| Nether fortress, bastion | no | blaze rods and wither skulls: no other source |
+| Ocean monument, ancient city, trial chambers | no | one-time loot and spawners for all, and rare |
+| Villages | **yes (P)** | many people want to live in one, and there are enough; `village_*` can be added to the list |
+| Dungeon spawners, mineshafts | yes | under nearly every 97 x 97 square there is one: refusing would leave no land |
+
+List: `bases.land.no-structures`. The refusal is the same for all of them ("a base can't stand on this land · try somewhere else"), only comes when somebody
+really places the block, and the border preview stays green: walking around with the block finds nothing. Growing a base asks the same question.
+Cost: the chunks of the square (49 to 169) are fetched in the background, 16 a tick, once per placement; what a chunk holds is remembered. Nothing at any other time.
+
 ## 5. Texts (each explanation once per player; short lines always)
 **Tooltips**
 - Base Block: "only you + friends can break, build and open chests on this land" / "hold it to see the border, then place it"
 - Breach Charge: "starts a raid on someone's base" / "right-click any block in their base while they're online"
 - Signal Jammer: "nobody can raid your base for 1 day" / "right-click your base block with it"
 
-**Placing a base**, card (closes by itself after 15 s or with one button), border shown: title "this land is yours now"
-1. "others can't break, build or open chests here"
-2. "with a breach charge they can raid you while you're online: keep them away from your base block"
-3. "right-click the block for its menu · a Signal Jammer stops raids for days"
+**Cards** (the shared how-it-works card; once per player, again from the base menu and `/help cards`)
+- Placing a base, "this land is yours now": "others can't break, build or open chests here" / "they can raid you while you're online: guard this block" /
+  "a Signal Jammer on the block stops raids for days" · button "show the border"
+- Crafting a breach charge, "raid a base": "use it on any block in a base while its owner is online" / "dig in and break the base block within 30 minutes" /
+  "no luck? their walls come back and you wait a day"
+- Crafting a jammer, "no raids for a while": "use it on your base block" / "nobody can raid you while it runs, day and night" / "raiding someone else ends it"
 
 **Base menu:** "protected: only you + friends break, build and open chests here" · "raids: possible while you or a friend are online" / "raids: off for 2 d 4 h (jammer)" /
 "raids: someone is raiding you now" · next step: "next: craft a Signal Jammer to stop raids" / "next: a new jammer works from tomorrow (5 h)".

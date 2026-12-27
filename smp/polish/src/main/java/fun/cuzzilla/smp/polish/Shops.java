@@ -872,7 +872,7 @@ final class Shops implements ShopsApi, Listener {
         plugin.testHooks().log("SMPSHOP", Map.of("event", "broken", "player", p.getName(), "shop", s.id));
     }
 
-    private boolean guarded(Block b) { return isBody(b); }
+    boolean guarded(Block b) { return isBody(b); }
 
     @EventHandler(priority = EventPriority.HIGHEST) void onExplode(EntityExplodeEvent e) { e.blockList().removeIf(this::guarded); }
     @EventHandler(priority = EventPriority.HIGHEST) void onBlockExplode(BlockExplodeEvent e) { e.blockList().removeIf(this::guarded); }

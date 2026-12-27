@@ -53,11 +53,24 @@ def in_hand(qol, p, level=0):
     time.sleep(0.3)
 
 
+def wait_card(qol, p, card, seconds=4):
+    """The how-it-works card, if this player gets it now (once ever)."""
+    end = time.time() + seconds
+    while time.time() < end:
+        if qol.con.test("state", "card", p.name)["open"] == card:
+            p.page.wait_for_timeout(600)
+            return True
+        time.sleep(0.2)
+    return False
+
+
 def put_up(qol, p, level=0):
     in_hand(qol, p, level)
     p.aim(X - 2, GROUND, Z, at=(X, GROUND - 1, Z), dy=0.95)
     p.use()
     wait(lambda: base(qol, p.name), "the base block")
+    if wait_card(qol, p, "base"):
+        close_dialog(p)
     time.sleep(1.6)                                   # (the click that put it up doesn't open it)
 
 
@@ -97,7 +110,11 @@ def test_holding_the_block_shows_the_border_and_a_click_puts_it_up(qol, home):
     mark = qol.con.mark
     pa.use()
     wait(lambda: base(qol, A), "one click")
-    assert "base-placed" in said(qol, mark, A) and "hint-base-placed" in said(qol, mark, A)
+    assert "base-placed" in said(qol, mark, A)
+    wait(lambda: qol.con.test("state", "card", A)["open"] == "base", "and the card that says what it is")
+    pa.page.wait_for_timeout(600)
+    pa.screenshot("base-card")
+    close_dialog(pa)
     assert held(qol, A, "bedrock") == 0
     assert not border(qol, A)["held"], "the new base's border stays a while"
     # too close to somebody else's: red, and why
@@ -245,15 +262,29 @@ def test_the_menu_with_a_controller(qol, home):
         p.page.wait_for_timeout(200)
 
 
+def start_raid(qol, p, aim=True):
+    """A breach charge on the ground beside the base block; `aim`: with the real mouse, else what the server does with that click."""
+    qol.scene.clear_inv(p.name)
+    qol.con.test("state", "base-charge", p.name)
+    time.sleep(0.5)
+    if aim:
+        p.aim(X + 2, GROUND, Z + 1, at=(X + 1, GROUND - 1, Z + 1), dy=0.95)
+        p.use()
+    else:
+        qol.con.test("state", "base-charge-use", p.name, X - 1, GROUND - 1, Z + 1)
+    wait(lambda: bases(qol)[A]["raid"], "the raid is on")
+
+
 def test_a_raid_with_the_button_held(qol, home):
     pa, pc = home
     put_up(qol, pa)
     qol.scene.clear_inv(A)
     qol.con.run(f"tp {A} {X}.5 {GROUND} {Z + 6}.5 180 20")
     qol.scene.clear_inv(C)
-    pc.aim(X + 2, GROUND, Z, at=AT)
     with qol.override({"bases.raid.minutes": 0.25}):               # 15 s
         mark = qol.con.mark
+        start_raid(qol, pc)
+        pc.aim(X + 2, GROUND, Z, at=AT)
         pc.grab()
         pc.page.mouse.down(button="left")
         try:
@@ -284,6 +315,7 @@ def test_a_raid_with_the_attack_button_on_a_phone(qol, home):
         qol.con.run(f"tp {C} {X - 2}.5 {GROUND} {Z}.5 -90 32")
         p.page.wait_for_timeout(1500)
         with qol.override(HELD):
+            start_raid(qol, p, aim=False)
             x, y = center(g, ".st-attack")
             f.start(1, x, y)
             try:
@@ -318,6 +350,8 @@ def test_a_raid_with_the_right_trigger(qol, home):
     pc.page.wait_for_timeout(300)
     try:
         with qol.override(HELD):
+            start_raid(qol, pc)
+            pc.aim(X + 2, GROUND, Z, at=AT)
             pad.button(RT, 1)
             wait(lambda: (bases(qol)[A]["raid"] or {}).get("progress", 0) > 0.4, "the trigger raids", 30)
             pc.screenshot("base-pad-raid")
@@ -333,6 +367,99 @@ def test_a_raid_with_the_right_trigger(qol, home):
         pc.g.js("() => { if (window.__smpRealPads) navigator.getGamepads = window.__smpRealPads; }")
         pc.page.wait_for_timeout(200)
     wait(lambda: held(qol, A, "bedrock") == 1, "its owner has it again")
+
+
+def test_a_raid_for_two_who_have_read_nothing(qol, home):
+    """Every step says what it is and what comes next, to both sides, with real mice: the first refusal, the charge, digging a
+    wall, the bars, dying in it, the end."""
+    pa, pc = home
+    qol.scene.fill(X + 3, GROUND, Z - 1, X + 3, GROUND + 2, Z + 1, "stone")
+    put_up(qol, pa)
+    qol.scene.clear_inv(A)
+    qol.con.run(f"tp {A} {X - 1}.5 {GROUND} {Z + 5}.5 -140 15")
+    qol.scene.clear_inv(C)
+    qol.scene.give(C, "iron_pickaxe")
+    wall = (X + 3, GROUND, Z)
+    pc.aim(X + 5, GROUND, Z, at=wall)
+    # 1. somebody else's: the first try says so, and what to do about it
+    mark = qol.con.mark
+    pc.grab()
+    pc.page.mouse.down(button="left")
+    pc.page.wait_for_timeout(2500)
+    pc.page.mouse.up(button="left")
+    pc.screenshot("base-refused")
+    assert qol.con.block(*wall)["type"] == "stone"
+    assert {"base-not-yours", "hint-base-refused"} <= set(said(qol, mark, C))
+    # 2. crafting the charge says how it works
+    qol.con.run(f"xp set {C} 0 levels")
+    for item, n in (("tnt", 4), ("iron_ingot", 4), ("ender_pearl", 1)):
+        qol.scene.give(C, item, n)
+    qol.con.test("state", "base-craft", C, "breach_charge")
+    assert wait_card(qol, pc, "breach-charge", 8), "the card, once the screen is closed"
+    pc.screenshot("base-card-charge")
+    close_dialog(pc)
+    # 3. the raid: both know what to do
+    qol.scene.clear_inv(C)
+    qol.con.test("state", "base-charge", C)
+    qol.scene.give(C, "iron_pickaxe")
+    pc.key("1")
+    pc.aim(X + 5, GROUND, Z, at=(X + 4, GROUND - 1, Z + 1), dy=0.95)
+    mark = qol.con.mark
+    with qol.override({"bases.raid.minutes": 0.1}):
+        pc.use()
+        wait(lambda: bases(qol)[A]["raid"], "it is on")
+        assert "hint-base-raid" in said(qol, mark, C) and {"base-alarm", "hint-base-defend"} <= set(said(qol, mark, A))
+        r = bases(qol)[A]["raid"]
+        assert "get to the base block" in r["in"] and "keep them away" in r["out"], r
+        pc.key("2")
+        pc.aim(X + 5, GROUND, Z, at=(X + 3, GROUND + 1, Z))
+        pc.page.wait_for_timeout(1200)
+        pc.screenshot("base-raid-way")
+        took = pc.mine_until_gone((X + 3, GROUND + 1, Z), timeout=10)
+        assert 0.5 < took < 3, f"an iron pickaxe on stone, twice as long as normal: {took}"
+        pc.aim(X + 5, GROUND, Z, at=wall)
+        pc.mine_until_gone(wall, timeout=10)
+        pa.page.wait_for_timeout(600)
+        assert f"they dig at {X + 3} {GROUND} {Z}" in bases(qol)[A]["raid"]["out"]
+        pa.screenshot("base-raid-defender")
+        qol.con.run(f"tp {C} {X + 2}.5 {GROUND} {Z}.5")
+        pc.aim(X + 2, GROUND, Z, at=AT)
+        pc.page.mouse.down(button="left")
+        try:
+            pc.page.wait_for_timeout(1500)
+            assert "break the base block" in bases(qol)[A]["raid"]["in"] and "stop them at the base block" in bases(qol)[A]["raid"]["out"]
+            pc.screenshot("base-raid-block")
+        finally:
+            pc.page.mouse.up(button="left")
+        # 4. over: why, and what now
+        mark = qol.con.mark
+        qol.con.clock(301)
+        wait(lambda: not bases(qol)[A]["raid"], "nobody did anything")
+        wait(lambda: qol.con.block(*wall)["type"] == "stone", "the wall is back")
+        pc.page.wait_for_timeout(700)
+        pc.screenshot("base-raid-over")
+        pa.screenshot("base-raid-held")
+        assert "base-over-idle" in said(qol, mark, C) and "base-held" in said(qol, mark, A)
+
+
+def test_the_jammer_on_the_block(qol, home):
+    pa, pc = home
+    put_up(qol, pa)
+    qol.scene.clear_inv(A)
+    qol.con.test("state", "base-jammer", A, 1)
+    pa.key("1")
+    pa.aim(X - 2, GROUND, Z, at=AT)
+    mark = qol.con.mark
+    pa.use()
+    wait(lambda: "base-jam-on" in said(qol, mark, A), "on")
+    wait(lambda: bases(qol)[A]["jam-seen"], "on the block")
+    pa.page.wait_for_timeout(1500)
+    pa.screenshot("base-jammer")
+    open_menu(qol, pa)
+    pa.screenshot("base-menu-jammed")
+    press(pa, "how it works")
+    assert wait_card(qol, pa, "base"), "to read again"
+    close_dialog(pa)
 
 
 def test_the_hint_next_to_your_bed_comes_once(qol, home):

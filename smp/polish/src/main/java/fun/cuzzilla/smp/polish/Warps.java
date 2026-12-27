@@ -144,6 +144,7 @@ final class Warps implements Listener {
         if (mine.size() >= max()) { say(p, "warp-full", v("max", max())); return 0; }
         Location l = p.getLocation();
         if (!safe(l)) { say(p, "warp-set-unsafe"); return 0; }
+        if (plugin.bases() != null && !plugin.bases().allowed(p.getUniqueId(), l)) { say(p, "warp-set-base"); return 0; }
         Optional<String> clean = WarpCodes.label(rawLabel);
         if (clean.isEmpty()) { say(p, "warp-label-bad"); return 0; }
         String label = clean.get();
@@ -195,6 +196,7 @@ final class Warps implements Listener {
         World world = Bukkit.getWorld(w.world());
         Location to = world == null ? null : new Location(world, w.x(), w.y(), w.z(), w.yaw(), w.pitch());
         if (to == null || !plugin.settings().play(world) || !safe(to)) { say(p, "warp-blocked"); return 0; }
+        if (plugin.bases() != null && plugin.bases().raids().noWarp(to)) { say(p, "warp-raid"); return 0; }
         long tag = plugin.vault().tagLeft(p);
         if (tag > 0) { say(p, "warp-combat", v("time", GraveRules.mmss(tag))); return 0; }
         if (world.getEnvironment() == World.Environment.THE_END && !dragonDead(world)) { say(p, "warp-end-locked"); return 0; }
@@ -261,6 +263,7 @@ final class Warps implements Listener {
         World world = Bukkit.getWorld(w.world());
         Location to = world == null ? null : new Location(world, w.x(), w.y(), w.z(), w.yaw(), w.pitch());
         if (to == null || !plugin.settings().play(world) || !safe(to)) { say(p, "warp-blocked"); return 0; }
+        if (plugin.bases() != null && plugin.bases().raids().noWarp(to)) { say(p, "warp-raid"); return 0; }
         long tag = plugin.vault().tagLeft(p);
         if (tag > 0) { say(p, "warp-combat", v("time", GraveRules.mmss(tag))); return 0; }
         if (p.isInsideVehicle()) p.leaveVehicle();

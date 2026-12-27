@@ -401,6 +401,24 @@ FAST = {"bases.raid.minutes": 0.1, "bases.raid.keep-seconds": 2}         # 6 s o
 AT = (X, GROUND, Z)
 
 
+def charge(qol, n, at=None):
+    """`n` right-clicks a block of the base with a breach charge (in their first slot); returns what they were told."""
+    x, y, z = at or (X + 1, GROUND - 1, Z + 1)
+    if not held(qol, n.name, "echo_shard"):
+        qol.con.test("state", "base-charge", n.name)
+    mark = qol.con.mark
+    n.click_block(x, y, z)
+    wait(lambda: [e for e in qol.con.logs("SMPBASE", mark) if e["event"] in ("raid", "charge-refused")] or said(qol, mark, n.name), "the charge did something")
+    time.sleep(0.3)
+    return said(qol, mark, n.name)
+
+
+def raid(qol, n, owner=A, at=None):
+    """A raid on this owner's base, started the way a player does it."""
+    got = charge(qol, n, at)
+    assert bases(qol)[owner]["raid"], got
+
+
 def aim(qol, who, dz=2):
     tp(qol, who, X, Z + dz, facing=AT)
 
@@ -412,7 +430,12 @@ def test_a_raid_from_the_first_hit_to_the_block_coming_back(qol, three):
     tp(qol, A, X + 200, Z)
     aim(qol, C)
     with qol.override(FAST):
+        c.hit(AT, 2)
+        assert bases(qol)[A]["raid"] == {}, "bare hands start nothing"
+        c.let_go(AT)
         mark = qol.con.mark
+        raid(qol, c)
+        assert held(qol, C, "echo_shard") == 0, "the charge is used up"
         c.hit(AT, 3)
         st = bases(qol)[A]["raid"]
         assert 0.3 < st["progress"] < 0.7 and C in st["seen"], st
@@ -447,6 +470,7 @@ def test_a_fallen_block_comes_by_mail(qol, three):
     place(qol, a, X, Z)
     aim(qol, C)
     with qol.override(FAST):
+        raid(qol, c)
         c.hit(AT, 8)
     wait(lambda: base(qol, A) is None, "it fell")
     got = wait(lambda: [i for i in str(qol.con.test("state", "mail", A)).lower().split("'") if i == "bedrock"], "in the mail")
@@ -465,17 +489,17 @@ def test_nobody_home_no_raid_and_friends_cannot(qol, three, nets):
             n.c.close()
         wait(lambda: not online(qol) & {A, B}, "only C is on")
         aim(qol, C)
-        mark = qol.con.mark
-        c.hit(AT, 4)
-        assert bases(qol)[A]["raid"] == {} and "base-raid-nobody" in said(qol, mark, C)
+        assert "base-charge-nobody" in charge(qol, c)
+        assert bases(qol)[A]["raid"] == {} and held(qol, C, "echo_shard") == 1, "refused: the charge stays"
         # the last one logs off in the middle: it can still be finished
         nets[A] = Hands(qol, A)
         tp(qol, A, X + 100, Z)
         aim(qol, C)
+        raid(qol, c)
         c.hit(AT, 1.5)
         nets[A].c.close()
         c.hit(AT, 7)
-        wait(lambda: base(qol, A) is None, "finished within the ten minutes")
+        wait(lambda: base(qol, A) is None, "logging off doesn't stop it")
         st = bases(qol)[A]
         assert st["owed"] == [{"kind": "BASE", "level": 0, "ready": True}] and held(qol, C, "bedrock") == 0
         mark = qol.con.mark
@@ -491,6 +515,7 @@ def test_two_raiders_are_not_faster(qol, three):
     aim(qol, C)
     aim(qol, B, dz=-2)
     with qol.override({"bases.raid.minutes": 0.2}):
+        raid(qol, c)
         c.dig(*AT)
         b.dig(*AT)
         t0 = time.time()

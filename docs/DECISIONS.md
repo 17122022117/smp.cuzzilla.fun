@@ -1405,8 +1405,10 @@ page + map heads (smp:qol 9 in, 8 out, feature 2048); FriendFire = no damage. Ot
   can't be read back undoes the change; base changes are refused while a backup has saving switched off.
 - The block in the world is only a picture of the file: bedrock with an item display on it, put back or cleared when its chunk loads.
   Nothing in the game breaks, moves or explodes it; the server decides raids.
-- **It gives no build protection** (plan: still no land claims). Strangers can break and build in a base; they can't open shops or put
-  up mailboxes there.
+- **It protects** (owner, 2026-12-27; docs/BASE-PROTECTION.md has every rule, number and text): outsiders change nothing in it until its block falls.
+  A breach charge starts a raid; a failed one puts every block back from `raids/<owner>.log`, whose line is written before its block changes.
+  Walls and digging are tied together (`wall-times`), so equal sides both have a chance (SiegeTest). AFK is like offline, only after 5 minutes.
+  No listener on hopper moves, block physics or player moves: `Bases.at` is a few comparisons per event.
 - Borders are display entities only that player gets, so no smp:qol message and no client code were needed.
 - **Distances count the whole square.** Spawn (150), a stranger's bed (48) and other bases are measured from the border, for placing and for
   growing. Strangers' bases keep one block between them, friends' may touch. A refusal never says whose base or bed it was.
@@ -1415,10 +1417,10 @@ page + map heads (smp:qol 9 in, 8 out, feature 2048); FriendFire = no damage. Ot
 - Sending a shop back uses the shops' own "lost shop" path: stock, till and arriving items wait under "My shops". It counts towards the
   ten shops until collected. The chest stays as an ordinary empty chest. A mailbox goes into its owner's hands, or waits for them; their
   mail stays theirs.
-- **Raids:** 8 minutes with any tool, more raiders are not faster. 30 s after the last hit it falls back at half speed. It counts only while
-  the owner or a friend is on this server and not AFK; ten minutes to finish if the last one leaves. A restart starts it over. Fallen: the
+- **The base block:** 8 minutes with any tool, more raiders are not faster. 30 s after the last hit it falls back at half speed. A raid runs to its
+  end even if every defender leaves: 30 minutes, or 5 without a dig or a hit. A restart ends it, nobody lost, the charge comes back. Fallen: the
   block goes to its owner by mail, or into their hands without a mailbox; no new base for an hour; shops and mailboxes stay.
-- The alarm line comes at most every 2 minutes and the DM every 10, so tapping someone's base can't be used to spam them.
+- One alarm line per raid (a raid costs a charge) and at most one DM every 10 minutes.
 - Walking into someone's base tells nobody anything (owner: hidden bases stay hidden). `Bases.listen(Events)` hears it for wave 4.
 
 ## The plot server (owner approved docs/PLOTWORLD-PLAN.md, 2026-12-27)

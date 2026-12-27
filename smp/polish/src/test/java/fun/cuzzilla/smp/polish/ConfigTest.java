@@ -301,18 +301,23 @@ class ConfigTest {
         YamlConfiguration c = config();
         for (String k : new String[]{"base-world", "base-have", "base-wait", "base-spawn", "base-overlap", "base-friend-overlap", "base-bed",
                 "base-fits", "base-main-hand", "base-busy", "base-failed", "base-biggest", "base-price", "base-down", "base-down-room",
-                "base-down-raid", "base-use-menu", "base-creative", "base-theirs", "base-not-yours", "base-raid-nobody", "base-sentback"}) {
+                "base-down-raid", "base-use-menu", "base-creative", "base-theirs", "base-not-yours", "base-sentback",
+                "base-land", "base-lived", "base-ruin", "base-charge-where", "base-charge-own", "base-charge-friend", "base-charge-on",
+                "base-charge-nobody", "base-charge-jammed", "base-charge-again", "base-charge-resting", "base-charge-sure", "base-raid-not",
+                "base-raid-build", "base-raid-full", "base-wall-wait", "base-wall-block", "base-past", "base-past-no", "base-out",
+                "base-out-done", "base-way", "base-jam-running", "base-jam-break", "base-jam-raid", "base-jam-friend"}) {
             String s = c.getString("messages." + k);
             assertNotNull(s, k);
             for (String[] v : new String[][]{{"x", "-12345"}, {"y", "-64"}, {"z", "-12345"}, {"spawn", "150"}, {"time", "59 min"}, {"side", "193"},
-                    {"cost", "4× netherite ingot"}, {"owner", "WWWWWWWWWWWWWWWW"}}) s = s.replace("<" + v[0] + ">", v[1]);
+                    {"cost", "4× netherite ingot"}, {"owner", "WWWWWWWWWWWWWWWW"}, {"name", "WWWWWWWWWWWWWWWW"},
+                    {"seconds", "48"}, {"way", "500 blocks ↘ · 380 down"}}) s = s.replace("<" + v[0] + ">", v[1]);
             assertTrue(Hints.fits(s.replaceAll("<[^>]+>", "")), k);
         }
     }
 
     private static final java.util.Set<String> WIDE_HINTS = java.util.Set.of(
             "hint-inv-buttons", "hint-trash",                    // QoL batch 4 (worker B)
-            "hint-base-placed", "hint-base-refused", "hint-base-raid",
+            "hint-base-refused", "hint-base-raid", "hint-base-defend",
             "hint-armored-elytra", "hint-armored-elytra-how", "hint-car-built", "hint-car-keys", "hint-car-tyres",
             "hint-car-workshop", "hint-combat", "hint-crops", "hint-elevator",
             "hint-fps-deploy", "hint-gallery", "hint-glider", "hint-graves", "hint-gun-bench",

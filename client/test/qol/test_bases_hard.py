@@ -12,7 +12,7 @@ import pytest
 from mcclient import SB
 from qol_fixtures import GROUND
 
-from .test_bases import (A, AT, B, C, FAST, X, Z, aim, base, bases, held, nets, place, said, three, tp)   # noqa: F401
+from .test_bases import (A, AT, B, C, FAST, X, Z, aim, base, bases, charge, held, nets, place, raid, said, three, tp)   # noqa: F401
 from .test_friends import wait
 from .test_shops_core import chest, conserved, fp, put, run, sell_shop, shop, shops
 
@@ -196,6 +196,7 @@ def test_a_raid_that_ends_during_a_backup_ends_after_it(qol, three, saving):
     place(qol, a, X, Z)
     aim(qol, C)
     with qol.override(FAST):
+        raid(qol, c)
         saving(False)
         c.hit(AT, 9)
         assert base(qol, A) and qol.con.block(*AT)["type"] == "bedrock", "through, but nothing may be written"
@@ -227,62 +228,60 @@ def afk(qol, who):
     return qol.con.test("state", "afk")[who]
 
 
-def test_defenders_who_are_afk_dont_count(qol, three):
+def test_afk_is_like_offline_but_only_after_a_while(qol, three):
+    """Standing there AFK protects like being offline, no better; going AFK at the sight of a raider doesn't."""
     a, b, c = three
     place(qol, a, X, Z)
     aim(qol, C)
-    qol.con.clock(301)
-    wait(lambda: afk(qol, A) and afk(qol, B), "both AFK")
-    with qol.override(FAST):
+    awake(qol, a, b)
+    time.sleep(1.5)                                    # (seen awake: it looks once a second)
+    qol.con.clock(290)
+    with qol.override({**FAST, "bases.raid.afk-minutes": 1}):
+        time.sleep(1.5)                                # awake until just now ...
+        qol.con.clock(11)
+        wait(lambda: afk(qol, A) and afk(qol, B), "... both AFK now")
+        raid(qol, c)                                   # a moment ago somebody was there: it starts
+        c.hit(AT, 2)
+        assert bases(qol)[A]["raid"]["progress"] > 0.1, "and goes on, AFK or not"
+        c.let_go(AT)
+        qol.con.test("reset", "bases")
+        place(qol, a, X, Z)
+        aim(qol, C)
+        qol.con.clock(301)
+        wait(lambda: afk(qol, A) and afk(qol, B), "both AFK again")
+        time.sleep(1.5)
+        qol.con.clock(61)                              # for longer than that: nobody is home
+        qol.scene.clear_inv(C)
         mark = qol.con.mark
-        c.hit(AT, 4)
-        assert bases(qol)[A]["raid"] == {} and "base-raid-nobody" in said(qol, mark, C)
+        assert "base-charge-nobody" in charge(qol, c)
         assert not [e for e in qol.con.logs("SMPBASE", mark) if e["event"] in ("alarm", "dm")]
         awake(qol, b)                                  # one friend is enough
-        c.hit(AT, 2)
-        assert bases(qol)[A]["raid"]["progress"] > 0.1
-        c.let_go(AT)
+        raid(qol, c)
 
 
 @pytest.mark.parametrize("how", ["afk", "quit"])
-def test_the_last_defender_goes_and_the_time_to_finish_runs_out(qol, three, nets, how):
+def test_the_last_defender_goes_and_the_raid_goes_on(qol, three, nets, how):
     a, b, c = three
     qol.con.test("reset", "friends")                   # only the owner
     place(qol, a, X, Z)
     aim(qol, C)
     awake(qol, a)
-    with qol.override({"bases.raid.minutes": 0.5, "bases.raid.grace-minutes": 0.1, "bases.raid.keep-seconds": 5}):   # 30 s, 6 s to finish
-        if how == "afk":
-            qol.con.clock(300 - 6)                     # AFK by itself six seconds from now, in the middle of the raid
-        mark = qol.con.mark
-        c.hit(AT, 3)
-        assert bases(qol)[A]["raid"]["progress"] > 0.05 and not (how == "afk" and afk(qol, A))
+    time.sleep(1.5)
+    with qol.override(FAST):
+        raid(qol, c)
+        c.hit(AT, 2)
         if how == "quit":
             a.c.close()
         else:
-            for _ in range(20):
-                if afk(qol, A):
-                    break
-                c.hit(AT, 0.5)
-            assert afk(qol, A)
-        p = bases(qol)[A]["raid"]["progress"]
-        c.hit(AT, 3)
-        assert bases(qol)[A]["raid"]["progress"] > p, "still time to finish"
-        assert "base-raid-nobody" not in said(qol, mark, C)
-        c.hit(AT, 5)
-        assert "base-raid-nobody" in said(qol, mark, C), "the time is up"
-        p = bases(qol)[A]["raid"]["progress"]
-        c.hit(AT, 8)
-        r = bases(qol)[A]["raid"]
-        assert base(qol, A) and r.get("progress", 0) <= p, "hitting on gets nowhere, it falls back"
-        if how == "quit":
-            nets[A] = a = type(a)(qol, A)
-        else:
-            awake(qol, a)
-        p = bases(qol)[A]["raid"].get("progress", 0)
-        c.hit(AT, 3)
-        assert bases(qol)[A]["raid"]["progress"] > p, "back: it goes on"
+            qol.con.clock(240)                         # (under the five minutes without a hit that would end it)
+            c.hit(AT, 0.5)
+            qol.con.clock(61)
+            wait(lambda: afk(qol, A), "AFK in the middle of it")
+        c.hit(AT, 9)
+        wait(lambda: base(qol, A) is None, "it falls all the same")
         c.let_go(AT)
+    if how == "quit":
+        nets[A] = type(a)(qol, A)
 
 
 # ------------------------------------------------------------------ 5. what could move or break it
@@ -479,6 +478,8 @@ def test_a_base_in_another_dimension(qol, three, dim, world, y):
         # raid
         go(C, 0, 2, at)
         with qol.override(FAST):
+            qol.scene.clear_inv(C)
+            raid(qol, c, at=(at[0] + 1, at[1] - 1, at[2] + 1))
             c.hit(at, 8)
             wait(lambda: base(qol, A) is None, "it fell")
         assert block(at).endswith("air")
@@ -498,6 +499,7 @@ def test_a_raid_takes_eight_real_minutes(qol, three):
     place(qol, a, X, Z)
     tp(qol, A, X + 60, Z)
     aim(qol, C)
+    raid(qol, c)
     t0 = time.time()
     c.dig(*AT)
     woke = 0

@@ -754,11 +754,46 @@ bases:
   bed-distance: 48            # no base with the bed of someone who isn't a friend this close (or anywhere inside)
   lock-minutes: 60            # no new base after losing one
   hint-after-minutes: 30      # the one-time hint next to your bed, after this much play
+  way-out-seconds: 10         # a visitor who holds the mine button this long in someone's base is put outside its border
+  land:                       # what may not become somebody's base; the refusal never says which it was
+    no-structures: [stronghold, fortress, bastion_remnant, monument, ancient_city, trial_chambers]
+    lived-containers: 6       # so many containers of one player who isn't a friend stand on it: they live here
+    chunks-per-tick: 16
+  charge:                     # the breach charge starts a raid
+    shape: ["ITI", "TPT", "ITI"]
+    I: IRON_INGOT
+    T: TNT
+    P: ENDER_PEARL
+  jammer:                     # Signal Jammers: real days without raids
+    tiers:
+      - {days: 1, shape: ["DDD", "DRD", "DDD"], D: DIAMOND, R: REDSTONE_BLOCK}
+      - {days: 3, shape: ["GDG", "BGB", "GDG"], D: DIAMOND, B: DIAMOND_BLOCK, G: GOLD_INGOT}
+      - {days: 5, shape: ["DBD", "DND", "DDD"], D: DIAMOND, B: DIAMOND_BLOCK, N: NETHERITE_INGOT}
+    break-hours: 24           # after one ended, until the next works
+    free-hours: 24            # the next base after a fall starts with this much for free
+    see: 8                    # blocks: who can read the time left on the block
   raid:
-    minutes: 8                # of hitting, whatever the tool; more raiders aren't faster
+    minutes: 8                # of hitting the base block, whatever the tool; more raiders aren't faster
     keep-seconds: 30          # stopping keeps the progress this long ...
     fall: 0.5                 # ... then it falls back at this part of the speed it was made at
-    grace-minutes: 10         # the last defender logs off (or goes AFK) mid-raid: it can be finished this long
+    total-minutes: 30         # the whole raid; then everything comes back
+    idle-minutes: 5           # nobody dug or hit for this long: over
+    again-hours: 24           # who raided and failed waits this long before raiding that base again
+    rest-minutes: 30          # and nobody can for this long
+    afk-minutes: 5            # going AFK closes a base to raids only after this long
+    dig-slower: 2             # digging a wall takes this many times as long as normal ...
+    dig-max-seconds: 4        # ... but no block longer than this
+    wall-times: 2.5           # a defender's next block has to wait this many times what digging this one takes
+    past-seconds: 3           # squeezing past a block that can't be dug, for each block of thickness
+    past-blocks: 16
+    max-blocks: 20000         # as many blocks as one raid can change
+    restore-per-tick: 200     # blocks put back per tick after a failed one
+    keep-list-minutes: 10     # the list of them is kept this long after that (and until the world was saved)
+    back-min: 400             # whoever dies in it comes back this far from the base block ...
+    back-max: 500
+    back-spots: 6             # ... at one of this many places, looked for when it starts
+    back-raiders: true        # raiders too
+    no-warp: 100              # no warps to within this many blocks of the border while it runs
     reach: 6
     see: 48                   # blocks: who sees the bar and the cracks
     dm-minutes: 10            # at most one Discord DM per base in this time
@@ -1365,9 +1400,78 @@ messages:
   # bases (Bases, BaseMenu, BaseRaids, BaseBorder)
   hint-base: "<glow>▚</glow> <text>this could be your base: craft a base block</text> <iron>· recipe book · /help base</iron>"
   hint-base-crafted: "<glow>▚</glow> <text>hold your base block to see its border</text> <iron>· then place it</iron>"
-  hint-base-placed: "<glow>▚</glow> <text>right-click your base block for its menu</text> <iron>· show the border, make it bigger, send strangers' shops back · keep it safe: others can break it while you or a friend are on</iron>"
-  hint-base-refused: "<glow>▚</glow> <text>this is someone's base: only they and their friends open shops and put up mailboxes here</text> <iron>· /help base</iron>"
-  hint-base-raid: "<glow>▚</glow> <text>breaking a base block takes <minutes> minutes of hitting, any tool</text> <iron>· pause and it's kept for a bit · its owner knows you're here</iron>"
+  hint-base-refused: "<glow>▚</glow> <text>this is <name>'s base: you can't break, build or open things here</text> <iron>· a breach charge starts a raid (recipe book) · locked in? hold the mine button and you get out</iron>"
+  hint-base-raid: "<glow>▚</glow> <text>dig your way to the base block and break it</text> <iron>· walls take longer than normal and drop nothing · chests stay shut until the block breaks (<minutes> minutes of hitting)</iron>"
+  hint-base-defend: "<glow>▚</glow> <text>keep them away from the base block until the time is up</text> <iron>· place any block into a hole and the wall comes back · then everything they dug comes back by itself</iron>"
+  hint-base-past: "<glow>▚</glow> <text>this one can't be dug</text> <iron>· keep holding the button to squeeze past it</iron>"
+  card-base-title: "<glow>this land is yours now</glow>"
+  card-base-1: "<text>others can't break, build or open chests here</text>"
+  card-base-2: "<text>they can raid you while you're online: guard this block</text>"
+  card-base-3: "<text>a Signal Jammer on the block stops raids for days</text>"
+  card-base-next: "<text>show the border</text>"
+  card-breach-charge-title: "<glow>raid a base</glow>"
+  card-breach-charge-1: "<text>use it on any block in a base while its owner is online</text>"
+  card-breach-charge-2: "<text>dig in and break the base block within <minutes> minutes</text>"
+  card-breach-charge-3: "<text>no luck? their walls come back and you wait a day</text>"
+  card-jammer-title: "<glow>no raids for a while</glow>"
+  card-jammer-1: "<text>use it on your base block</text>"
+  card-jammer-2: "<text>nobody can raid you while it runs, day and night</text>"
+  card-jammer-3: "<text>raiding someone else ends it</text>"
+  base-land: "<ember>▚</ember> <iron>a base can't stand on this land · try somewhere else</iron>"
+  base-lived: "<ember>▚</ember> <iron>someone who isn't your friend lives here · go further away</iron>"
+  base-ruin: "<ember>▚</ember> <iron>a base just fell here · try again later</iron>"
+  base-charge-where: "<iron>▚ use it on a block inside someone's base</iron>"
+  base-charge-own: "<iron>▚ that's your own base · use it on someone else's</iron>"
+  base-charge-friend: "<iron>▚ that's a friend's base</iron>"
+  base-charge-on: "<iron>▚ a raid is already on here · just dig in</iron>"
+  base-charge-nobody: "<iron>▚ nobody is home · a raid only starts while the owner or a friend is online</iron>"
+  base-charge-jammed: "<iron>▚ a Signal Jammer protects this base for</iron> <ember><time></ember>"
+  base-charge-again: "<iron>▚ you raided this base already · again in</iron> <ember><time></ember>"
+  base-charge-resting: "<iron>▚ this base was just raided · again in</iron> <ember><time></ember>"
+  base-charge-sure: "<ember>▚ this ends your own jammer</ember> <iron>· click again to raid</iron>"
+  base-raid-not: "<iron>▚ that stays shut until the base block breaks</iron>"
+  base-raid-build: "<iron>▚ in a raid you can only place plain blocks, ladders and torches</iron>"
+  base-raid-full: "<iron>▚ this raid has dug as much as it can · go for the base block</iron>"
+  base-wall-wait: "<iron>▚ next block in <seconds> s</iron>"
+  base-wall-block: "<iron>▚ the wall comes back here · place a block to bring it back now</iron>"
+  base-past: "<glow>▚</glow> <text>squeezing past: <seconds> s</text> <iron>· keep holding</iron>"
+  base-past-no: "<iron>▚ no room behind this · try another place</iron>"
+  base-out: "<glow>▚</glow> <text>locked in? keep holding: out in <seconds> s</text>"
+  base-out-done: "<glow>▚</glow> <text>you're outside the base</text>"
+  base-way: "<glow>▚</glow> <text>base block: <way></text>"
+  base-bar-in: "<blood>raid</blood> <text>get to the base block</text> <iron>· <end> left</iron>"
+  base-bar-in-block: "<blood>raid</blood> <text>break the base block: <left> to go</text> <iron>· <end> left</iron>"
+  base-bar-out: "<blood>raid</blood> <text>keep them away from your base block</text> <iron>· <end> left</iron>"
+  base-bar-out-dig: "<blood>raid</blood> <text>stop them: they dig at <x> <y> <z></text> <iron>· <end> left</iron>"
+  base-bar-out-block: "<blood>raid</blood> <text>stop them at the base block: <left> until it breaks</text> <iron>· <end> left</iron>"
+  base-back-far: "<glow>▚</glow> <text>you're <blocks> blocks from the base because it's being raided</text> <iron>· your bed works again after the raid</iron>"
+  base-back-far-raider: "<glow>▚</glow> <text>you're <blocks> blocks from the base you raid</text> <iron>· the raid goes on, your bed works again after it</iron>"
+  base-over-idle: "<ember>▚ raid over:</ember> <text>nobody dug or hit for <minutes> minutes</text> <iron>· the walls are back · you can raid this base again in <time></iron>"
+  base-over-time: "<ember>▚ raid over:</ember> <text>the <minutes> minutes are up</text> <iron>· the walls are back · you can raid this base again in <time></iron>"
+  base-held: "<glow>▚ you held them off</glow> <iron>· everything they dug is back</iron>"
+  base-held-friend: "<glow>▚ <name>'s base held</glow> <iron>· everything they dug is back</iron>"
+  base-news-held: "<glow>▚</glow> <text>someone raided your base while you were away, and it held</text> <iron>· everything they dug is back</iron>"
+  base-news-restart: "<glow>▚</glow> <text>the raid on your base ended with a server restart</text> <iron>· everything they dug is back</iron>"
+  base-news-charge: "<glow>▚</glow> <text>your raid ended with a server restart</text> <iron>· the walls are back · your breach charge comes back to you</iron>"
+  base-fell-safe: "<glow>▚</glow> <text>safe: your vault, shops and mailbox</text> <iron>· your base block is on its way back to you, as big as it was</iron>"
+  base-fell-next: "<glow>▚</glow> <text>in <time> you can put it up again</text> <iron>· the first <free> nobody can raid it (a free jammer)</iron>"
+  base-jam-on: "<glow>▚ jammer on:</glow> <text>nobody can raid your base for <time></text>"
+  base-jam-free: "<glow>▚</glow> <text>a free jammer is on: nobody can raid your base for <time></text>"
+  base-jam-running: "<iron>▚ one is running already · <time> until the next works</iron>"
+  base-jam-break: "<iron>▚ a new jammer works in</iron> <ember><time></ember>"
+  base-jam-raid: "<iron>▚ not during a raid</iron>"
+  base-jam-friend: "<iron>▚ only the owner can put a jammer on</iron>"
+  base-jam-sign: "<glow>jammed</glow> <text>· <time> left</text>"
+  base-menu-raids: "<text>raids: possible while you or a friend are online</text>"
+  base-menu-raids-jammed: "<text>raids: off for</text> <glow><time></glow> <iron>(jammer)</iron>"
+  base-menu-raids-now: "<blood>raids: someone is raiding you now</blood>"
+  base-menu-raids-rest: "<text>raids: off for</text> <glow><time></glow> <iron>(you just held one off)</iron>"
+  base-menu-next: "<iron>next: craft a Signal Jammer (recipe book) to stop raids for days</iron>"
+  base-menu-next-break: "<iron>next: a new jammer works in <time></iron>"
+  base-menu-next-now: "<iron>next: keep them away from this block</iron>"
+  base-menu-how: "<text>how it works</text>"
+  warp-raid: "<iron>that warp is next to a base that's being raided · try again after the raid</iron>"
+  warp-set-base: "<iron>this is someone's base · set your warp outside</iron>"
   base-world: "<iron>▚ bases only work in the season worlds</iron>"
   base-have: "<iron>▚ you already have a base at</iron> <ember><x> <y> <z></ember> <iron>· this is its border</iron>"
   base-wait: "<iron>▚ you just lost one · you can put up a base again in <time></iron>"
@@ -1379,28 +1483,23 @@ messages:
   base-main-hand: "<iron>▚ hold the base block in your main hand</iron>"
   base-busy: "<iron>▚ one moment · try again in a few seconds</iron>"
   base-failed: "<iron>▚ that didn't work, nothing was taken · try again</iron>"
-  base-placed: "<glow>▚</glow> <text>your base is up: <side> × <side> blocks, bottom to top</text> <iron>· only you + friends open shops and put up mailboxes in it</iron>"
+  base-placed: "<glow>▚</glow> <text>your base is up: <side> × <side> blocks, bottom to top</text>"
   base-bigger: "<glow>▚</glow> <text>your base is <side> × <side> blocks now</text>"
   base-biggest: "<iron>▚ your base is as big as it gets</iron>"
   base-price: "<iron>▚ you need</iron> <ember><cost></ember> <iron>for that</iron>"
   base-down: "<iron>▚ base down · the block is in your inventory, as big as it was</iron>"
   base-down-room: "<iron>▚ make room in your inventory first</iron>"
-  base-down-raid: "<iron>▚ not while someone is breaking it</iron>"
+  base-down-raid: "<iron>▚ not while someone is raiding it</iron>"
   base-use-menu: "<iron>▚ right-click it for its menu</iron>"
   base-creative: "<iron>▚ base blocks only break in survival</iron>"
-  base-theirs: "<iron>▚ someone's base block · break it to raid them (while they or a friend are on)</iron>"
-  base-not-yours: "<iron>▚ this is someone's base · only they and their friends can do that here</iron>"
-  base-alarm: "<blood>▚ your base is being raided!</blood> <iron>Someone is breaking your base block at</iron> <ember><x> <y> <z></ember>"
-  base-alarm-friend: "<blood>▚ <name>'s base is being raided!</blood> <iron>Someone is breaking the base block at</iron> <ember><x> <y> <z></ember>"
-  base-raid-bar: "<blood>base block</blood> <text><percent> %</text> <iron>· <left> to go</iron>"
-  base-raid-bar-waiting: "<blood>base block</blood> <text><percent> %</text> <iron>· nobody is hitting it</iron>"
-  base-raid-bar-falling: "<blood>base block</blood> <text><percent> %</text> <iron>· recovering</iron>"
-  base-raid-nobody: "<iron>▚ its owner and their friends are away · it only breaks while one of them is on</iron>"
-  base-fell: "<blood>▚ your base fell</blood> <iron>· the block is on its way back to you, as big as it was · you can put it up again in <time> · your shops and mailbox stay</iron>"
+  base-theirs: "<iron>▚ someone's base block · a breach charge starts a raid</iron>"
+  base-not-yours: "<iron>▚ <name>'s base · you can't do that here</iron>"
+  base-alarm: "<blood>▚ your base is being raided!</blood> <iron>Your base block is at</iron> <ember><x> <y> <z></ember> <iron>· stop them</iron>"
+  base-alarm-friend: "<blood>▚ <name>'s base is being raided!</blood> <iron>The base block is at</iron> <ember><x> <y> <z></ember> <iron>· help stop them</iron>"
+  base-fell: "<blood>▚ your base fell</blood> <iron>· chests and blocks on that land are open to everyone now</iron>"
   base-fell-friend: "<blood>▚ <name>'s base fell</blood>"
-  base-fell-raider: "<glow>▚</glow> <text>the base block broke: this is nobody's base now</text>"
-  base-news-raid: "<blood>▚ someone broke at your base block while you were away</blood>"
-  base-news-fell: "<blood>▚ your base fell while you were away</blood> <iron>· its block comes back to you, as big as it was · your shops and mailbox stay</iron>"
+  base-fell-raider: "<glow>▚</glow> <text>the base block broke: you won</text> <iron>· everything here is open now</iron>"
+  base-news-fell: "<blood>▚ your base fell while you were away</blood> <iron>· chests and blocks on that land are open to everyone now</iron>"
   base-news-mailbox: "<ember>▚</ember> <text>your mailbox stood in someone's base and was sent back to you</text> <iron>· your mail is safe, put it up somewhere else</iron>"
   base-back: "<glow>▚</glow> <text>your <what> is back in your inventory</text>"
   base-back-room: "<ember>▚</ember> <text>your <what> is waiting for you</text> <iron>· make room in your inventory</iron>"
@@ -1409,8 +1508,8 @@ messages:
   base-menu-title-friend: "<glow><name>'s base</glow>"
   base-menu-size: "<text><side> × <side> blocks, bottom to top</text>"
   base-menu-size-max: "<text><side> × <side> blocks, bottom to top</text> <iron>· as big as it gets</iron>"
-  base-menu-what: "<iron>only you + friends open shops and put up mailboxes here</iron>"
-  base-menu-friend: "<text><side> × <side> blocks</text> <iron>· you're a friend: your shops and mailbox are welcome here</iron>"
+  base-menu-what: "<text>protected: only you + friends break, build and open chests here</text>"
+  base-menu-friend: "<text><side> × <side> blocks</text> <iron>· you're a friend: build, open chests and put up shops here</iron>"
   base-menu-border: "<text>show the border</text>"
   base-menu-grow: "<text>make it <side> × <side></text> <iron>· <cost></iron>"
   base-menu-strangers: "<text>strangers' shops and mailboxes</text> <iron>· <count></iron>"
