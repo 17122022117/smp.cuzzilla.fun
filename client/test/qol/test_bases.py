@@ -16,8 +16,8 @@ from .test_shops_core import chest, conserved, fp, put, run, sell_shop, shop
 X, Z = 4000, -4000                                   # nobody else is out here
 A, B, C = "base_a", "base_b", "base_c"               # A owns the base, B is a friend, C a stranger
 SB.setdefault("player_action", 41)
-SB.setdefault("swing", 63)
-START, ABORT = 0, 1
+SB.setdefault("punch", 46)                          # (26.3: a swing of the arm)
+START, ABORT = 0, 2
 
 
 def packed(x, y, z):
@@ -33,7 +33,7 @@ class Hands(Net):
         self.c.send(SB["player_action"], varint(what) + struct.pack(">Qb", packed(x, y, z), 1) + varint(Hands.seq))
 
     def swing(self):
-        self.c.send(SB["swing"], varint(0))
+        self.c.send(SB["punch"])
 
     def hit(self, at, seconds):
         """Holds the button for this long: a swing every tick or so, like the game."""
@@ -160,8 +160,8 @@ def test_a_base_block_goes_up_and_comes_down_with_its_size(qol, three):
 
 def test_spawn_strangers_and_beds_keep_a_base_away_friends_may_touch(qol, three):
     a, b, c = three
-    sp = 0
-    assert "base-spawn" in place(qol, a, sp + 190, 3) if not far(qol, a, 190, 3) else False
+    far(qol, a, 190, 3)
+    assert "base-spawn" in place(qol, a, 190, 3), "its border would be 142 blocks from spawn"
     place(qol, a, X, Z)
     assert base(qol, A)
     # 48 + 48 + 1 = 97: the squares touch
