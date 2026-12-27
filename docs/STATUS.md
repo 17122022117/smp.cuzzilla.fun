@@ -25,6 +25,8 @@ why things are the way they are: docs/DECISIONS.md._
 - **Drift mode (branch `drift`, docs/DRIFT-PLAN.md there), owner 12-27:** handling holds a slide in the headless physics; the owner drives it before points
   are built. Yes to: everyone together as ghosts, a crash costs only the unbanked combo, boards for all cars + per car, and a spin catcher for the
   handbrake in normal RACING (branch `race-handbrake`, race cars only), released with the new race tracks (boards restart once).
+- **Slipstream (owner yes 12-27):** races only, about +6 % close behind a car; race records and time trial records become separate boards.
+- **Live bug (12-27): "race again" with 3+ players starts after the second one; the others are told it's full.** Hotfix on branch `race-session`.
 - **Being built (branches):** `reel` (CS2 lucky reel, second round after the review), `stacking`, `panorama`, `activity` (menus and
   AFK shown live), `tv`, `drift`, `engage-design` (docs/ENGAGE-DESIGN.md with the owner's answers § 9a).
 - **Resumed 2026-12-26.** Owner-approved order: **wave 1** race-fix leftovers (cars left outside a
