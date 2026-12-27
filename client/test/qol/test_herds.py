@@ -317,7 +317,8 @@ def test_breeding_two_from_one_stack(qol, farm):
     c = count(qol)
     assert c["kinds"] == {COW: 12, COW + "/baby": 1} and c["resting"] == 2, c
     assert inv(qol).get("wheat") == 3 and herds(qol)[0]["size"] == 10
-    assert 1 <= c["xp"] + xp(qol) <= 7
+    wait(lambda: count(qol)["xp"] == 0 and xp(qol), "the orb is picked up (never count it on the ground and in the bar)", 10)
+    assert 1 <= xp(qol) <= 7, "one calf's worth"
     calm(qol)
     c = count(qol)
     assert (c["entities"], c["total"], c["resting"]) == (4, 13, 2), "parents and calf stay out until they are ready again"

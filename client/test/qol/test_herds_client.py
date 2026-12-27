@@ -9,6 +9,7 @@ import pytest
 from qol_fixtures import GROUND
 
 from .test_chest_peek import lookat, wait_lines
+from .test_friends import wait
 from .test_herds import calm, clean, count, flock, herds, pen
 from .test_shops_inputs import phone
 
@@ -33,7 +34,13 @@ def farm(qol):
     flock(qol, "sheep", 9, x=X + 16, z=Z)
     qol.scene.con.run(f"fill {X - 3} {GROUND - 1} {Z - 3} {X + 3} {GROUND - 1} {Z + 3} grass_block")
     calm(qol)
-    assert count(qol, X, Z)["entities"] == 1 and count(qol, X + 16, Z)["entities"] == 1
+
+    def together():                                        # (7 x 7 spots: one may stand out of reach until it walks closer)
+        qol.con.test("state", "herd-look")
+        return count(qol, X, Z)["entities"] == 1 and count(qol, X + 16, Z)["entities"] == 1
+
+    wait(together, "both farms stand together", 60)
+    assert (count(qol, X, Z)["total"], count(qol, X + 16, Z)["total"]) == (12, 9)
     yield
     for x in (X, X + 16):
         clean(qol, x, Z)
