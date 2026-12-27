@@ -54,6 +54,7 @@ why things are the way they are: docs/DECISIONS.md._
   (docs/ENGAGEMENT-PLAN.md), chest shops brainstorm, TV step 2 (needs the vault iframe exception).
 - **Known open (skeptics):** no GPU context-loss handling upstream; aiming flag trusted by the server; eye tolerance 1.5 vs
   passengers shooting from fast cars (revisit with cars); iPhone/Safari, real lag and real mics untested by agents.
+- **Game console for the TV (owner's idea 12-27):** docs/CONSOLE-PLAN.md; brainstorm with the owner, built after the TV's blocks.
 - **TV:** spike works without shader packs (docs/TV-PLAN.md § Steps); step 2a (shader packs, leaks, edge cases)
   done and in main, switched off; the full build (plastic, screens, cable, YouTube/Twitch) not started, needs the
   owner's go-ahead (vault iframe exception + CSP).
