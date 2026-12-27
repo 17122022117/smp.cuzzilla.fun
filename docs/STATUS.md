@@ -5,6 +5,10 @@ why things are the way they are: docs/DECISIONS.md._
 ## NEXT SESSION
 - **Local files moved 2026-12-24:** the repo, every smp-* worktree and all webcraft-* folders now live in one work folder
   (CLAUDE.md § Work folder; path in CLAUDE.local.md), no longer in `~`. Start Claude Code there.
+- **LIVE 2026-12-27 ~11:20: main e89fbc70: typing bubble, smooth GIFs, race cars x1.2, schematics in SMP Settings** (nobody
+  online, backup first; plugin on the five Paper servers, race tracks, gateway, client `wave2-next-prod`, help pages, nginx).
+  Old race boards archived in `race-records.json`. Rollback on the homelab: `smp/polish/build/rollback-103909a5.jar`; client before:
+  site `wave2-prod`. Owner to try: braking and corners at the new race speed, the typing bubble (on by default).
 - **LIVE 2026-12-27 ~09:50: main 103909a5: FRIENDS + the playtest menu fixes** (nobody online, backup first; plugin on the five
   Paper servers, velocity-return, client `wave2-prod`, help pages). Friends: /friend, sneak + right-click, the Friends page in
   SMP Settings, heads on the maps, no friendly fire, join pings, linked elevators. Rollback on the homelab:
@@ -12,15 +16,10 @@ why things are the way they are: docs/DECISIONS.md._
 - **LIVE 2026-12-27 ~04:00: main 07220af5: CHEST SHOPS** (plugin, gateway, bot, client and the backup container's shop
   pause). Hoppers feed shops (`disable-move-event: false`). The plugin before `fd00e536` doesn't know shops: empty them first
   if you ever roll back that far.
-- **Next release: branch `wave2-next`** (typing bubble, smooth GIFs, race cars x1.2, schematics in SMP Settings): full browser gate
-  run, its failures being checked; needs a production client and the gateway rebuilt with it. **After it: branch `wave3`**
-  (bases + plotworld, the plots switched off with `PLOTS_LIVE=0`): the full browser gate still to run. Being built: lucky block
-  reel, animal stacking + mob cap, menu background, more bases tests.
-- **Branch `bubble-gifs` (2026-12-27, merged into `wave2-next`, not deployed):** typing bubble over heads (never commands; ON/READ/OFF) and GIFs
-  the browser plays itself. Needs the plugin on smp, fps, kitpvp and museum plus the client; `smp:qol` numbers in QolNet.java
-  (client -> server 10 is new, besides the reserved ones). Why: DECISIONS.md § Typing bubble, § Moving pictures play in the browser.
-- **Branch `race-speed` (12-27), waiting for the owner's drive and a deploy:** race cars ×1.2 (DECISIONS § Race cars ×1.2). Plugin jar + race/tracks
-  only, no client build. The first start archives the old boards.
+- **Next release: branch `wave3`** (bases + plotworld, the plots switched off with `PLOTS_LIVE=0`): full browser gate running;
+  then merge `bases` (tests), run the shops + bases files, production client, owner's yes. Needs the bot too (raid DM).
+- **Being built (branches):** `reel` (CS2 lucky reel, second round after the review), `stacking`, `panorama`, `activity` (menus and
+  AFK shown live), `tv`, `drift`, `engage-design` (docs/ENGAGE-DESIGN.md with the owner's answers § 9a).
 - **Resumed 2026-12-26.** Owner-approved order: **wave 1** race-fix leftovers (cars left outside a
   shrinking border, border + creative-copy e2e, full gate), chest shops (gate, owner review, deploy), 4-car pile cost (done),
   touch move + look (done); **wave 2** playtest fixes (food bar gold only as an eating preview, inventory buttons, typing bubble, smooth GIFs, F11 + a Ctrl-sprint fullscreen tip,

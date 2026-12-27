@@ -2,6 +2,15 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-27 (late morning): typing bubble, GIFs, faster race cars, schematics LIVE
+- Deployed main e89fbc70 ~11:20 with the owner's yes, nobody online: backup, pull, `gradlew jar`, smp, race, fps, kitpvp and
+  museum restarted, client pushed, nginx synced, gateway rebuilt. Checksums match, watchdog ok.
+- Tests: Java 1161, 0 failed, 2 skipped. Browser gate 1,177 passed, 19 failed or errored: 15 from one test web server that didn't answer
+  (probably a port clash; ports are now reserved), 1 timeout in the same session, `test_cars_lean` (known, was red before), mace smash and
+  gear lever sound once each (cause not found). All but the known one passed when rerun; mace + gear lever 3 of 3 more times.
+- Harness: test stacks now stop their race server too (leftovers had filled the PC's swap).
+- Not tried by anyone yet: the new race speed by hand, the typing bubble between two real players on the live server.
+
 ## 2026-12-27 (morning): friends and the menu fixes LIVE
 - Deployed main 103909a5 ~09:50 with the owner's yes, nobody online: backup, pull, `gradlew jar`, `build-return`, velocity, smp,
   race, fps, kitpvp and museum restarted, client pushed. All healthy, no errors in the logs, checksums match, watchdog ok.
