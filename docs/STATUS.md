@@ -60,6 +60,8 @@ why things are the way they are: docs/DECISIONS.md._
   passengers shooting from fast cars (revisit with cars); iPhone/Safari, real lag and real mics untested by agents.
 - **TVs, owner 12-27: YouTube only for now, and it must play on the TV itself.** Twitch refuses pages that aren't on port 443 (ours is 8443);
   parked, look for a legitimate way later. A Twitch tab next to the game is not wanted.
+  Watching TOGETHER is the point: everyone at a TV sees the same video at the same moment. Inspiration: Garry's Mod Cinema (link requests,
+  queue, vote-skip, server clock) and Metastream; behaviour only, no code copied (GPL / no licence found).
 - **New bigger race tracks (owner 12-27):** branch `race-maps`, for the x1.2 cars; drift maps and the card race menu are on `drift`.
 - **Game console for the TV (owner's idea 12-27):** docs/CONSOLE-PLAN.md; brainstorm with the owner, built after the TV's blocks.
 - **TV:** spike works without shader packs (docs/TV-PLAN.md § Steps); step 2a (shader packs, leaks, edge cases)
