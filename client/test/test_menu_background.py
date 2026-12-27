@@ -3,6 +3,7 @@
 
   SMP_GPU=1 SMP_STACK=stack-panorama SMP_SITE=<built site> tools/heavy.sh .venv/bin/python -m pytest -q test_menu_background.py
 """
+import functools
 import io
 import sys
 from pathlib import Path
@@ -14,7 +15,7 @@ from PIL import Image
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "tools"))
 from conftest import SITE  # noqa: E402
-from panorama import legible  # noqa: E402
+from panorama import cube, legible  # noqa: E402
 from panorama.menu import Menu  # noqa: E402
 
 SETS = {d.name: d for d in sorted((REPO / "client" / "menu-background").iterdir())}
@@ -42,16 +43,24 @@ def dark(m) -> bool:
     return look(m)[SKY].max() <= 9
 
 
-def difference(m, name: str) -> float:
+@functools.cache
+def small_turn(name: str):
+    """The whole turn of a set in thumbnails, every 2 degrees: to find where the menu is looking."""
+    faces = cube.shrink(legible.load(SETS[name]), 96)
+    return [cube.view(faces, 120, 68, yaw, 10)[2:10] * legible.DARK for yaw in range(0, 360, 2)]
+
+
+def difference(shot: np.ndarray, name: str) -> float:
     """How far the menu is from that set seen from its middle, at the direction that fits best: all faces in their places, or not."""
-    shot, faces = look(m)[SKY], legible.load(SETS[name])
-    err = lambda yaw: float(np.abs(legible.menu_view(faces, yaw)[SKY] - shot).mean())
-    best = min(range(0, 360, 2), key=err)
-    return min(err(best + d) for d in np.arange(-2, 2.01, 0.25))
+    thumb = np.asarray(Image.fromarray(shot.astype(np.uint8)).resize((120, 68), Image.BOX), np.float32)[2:10]
+    best = 2 * int(np.argmin([np.abs(v - thumb).mean() for v in small_turn(name)]))
+    faces = legible.load(SETS[name])
+    return min(float(np.abs(legible.menu_view(faces, best + d)[SKY] - shot[SKY]).mean()) for d in np.arange(-2, 2.01, 0.5))
 
 
 def assert_whole(m, name: str) -> None:
-    off = {n: round(difference(m, n), 2) for n in SETS}
+    shot = look(m)
+    off = {n: round(difference(shot, n), 2) for n in SETS}
     print(name, off)
     assert off[name] < 2.5 and off[name] == min(off.values()), off
 
