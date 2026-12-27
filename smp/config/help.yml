@@ -303,7 +303,7 @@ general-topics:
     permission: bukkit.command.help
     fullText: |
       craft (recipe book): 4 gold blocks in the corners, 2 diamonds top and bottom, ender pearl + dropper + amethyst block across the middle
-      open: place it, break it by hand, watch the reel. One every 10 s
+      open: place it, break it by hand, watch the reel (one per 10 s)
       skip: Enter, a tap on it, d-pad down · off: SMP Settings
       a gamble: on average you get back less than it cost
       /help odds: what's inside, the real odds
