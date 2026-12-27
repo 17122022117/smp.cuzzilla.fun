@@ -10,7 +10,7 @@ import pytest
 from qol_fixtures import GROUND
 
 from .test_bases import base, bases, held, reset, said
-from .test_gamepad import A as PAD_A, LT, STUB, Pad
+from .test_gamepad import A as PAD_A, LT, RT, STUB, Pad
 from .test_mailbox_inputs import wake_cursor
 from .test_shops import close_dialog, find, wait, wait_screen
 from .test_shops_core import put, sell_shop, shop
@@ -268,6 +268,71 @@ def test_a_raid_with_the_button_held(qol, home):
     pa.screenshot("base-fell")
     wait(lambda: held(qol, A, "bedrock") == 1, "its owner has it again")
     assert held(qol, C, "bedrock") == 0
+
+
+HELD = {"bases.raid.minutes": 0.15}                    # 9 s
+
+
+def test_a_raid_with_the_attack_button_on_a_phone(qol, home):
+    pa, pc = home
+    put_up(qol, pa)
+    qol.scene.clear_inv(A)
+    qol.con.run(f"tp {A} {X}.5 {GROUND} {Z + 6}.5 180 20")
+    ctx, g, p, f = phone(qol, C, (844, 390))
+    try:
+        qol.scene.clear_inv(C)
+        qol.con.run(f"tp {C} {X - 2}.5 {GROUND} {Z}.5 -90 32")
+        p.page.wait_for_timeout(1500)
+        with qol.override(HELD):
+            x, y = center(g, ".st-attack")
+            f.start(1, x, y)
+            try:
+                wait(lambda: (bases(qol)[A]["raid"] or {}).get("progress", 0) > 0.4, "a finger on attack raids", 30)
+                p.screenshot("base-phone-raid")
+            finally:
+                f.end(1)
+            time.sleep(1)
+            r = bases(qol)[A]["raid"]["progress"]
+            time.sleep(2)
+            assert bases(qol)[A]["raid"]["progress"] == r and base(qol, A), "letting go stops it"
+            f.start(1, x, y)
+            try:
+                wait(lambda: base(qol, A) is None, "it fell", 30)
+            finally:
+                f.end(1)
+    finally:
+        ctx.close()
+        time.sleep(1.5)
+    wait(lambda: held(qol, A, "bedrock") == 1, "its owner has it again")
+
+
+def test_a_raid_with_the_right_trigger(qol, home):
+    pa, pc = home
+    put_up(qol, pa)
+    qol.scene.clear_inv(A)
+    qol.con.run(f"tp {A} {X}.5 {GROUND} {Z + 6}.5 180 20")
+    pc.aim(X + 2, GROUND, Z, at=AT)
+    pc.g.js(STUB)
+    pad = Pad(pc)
+    pad.neutral()
+    pc.page.wait_for_timeout(300)
+    try:
+        with qol.override(HELD):
+            pad.button(RT, 1)
+            wait(lambda: (bases(qol)[A]["raid"] or {}).get("progress", 0) > 0.4, "the trigger raids", 30)
+            pc.screenshot("base-pad-raid")
+            pad.button(RT, 0)
+            time.sleep(1)
+            r = bases(qol)[A]["raid"]["progress"]
+            time.sleep(2)
+            assert bases(qol)[A]["raid"]["progress"] == r and base(qol, A), "letting go stops it"
+            pad.button(RT, 1)
+            wait(lambda: base(qol, A) is None, "it fell", 30)
+    finally:
+        pad.neutral()
+        pc.g.js("() => { if (window.__smpRealPads) navigator.getGamepads = window.__smpRealPads; }")
+        pc.page.wait_for_timeout(200)
+    wait(lambda: held(qol, A, "bedrock") == 1, "its owner has it again")
 
 
 def test_the_hint_next_to_your_bed_comes_once(qol, home):

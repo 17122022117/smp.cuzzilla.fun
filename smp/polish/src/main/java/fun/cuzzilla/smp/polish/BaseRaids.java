@@ -154,7 +154,7 @@ final class BaseRaids implements Listener {
 
     private BaseRaid.Config config() {
         return new BaseRaid.Config((long) (plugin.settings().merged().getDouble("bases.raid.minutes", 8) * 60_000), bases.cfg("raid.keep-seconds", 30) * 1000L,
-                bases.cfg("raid.grace-minutes", 10) * 60_000L, plugin.settings().merged().getDouble("bases.raid.fall", 0.5));
+                (long) (plugin.settings().merged().getDouble("bases.raid.grace-minutes", 10) * 60_000), plugin.settings().merged().getDouble("bases.raid.fall", 0.5));
     }
 
     /** The first hit. The line at most every 2 minutes, the DM at most every dm-minutes: somebody tapping it is no siren. */

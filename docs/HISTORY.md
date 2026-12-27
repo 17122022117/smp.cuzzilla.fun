@@ -11,6 +11,9 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
   (kill -9 at each step), bot test for the DM.
 - Gate on 7149a269: Java 1141 (0 failed, 2 skipped), fast suites green, browser 247 passed, 1 known red (test_test_plot_world
   no-nether when it runs after test_test_plot). The crash tests found one bug on the way: a place left during a crash kept its dead block.
+- Gaps closed afterwards: qol/test_bases_hard.py (a shop sent back in the same tick as a trade, changes during a backup, AFK defenders,
+  pistons, crystal, wither, dragon, the Nether and the End, a raid at its real 8 minutes), kill -9 inside a shop's send-back, raids by
+  touch and controller. No new bug. `state together <ticks> a ;; b` (test hook) runs two hooks in one tick.
 
 ## 2026-12-26: friends built (branch friends, not deployed)
 - docs/FRIENDS-BASES-PLAN.md § 1-2: requests, the Friends page (desktop, phone, controller), `/friend`, heads on the minimap

@@ -934,6 +934,16 @@ final class Shops implements ShopsApi, Listener {
         }
     }
 
+    private boolean evictStop;
+
+    /** Test hook: the main thread stops here for good, and the server is killed. */
+    private void stopHere(String point) {
+        plugin.testHooks().log("SMPSHOPCRASH", Map.of("point", point));
+        while (true) {
+            try { Thread.sleep(60_000); } catch (InterruptedException ignored) { /* stay stopped */ }
+        }
+    }
+
     /**
      * The owner of the base around it sends a shop back ({@code Bases} checks whose base and whose shop): lost in one
      * write with everything in it, collected by its owner in "My shops". Its chest stays, an ordinary empty one. False:
@@ -950,6 +960,10 @@ final class Shops implements ShopsApi, Listener {
                 t.getPersistentDataContainer().remove(BODY);
                 t.update(true, false);
             }
+        }
+        if (evictStop) {                                       // (test hook: killed before its owner hears of it)
+            evictStop = false;
+            stopHere("EVICT_BODY");
         }
         plugin.testHooks().log("SMPSHOP", Map.of("event", "evicted", "shop", id));
         fire(new ShopChange(id, ChangeType.LOST, view(txn.get(id)), null, null, 0));
@@ -1362,14 +1376,12 @@ final class Shops implements ShopsApi, Listener {
             return p == null ? Map.of("error", "no player") : Map.of("nonce", issueNonce(p, v[1]));
         });
         state(t, "shop-crash", a -> {                            // `state shop-crash <point>`: the next txn stops there
+            if (a.trim().equals("EVICT_BODY")) { evictStop = true; return Map.of("armed", "EVICT_BODY"); }
             ShopTxn.Point pt = ShopTxn.Point.valueOf(a.trim().toUpperCase(java.util.Locale.ROOT).replace('-', '_'));
             txn.crashAt(pt, () -> {
                 if (pt == ShopTxn.Point.PLAYER_TEMP) fakePlayerTemp();
                 plugin.getLogger().warning("TEST: shop crash point " + pt + " reached, the main thread stops here (kill -9 me)");
-                t.log("SMPSHOPCRASH", Map.of("point", pt.name()));
-                while (true) {
-                    try { Thread.sleep(60_000); } catch (InterruptedException ignored) { /* stay stopped */ }
-                }
+                stopHere(pt.name());
             });
             return Map.of("armed", pt.name());
         });

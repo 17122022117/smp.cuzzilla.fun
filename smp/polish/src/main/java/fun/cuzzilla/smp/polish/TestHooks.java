@@ -104,6 +104,15 @@ final class TestHooks implements org.bukkit.event.Listener {
         this.active = active;
         this.tabTap = active ? new TabTap(plugin) : null;
         if (active) plugin.getLogger().warning("TEST HOOKS ACTIVE (" + ENV + "=1). Never in production.");
+        // `state together <ticks> <state> <args> ;; <state> <args>`: two hooks in the same tick, or so many apart (races)
+        state("together", a -> {
+            String[] v = a.split(" ", 2), two = v[1].split(" ;; ");
+            log("SMPTOGETHER", Map.of("n", 1, "tick", Bukkit.getCurrentTick(), "answer", one(two[0])));
+            Runnable second = () -> log("SMPTOGETHER", Map.of("n", 2, "tick", Bukkit.getCurrentTick(), "answer", one(two[1])));
+            int gap = Integer.parseInt(v[0]);
+            if (gap == 0) second.run(); else Bukkit.getScheduler().runTaskLater(plugin, second, gap);
+            return Map.of("ok", true);
+        });
     }
 
     static boolean fromEnv() {
@@ -386,6 +395,11 @@ final class TestHooks implements org.bukkit.event.Listener {
         p.setSaturation(saturation);
         p.setExhaustion(0f);
         return answer(c, Map.of("food", p.getFoodLevel()));
+    }
+
+    private Object one(String nameAndArgs) {
+        String[] v = nameAndArgs.trim().split(" ", 2);
+        return states.get(v[0]).apply(v.length > 1 ? v[1] : null);
     }
 
     private int state(CommandContext<CommandSourceStack> c, String arg) {

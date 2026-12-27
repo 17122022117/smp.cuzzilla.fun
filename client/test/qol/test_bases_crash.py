@@ -11,7 +11,7 @@ from qol_fixtures import GROUND
 
 from .test_bases import A, B, C, Hands, X, Z, base, bases, held, place, reset, tp
 from .test_friends import wait
-from .test_shops_core import put, sell_shop, shop
+from .test_shops_core import conserved, fp, put, run, sell_shop, shop
 
 AT = (X, GROUND, Z)
 
@@ -138,6 +138,49 @@ def test_kill_9_while_a_mailbox_goes_back(qol, crew, point, gone):
     boxes = [b for b in qol.con.test("state", "mailboxes")["boxes"] if C in str(b)]
     assert len(boxes) == (0 if gone else 1)
     assert held(qol, C, "smooth_stone") == (1 if gone else 0), "exactly one mailbox, standing or in the hand"
+
+
+@pytest.mark.parametrize("point,gone", [("FILE_TEMP", False), ("FILE_WRITTEN", True), ("EVICT_BODY", True)])
+def test_kill_9_while_a_shop_goes_back(qol, crew, point, gone):
+    """At each step: its new file half there, written, its chest let go. Every item afterwards is where it was or waits for
+    its owner; what a hopper had just pushed in is in one place."""
+    crew()
+    at = x, y, z = X + 6, GROUND, Z
+    tp(qol, C, x, z + 2, facing=at)
+    sid = sell_shop(qol, C, at, stock=20)
+    place(qol, crew()[A], X, Z)
+    lock = f"setblock {x + 1} {y + 1} {z} redstone_block"          # a powered hopper pushes nothing
+    qol.con.run(lock)
+    qol.con.run(f"setblock {x} {y + 1} {z} hopper[facing=down]")
+    qol.con.run(f"item replace block {x} {y + 1} {z} container.0 with diamond 5")
+    before = fp(qol)
+    qol.con.run("save-all flush", expect="Saved the game")
+    qol.con.run(f"setblock {x + 1} {y + 1} {z} air")
+    wait(lambda: shop(qol, sid)["arriving"] == 5, "the hopper feeds it", 15)
+    qol.con.test("state", "shop-crash", point)
+    mark = qol.con.mark
+    qol.con.run(f"smppolish test state {uuid.uuid4().hex[:10]} base-back {A} shop {sid}")
+    wait(lambda: qol.con.logs("SMPSHOPCRASH", mark), f"{point} was never reached", 20)
+    qol.restart_server(hard=True)
+    qol.con.run(lock)
+    crew(again=True)
+    s = shop(qol, sid)
+    assert (s["lost"], s["evicted"]) == (gone, gone) and not s["frozen"], s
+    assert sum(i["amount"] for i in s["stock"]) == 20 and s["sign"] == 1
+    hop = sum(v["amount"] for v in qol.con.container(x, y + 1, z)["slots"].values())
+    box = sum(v["amount"] for v in qol.con.container(x, y, z)["slots"].values())
+    assert hop + box + s["arriving"] == 5, (hop, box, s)
+    conserved(qol, before, allowed={"diamond": box + s["arriving"]})      # (the ledger doesn't see hoppers)
+    assert len(qol.con.test("state", "base-strangers", A)["list"]) == (0 if gone else 1)
+    if not gone:
+        assert qol.con.test("state", "base-back", A, "shop", sid)["ok"], "and it still goes back"
+    tp(qol, C, x, z + 2, facing=at)
+    qol.scene.clear_inv(C)
+    assert run(qol, C, kind="COLLECT_LOST", shop=sid)["ok"]
+    assert held(qol, C, "diamond") == 20 and not run(qol, C, kind="COLLECT_LOST", shop=sid)["ok"]
+    # a plain chest again: a hopper feeds it like any chest
+    qol.con.run(f"setblock {x + 1} {y + 1} {z} air")
+    wait(lambda: sum(v["amount"] for v in qol.con.container(x, y, z)["slots"].values()) == 5 - s["arriving"], "an ordinary chest", 15)
 
 
 def test_kill_9_right_after_a_shop_was_sent_back(qol, crew):
