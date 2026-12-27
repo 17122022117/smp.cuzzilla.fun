@@ -100,9 +100,9 @@ it. An edit happens completely or not at all. FAWE's own commands don't exist fo
   The gateway accepts it only from the plot server, and only for a player who is connected to it at that moment.
 - Saving the same name twice keeps both files, as uploads do.
 - A server where nothing says who owns which plot doesn't have the command at all: every server but this one.
-- **Measured:** the biggest box (128 x 128 x 128, 2,097,152 blocks, its 81 chunks not loaded), saved 9 times: about 7 s in the
-  background, 22 to 58 ms on the main thread in total. Worst tick 0.3 to 4.5 ms in eight of them, 17 ms in one while the PC was
-  very busy with other work. A chunk copy itself needs at most 0.44 ms of processor time (567 copies); the rest looks like waiting for a free core.
+- **Measured:** the biggest box (128 x 128 x 128, 2,097,152 blocks, 81 chunks) takes 5 to 7 s in the background. At most one chunk
+  copy a tick: the worst tick had 0.5 ms of it, 0.15 ms of that processor time (it was up to 17 ms when a tick could carry several
+  copies and the PC was busy).
 
 ## 6. Abuse, and what is tested
 Everything here is a test: `client/test/test_plots_live.py` (the real server, two protocol clients), `test_plots_run.py`
