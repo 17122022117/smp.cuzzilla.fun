@@ -155,10 +155,10 @@ def test_what_the_plots_look_like(s, tab):
     run("gamerule random_tick_speed 0")                  # grass under the walls turns to dirt in its own time
     run(f"tp {NAME} 40 {G + 1} 40")
     tab.page.wait_for_timeout(1000)
-    for line in ("//pos1 40,64,40", "//pos2 60,75,60", "//walls 70%stone_bricks,30%mossy_stone_bricks", "//desel"):
+    for line in ("//pos1 40,64,12", "//pos2 60,75,32", "//walls 70%stone_bricks,30%mossy_stone_bricks", "//desel"):
         type_line(tab, line)
         tab.page.wait_for_timeout(1500)
-    n = s.console.test("state", "plot-digest", 40, 64, 40, 60, 75, 60)["blocks"]
+    n = s.console.test("state", "plot-digest", 40, 64, 12, 60, 75, 32)["blocks"]
     assert n == 80 * 12, "typed into the real chat, the walls stand"
     type_line(tab, "/gamemode spectator")                # (not hers to use: nothing happens)
     assert s.console.player(NAME)["gamemode"] == "CREATIVE"
@@ -166,7 +166,7 @@ def test_what_the_plots_look_like(s, tab):
     tab.page.wait_for_timeout(2500)
     shot(tab, "3-border")
     run(f"gamemode spectator {NAME}")
-    run(f"tp {NAME} 105 100 -8 45 32")
+    run(f"tp {NAME} 75 90 -22 30 28")
     tab.page.wait_for_timeout(6000)
     shot(tab, "4-from-above")
     run(f"gamemode creative {NAME}")

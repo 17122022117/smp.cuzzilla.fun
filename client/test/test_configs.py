@@ -1250,7 +1250,7 @@ def test_the_plot_server_is_wired_and_shares_nothing_with_the_season():
     assert not [v for v in gw["volumes"] if "plots" in v and "plots-wake" not in v], "the gateway sees none of its files"
     priv = yaml.safe_load((SMP / "plots" / "polish.yml").read_text())
     assert priv == {"plots": {"server": True}, "qol": {"worlds": []}, "test-guard": {"worlds": []}, "voice": {"server": "plots"},
-                    "guns": {"enabled": False}}
+                    "guns": {"enabled": False}, "shops": {"enabled": False}}
     assert (SMP / "plots" / "config" / "config" / "paper-global.yml").read_text().count("${CFG_FORWARDING_SECRET}") == 1
     toml = (SMP / "velocity" / "velocity.toml").read_text()
     assert 'plots = "plots:25565"' in toml and '"plots.build" = ["plots"]' in toml

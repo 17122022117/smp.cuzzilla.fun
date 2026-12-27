@@ -118,7 +118,7 @@ async def wait_page(request: web.Request) -> web.Response:
         raise web.HTTPFound("/")
     request.app["plots"].want()
     r = message("Waking up the plots", 'Nobody was here, so the server went to sleep. It takes about a minute, and you get in by '
-                'yourself. <span id="plots-wait" data-late="The plots aren\'t waking up. The owner gets a message; try again later.">'
+                'yourself.<br><span id="plots-wait" data-late="The plots aren\'t waking up. The owner gets a message; try again later.">'
                 '</span>', '<a class="alt" href="/">Back to smp.cuzzilla.fun</a><script src="/brand/plots.js" defer></script>',
                 200, "One moment", "")
     r.headers["Content-Security-Policy"] = PAGE_CSP + "; connect-src 'self'"

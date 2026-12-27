@@ -4,7 +4,7 @@
 	if (!box) return;
 	function show() {
 		var s = Math.floor((Date.now() - began) / 1000);
-		box.textContent = late ? box.dataset.late : s + " s" + (usual ? " (last time it took " + usual + ")" : "");
+		box.textContent = late ? box.dataset.late : s + " s" + (usual ? " (last time it took " + usual + " s)" : "");
 	}
 	function ask() {
 		fetch("/plots-status", { cache: "no-store", credentials: "same-origin" }).then(function (r) {
