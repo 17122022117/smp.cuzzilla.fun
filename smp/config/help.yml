@@ -244,10 +244,21 @@ general-topics:
     fullText: |
       ask: sneak + right-click a player with empty hands, or /friend name
       list, requests, switches: Options, SMP Settings, Friends
-      friends see each other on the minimap and world map (or hide)
+      friends see each other on the minimap and map (or hide)
       friends can't hurt each other, unless both switch it on
       your elevators and theirs link · a ping when they join
       /friend remove name ends it, 10 s later you can fight
+      /help base: your own land, only friends open shops in it
+  Base:
+    shortText: your land, and raiding others'
+    permission: bukkit.command.help
+    fullText: |
+      craft a base block, hold it to see the border, place it
+      in it only you + friends open shops and put up mailboxes
+      right-click it: border, grow it, send strangers' shops back
+      building and fighting stay the same: it's no protection
+      raid: hit one 8 minutes while its owner or a friend is on
+      fallen? the block comes back to you, a new base after 1 hour
   Mailbox:
     shortText: items + letters while you're away
     permission: bukkit.command.help

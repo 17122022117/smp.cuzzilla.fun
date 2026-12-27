@@ -1389,3 +1389,26 @@ page + map heads (smp:qol 9 in, 8 out, feature 2048); FriendFire = no damage. Ot
 - **The click needs both hands empty**: with a shield in the off hand the same click raises it.
 - **Season end**: `friends.yml` is wiped at launch (tools/launch.py TEST_DATA). It is not in the world download
   (archive_world.py zips world folders only): who was friends with whom is nobody else's business. It stays in the private backups.
+
+## Bases (owner-approved plan 2026-12-26; docs/FRIENDS-BASES-PLAN.md § 3-6, § 8)
+- One `bases.yml` holds every base, blocks and mailboxes still owed to someone, and running times. It is wiped at launch (`TEST_DATA`).
+  A change that moves items (place, grow, take down, hand over) goes the shops' way: memory, file with a journal line, the player's
+  save, reading it back. After a crash the stamp in the player's save says which side counts: paid and done, or neither. A save that
+  can't be read back undoes the change; base changes are refused while a backup has saving switched off.
+- The block in the world is only a picture of the file: bedrock with an item display on it, put back or cleared when its chunk loads.
+  Nothing in the game breaks, moves or explodes it; the server decides raids.
+- **It gives no build protection** (plan: still no land claims). Strangers can break and build in a base; they can't open shops or put
+  up mailboxes there.
+- Borders are display entities only that player gets, so no smp:qol message and no client code were needed.
+- **Distances count the whole square.** Spawn (150), a stranger's bed (48) and other bases are measured from the border, for placing and for
+  growing. Strangers' bases keep one block between them, friends' may touch. A refusal never says whose base or bed it was.
+- Only the owner grows a base, takes it down or sends things back. A friend's shop is no stranger's; an ex-friend's stays until the owner
+  sends it back.
+- Sending a shop back uses the shops' own "lost shop" path: stock, till and arriving items wait under "My shops". It counts towards the
+  ten shops until collected. The chest stays as an ordinary empty chest. A mailbox goes into its owner's hands, or waits for them; their
+  mail stays theirs.
+- **Raids:** 8 minutes with any tool, more raiders are not faster. 30 s after the last hit it falls back at half speed. It counts only while
+  the owner or a friend is on this server and not AFK; ten minutes to finish if the last one leaves. A restart starts it over. Fallen: the
+  block goes to its owner by mail, or into their hands without a mailbox; no new base for an hour; shops and mailboxes stay.
+- The alarm line comes at most every 2 minutes and the DM every 10, so tapping someone's base can't be used to spam them.
+- Walking into someone's base tells nobody anything (owner: hidden bases stay hidden). `Bases.listen(Events)` hears it for wave 4.

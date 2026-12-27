@@ -69,6 +69,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private LookInfo lookInfo;
     private ItemChat itemChat;                             // QoL batch 4 (worker A): look-at lines for QolNet
     private Shops shops;
+    private Bases bases;
     private Combat combat;                                 // 1.8 combat (its item patch is a per-holder view: shops see through it)                                   // chest shops (docs/CHEST-SHOPS-PLAN.md)
 
     @Override
@@ -150,6 +151,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         shops = new Shops(this);                               // chest shops (docs/CHEST-SHOPS-PLAN.md): recovery runs here, before any join
         getServer().getPluginManager().registerEvents(shops, this);
         getServer().getPluginManager().registerEvents(mailboxes, this);
+        bases = new Bases(this);                               // bases (docs/FRIENDS-BASES-PLAN.md § 3-5): reads its file before any join
         cars = new SurvivalCars(this, carNet);                 // cars in survival (docs/CARS-PLAN.md § Survival): season worlds only
         if (cars.on()) {
             getServer().getPluginManager().registerEvents(cars, this);
@@ -183,7 +185,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         // special items on vanilla bases never feed a vanilla recipe or the stonecutter (review MODS-14)
         getServer().getPluginManager().registerEvents(new SpecialItems(this, s -> elevators.isElevatorItem(s) || glider.isGlider(s) || radios.isRadio(s) || armored.isArmored(s) || guns.isGun(s) || guns.isAmmo(s) || gunsmith.isPart(s) || grenades.isGrenade(s)
                 || (loaders != null && loaders.isLoaderItem(s)) || lucky.isLuckyItem(s) || gunBench.isBenchItem(s) || carWorkshop.isWorkshopItem(s) || cars.parts().ours(s)
-                || (mailboxes != null && mailboxes.isMailboxItem(s)) || (shops != null && shops.isShopSign(s))), this);
+                || (mailboxes != null && mailboxes.isMailboxItem(s)) || (shops != null && shops.isShopSign(s)) || (bases != null && bases.isBaseItem(s))), this);
         new LightOverlay(this);
         getServer().getPluginManager().registerEvents(new DynamicLights(this), this);
         drops = new SignalDrops(this);
@@ -263,6 +265,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         if (trade != null) trade.shutdown();                 // before the vault and the mail: offers go home first
         if (vault != null) vault.shutdown();
         if (friends != null) friends.shutdown();
+        if (bases != null) bases.shutdown();
         if (mailboxes != null) mailboxes.shutdown();
         if (shops != null) shops.shutdown();             // arriving items back to their hoppers before the final save
         if (lucky != null) lucky.shutdown();
@@ -450,6 +453,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     ItemChat itemChat() { return itemChat; }
     /** Chest shops: the core API (worker A). B builds on this only. */
     ShopsApi shops() { return shops; }
+    /** Bases: whose land it is ({@code baseAt}, {@code allowed}), what happens to it ({@code listen}). */
+    Bases bases() { return bases; }
     Shops shopsCore() { return shops; }
     Combat combat() { return combat; }
 

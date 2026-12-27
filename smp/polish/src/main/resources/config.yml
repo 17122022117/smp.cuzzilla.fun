@@ -256,6 +256,10 @@ help:
     buy: Shops
     showcase: Shops
     friend: Friends
+    bases: Base
+    raid: Base
+    claim: Base
+    border: Base
     buddy: Friends
     letter: Mailbox
     elytra: Flying
@@ -727,6 +731,29 @@ race:
 # rules, not settings: core/FriendBook.
 friends:
   enabled: true
+
+# Bases (docs/FRIENDS-BASES-PLAN.md § 3-5; Bases, BaseRaids, core/BaseRules, core/BaseRaid): one block per player claims a
+# square, full height. Inside only its owner + their friends put up shops and mailboxes; building, breaking and fighting
+# stay vanilla. Recipe: 4 iron blocks, 4 obsidian, an ender pearl in the middle.
+bases:
+  enabled: true
+  levels:                     # radius: blocks each way from the block (48 = 97 × 97); item + count: what growing to it costs
+    - {radius: 48}
+    - {radius: 64, item: DIAMOND, count: 16}
+    - {radius: 96, item: NETHERITE_INGOT, count: 4}
+  spawn-distance: 150         # the whole square stays this far from spawn
+  spawn-distance-plot: 40     # the same on the test plot (it is only 256 blocks each way)
+  bed-distance: 48            # no base with the bed of someone who isn't a friend this close (or anywhere inside)
+  lock-minutes: 60            # no new base after losing one
+  hint-after-minutes: 30      # the one-time hint next to your bed, after this much play
+  raid:
+    minutes: 8                # of hitting, whatever the tool; more raiders aren't faster
+    keep-seconds: 30          # stopping keeps the progress this long ...
+    fall: 0.5                 # ... then it falls back at this part of the speed it was made at
+    grace-minutes: 10         # the last defender logs off (or goes AFK) mid-raid: it can be finished this long
+    reach: 6
+    see: 48                   # blocks: who sees the bar and the cracks
+    dm-minutes: 10            # at most one Discord DM per base in this time
 
 trade:
   enabled: true
@@ -1221,6 +1248,80 @@ messages:
   lucky-what-netherite: "3 netherite ingots"
   lucky-what-totem: "a totem of undying"
   lucky-what-loader: "a chunk loader"
+
+  # bases (Bases, BaseMenu, BaseRaids, BaseBorder)
+  hint-base: "<glow>▚</glow> <text>this could be your base: craft a base block</text> <iron>· recipe book · /help base</iron>"
+  hint-base-crafted: "<glow>▚</glow> <text>hold your base block to see its border</text> <iron>· then place it</iron>"
+  hint-base-placed: "<glow>▚</glow> <text>right-click your base block for its menu</text> <iron>· show the border, make it bigger, send strangers' shops back · keep it safe: others can break it while you or a friend are on</iron>"
+  hint-base-refused: "<glow>▚</glow> <text>this is someone's base: only they and their friends open shops and put up mailboxes here</text> <iron>· /help base</iron>"
+  hint-base-raid: "<glow>▚</glow> <text>breaking a base block takes <minutes> minutes of hitting, any tool</text> <iron>· pause and it's kept for a bit · its owner knows you're here</iron>"
+  base-world: "<iron>▚ bases only work in the season worlds</iron>"
+  base-have: "<iron>▚ you already have a base at</iron> <ember><x> <y> <z></ember> <iron>· this is its border</iron>"
+  base-wait: "<iron>▚ you just lost one · you can put up a base again in <time></iron>"
+  base-spawn: "<ember>▚</ember> <iron>too close to spawn · the whole base stays <spawn> blocks away</iron>"
+  base-overlap: "<ember>▚</ember> <iron>that would run into someone else's base</iron>"
+  base-friend-overlap: "<ember>▚</ember> <iron>that would overlap a friend's base · next to it is fine</iron>"
+  base-bed: "<ember>▚</ember> <iron>someone who isn't your friend sleeps here</iron>"
+  base-fits: "<glow>▚</glow> <text>fits here: <side> × <side> blocks</text> <iron>· place it to start your base</iron>"
+  base-main-hand: "<iron>▚ hold the base block in your main hand</iron>"
+  base-busy: "<iron>▚ one moment · try again in a few seconds</iron>"
+  base-failed: "<iron>▚ that didn't work, nothing was taken · try again</iron>"
+  base-placed: "<glow>▚</glow> <text>your base is up: <side> × <side> blocks, bottom to top</text> <iron>· only you + friends open shops and put up mailboxes in it</iron>"
+  base-bigger: "<glow>▚</glow> <text>your base is <side> × <side> blocks now</text>"
+  base-biggest: "<iron>▚ your base is as big as it gets</iron>"
+  base-price: "<iron>▚ you need</iron> <ember><cost></ember> <iron>for that</iron>"
+  base-down: "<iron>▚ base down · the block is in your inventory, as big as it was</iron>"
+  base-down-room: "<iron>▚ make room in your inventory first</iron>"
+  base-down-raid: "<iron>▚ not while someone is breaking it</iron>"
+  base-use-menu: "<iron>▚ right-click it for its menu</iron>"
+  base-creative: "<iron>▚ base blocks only break in survival</iron>"
+  base-theirs: "<iron>▚ someone's base block · break it to raid them (while they or a friend are on)</iron>"
+  base-not-yours: "<iron>▚ this is someone's base · only they and their friends can do that here</iron>"
+  base-alarm: "<blood>▚ your base is being raided!</blood> <iron>Someone is breaking your base block at</iron> <ember><x> <y> <z></ember>"
+  base-alarm-friend: "<blood>▚ <name>'s base is being raided!</blood> <iron>Someone is breaking the base block at</iron> <ember><x> <y> <z></ember>"
+  base-raid-bar: "<blood>base block</blood> <text><percent> %</text> <iron>· <left> to go</iron>"
+  base-raid-bar-waiting: "<blood>base block</blood> <text><percent> %</text> <iron>· nobody is hitting it</iron>"
+  base-raid-bar-falling: "<blood>base block</blood> <text><percent> %</text> <iron>· recovering</iron>"
+  base-raid-nobody: "<iron>▚ its owner and their friends are away · it only breaks while one of them is on</iron>"
+  base-fell: "<blood>▚ your base fell</blood> <iron>· the block is on its way back to you, as big as it was · you can put it up again in <time> · your shops and mailbox stay</iron>"
+  base-fell-friend: "<blood>▚ <name>'s base fell</blood>"
+  base-fell-raider: "<glow>▚</glow> <text>the base block broke: this is nobody's base now</text>"
+  base-news-raid: "<blood>▚ someone broke at your base block while you were away</blood>"
+  base-news-fell: "<blood>▚ your base fell while you were away</blood> <iron>· its block comes back to you, as big as it was · your shops and mailbox stay</iron>"
+  base-news-mailbox: "<ember>▚</ember> <text>your mailbox stood in someone's base and was sent back to you</text> <iron>· your mail is safe, put it up somewhere else</iron>"
+  base-back: "<glow>▚</glow> <text>your <what> is back in your inventory</text>"
+  base-back-room: "<ember>▚</ember> <text>your <what> is waiting for you</text> <iron>· make room in your inventory</iron>"
+  base-sentback: "<glow>▚</glow> <text>sent back to <owner>, with everything in it</text>"
+  base-menu-title: "<glow>your base</glow>"
+  base-menu-title-friend: "<glow><name>'s base</glow>"
+  base-menu-size: "<text><side> × <side> blocks, bottom to top</text>"
+  base-menu-size-max: "<text><side> × <side> blocks, bottom to top</text> <iron>· as big as it gets</iron>"
+  base-menu-what: "<iron>only you + friends open shops and put up mailboxes here</iron>"
+  base-menu-friend: "<text><side> × <side> blocks</text> <iron>· you're a friend: your shops and mailbox are welcome here</iron>"
+  base-menu-border: "<text>show the border</text>"
+  base-menu-grow: "<text>make it <side> × <side></text> <iron>· <cost></iron>"
+  base-menu-strangers: "<text>strangers' shops and mailboxes</text> <iron>· <count></iron>"
+  base-menu-down: "<text>take it down</text>"
+  base-menu-back: "<iron>back</iron>"
+  base-menu-close: "<iron>close</iron>"
+  base-grow-title: "<glow>make it bigger</glow>"
+  base-grow-body: "<text><from> × <from> → <side> × <side> blocks</text> <iron>for</iron> <ember><cost></ember>"
+  base-grow-yes: "<glow>pay <cost></glow>"
+  base-down-title: "<glow>take your base down?</glow>"
+  base-down-body: "<text>the block goes into your inventory and stays as big as it is</text> <iron>· put it up anywhere it fits</iron>"
+  base-down-yes: "<ember>take it down</ember>"
+  base-strangers-title: "<glow>not from your friends</glow>"
+  base-strangers-none: "<text>nothing here: every shop and mailbox in your base is yours or a friend's</text>"
+  base-strangers-body: "<iron>pick one to send it back to its owner</iron>"
+  base-strangers-shop: "<text>shop: <what></text> <iron>· <owner></iron>"
+  base-strangers-mailbox: "<text>mailbox</text> <iron>· <owner></iron>"
+  base-strangers-prev: "<iron>previous page</iron>"
+  base-strangers-next: "<iron>next page</iron>"
+  base-sendback-title: "<glow>send it back?</glow>"
+  base-sendback-shop: "<text><owner>'s shop at <x> <y> <z> (<what>) goes back to them with everything in it</text> <iron>· nothing drops, you get nothing</iron>"
+  base-sendback-mailbox: "<text><owner>'s mailbox at <x> <y> <z> goes back to them</text> <iron>· their mail stays theirs</iron>"
+  base-sendback-yes: "<ember>send it back</ember>"
+  shops-ux-note-sentback: "<ember>▚</ember> <text>your shop stood in someone's base and was sent back to you:</text> <ember><shop></ember> <iron>· everything in it waits in /shops → my shops (it counts as one of your shops until you collect it)</iron>"
 
   hint-mailbox: "<glow>✉</glow> <text>craft a mailbox (recipe book) so friends can send you stuff while you're away</text>"
   hint-mailbox-crafted: "<glow>✉</glow> <text>put your mailbox down at your base</text> <iron>· friends right-click it to leave items + a letter</iron>"

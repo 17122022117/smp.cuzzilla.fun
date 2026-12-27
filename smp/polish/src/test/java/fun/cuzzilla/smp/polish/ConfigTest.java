@@ -258,8 +258,23 @@ class ConfigTest {
                 "fits the action bar now: take it off WIDE_HINTS");
     }
 
+    /** The base's action-bar lines, with the longest values they get, fit the bar (it never wraps). */
+    @Test void baseLinesFitTheActionBar() throws Exception {
+        YamlConfiguration c = config();
+        for (String k : new String[]{"base-world", "base-have", "base-wait", "base-spawn", "base-overlap", "base-friend-overlap", "base-bed",
+                "base-fits", "base-main-hand", "base-busy", "base-failed", "base-biggest", "base-price", "base-down", "base-down-room",
+                "base-down-raid", "base-use-menu", "base-creative", "base-theirs", "base-not-yours", "base-raid-nobody", "base-sentback"}) {
+            String s = c.getString("messages." + k);
+            assertNotNull(s, k);
+            for (String[] v : new String[][]{{"x", "-12345"}, {"y", "-64"}, {"z", "-12345"}, {"spawn", "150"}, {"time", "59 min"}, {"side", "193"},
+                    {"cost", "4× netherite ingot"}, {"owner", "WWWWWWWWWWWWWWWW"}}) s = s.replace("<" + v[0] + ">", v[1]);
+            assertTrue(Hints.fits(s.replaceAll("<[^>]+>", "")), k);
+        }
+    }
+
     private static final java.util.Set<String> WIDE_HINTS = java.util.Set.of(
             "hint-inv-buttons", "hint-trash",                    // QoL batch 4 (worker B)
+            "hint-base-placed", "hint-base-refused", "hint-base-raid",
             "hint-armored-elytra", "hint-armored-elytra-how", "hint-car-built", "hint-car-keys", "hint-car-tyres",
             "hint-car-workshop", "hint-chunk-loader", "hint-combat", "hint-crops", "hint-elevator",
             "hint-fps-deploy", "hint-gallery", "hint-glider", "hint-graves", "hint-gun-bench",

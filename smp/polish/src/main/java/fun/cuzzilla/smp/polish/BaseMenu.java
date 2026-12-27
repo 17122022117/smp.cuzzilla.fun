@@ -1,0 +1,181 @@
+package fun.cuzzilla.smp.polish;
+
+import fun.cuzzilla.smp.polish.core.BaseBook.Base;
+import io.papermc.paper.dialog.Dialog;
+import io.papermc.paper.registry.data.dialog.ActionButton;
+import io.papermc.paper.registry.data.dialog.DialogBase;
+import io.papermc.paper.registry.data.dialog.action.DialogAction;
+import io.papermc.paper.registry.data.dialog.body.DialogBody;
+import io.papermc.paper.registry.data.dialog.type.DialogType;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.Consumer;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickCallback;
+import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.inventory.ItemStack;
+
+/**
+ * The menus behind a right-click on a base block: dialogs, so they work the same by mouse, touch and controller. The
+ * owner gets the size, the border, growing it, strangers' things to send back and taking it down; a friend the size and
+ * the border; anyone else one line. Every answer is checked again where it acts ({@link Bases}): a dialog can stay open
+ * for minutes.
+ */
+final class BaseMenu implements Listener {
+    private static final int PAGE = 6;
+    private static final ClickCallback.Options ONCE = ClickCallback.Options.builder().uses(1).lifetime(Duration.ofMinutes(10)).build();
+
+    private final SmpPolish plugin;
+    private final Bases bases;
+    /** Each player's newest dialog: only its answer counts. */
+    private final Map<UUID, Object> current = new HashMap<>();
+
+    BaseMenu(SmpPolish plugin, Bases bases) {
+        this.plugin = plugin;
+        this.bases = bases;
+    }
+
+    @EventHandler void onQuit(PlayerQuitEvent e) { current.remove(e.getPlayer().getUniqueId()); }
+
+    void open(Player p, Bases.Found f, ItemStack held) {
+        UUID me = p.getUniqueId();
+        if (!bases.ours(me, f.owner())) { bases.bar(p, "base-theirs"); return; }
+        if (!me.equals(f.owner())) { friend(p, f); return; }
+        Bases.Level n = bases.next(f.base());
+        // with the price in hand it's about growing (an item that also has a name is still that item to the player)
+        if (n != null && held != null && held.getType() == n.item()) grow(p, f.base());
+        else main(p);
+    }
+
+    // ------------------------------------------------------------------ the pages
+    private void main(Player p) {
+        Base b = bases.baseOf(p.getUniqueId());
+        if (b == null) { dismiss(p); return; }
+        Object t = turn(p);
+        Bases.Level n = bases.next(b);
+        int strange = bases.strangers(p).size();
+        List<ActionButton> l = new ArrayList<>();
+        l.add(button("base-menu-border", 200, act(p, t, x -> { dismiss(x); border(x, x.getUniqueId()); })));
+        if (n != null) l.add(button("base-menu-grow", 200, act(p, t, x -> {
+            Base now = bases.baseOf(x.getUniqueId());
+            if (now == null) dismiss(x); else grow(x, now);
+        }), Bases.ph("side", n.side()), Bases.ph("cost", Bases.cost(n))));
+        l.add(button("base-menu-strangers", 200, act(p, t, x -> strangers(x, 0)), Bases.ph("count", strange)));
+        l.add(button("base-menu-down", 200, act(p, t, this::down)));
+        send(p, t, "base-menu-title", List.of(text(n == null ? "base-menu-size-max" : "base-menu-size", Bases.ph("side", bases.level(b.level()).side())),
+                text("base-menu-what")), l, "base-menu-close", BaseMenu::dismiss, "main");
+    }
+
+    private void friend(Player p, Bases.Found f) {
+        Object t = turn(p);
+        send(p, t, "base-menu-title-friend", List.of(text("base-menu-friend", Bases.ph("side", bases.level(f.base().level()).side()))),
+                List.of(button("base-menu-border", 200, act(p, t, x -> { dismiss(x); border(x, f.owner()); }))), "base-menu-close",
+                BaseMenu::dismiss, "friend", Bases.ph("name", bases.book().get(f.owner()).name()));
+    }
+
+    private void border(Player p, UUID owner) {
+        Base b = bases.baseOf(owner);
+        if (b != null && bases.ours(p.getUniqueId(), owner)) bases.border().show(p, bases.area(b), false, 30);
+    }
+
+    private void grow(Player p, Base b) {
+        String no = bases.upgradeRefusal(p, b);
+        Bases.Level n = bases.next(b);
+        Object t = turn(p);
+        if (no != null) {                                                // said before anything could be taken
+            send(p, t, "base-grow-title", List.of(text(no, bases.values(p))), List.of(), "base-menu-back", this::main, "grow-refused");
+            return;
+        }
+        int from = b.level();
+        send(p, t, "base-grow-title", List.of(text("base-grow-body", Bases.ph("from", bases.level(from).side()), Bases.ph("side", n.side()),
+                        Bases.ph("cost", Bases.cost(n)))),
+                List.of(button("base-grow-yes", 200, act(p, t, x -> { dismiss(x); bases.upgrade(x, from); }), Bases.ph("cost", Bases.cost(n)))),
+                "base-menu-back", this::main, "grow");
+    }
+
+    private void down(Player p) {
+        Object t = turn(p);
+        send(p, t, "base-down-title", List.of(text("base-down-body")),
+                List.of(button("base-down-yes", 200, act(p, t, x -> { dismiss(x); bases.takeDown(x); }))), "base-menu-back", this::main, "down");
+    }
+
+    private void strangers(Player p, int page) {
+        List<Bases.Strange> all = bases.strangers(p);
+        Object t = turn(p);
+        if (all.isEmpty()) {
+            send(p, t, "base-strangers-title", List.of(text("base-strangers-none")), List.of(), "base-menu-back", this::main, "strangers");
+            return;
+        }
+        int pages = (all.size() + PAGE - 1) / PAGE, at = Math.max(0, Math.min(page, pages - 1));
+        List<ActionButton> l = new ArrayList<>();
+        for (Bases.Strange s : all.subList(at * PAGE, Math.min(all.size(), (at + 1) * PAGE)))
+            l.add(button(s.shop() ? "base-strangers-shop" : "base-strangers-mailbox", 300, act(p, t, x -> confirm(x, s, at)), values(s)));
+        if (at > 0) l.add(button("base-strangers-prev", 300, act(p, t, x -> strangers(x, at - 1))));
+        if (at + 1 < pages) l.add(button("base-strangers-next", 300, act(p, t, x -> strangers(x, at + 1))));
+        send(p, t, "base-strangers-title", List.of(text("base-strangers-body")), l, "base-menu-back", this::main, "strangers");
+    }
+
+    private void confirm(Player p, Bases.Strange s, int page) {
+        Object t = turn(p);
+        send(p, t, "base-sendback-title", List.of(text(s.shop() ? "base-sendback-shop" : "base-sendback-mailbox", values(s))),
+                List.of(button("base-sendback-yes", 200, act(p, t, x -> {
+                    boolean ok = s.shop() ? bases.sendShopBack(x, s.id()) : bases.sendMailboxBack(x, s.id());
+                    if (ok) bases.bar(x, "base-sentback", values(s));
+                    strangers(x, page);                                  // (one that is gone or moved on just isn't listed any more)
+                }))), "base-menu-back", x -> strangers(x, page), "confirm");
+    }
+
+    private static TagResolver[] values(Bases.Strange s) {
+        return new TagResolver[]{Bases.ph("what", s.what()), Bases.ph("owner", s.owner()), Bases.ph("x", s.x()), Bases.ph("y", s.y()), Bases.ph("z", s.z())};
+    }
+
+    // ------------------------------------------------------------------ plumbing (as in ShopUx)
+    private Object turn(Player p) {
+        Object t = new Object();
+        current.put(p.getUniqueId(), t);
+        return t;
+    }
+
+    private Component text(String key, TagResolver... v) {
+        Component c = plugin.messenger().render(key, Messenger.Channel.ACTIONBAR, v);
+        return c == null ? Component.text(key) : c;
+    }
+
+    private ActionButton button(String key, int width, DialogAction a, TagResolver... v) {
+        return ActionButton.builder(text(key, v)).width(width).action(a).build();
+    }
+
+    /** Counts once, only from the player it was made for, only while it is their newest dialog. */
+    private DialogAction act(Player p, Object turn, Consumer<Player> then) {
+        UUID id = p.getUniqueId();
+        return DialogAction.customClick((view, who) -> {
+            if (!(who instanceof Player x) || !x.getUniqueId().equals(id)) return;
+            if (!current.remove(id, turn)) { dismiss(x); return; }
+            then.accept(x);
+        }, ONCE);
+    }
+
+    private void send(Player p, Object turn, String title, List<Component> body, List<ActionButton> buttons, String exit,
+                      Consumer<Player> onExit, String page, TagResolver... v) {
+        ActionButton out = button(exit, 200, act(p, turn, onExit));
+        DialogBase base = DialogBase.builder(text(title, v)).canCloseWithEscape(true).pause(false)
+                .afterAction(DialogBase.DialogAfterAction.WAIT_FOR_RESPONSE)
+                .body(body.stream().map(c -> (DialogBody) DialogBody.plainMessage(c, 300)).toList()).build();
+        p.showDialog(Dialog.create(f -> f.empty().base(base).type(buttons.isEmpty() ? DialogType.notice(out) : DialogType.multiAction(buttons, out, 1))));
+        bases.log("menu", p, Map.of("page", page, "buttons", buttons.size()));
+    }
+
+    /** Ends the client's waiting without a new screen (Mailboxes.dismiss: a clear alone doesn't). */
+    private static void dismiss(Player p) {
+        p.showDialog(Dialog.create(f -> f.empty().base(DialogBase.builder(Component.empty()).canCloseWithEscape(true).build()).type(DialogType.notice())));
+        p.closeDialog();
+    }
+}

@@ -789,6 +789,56 @@ class ShopTxnTest {
         assertEquals(3, ShopItems.count(owner.inv, SIGN.kind()));
     }
 
+    /** Bases: the owner of the base sends it back in the middle of a sale and a hopper push. */
+    @Test
+    void anEvictedShopKeepsEverythingForItsOwnerAndSaysWho() {
+        String id = sellShop();
+        assertTrue(go(buyer, buy(buyer, id, 2)).ok());
+        Req open = buy(buyer, id, 3);
+        assertTrue(txn.credit(id, NETHERITE, 5, "world:1:65:0"));
+        start = ShopFakes.tally(players, false, txn.shops());
+        txn.freeze("backup");
+        assertFalse(txn.evict(id, other.id));
+        txn.thaw("backup");
+        disk.failNext = true;
+        assertFalse(txn.evict(id, other.id), "a write that fails changes nothing");
+        assertFalse(txn.get(id).lost);
+        invariant();
+        restart();                                                     // (a failed write freezes every shop until then)
+        start = ShopFakes.tally(players, false, txn.shops());          // (a crash drops what was arriving: H-9)
+        assertTrue(txn.credit(id, NETHERITE, 5, "world:1:65:0"));
+        start = ShopFakes.tally(players, false, txn.shops());
+        assertTrue(txn.evict(id, other.id));
+        assertFalse(txn.evict(id, other.id));
+        invariant();
+        assertTrue(txn.get(id).evicted);
+        assertTrue(ledger.stream().anyMatch(l -> l.contains(" EVICT shop=" + id) && l.contains("by=" + other.id)), ledger.toString());
+        assertEquals(1, txn.ownedIn(owner.id, "world"), "it counts until it is collected");
+        assertEquals(ShopTxn.GONE, go(buyer, open).key());
+        assertEquals(ShopTxn.NOT_YOURS, go(other, req(other, Op.COLLECT_LOST, id)).key());
+        assertEquals(5, txn.takeArrivingForShutdown(id).stream().mapToLong(x -> x.item().count()).sum(), "a clean stop gives the hopper its items");
+        start = ShopFakes.tally(players, false, txn.shops());
+        assertTrue(go(owner, req(owner, Op.COLLECT_LOST, id)).ok());
+        assertTrue(txn.get(id).ended);
+        assertEquals(0, txn.ownedIn(owner.id, "world"));
+    }
+
+    /** kill -9 in the middle of a sale, then the start decides that sale, then it is sent back: nothing doubled. */
+    @Test
+    void anUndecidedSaleKeepsAShopWhereItIs() {
+        String id = sellShop();
+        buyer.readBackThrows = true;
+        assertFalse(go(buyer, buy(buyer, id, 2)).ok());
+        assertFalse(txn.evict(id, other.id), "its newest entry isn't decided");
+        buyer.readBackThrows = false;
+        restart();
+        assertTrue(txn.evict(id, other.id));
+        assertEquals(start, ShopFakes.tally(players, false, txn.shops()));
+        restart();
+        assertTrue(txn.get(id).lost);
+        assertTrue(go(owner, req(owner, Op.COLLECT_LOST, id)).ok());
+    }
+
     /** kill -9 right after a shop was marked lost: still lost, and the last sale stays exactly once. */
     @Test
     void aShopMarkedLostRightAfterASaleSurvivesACrash() {

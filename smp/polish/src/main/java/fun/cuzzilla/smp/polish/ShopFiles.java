@@ -249,6 +249,7 @@ final class ShopFiles implements ShopTxn.Disk {
         y.set("journal", j);
         y.set("ended", s.ended);
         y.set("lost", s.lost);
+        if (s.evicted) y.set("evicted", true);
         y.set("tombstone-seen", s.tombstoneSeen);
         y.set("sales", s.sales);
         y.set("items-sold", s.itemsSold);
@@ -303,6 +304,7 @@ final class ShopFiles implements ShopTxn.Disk {
         }
         s.ended = y.getBoolean("ended");
         s.lost = y.getBoolean("lost");
+        s.evicted = y.getBoolean("evicted");
         s.tombstoneSeen = y.getBoolean("tombstone-seen");
         s.sales = y.getLong("sales");
         s.itemsSold = y.getLong("items-sold");
@@ -491,12 +493,17 @@ final class ShopFiles implements ShopTxn.Disk {
      * it is missing or unreadable. -1 = no file at all; throws when the files exist but neither can be read.
      */
     static long savedPseq(File playerDir, UUID player) {
+        return savedPseq(playerDir, player, Shops.PSEQ.toString());
+    }
+
+    /** The same for another counter in the player's data (bases keep their own). */
+    static long savedPseq(File playerDir, UUID player, String counter) {
         File dat = new File(playerDir, player + ".dat"), old = new File(playerDir, player + ".dat_old");
         IOException first = null;
         for (File f : new File[]{dat, old}) {
             if (!f.isFile()) continue;
             try (InputStream in = Files.newInputStream(f.toPath())) {
-                return NbtLite.readLong(in, "BukkitValues", Shops.PSEQ.toString(), 0);
+                return NbtLite.readLong(in, "BukkitValues", counter, 0);
             } catch (IOException e) {
                 if (first == null) first = e;
             }

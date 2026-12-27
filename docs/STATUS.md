@@ -19,6 +19,10 @@ why things are the way they are: docs/DECISIONS.md._
   (client -> server 10 is new, besides the reserved ones). Why: DECISIONS.md § Typing bubble, § Moving pictures play in the browser.
 - **Branch `race-speed` (12-27), waiting for the owner's drive and a deploy:** race cars ×1.2 (DECISIONS § Race cars ×1.2). Plugin jar + race/tracks
   only, no client build. The first start archives the old boards.
+- **Bases: built on branch `bases` (on top of shops + friends), not deployed** (FRIENDS-BASES-PLAN §§ 3-6; DECISIONS § Bases):
+  base block, 97 / 129 / 193 blocks, border, only you + friends put up shops and mailboxes, strangers' go back to them with everything,
+  8-minute raids. A deploy needs the polish jar, `help.yml`, the client (the block's model) and the bot (the raid DM). Wave 4's
+  alarm and turrets plug into `Bases.listen(Events)`, `baseAt`, `allowed`.
 - **Resumed 2026-12-26.** Owner-approved order: **wave 1** race-fix leftovers (cars left outside a
   shrinking border, border + creative-copy e2e, full gate), chest shops (gate, owner review, deploy), 4-car pile cost (done),
   touch move + look (done); **wave 2** playtest fixes (food bar gold only as an eating preview, inventory buttons, typing bubble, smooth GIFs, F11 + a Ctrl-sprint fullscreen tip,

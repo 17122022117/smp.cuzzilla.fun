@@ -89,6 +89,13 @@ def lucky(outcome: str, player: str) -> str:
     return _LUCKY[outcome].format(p=escape_md(player))
 
 
+def base_raid() -> str:
+    """Bases (smp-polish BaseRaids): the DM to a base's owner when somebody starts breaking its block."""
+    return (f"▚▚ **YOUR BASE IS BEING RAIDED** ▚▚\n"
+            f"someone is breaking your base block on smp.cuzzilla.fun right now, you have about 8 minutes\n"
+            f"-# get in there: <{GAME_SITE}/>")
+
+
 def lap_time(v: float) -> str:
     """1:02.345 (minutes only when there are any)."""
     ms = int(round(v * 1000))

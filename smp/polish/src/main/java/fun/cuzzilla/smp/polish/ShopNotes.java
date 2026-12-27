@@ -109,6 +109,10 @@ final class ShopNotes implements Listener {
     void changed(ShopsApi.ShopChange c) {
         ShopView v = c.after();
         if (v == null) { flagged.remove(c.shopId()); return; }
+        if (v.lost()) {
+            if (c.type() == ShopsApi.ChangeType.LOST && v.state().evicted) sentBack(v);
+            return;                                           // (nothing to sell in, nothing sold out)
+        }
         Set<String> f = flagged.computeIfAbsent(c.shopId(), k -> new HashSet<>());
         note(v, f, "soldout", v.kind() == ShopsApi.ShopKind.SELL && v.salesLeft() == 0
                 || v.kind() == ShopsApi.ShopKind.BUY && Math.min(v.roomFor(), v.budgetFor()) == 0);
@@ -124,6 +128,17 @@ final class ShopNotes implements Listener {
             plugin.messenger().send(op, key, Messenger.Channel.CHAT, ShopUx.ph("shop", where(v)));
         } else {
             awayNotes.computeIfAbsent(v.owner(), k -> new HashSet<>()).add(what);
+            queueSave();
+        }
+    }
+
+    /** The owner of the base it stood in sent it back. */
+    private void sentBack(ShopView v) {
+        Player op = Bukkit.getPlayer(v.owner());
+        if (op != null) {
+            plugin.messenger().send(op, "shops-ux-note-sentback", Messenger.Channel.CHAT, ShopUx.ph("shop", where(v)));
+        } else {
+            awayNotes.computeIfAbsent(v.owner(), k -> new HashSet<>()).add("sentback");
             queueSave();
         }
     }
@@ -168,7 +183,8 @@ final class ShopNotes implements Listener {
                 plugin.messenger().send(p, tills ? "shops-ux-away-tills" : "shops-ux-away", Messenger.Channel.CHAT, ShopUx.ph("what", a.what()));
             if (n != null && !n.isEmpty())
                 plugin.messenger().send(p, "shops-ux-away-notes", Messenger.Channel.CHAT,
-                        ShopUx.ph("what", String.join(" · ", n.stream().sorted().map(x -> x.equals("soldout") ? "a shop sold out" : "a till is full").toList())));
+                        ShopUx.ph("what", String.join(" · ", n.stream().sorted().map(x -> x.equals("soldout") ? "a shop sold out"
+                                : x.equals("sentback") ? "a shop stood in someone's base and was sent back to you, with everything in it" : "a till is full").toList())));
             if (firstSalePending.remove(u)) plugin.milestonesShop("sale", p);
             if (a != null || n != null) queueSave();
         }, 100);

@@ -108,6 +108,18 @@ final class DiscordRelay implements Listener {
         return o.toString();
     }
 
+    /** Someone started breaking a player's base block: a DM to that player (never the channel); the bot words it. */
+    void baseRaid(String owner) {
+        if (enabled()) post(baseRaidPayload(owner));
+    }
+
+    static String baseRaidPayload(String owner) {
+        JsonObject o = new JsonObject();
+        o.addProperty("type", "base-raid");
+        o.addProperty("player", owner);
+        return o.toString();
+    }
+
     /** Racing: a new track record by the server's clock (records only, owner 12-23); the bot words it. */
     void record(String player, String track, String car, String cls, double lap) {
         if (enabled()) post(recordPayload(player, track, car, cls, lap));

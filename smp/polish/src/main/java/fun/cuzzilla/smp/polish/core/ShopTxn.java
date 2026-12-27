@@ -625,6 +625,26 @@ public final class ShopTxn {
         return true;
     }
 
+    /**
+     * The owner of the base around it sends a shop back: it is lost like one whose chest is gone, in one write, with
+     * everything in it waiting for its owner's "collect". Refused while anything about it is open: frozen, a trade whose
+     * journal entry isn't confirmed. Items a hopper pushed in just before stay in it and become stock as always.
+     */
+    public boolean evict(String id, UUID by) {
+        ShopState s = shops.get(id);
+        if (s == null || s.ended || s.lost || frozen(id)) return false;
+        Entry e = s.newest();
+        if (e != null && !e.confirmed()) return false;
+        ShopState n = s.copy();
+        n.lost = true;
+        n.evicted = true;
+        if (!write(n, s)) return false;
+        events.ledger(clock.getAsLong() + " EVICT shop=" + id + " owner=" + s.owner + " by=" + by + " at=" + s.key()
+                + " holds=" + new java.util.TreeMap<>(n.tally()) + " wc=" + n.writeCounter);
+        events.changed(n);
+        return true;
+    }
+
     // ------------------------------------------------------------------ hopper feed (plan § 3.4)
     /** How many of this item a sell shop takes from a hopper/dropper right now (0 = refuse: leave it in the source). */
     public long feedRoom(String id, Stack item) {

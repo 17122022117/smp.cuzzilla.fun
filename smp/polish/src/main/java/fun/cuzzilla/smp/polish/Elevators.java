@@ -276,7 +276,8 @@ final class Elevators implements Listener {
         List<Integer> walls = new ArrayList<>();                        // bedrock (the Nether roof) is never ridden through
         int gap = maxGap(), y0 = under.getY();
         for (int y = Math.max(under.getWorld().getMinHeight(), y0 - gap); y <= Math.min(under.getWorld().getMaxHeight() - 1, y0 + gap); y++)
-            if (y != y0 && under.getWorld().getBlockAt(under.getX(), y, under.getZ()).getType() == Material.BEDROCK) walls.add(y);
+            if (y != y0 && under.getWorld().getBlockAt(under.getX(), y, under.getZ()).getType() == Material.BEDROCK
+                    && !plugin.bases().isBase(under.getWorld().getBlockAt(under.getX(), y, under.getZ()))) walls.add(y);
         int to = ElevatorRules.next(column, y0, up, gap, walls);
         if (to == Integer.MIN_VALUE) return false;
         lastRide.put(p.getUniqueId(), now);

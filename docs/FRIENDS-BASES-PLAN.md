@@ -1,4 +1,4 @@
-# Friends + bases (approved by the owner 2026-12-26; § 1-2 built on branch friends, bases not yet)
+# Friends + bases (approved by the owner 2026-12-26; § 1-2 built on branch `friends`, § 3-6 on branch `bases`; neither deployed)
 
 Decided by the owner 12-26: mutual friends; perks = base access, seeing each other on the map, no friendly fire, join
 pings + shared elevators. A base = a base block; it decides who may put shops, mailboxes and turrets there and where the

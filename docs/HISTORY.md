@@ -2,6 +2,16 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-27: bases built (branch bases, not deployed)
+- docs/FRIENDS-BASES-PLAN.md § 3-6: the base block (craft, place, grow, take down), its border, the menus, who may open shops and put up
+  mailboxes inside, sending strangers' shops and mailboxes back, raids with the alarm line and the owner's DM, `/help base`.
+  Why and the readings of the spec: DECISIONS.md § Bases.
+- Shops: `evict` (a shop goes back to its owner whole, collected from "My shops").
+- Tests: BaseBookTest, BaseRulesTest, BaseRaidTest, ShopTxnTest (evict), qol/test_bases.py, test_bases_client.py, test_bases_crash.py
+  (kill -9 at each step), bot test for the DM.
+- Gate on 7149a269: Java 1141 (0 failed, 2 skipped), fast suites green, browser 247 passed, 1 known red (test_test_plot_world
+  no-nether when it runs after test_test_plot). The crash tests found one bug on the way: a place left during a crash kept its dead block.
+
 ## 2026-12-26: friends built (branch friends, not deployed)
 - docs/FRIENDS-BASES-PLAN.md § 1-2: requests, the Friends page (desktop, phone, controller), `/friend`, heads on the minimap
   and world map, no friendly fire, join pings (side servers too: needs the rebuilt smp-return), shared elevators.

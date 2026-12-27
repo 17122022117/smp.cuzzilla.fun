@@ -62,7 +62,7 @@ class SmpBot(discord.Client):
                                                   headers={"User-Agent": "smp.cuzzilla.fun-bot"})
         runner = web.AppRunner(make_app(self.cfg.event_secret, self.outbox, self.post, self.notify_owner,
                                         self.gallery_post, self.gallery_delete, self.cfg.public_url, self.cfg.side_secrets,
-                                        self.mirror))
+                                        self.mirror, self.dm_player))
         await runner.setup()
         await web.TCPSite(runner, self.cfg.bind_host, self.cfg.bind_port).start()
         self.tasks = []                          # kept: an unreferenced task can be garbage collected mid-run
@@ -211,6 +211,20 @@ class SmpBot(discord.Client):
             return True
         except discord.DiscordException as e:
             log.warning("owner DM failed: %s", e)
+            return False
+
+    async def dm_player(self, name: str, content: str) -> bool:
+        """A private message to the player with this Minecraft name. False: nobody is bound to it, or their DMs are shut."""
+        uid = await asyncio.to_thread(names.discord_id_of, self.cfg.gateway_db, name)
+        if uid is None:
+            return False
+        try:
+            await self.wait_until_ready()
+            user = self.get_user(uid) or await self.fetch_user(uid)
+            await user.send(content[:1900], allowed_mentions=NONE)
+            return True
+        except discord.DiscordException as e:
+            log.warning("player DM failed: %s", e)
             return False
 
     # ---- #general -> game ------------------------------------------------------------------------------------

@@ -1035,3 +1035,45 @@ def test_shops_text_lists_items_prices_and_areas_but_never_names():
     t = c.shops_text(many)
     assert len(t) < 2000 and t.endswith("more · /shops in game shows them all")
     assert t.count("\n• ") == c.SHOPS_MAX_ROWS
+
+
+def test_a_raided_base_is_a_dm_to_its_owner_and_nothing_else():
+    """Bases (docs/FRIENDS-BASES-PLAN.md § 5): the words are the bot's, the channel hears nothing, a flood stops, and no
+    side server can send one."""
+    dms = []
+    async def post(m, everyone=False): raise AssertionError("posted")
+    async def dm(name, text):
+        dms.append((name, text))
+        if name == "closed":
+            raise RuntimeError("DMs closed")
+        return True
+
+    async def go():
+        app = make_app(SECRET, Outbox(lambda m: None), post, side_secrets={"k" * 32: "kitpvp"}, dm_player=dm)
+        async with TestClient(TestServer(app)) as c:
+            h = {"X-SMP-Secret": SECRET}
+            for who in ("amy", "closed"):
+                assert (await c.post("/event", json={"type": "base-raid", "player": who}, headers=h)).status == 204
+            for bad in ({}, {"player": ""}, {"player": 5}, {"player": "a b"}, {"player": "x" * 17}, {"player": "@everyone"}):
+                assert (await c.post("/event", json={"type": "base-raid", **bad}, headers=h)).status == 400, bad
+            assert (await c.post("/event", json={"type": "base-raid", "player": "amy"}, headers={"X-SMP-Secret": "k" * 32})).status == 403
+            codes = [(await c.post("/event", json={"type": "base-raid", "player": "Amy"}, headers=h)).status for _ in range(8)]
+            assert codes == [204] * 7 + [429]
+            await asyncio.sleep(0.05)
+    run(go())
+    assert dms[0][0] == "amy" and "raided" in dms[0][1].lower() and "smp.cuzzilla.fun" in dms[0][1]
+    assert len(dms) == 9
+
+
+def test_the_raid_dm_finds_the_player_by_minecraft_name(tmp_path):
+    from smpbot import names
+    db = str(tmp_path / "gateway.db")
+    c = sqlite3.connect(db)
+    c.execute("CREATE TABLE players (discord_id TEXT PRIMARY KEY, discord_username TEXT, mc_name TEXT, banned INTEGER DEFAULT 0)")
+    c.executemany("INSERT INTO players VALUES (?,?,?,?)", [("11", "a", "Amy", 0), ("12", "b", "Bob", 1)])
+    c.commit()
+    c.close()
+    assert names.discord_id_of(db, "amy") == 11
+    assert names.discord_id_of(db, "Bob") is None, "banned"
+    assert names.discord_id_of(db, "zed") is None
+    assert names.discord_id_of(str(tmp_path / "none.db"), "amy") is None

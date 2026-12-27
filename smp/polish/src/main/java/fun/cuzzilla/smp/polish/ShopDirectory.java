@@ -308,7 +308,7 @@ final class ShopDirectory implements Listener {
         ItemStack icon = baseIcon(v);
         List<Component> lore = new ArrayList<>();
         if (v.lost()) {
-            lore.add(ShopUx.plain("its chest is gone · tap to collect everything", Brand.EMBER));
+            lore.add(ShopUx.plain((v.state().evicted ? "sent back to you" : "its chest is gone") + " · tap to collect everything", Brand.EMBER));
         } else {
             ShopText.Display d = ShopDisplays.text(v);
             lore.add(ShopUx.plain(d.bottom(), d.live() ? Brand.GLOW : Brand.IRON));
