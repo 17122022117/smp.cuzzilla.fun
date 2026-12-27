@@ -22,6 +22,13 @@ releases already under way are out; each wave is its own release with the owner'
 points, with a more forgiving handbrake and drift-oriented physics. The smp's cars and their handbrake stay exactly as they
 are. Handling first, driven by the owner, then points and boards.
 
+**Cohesion (owner, 12-27):** develop them "passionately and with consideration with other features": they must not step on each
+other and must work as one whole. The design (docs/ENGAGE-DESIGN.md) therefore starts with how they feed each other, a table of
+conflicts with every existing feature, one shared budget for messages, sounds and pings, and one place in the menus.
+
+**One card gallery (owner, 12-27):** more modes and maps mean more buttons, so the race menu gets the look asked for on the Server
+Links page: a scrolling gallery of cards with a screenshot each. One shared component for both; drift gets its own maps.
+
 Things that build on each other: kill counters, records and the Field Log share one per-player counter store (built in wave A);
 the paper, the title and the event night read from it. The derby in D needs B's fish sizes. Speed traps and drift scores are
 one system for the smp and the race server.
