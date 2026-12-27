@@ -103,6 +103,12 @@ final class HelpCommand {
     }
 
     void topic(CommandSender to, String name) {
+        String[] w = name.trim().toLowerCase(Locale.ROOT).split("\\s+");
+        if (w[0].equals("cards") || w[0].equals("card")) {                 // the how-it-works cards, to read again
+            if (w.length > 1 && to instanceof org.bukkit.entity.Player p && plugin.howTo().open(p, w[1], null)) return;
+            cards(to);
+            return;
+        }
         YamlConfiguration y = helpYml();
         Map<String, ConfigurationSection> topics = topics(y);
         topics.values().removeIf(t -> !visible(to, t));
@@ -138,6 +144,16 @@ final class HelpCommand {
             return;
         }
         line(to, "help-unknown", "/help features");
+    }
+
+    private void cards(CommandSender to) {
+        line(to, "help-topic-header", null, Placeholder.unparsed("topic", "cards"), Placeholder.unparsed("short", "how things work, one card each (click)"));
+        for (HowTo.Card c : plugin.howTo().all()) {
+            Component title = plugin.messenger().render("card-" + c.id + "-title", Messenger.Channel.ACTIONBAR);
+            line(to, "help-topic-line", "/help card " + c.id, Placeholder.component("head", title == null ? Component.text(c.id) : title),
+                    Placeholder.unparsed("rest", ""));
+        }
+        line(to, "help-back", "/help");
     }
 
     /** "/help help", "/help list": they want the list. */

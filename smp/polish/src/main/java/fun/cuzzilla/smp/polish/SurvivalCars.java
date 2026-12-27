@@ -176,6 +176,11 @@ final class SurvivalCars implements Listener, CarNet.Rules {
             hooks();
             return;
         }
+        plugin.howTo().add(HowTo.card("car", p -> {
+            org.bukkit.inventory.ItemStack it = new org.bukkit.inventory.ItemStack(Material.PAPER);
+            it.editMeta(x -> x.setItemModel(new org.bukkit.NamespacedKey("smp", "car_t1")));
+            return it;
+        }).covers("car-enter").next(this::getIn));
         this.models = CarModels.load(CarModels.file(), parts.section("cars.models"), plugin.getLogger());
         if (models.why == null) {
             reg = store.load();
@@ -769,7 +774,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         l.placedMs = plugin.clock().millis();
         w.playSound(at, Sound.BLOCK_ANVIL_LAND, SoundCategory.BLOCKS, 0.4f, 1.6f);
         log("placed", "car", e.id, "gen", e.gen, "player", p.getName(), "model", e.model);
-        plugin.hints().offer(p, "car-enter");
+        plugin.howTo().offer(p, "car");                          // (says how to get in too: car-enter is for other people's cars)
         tellOwner(l, true);
     }
 
@@ -1400,6 +1405,13 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         l.b.world.playSound(l.at(), Sound.ITEM_DYE_USE, SoundCategory.BLOCKS, 1f, 1f);
     }
 
+    /** The card's button: into the driver's seat of their nearest car. */
+    private void getIn(Player p) {
+        if (p.isInsideVehicle()) return;
+        for (Live l : near(p.getLocation(), 6)) if (l.e.owner.equals(p.getUniqueId())) { net.enter(p, l.b, 0); return; }
+        say(p, "car-none-near");
+    }
+
     /** Cars standing within reach of a spot, the nearest first (the workshop's repair, tyres and paint). */
     List<Live> near(Location at, double r) {
         List<Live> out = new ArrayList<>();
@@ -1582,7 +1594,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         for (Player p : Bukkit.getOnlinePlayers()) {
             if (p.isInsideVehicle() || !plugin.settings().play(p.getWorld()) || plugin.hints().seen(p, "car-enter")) continue;
             for (Live l : live.values())
-                if (l.b.world == p.getWorld() && l.at().distanceSquared(p.getLocation()) < 64) {
+                if (l.b.world == p.getWorld() && !l.e.owner.equals(p.getUniqueId()) && l.at().distanceSquared(p.getLocation()) < 64) {
                     plugin.hints().offer(p, "car-enter");
                     break;
                 }

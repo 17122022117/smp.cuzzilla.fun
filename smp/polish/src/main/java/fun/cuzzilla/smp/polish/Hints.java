@@ -92,6 +92,12 @@ final class Hints {
         return true;
     }
 
+    /** It couldn't be read after all: it may come again. */
+    void forget(Player p, String id) {
+        var s = plugin.store().hints.get(p.getUniqueId());
+        if (s != null && s.remove(id)) plugin.store().save();
+    }
+
     boolean seen(Player p, String id) {
         var s = plugin.store().hints.get(p.getUniqueId());
         return s != null && s.contains(id);

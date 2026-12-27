@@ -22,6 +22,9 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private final fun.cuzzilla.smp.polish.core.Clock clock = fun.cuzzilla.smp.polish.core.Clock.system();
     private final Messenger messenger = new Messenger(this);
     private final Hints hints = new Hints(this);
+    private final Quiet quiet = new Quiet(this);            // is this a moment to read something?
+    private ActivityNet activity;
+    private HowTo howTo;                                   // the how-it-works card
     private TestHooks testHooks = new TestHooks(this, false);
     private Afk afk;
     private Friends friends;
@@ -93,6 +96,9 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         relay = new DiscordRelay(this);
         if (store.broken) relay.admin("data.yml: " + store.brokenNote);
         getServer().getPluginManager().registerEvents(relay, this);
+        getServer().getPluginManager().registerEvents(quiet, this);
+        howTo = new HowTo(this, quiet);                        // before the features: they add their cards
+        getServer().getPluginManager().registerEvents(howTo, this);
         getServer().getPluginManager().registerEvents(chat, this);
         getServer().getPluginManager().registerEvents(milestones, this);
         getServer().getPluginManager().registerEvents(this, this);
@@ -137,7 +143,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(friendNet, this);
         if (testHooks().active()) new FriendBot(this);         // e2e: every way to hurt somebody, really done
         new PingNet(this);                                    // ping a spot (key O): a marker for friends nearby
-        new TypingNet(this, new ActivityNet(this));           // the live line above a head; typing / chest / book... icons by name tags nearby
+        activity = new ActivityNet(this);
+        new TypingNet(this, activity);           // the live line above a head; typing / chest / book... icons by name tags nearby
         getServer().getPluginManager().registerEvents(invButtons, this);
         graves = new Graves(this);
         getServer().getPluginManager().registerEvents(graves, this);
@@ -430,6 +437,10 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     fun.cuzzilla.smp.polish.core.Clock clock() { return clock; }
     Messenger messenger() { return messenger; }
     Hints hints() { return hints; }
+    Quiet quiet() { return quiet; }
+    ActivityNet activity() { return activity; }
+    /** The how-it-works card: {@code add} one per feature, {@code offer} or {@code first} it once, {@code open} it from a menu. */
+    HowTo howTo() { return howTo; }
     TestHooks testHooks() { return testHooks; }
     Guns guns() { return guns; }
     Deathmatch deathmatch() { return deathmatch; }

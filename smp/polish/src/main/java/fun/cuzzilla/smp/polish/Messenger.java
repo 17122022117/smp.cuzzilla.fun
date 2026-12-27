@@ -50,6 +50,16 @@ final class Messenger {
         return ch == Channel.CHAT ? Brand.tag().append(Component.space()).append(body) : body;
     }
 
+    /**
+     * The words for what this player plays with: {@code <key>-touch} on a phone, {@code <key>-pad} on a controller, when
+     * that text exists. The plain key names keyboard and mouse, and is also what a player gets whose device isn't known:
+     * it comes with the voice positions, so not in the first seconds after joining and not on a server without voice.
+     */
+    String keyFor(Player p, String key) {
+        String mode = plugin.inputs().mode(p);
+        return mode != null && plugin.settings().messages().containsKey(key + "-" + mode) ? key + "-" + mode : key;
+    }
+
     boolean send(Player to, String key, Channel ch, TagResolver... values) {
         Component out = render(key, ch, values);
         if (out == null) {

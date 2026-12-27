@@ -34,7 +34,6 @@ import org.bukkit.event.block.BlockPistonRetractEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
-import org.bukkit.event.inventory.CraftItemEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.world.WorldLoadEvent;
 import org.bukkit.inventory.ItemStack;
@@ -80,6 +79,8 @@ final class ChunkLoaders implements Listener {
             r.setIngredient('N', Material.NETHERITE_INGOT);
             Bukkit.addRecipe(r);
         }
+        if (on()) plugin.howTo().add(HowTo.card("chunk-loader", p -> item()).insteadOf("chunk-loader").next(this::showChunk)
+                .values(p -> new net.kyori.adventure.text.minimessage.tag.resolver.TagResolver[]{Placeholder.unparsed("n", Integer.toString(perPlayer())), days()}));
         Bukkit.getScheduler().runTask(plugin, this::refresh);
         Bukkit.getScheduler().runTaskTimer(plugin, this::verify, 1200, 1200);
         plugin.testHooks().state("loaders", a -> {
@@ -196,10 +197,37 @@ final class ChunkLoaders implements Listener {
         if (on()) e.getPlayer().discoverRecipe(recipeKey);          // shows in the recipe book: the discovery path
     }
 
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    void onCraft(CraftItemEvent e) {
-        if (isLoaderItem(e.getRecipe().getResult()) && e.getWhoClicked() instanceof Player p)
-            plugin.hints().offerAfterScreen(p, "chunk-loader", Placeholder.unparsed("n", Integer.toString(perPlayer())), days());
+    /** A right-click on a placed one with an empty hand: how it works, again. */
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    void onRead(org.bukkit.event.player.PlayerInteractEvent e) {
+        if (e.getAction() != org.bukkit.event.block.Action.RIGHT_CLICK_BLOCK || e.getHand() != org.bukkit.inventory.EquipmentSlot.HAND
+                || e.getPlayer().isSneaking() || !e.getPlayer().getInventory().getItemInMainHand().isEmpty() || at(e.getClickedBlock()) == null) return;
+        plugin.howTo().open(e.getPlayer(), "chunk-loader", null);
+    }
+
+    /** The edge of the chunk the nearest loader keeps running, as sparks for ten seconds, only for this player. */
+    private void showChunk(Player p) {
+        Loader l = null;
+        double best = 32 * 32;
+        for (Loader x : loaders.values()) {
+            if (!x.world().equals(p.getWorld().getName())) continue;
+            double d = p.getLocation().distanceSquared(new Location(p.getWorld(), x.x() + 0.5, x.y(), x.z() + 0.5));
+            if (d < best) { best = d; l = x; }
+        }
+        if (l == null) { plugin.messenger().send(p, "chunk-loader-none-near", Messenger.Channel.ACTIONBAR); return; }
+        World w = p.getWorld();
+        int x0 = l.chunkX() << 4, z0 = l.chunkZ() << 4;
+        var dust = new org.bukkit.Particle.DustOptions(org.bukkit.Color.fromRGB(Brand.GLOW.value()), 1.4f);
+        int[] left = {20};
+        plugin.testHooks().log("SMPLOADER", Map.of("event", "shown", "player", p.getName(), "cx", l.chunkX(), "cz", l.chunkZ()));
+        Bukkit.getScheduler().runTaskTimer(plugin, task -> {
+            if (!p.isOnline() || p.getWorld() != w || --left[0] < 0) { task.cancel(); return; }
+            double y = p.getLocation().getY();
+            for (int i = 0; i <= 16; i++) for (double h = 0.3; h < 3; h += 1.2) {
+                for (double[] at : new double[][]{{x0 + i, z0}, {x0 + i, z0 + 16}, {x0, z0 + i}, {x0 + 16, z0 + i}})
+                    p.spawnParticle(org.bukkit.Particle.DUST, at[0], y + h, at[1], 1, 0, 0, 0, 0, dust);
+            }
+        }, 1, 10);
     }
 
     // ------------------------------------------------------------------ place / break
@@ -237,7 +265,7 @@ final class ChunkLoaders implements Listener {
         plugin.messenger().send(p, "chunk-loader-placed", Messenger.Channel.CHAT,
                 Placeholder.unparsed("cx", Integer.toString(l.chunkX())), Placeholder.unparsed("cz", Integer.toString(l.chunkZ())),
                 Placeholder.unparsed("used", Long.toString(mine)), Placeholder.unparsed("n", Integer.toString(perPlayer())));
-        plugin.hints().offer(p, "chunk-loader", Placeholder.unparsed("n", Integer.toString(perPlayer())), days());
+        plugin.howTo().offer(p, "chunk-loader");
         plugin.testHooks().log("SMPLOADER", Map.of("event", "placed", "player", p.getName(), "x", l.x(), "y", l.y(), "z", l.z()));
     }
 
