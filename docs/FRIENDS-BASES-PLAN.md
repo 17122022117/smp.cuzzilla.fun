@@ -66,3 +66,21 @@ the owner logging off; launch wipes test friends and bases (`TEST_DATA`).
 ## 8. Owner answers (12-26)
 150 blocks around spawn; 16 diamonds (48 → 64) and 4 netherite ingots (64 → 96) to enlarge a base; the bed rule; the raid
 rules with 8 minutes of breaking; no message when walking into someone's base (hidden bases stay hidden).
+
+## 9. Bases protect (owner, 2026-12-27; replaces "no land claims" and § 4 "vanilla rules" for blocks and chests)
+**Decided:** outsiders can't break blocks, open chests or grief in any way inside a base until its base block is broken. Raiding must
+stay possible for someone who works for it.
+
+**Proposal (not confirmed yet), so that a protected base can still fall:**
+- **Way in:** without one, the owner walls the block in and nobody can ever reach it. A raid starts when an outsider places a craftable
+  *breach charge* at the base's edge or wall while the owner or a friend is on (and not AFK). Alarm at once. From then on raiders can dig in
+  that base, slower than normal. Containers stay shut. Dug blocks drop nothing, and all of them come back if the raid fails.
+- **The block:** 8 minutes of hitting, as before. The block can't be placed where nobody can stand next to it.
+- **Defenders who die** during a raid come back at spawn instead of at the bed in the base, and warps into that base are off for everyone
+  until the raid ends. Beds aren't destroyed (owner: scratch that idea).
+- **It falls:** chests, blocks, everything open to all for 1 hour. The owner can put up a new base after that.
+- **It fails:** no hit on the block for 5 minutes, or 30 minutes in total. The same raiders can't try again for 24 hours.
+- **Never lost, even then:** /vault, chest shops, mailboxes, graves (10 min).
+- **Edges to cover:** TNT, creepers, fire, lava and water from outside, pistons, hoppers, minecarts, cars, ender pearls, item frames, armour stands,
+  animals, beds, doors and buttons (usable or not), lucky block traps, borders between bases, server restart mid-raid (dug blocks still come
+  back, no dupes), a base placed around someone else's things (their chests stay theirs to open).
