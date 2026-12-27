@@ -201,7 +201,18 @@ final class CarBot {
             for (byte[] m; (m = inbox.poll()) != null; ) handle(m);
             if (pred == null) return;
             pred.advance(now, input);
-            for (byte[] m = pred.poll(); m != null; m = pred.poll()) net.inject(p, m);
+            for (byte[] m = pred.poll(); m != null; m = pred.poll()) net.inject(p, cheat.equals("badstate") ? badState(m) : m);
+        }
+
+        /** The report with a state record the physics core refuses (its first byte, the format, is wrong). */
+        private static byte[] badState(byte[] m) {
+            if (m[0] != Net.C_STATE) return m;
+            Wire.In in = new Wire.In(m);
+            in.u8();
+            CarCodec.StateMsg s = new CarCodec.StateMsg();
+            CarCodec.readReport(in, s);
+            s.exact[0] ^= 0x55;
+            return CarCodec.state(s);
         }
 
         Map<String, Object> show() {

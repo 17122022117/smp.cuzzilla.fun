@@ -1560,6 +1560,31 @@ def test_floods_and_malformed_messages_change_nothing(cars):
     assert car(q, cid)["state"] == "PLACED"
 
 
+def test_what_throws_while_a_message_is_handled_is_in_the_log_once(cars):
+    """Every report of this driver throws in the physics core: all are counted, the log has the player and the stack trace
+    once (one entry a minute per kind), and the server goes on."""
+    q = cars
+    cid = build(q)
+    park(q)
+    bot(q, A, "on")
+    seat_in(q, A, cid)
+    malformed = lambda: q.con.test("state", "cars")["malformed"]
+    before, mark = malformed(), q.con.mark
+    bot(q, A, "cheat", "badstate")
+    wait(lambda: malformed() >= before + 5, f"each one counted: {before} -> {malformed()}", 15)
+    time.sleep(1)
+    log = [l.rstrip() for l in q.con.proc.lines[mark:]]
+    at = [i for i, l in enumerate(log) if "smp:car 1 from " in l and " failed" in l]
+    assert len(at) == 1, [log[i] for i in at]
+    entry = log[at[0]:at[0] + 6]
+    print("counted", malformed() - before, *entry, sep="\n")
+    assert "WARN" in entry[0] and f"from {A} failed" in entry[0], entry
+    assert "IllegalArgumentException: not a car state" in entry[1], entry
+    assert "CarState.decode" in "".join(entry[2:]), entry
+    bot(q, A, "cheat", "")
+    assert q.con.player(A) and car(q, cid)["state"] == "PLACED"
+
+
 def test_someone_elses_parked_car_cant_be_moved_by_a_report(cars):
     q = cars
     cid = build(q)
