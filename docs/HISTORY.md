@@ -16,6 +16,14 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
 - docs/FRIENDS-BASES-PLAN.md § 1-2: requests, the Friends page (desktop, phone, controller), `/friend`, heads on the minimap
   and world map, no friendly fire, join pings (side servers too: needs the rebuilt smp-return), shared elevators.
   DECISIONS.md § Friends. Tests: FriendBookTest, FriendPingsTest, qol/test_friends.py, qol/test_friends_client.py.
+## 2026-12-27: the plot server (branch `plotworld`, not live, `PLOTS_LIVE=0`)
+- The owner approved the plan; built: plots, guard, WorldEdit (FAWE as a library), the sleeping container, the gateway's waiting
+  page, backups, watchdog, `./ops.sh plots-install|plots-restore|plots-measure`. Runbook: plots/README.md.
+
+## 2026-12-27: plotworld plan, saving a build (branch `plotworld`, not live)
+- docs/PLOTWORLD-PLAN.md for the owner: FastAsyncWorldEdit and our own plots, both checked on a throwaway Paper 26.3.
+- Built, off everywhere: `/build corner1|corner2|save`, the .litematic writer, `/internal/schematics/save`. Tests:
+  `core/schem` (Java), gateway `test_builds.py`, `client/test/test_builds_live.py` (real Paper, Velocity and gateway code).
 ## 2026-12-27: schematics moved into the game (schem-ui, not deployed)
 - Options › SMP Settings › Schematics: add, pick, see in 3D, place, save as a real .litematic, delete. The website page and its Server
   Link are gone. Why and how: DECISIONS.md § Schematics in the game.

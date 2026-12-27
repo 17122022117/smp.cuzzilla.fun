@@ -1,0 +1,23 @@
+# FastAsyncWorldEdit on the plot server (docs/PLOTWORLD-PLAN.md § 2). Only what differs from its defaults; it adds the rest
+# itself. Players never talk to it: smp-polish (FaweEngine) uses it as a library, with its own limits for every edit.
+enabled-components:
+  snapshot-update-notifications: false
+  release-update-notifications: false
+region-restrictions: true
+history:
+  use-disk: true
+  use-database: false
+  delete-on-logout: true
+  delete-disk-on-logout: true
+  delete-after-days: 1
+queue:
+  # the homelab has four weak cores and other servers to run
+  parallel-threads: 2
+  target-size: 16
+clipboard:
+  use-disk: false
+  delete-on-logout: true
+web:
+  # no uploads anywhere, whoever asks
+  url: "http://127.0.0.1:9/"
+  arkitektonika-backend-url: "http://127.0.0.1:9/"

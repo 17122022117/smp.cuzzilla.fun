@@ -62,6 +62,10 @@ def make_cfg(tmp_path, vport):
                   db_path=str(tmp_path / "g.db"), recheck_seconds=1)
 
 
+async def _yes():
+    return True
+
+
 def session_header(uid):
     return {"Cookie": f"{SESSION_COOKIE}={sessions.sign(SECRET, 'session', {'uid': uid})}", "Origin": ORIGIN}
 
@@ -305,7 +309,7 @@ def test_velocity_down(tmp_path):
 
 
 @pytest.mark.parametrize("path,host", [("/connect/season0", "season0.museum"), ("/connect/kitpvp", "kitpvp.arena"),
-                                       ("/connect/fps", "fps.arena"), ("/connect/race", "race.track")])
+                                       ("/connect/fps", "fps.arena"), ("/connect/race", "race.track"), ("/connect/plots", "plots.build")])
 def test_side_server_route_sends_its_host_same_identity(tmp_path, path, host):
     """/connect/season0 and /connect/kitpvp (the site's /season0/ and /kitpvp/ pages) differ from /connect ONLY in the
     handshake address (Velocity's forced host for that server); the login name is still forced, auth + origin still
@@ -313,6 +317,8 @@ def test_side_server_route_sends_its_host_same_identity(tmp_path, path, host):
     async def fn(client, vel, discord, db, vport):
         db.login("111", "steve")
         client.app["cfg"].race_live = True       # racing's route only once it's open (test_racing_is_shut_until_race_live)
+        client.app["cfg"].plots_live = True      # (and the plots': test_plots.py)
+        client.app["plots"].up = _yes
         try:
             await client.ws_connect(path, headers={"Origin": ORIGIN})
             raise AssertionError("no login must fail")

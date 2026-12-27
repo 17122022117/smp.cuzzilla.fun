@@ -23,7 +23,7 @@ class Conn:
         self.ws = ws
         self.writer: asyncio.StreamWriter | None = None
         self.name = name        # bound Minecraft name
-        self.server = server    # "smp", "museum", "kitpvp", "fps" or "race": whose voice positions may speak for this player
+        self.server = server    # "smp", "museum", "kitpvp", "fps", "race" or "plots": whose voice positions may speak for this player
         self.ip = ""
 
     async def kill(self, reason: str) -> None:
@@ -50,11 +50,12 @@ def side_host(cfg, path: str) -> str | None:
     servers stay open while the launch gate keeps the SMP shut."""
     tail = path.rstrip("/").rsplit("/", 1)[-1]
     return {"season0": cfg.museum_host, "kitpvp": cfg.kitpvp_host, "fps": cfg.fps_host,
-            "race": cfg.race_host}.get(tail)
+            "race": cfg.race_host, "plots": getattr(cfg, "plots_host", "")}.get(tail)
 
 
 def server_of(path: str) -> str:
-    return {"season0": "museum", "kitpvp": "kitpvp", "fps": "fps", "race": "race"}.get(path.rstrip("/").rsplit("/", 1)[-1], "smp")
+    return {"season0": "museum", "kitpvp": "kitpvp", "fps": "fps", "race": "race",
+            "plots": "plots"}.get(path.rstrip("/").rsplit("/", 1)[-1], "smp")
 
 
 async def handle_connect(request: web.Request) -> web.StreamResponse:
@@ -77,11 +78,18 @@ async def handle_connect(request: web.Request) -> web.StreamResponse:
         return web.Response(status=403, text="the season isn't open yet")
     if request.path == "/connect/race" and not getattr(cfg, "race_live", False):
         return web.Response(status=403, text="racing isn't open yet")
+    if request.path == "/connect/plots":
+        if not getattr(cfg, "plots_live", False):
+            return web.Response(status=403, text="the plots aren't open yet")
     try:
         if not await app["discord"].is_member(player.discord_id):
             return web.Response(status=403, text="not in the Discord server")
     except DiscordError:
         return web.Response(status=503, text="Discord unavailable, try again")
+
+    if side == getattr(cfg, "plots_host", None) and not await app["plots"].up():
+        app["plots"].want()                      # a tab from before it went to sleep: it starts, the page asks again
+        return web.Response(status=503, text="the plots are waking up")
 
     conns: dict[str, set[Conn]] = app["conns"]
     ip = client_ip(request)

@@ -680,6 +680,14 @@ saving from the world, pasting). Config `mods:` (each has `enabled`). Season wor
   server, so knowing the side secrets adds nothing it couldn't do.
 
 
+## Saving a build from your own plot (owner 2026-12-27, docs/PLOTWORLD-PLAN.md § 5)
+- Only from your own plot, never other people's builds, never the smp world. Blocks only (no chest contents, no sign text).
+- Who owns a box is one interface (`core/schem/PlotOwners`); a server without an answer has no `/build` at all.
+- Ownership is asked when ordered, every tick while reading and right before sending (`core/schem/SaveLine`).
+- The main thread only copies chunks, one a tick; reading the copies, writing and sending happen on a worker.
+- The gateway (`builds.py`) takes a save only with the plot server's own secret and only for a player whose game connection
+  to that server runs through it right then. After that it is an upload like any other: parser, quota, attempts, one at a time.
+
 ## Schematics in the game, no website page (2026-12-27)
 - Owner: "schematic uploading the same as the skins page, no separate tab in the website. with 3d spinning preview of selected schematic etc".
 - The page is gone; `/schematics` sends a member into the game (a note instead when it is clicked inside a running game:
@@ -1412,3 +1420,36 @@ page + map heads (smp:qol 9 in, 8 out, feature 2048); FriendFire = no damage. Ot
   block goes to its owner by mail, or into their hands without a mailbox; no new base for an hour; shops and mailboxes stay.
 - The alarm line comes at most every 2 minutes and the DM every 10, so tapping someone's base can't be used to spam them.
 - Walking into someone's base tells nobody anything (owner: hidden bases stay hidden). `Bases.listen(Events)` hears it for wave 4.
+
+## The plot server (owner approved docs/PLOTWORLD-PLAN.md, 2026-12-27)
+- **Decided by the owner:** our own plots in smp-polish, no plot plugin; 128 x 128, two each; added friends build and use
+  WorldEdit but can't save or `//copy`; 100,000 blocks an edit, 500,000 a minute.
+- **FAWE is a library, not a plugin players use.** The plan said "give players exactly these permissions and hide the rest". Then
+  every FAWE command, tool, pattern and alias would be ours to keep shut, on every update. Now players have none of it: our own
+  parser, wand, box, clipboard, undo and brushes; `FaweEngine` opens one session per edit that can write in one plot only.
+  An edit is all or nothing. Undo belongs to a plot and is refused once you can't build there any more.
+- **One FAWE edit at a time.** FAWE 2.16.3 can't run two bulk edits at once: they share its pool threads, and each thread has one
+  queue that the second edit resets in the middle of the first. Seen in our ten-player test (one edit lost 24 chunks of undo,
+  another got a foreign one); its plot limit can't be trusted then either. Everybody's edits wait in one line (a full
+  100,000 blocks take about 0.2 s). Don't raise that to two threads, and check it again before any FAWE update.
+- **Our own last look at every chunk** (`FaweEngine.Gate`), because FAWE's rules alone don't hold at the end: it writes what a
+  check handed back as "nothing", and an exception thrown in a check stays in one of its threads and spoils somebody's next edit
+  (a refused `//set chest` left 1,024 blocks behind; an innocent `//set stone` later couldn't be undone). The gate empties a
+  chunk outside the plot or over the chest limit in place, throws nothing, and counts what is written against the undo:
+  "plots: undo is missing" or "plots: FAWE wanted to write" in the log means FAWE broke a rule again. After a failed edit all of
+  its threads forget their queues.
+- **What isn't in the command tree doesn't run either.** `/we` and `/worldedit version` answered players although FAWE's
+  commands need permissions nobody has; now everything but ours and vanilla's few is refused before FAWE sees it.
+- **Copying is the owner's.** `//copy`, `//cut` and `/build save` need your own plot; `//move` and `//stack` stay inside the plot
+  they start in, otherwise a friend could carry a build home with them.
+- **Two rules guard the borders** (PlotGuard): a player needs the plot they touch; whatever moves by itself stays in the plot it
+  started in. Everything that isn't a player has a home plot and is removed the tick it is anywhere else. No bypass, not for ops.
+- **Asleep by default.** The container's script (plots/run.sh) starts Minecraft when the time of one file changes, in a folder it
+  sees read-only. The gateway only touches that file: no Docker, no RCON, no words passed on. Whoever takes over the gateway can
+  wake the plots and nothing else.
+- **Nothing of the season in it:** own flat world (seed 0), own RCON password without the usual fallback to the smp's, own event
+  secret, none of the smp's folders. Velocity's forwarding secret is the one thing all servers behind the proxy share.
+- **FAWE pinned by sha512**, checked by the container before every start: another file and it doesn't start.
+- **A damaged plots.json stops all building** and is never overwritten: better nobody builds for an evening than everybody's
+  plot counted as free.
+- **Saving a build copies one chunk a tick at most** (it was "as many as fit in 2 ms"): no tick can carry more than one copy.

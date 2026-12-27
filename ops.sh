@@ -513,7 +513,7 @@ cmd_watchdog_cron() {
 # Server logs name every player's IP (Paper, Velocity): kept 14 days (owner default, audit 2026-12-06), then deleted.
 cmd_prune_logs() {
   local d
-  for d in smp museum kitpvp fps race velocity; do
+  for d in smp museum kitpvp fps race plots velocity; do
     [[ -d "$DATA/$d/logs" ]] && find "$DATA/$d/logs" -maxdepth 1 -type f -name '*.log.gz' -mtime +14 -delete
   done
   return 0
@@ -571,7 +571,7 @@ cmd_players() {
   local out rc=0 name s; out="$(docker compose exec -T gateway python -m smpgate.cli "$@")" || rc=$?; echo "$out"
   name="${out%% banned*}"
   if [[ $rc -eq 0 && "$name" =~ ^[A-Za-z0-9_]{3,16}$ ]]; then
-    for s in smp museum kitpvp fps race; do docker compose exec -T "$s" rcon-cli kick "$name" "banned" >/dev/null 2>&1 || true; done
+    for s in smp museum kitpvp fps race plots; do docker compose exec -T "$s" rcon-cli kick "$name" "banned" >/dev/null 2>&1 || true; done
     echo "kicked $name everywhere (voice and any leftover sockets close at the next gateway recheck)"
   fi
   return $rc
@@ -640,6 +640,8 @@ PY
   else
     echo "  !!  no gateway backup yet (name bindings + skins): ./ops.sh gateway-backup-dir, rebuild the gateway"
   fi
+  gw="$(ls -t "${BACKUPS%/}-plots"/plots-*.tar.gz 2>/dev/null | head -1 || true)"
+  if [[ -n "$gw" ]]; then python3 tools/plots_backup.py check "$gw" || die "plots backup damaged: $gw"; fi
   echo "restore drill: $(basename "$file") boots ($lvl), plugin data intact, $errors error/exception line(s) in the log"
   echo "(scratch copy left in $work for a look; delete it when done)"
 }
@@ -673,6 +675,40 @@ cmd_gateway_backup_dir() {
   echo "gateway backups: $d (owned by the gateway's uid 10001)"
 }
 
+# The plot server (docs/PLOTWORLD-PLAN.md, plots/README.md): its folders and the pinned FastAsyncWorldEdit (url and hash from
+# docker-compose.yml's FAWE_SHA512; plots/run.sh checks the hash again before every start). Safe to run again.
+cmd_plots_install() {
+  local want jar got name=FastAsyncWorldEdit-Paper-2.16.3.jar
+  want="$(sed -n 's/^ *FAWE_SHA512: *\([0-9a-f]\{128\}\) *$/\1/p' docker-compose.yml)"; [[ -n "$want" ]] || die "no FAWE_SHA512 in docker-compose.yml"
+  mkdir -p "$DATA/plots" "$DATA/plots-wake" "$DATA/plots-run" "$DATA/plots-jars" "${BACKUPS%/}-plots"
+  jar="$DATA/plots-jars/$name"
+  if [[ ! -f "$jar" || "$(sha512sum < "$jar")" != "$want  -" ]]; then
+    curl -fsSL -o "$jar.part" "https://cdn.modrinth.com/data/z4HZZnLr/versions/lmHhJ4ZF/$name" || die "download failed"
+    got="$(sha512sum < "$jar.part")"
+    [[ "$got" == "$want  -" ]] || { rm -f "$jar.part"; die "$name isn't the pinned file (sha512 ${got%% *}): not installed"; }
+    mv "$jar.part" "$jar"
+  fi
+  chmod 644 "$jar"
+  # the gateway (uid 10001) touches the start signal in here; the plot server sees this folder read-only
+  docker run --rm -v "$(realpath "$DATA/plots-wake"):/d" eclipse-temurin:25-jre chown 10001:10001 /d
+  echo "plots: $name ok, folders ready. Next: plots/README.md (secrets, nginx, client build, then PLOTS_LIVE=1)"
+}
+# One plots backup back in place (keeps what it replaces; asks first).
+cmd_plots_restore() {
+  local file="${1:?usage: ./ops.sh plots-restore <plots-*.tar.gz> [--yes]}" aside
+  [[ "${2:-}" == --yes ]] && YES=1
+  python3 tools/plots_backup.py check "$file" || die "$file is damaged"
+  confirm "This stops the plot server and replaces $DATA/plots with $(basename "$file") (the current one is kept aside)."
+  docker compose stop plots
+  aside="$DATA/plots.before-restore-$(date +%Y%m%d-%H%M%S)"
+  mv "$DATA/plots" "$aside"; mkdir -p "$DATA/plots"
+  tar xzf "$file" -C "$DATA/plots"
+  docker compose up -d plots
+  echo "restored; it wakes up when somebody opens /plots/. The old one: $aside (delete it when all is well)"
+}
+# Start time, memory and edit speed on this machine (tools/plots-measure.sh): throwaway containers, nothing live is touched.
+cmd_plots_measure() { bash tools/plots-measure.sh "$@"; }
+
 cmd_backup() { docker compose exec backup backup now; ls -lh "$BACKUPS" | tail -5; }
 
 # Internal secrets (docker network only), one per sender: the smp's smp-polish + launch.py (BOT_EVENT_SECRET: bot events,
@@ -681,11 +717,11 @@ cmd_backup() { docker compose exec backup backup now; ls -lh "$BACKUPS" | tail -
 cmd_secrets() {
   local k n=0
   # a side server's RCON password is its own: a compromised arena can't RCON the season server (review REG-13)
-  for k in BOT_EVENT_SECRET MUSEUM_EVENT_SECRET KITPVP_EVENT_SECRET FPS_EVENT_SECRET RACE_EVENT_SECRET RCON_PASSWORD_MUSEUM RCON_PASSWORD_KITPVP RCON_PASSWORD_FPS RCON_PASSWORD_RACE; do
+  for k in BOT_EVENT_SECRET MUSEUM_EVENT_SECRET KITPVP_EVENT_SECRET FPS_EVENT_SECRET RACE_EVENT_SECRET PLOTS_EVENT_SECRET RCON_PASSWORD_MUSEUM RCON_PASSWORD_KITPVP RCON_PASSWORD_FPS RCON_PASSWORD_RACE RCON_PASSWORD_PLOTS; do
     [[ -n "$(envval "$k")" ]] || { setenv "$k" "$(rand)"; echo "created $k"; n=$((n+1)); }
   done
   chmod 600 .env
-  echo "internal secrets: $n created (recreate the gateway, smp, museum, kitpvp, fps, race and bot to use new ones)"
+  echo "internal secrets: $n created (recreate the gateway, smp, museum, kitpvp, fps, race, plots and bot to use new ones)"
 }
 
 # Real restores (DEPLOY.md § 7). Both keep what they replace and ask first (or pass --yes).
@@ -800,6 +836,9 @@ usage() {
 ./ops.sh season0-install [--force] set up + start the Season 0 museum server, render its map
 ./ops.sh kitpvp-install [map.zip] [--force]  upgrade the arena map (void outside it, nothing new generates) + start kitpvp
 ./ops.sh fps-install [map.zip] [--force]     same for the deathmatch map (no map yet: just start fps, it builds a placeholder)
+./ops.sh plots-install            the plot server's folders + the pinned FastAsyncWorldEdit (checked by hash)
+./ops.sh plots-restore <plots-*.tar.gz>  put a plots backup back (asks first; keeps the replaced dir aside)
+./ops.sh plots-measure            start time, RAM and edit speed of the plot server here (throwaway, touches nothing)
 ./ops.sh seeds                    generate the secret world seed + structure salts into .env (before the season world)
 ./ops.sh discord                  (re)enter all Discord values, check them with Discord, restart the gateway
 ./ops.sh build-polish             build the smp-polish plugin into smp/plugins/ (needs Docker only)
@@ -853,6 +892,9 @@ case "${1:-}" in
   season0-install) shift; cmd_season0_install "$@" ;;
   kitpvp-install) shift; cmd_kitpvp_install "$@" ;;
   fps-install) shift; cmd_fps_install "$@" ;;
+  plots-install) shift; cmd_plots_install ;;
+  plots-restore) shift; cmd_plots_restore "$@" ;;
+  plots-measure) shift; cmd_plots_measure "$@" ;;
   build-polish) shift; cmd_build_polish "$@" ;;
   build-return) shift; cmd_build_return "$@" ;;
   discord|secrets) shift; cmd_discord "$@" ;;

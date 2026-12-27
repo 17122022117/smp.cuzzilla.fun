@@ -21,6 +21,9 @@ dependencies {
     compileOnly("io.papermc.paper:paper-api:26.3.build.273-stable")
     compileOnly("me.clip:placeholderapi:2.12.3")
     compileOnly("xyz.jpenilla:squaremap-api:1.4.4")                      // Signal Drops pin on the web map (optional)
+    // the plot server's WorldEdit engine (PlotWorldEdit; docs/PLOTWORLD-PLAN.md): the same version docker-compose.yml pins
+    compileOnly("com.fastasyncworldedit:FastAsyncWorldEdit-Core:2.16.3") { isTransitive = false }
+    compileOnly("com.fastasyncworldedit:FastAsyncWorldEdit-Bukkit:2.16.3") { isTransitive = false }
     testImplementation("io.papermc.paper:paper-api:26.3.build.273-stable") // MiniMessage + YAML for the config test
     testImplementation(platform("org.junit:junit-bom:5.13.4"))
     testImplementation("org.junit.jupiter:junit-jupiter")

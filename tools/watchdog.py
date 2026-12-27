@@ -3,7 +3,7 @@
 when something breaks and when it recovers. DMs go straight to Discord's API with the bot token from .env, so a
 crashed bot container can still be reported.
 
-Checks: every compose service running; the site (login page, /season0/, /kitpvp/, /fps/, /race/ and /map/ gated); the smp answering RCON;
+Checks: every compose service running; the site (login page, /season0/, /kitpvp/, /fps/, /race/, /plots/ and /map/ gated); the smp answering RCON;
 TLS certificate days left; newest world backup fresh, passing `gzip -t` (once per file) and not much smaller than
 the one before; gateway backups; the weekly restore drill's result (ops.sh restore-drill-cron); `check` also keeps a
 weekly copy of a verified world backup in $SMP_BACKUP_DIR-weekly (the backup container prunes after 5 days); free disk space (data disk and /); the data disk mounted
@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Callable
 
 REPO = Path(__file__).resolve().parents[1]
-SERVICES = ["gateway", "velocity", "smp", "limbo", "bot", "backup", "museum", "kitpvp", "fps", "race"]
+SERVICES = ["gateway", "velocity", "smp", "limbo", "bot", "backup", "museum", "kitpvp", "fps", "race", "plots"]
 HOST = "play.smp.cuzzilla.fun"
 FAILS_BEFORE_ALERT = 2
 WINDOW = 12                  # samples kept per check (1 h at the 5-min cron)
@@ -74,6 +74,16 @@ def race_live(c: Ctx) -> bool:
     return c.env.get("RACE_LIVE", "0").strip().lower() in ("1", "true", "yes")
 
 
+def plots_live(c: Ctx) -> bool:
+    """The same for the plot server (PLOTS_LIVE=1, plots/README.md)."""
+    return c.env.get("PLOTS_LIVE", "0").strip().lower() in ("1", "true", "yes")
+
+
+def shut(c: Ctx, name: str) -> bool:
+    """A side server that isn't open yet: not checked at all."""
+    return name.strip("/") == "race" and not race_live(c) or name.strip("/") == "plots" and not plots_live(c)
+
+
 def check_services(c: Ctx, out: dict) -> None:
     rc, ps = c.run(["docker", "compose", "ps", "--format", "{{.Service}} {{.State}}"])
     if rc != 0:
@@ -96,7 +106,7 @@ def check_services(c: Ctx, out: dict) -> None:
                 except ValueError:
                     pass
     for s in SERVICES:
-        if s == "race" and not race_live(c):
+        if shut(c, s):
             out[f"service:{s}"] = None
             continue
         st = states.get(s, "missing")
@@ -117,8 +127,8 @@ def check_services(c: Ctx, out: dict) -> None:
 
 
 def check_site(c: Ctx, out: dict) -> None:
-    paths = tuple(p for p in (("/", 200), ("/healthz", 200), ("/season0/", 302), ("/kitpvp/", 302), ("/fps/", 302), ("/race/", 302),
-                              ("/map/", 302), ("/gallery", 302)) if p[0] != "/race/" or race_live(c))
+    paths = tuple(p for p in (("/", 200), ("/healthz", 200), ("/season0/", 302), ("/kitpvp/", 302), ("/fps/", 302), ("/race/", 302), ("/plots/", 302),
+                              ("/map/", 302), ("/gallery", 302)) if not shut(c, p[0]))
     if "gateway" in c.booting:
         for path, _ in paths:
             out[f"site:{path}"] = None
@@ -132,7 +142,7 @@ def check_rcon(c: Ctx, out: dict) -> None:
     """RCON on every game server, and smp-polish loaded on the smp (review OPS-8: a plugin that failed to enable left
     RCON answering and every check green, while combat, drops, the season end and museum mode all live in it)."""
     for s in ("smp", "museum", "kitpvp", "fps", "race"):
-        if s in c.booting or s == "race" and not race_live(c):
+        if s in c.booting or shut(c, s):
             out[f"{s}:rcon"] = None
             continue
         rc, lst = c.run(["docker", "compose", "exec", "-T", s, "rcon-cli", "list"])
@@ -142,6 +152,41 @@ def check_rcon(c: Ctx, out: dict) -> None:
         return
     rc, plugins = c.run(["docker", "compose", "exec", "-T", "smp", "rcon-cli", "plugins"])
     out["smp:polish"] = None if rc == 0 and "SmpPolish" in plugins else "smp-polish isn't loaded on the smp"
+
+
+PLOTS_START = 180        # the plot server should be up by then (docs/PLOTWORLD-PLAN.md § 4)
+PLOTS_BACKUP_DAYS = 3
+
+
+def check_plots(c: Ctx, out: dict) -> None:
+    """The plot server is mostly asleep on purpose: its container runs plots/run.sh, which says in plots-run/state what goes
+    on. A start that hangs or was given up, RCON while it says it is running, and a fresh enough backup."""
+    out["plots:start"] = out["plots:rcon"] = out["plots:backup"] = None
+    if not plots_live(c) or "plots" in c.booting:
+        return
+    try:
+        word, since, why = ((c.data / "plots-run" / "state").read_text().strip() + "  ").split(" ", 2)
+        age = c.now() - int(since)
+    except (OSError, ValueError):
+        out["plots:start"] = "the plot server doesn't say what it is doing (plots-run/state)"
+        return
+    if word == "broken":
+        out["plots:start"] = f"the plot server can't start: {why.strip()[:160]}"
+    elif word == "starting" and age > PLOTS_START:
+        out["plots:start"] = f"the plot server has been starting for {int(age // 60)} min"
+    elif word == "running":
+        rc, lst = c.run(["docker", "compose", "exec", "-T", "plots", "rcon-cli", "list"])
+        out["plots:rcon"] = None if rc == 0 and "players online" in lst else "the plots don't answer RCON"
+    if word == "asleep" and "backup" in why:
+        out["plots:backup"] = f"the plots: {why.strip()[:160]}"
+        return
+    try:
+        ran = (c.data / "plots" / "logs" / "latest.log").stat().st_mtime
+    except OSError:
+        return                                   # never started yet
+    newest = max((p.stat().st_mtime for p in Path(str(c.backups).rstrip("/") + "-plots").glob("plots-*.tar.gz")), default=0)
+    if ran > newest and c.now() - (newest or ran) > PLOTS_BACKUP_DAYS * 86400:
+        out["plots:backup"] = f"no backup of the plots for {int((c.now() - (newest or ran)) // 86400)} days"
 
 
 def check_cert(c: Ctx, out: dict) -> None:
@@ -261,7 +306,7 @@ def info(c: Ctx) -> list[str]:
     return ["smp " + l.strip().removeprefix("[SMP]").strip() for l in clean.splitlines()
             if "view distance" in l or "ms/tick" in l]
 
-CHECKS = [check_mount, check_services, check_site, check_rcon, check_cert, check_backups, check_drill, check_disk]
+CHECKS = [check_mount, check_services, check_site, check_rcon, check_plots, check_cert, check_backups, check_drill, check_disk]
 
 
 def checks(c: Ctx) -> dict[str, str | None]:

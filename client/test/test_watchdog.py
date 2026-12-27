@@ -20,7 +20,7 @@ class Box:
         self.backups.mkdir()
         Path(str(self.backups) + "-gateway").mkdir()
         self.clock = 1_900_000_000.0
-        self.down, self.site, self.cert, self.free = set(), {"/": 200, "/healthz": 200, "/season0/": 302, "/kitpvp/": 302, "/fps/": 302, "/race/": 302, "/map/": 302, "/gallery": 302}, 60.0, 500 * 2**30
+        self.down, self.site, self.cert, self.free = set(), {"/": 200, "/healthz": 200, "/season0/": 302, "/kitpvp/": 302, "/fps/": 302, "/race/": 302, "/plots/": 302, "/map/": 302, "/gallery": 302}, 60.0, 500 * 2**30
         self.rcon_ok, self.dms, self.polish, self.rcon_down = True, [], True, set()
         self.restarts, self.health, self.dm_ok, self.ps_broken = {}, {}, True, False
         self.started = {}                                # service -> epoch seconds it (re)started
@@ -319,6 +319,60 @@ def test_racing_is_never_checked_until_race_live(box):
         box.tick()
     text = "\n".join(box.dms)
     assert "race is exited" in text and "/race/ answered 0" in text and "the race doesn't answer RCON" in text
+
+
+def test_the_plots_are_never_checked_until_plots_live_and_sleeping_is_fine(box):
+    """The plot server (plots/run.sh): silent while PLOTS_LIVE is off; once open, asleep is normal and RCON is only asked while
+    it says it is running. A start that hangs, one that was given up and a backup that fails reach the owner."""
+    box.down.add("plots")
+    box.rcon_down.add("plots")
+    box.site["/plots/"] = 0
+    for _ in range(4):
+        assert box.tick() == []
+    box.env["PLOTS_LIVE"] = "1"
+    box.tick()
+    text = "\n".join(box.tick())
+    assert "plots is exited" in text and "/plots/ answered 0" in text and "doesn't say what it is doing" in text
+    box.down.clear()
+    box.site["/plots/"] = 302
+
+    def says(state, ago=0):
+        f = box.data / "plots-run" / "state"
+        f.parent.mkdir(exist_ok=True)
+        f.write_text(f"{state.split(' ', 1)[0]} {int(box.clock) - ago} {(state + ' ').split(' ', 1)[1]}\n")
+
+    def reasons():
+        box.backup()
+        out: dict = {}
+        watchdog.check_plots(box.ctx(), out)
+        return {k: v for k, v in out.items() if v}
+    says("asleep", 90 * 86400)
+    assert reasons() == {}, "asleep for weeks: nobody wanted it"
+    says("starting", 60)
+    assert reasons() == {}
+    says("starting", 400)
+    assert "starting for 6 min" in reasons()["plots:start"]
+    says("broken three starts in a row failed (x)")
+    assert "three starts in a row failed" in reasons()["plots:start"]
+    says("running", 60)
+    assert "RCON" in reasons()["plots:rcon"]
+    box.rcon_down.clear()
+    assert reasons() == {}
+    says("asleep the last backup failed (docker compose logs plots)")
+    assert "the last backup failed" in reasons()["plots:backup"]
+    # it ran, and no backup came of it for days
+    says("asleep")
+    ran = box.data / "plots" / "logs" / "latest.log"
+    ran.parent.mkdir(parents=True)
+    ran.write_text("x")
+    os.utime(ran, (box.clock - 60, box.clock - 60))
+    b = Path(str(box.backups) + "-plots") / "plots-1.tar.gz"
+    b.parent.mkdir()
+    b.write_bytes(b"x")
+    os.utime(b, (box.clock - 3600, box.clock - 3600))
+    assert reasons() == {}
+    os.utime(b, (box.clock - 5 * 86400, box.clock - 5 * 86400))
+    assert "for 5 days" in reasons()["plots:backup"]
 
 
 def test_a_plugin_that_failed_to_load_is_reported(tmp_path):

@@ -1,8 +1,9 @@
 """Schematics (owner 2026-12-10, mod-style pack: a Litematica-style building guide). Members upload .litematic files
 from the game's Schematics screen (overlay SmpSchematicScreen; until 2026-12-27 it was a website page), which lists them,
 previews one and shows it as a see-through guide in the world plus its material list. Allowed by the owner: the ghost
-overlay, layers and the material list. Not: Easy Place, a printer, saving from the world or pasting; so nothing here ever
-reaches the game server.
+overlay, layers and the material list. Not: Easy Place, a printer or pasting; so nothing here ever reaches a game server.
+The other way round there is one door: a build saved on the plot server (/build save, builds.py) comes in through the same
+parse() and store(), under that player's own quota and attempts.
 
 POST   /schematics/upload              (session cookie, same origin) body = the .litematic, header X-Schem-Name (its file
                                        name, percent-encoded UTF-8) -> {"ok": true, "id"} or {"error"} (nginx allows 5 MB here only)

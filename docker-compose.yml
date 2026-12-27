@@ -53,12 +53,14 @@ services:
       VELOCITY_HOST: velocity
       VELOCITY_PORT: "25565"
       DB_PATH: /data/gateway.db
+      PLOTS_WAKE: /wake/plots
       BACKUP_DIR: /backups               # self-backup of the name bindings + skins (smpgate/backup.py), every 6 h
     ports:
       - "127.0.0.1:${GATEWAY_PORT:-8765}:8080"
     volumes:
       # on the data disk (review OPS-5): screenshots + schematics grow all season; "/" is small. Owned by uid 10001.
       - ${SMP_DATA_DIR:-./data}/gateway:/data
+      - ${SMP_DATA_DIR:-./data}/plots-wake:/wake       # "somebody wants the plots" (smpgate/plots.py); the plot server reads it
       - ${SMP_BACKUP_DIR:-./backups}-gateway:/backups   # own dir: the world backups' 5-day prune must not eat it
     depends_on:
       - velocity
@@ -70,6 +72,7 @@ services:
     environment:
       TYPE: VELOCITY
       RACE_LIVE: ${RACE_LIVE:-0}                    # smp-return calls the race server "racing" only once it is open
+      PLOTS_LIVE: ${PLOTS_LIVE:-0}
       VELOCITY_VERSION: ${VELOCITY_VERSION:-4.3.2-SNAPSHOT}
       VELOCITY_BUILD_ID: ${VELOCITY_BUILD_ID:-53}
       MEMORY: 512m
@@ -96,6 +99,7 @@ services:
     environment:
       EULA: "TRUE"
       RACE_LIVE: ${RACE_LIVE:-0}                    # racing open to players? (race/README.md): its Server Link + /help line
+      PLOTS_LIVE: ${PLOTS_LIVE:-0}
       TYPE: PAPER
       VERSION: ${SMP_VERSION:-26.3}       # bump when Paper/webcraft move to a newer release
       PAPER_BUILD: ${PAPER_BUILD:-277}
@@ -183,6 +187,7 @@ services:
     environment:
       EULA: "TRUE"
       RACE_LIVE: ${RACE_LIVE:-0}                    # racing open to players? (race/README.md): its Server Link + /help line
+      PLOTS_LIVE: ${PLOTS_LIVE:-0}
       TYPE: PAPER
       VERSION: ${SMP_VERSION:-26.3}
       PAPER_BUILD: ${PAPER_BUILD:-277}
@@ -240,6 +245,7 @@ services:
     environment:
       EULA: "TRUE"
       RACE_LIVE: ${RACE_LIVE:-0}                    # racing open to players? (race/README.md): its Server Link + /help line
+      PLOTS_LIVE: ${PLOTS_LIVE:-0}
       TYPE: PAPER
       VERSION: ${SMP_VERSION:-26.3}
       PAPER_BUILD: ${PAPER_BUILD:-277}
@@ -298,6 +304,7 @@ services:
     environment:
       EULA: "TRUE"
       RACE_LIVE: ${RACE_LIVE:-0}                    # racing open to players? (race/README.md): its Server Link + /help line
+      PLOTS_LIVE: ${PLOTS_LIVE:-0}
       TYPE: PAPER
       VERSION: ${SMP_VERSION:-26.3}
       PAPER_BUILD: ${PAPER_BUILD:-277}
@@ -358,6 +365,7 @@ services:
     environment:
       EULA: "TRUE"
       RACE_LIVE: ${RACE_LIVE:-0}                    # racing open to players? (race/README.md): its Server Link + /help line
+      PLOTS_LIVE: ${PLOTS_LIVE:-0}
       TYPE: PAPER
       VERSION: ${SMP_VERSION:-26.3}
       PAPER_BUILD: ${PAPER_BUILD:-277}
@@ -405,6 +413,79 @@ services:
       - ./race/polish.yml:/private/polish.yml:ro          # race.server: true (racing mode), cars on
       - ./race/tracks:/tracks:ro                          # the track files (tracked: our own designs)
       - ./smp/private/cars-geometry.json:/cars/cars-geometry.json:ro
+
+  # The plot server (docs/PLOTWORLD-PLAN.md, plots/README.md): everyone's own creative plot, with WorldEdit. The container is
+  # always up but mostly asleep: plots/run.sh waits until somebody opens /plots/ (the gateway touches a file), starts
+  # Minecraft, and packs a backup when it has stopped again (10 min without players). Shares nothing with the season world.
+  plots:
+    image: itzg/minecraft-server:latest@sha256:d924139adbd5c112308600274584465e6f5f82e33c0f7029523047bb4ac7e0f4
+    restart: unless-stopped
+    logging: *logging
+    entrypoint: ["/bin/bash", "/plots/run.sh"]
+    healthcheck:
+      disable: true                     # the image's asks Minecraft, which sleeps; the watchdog reads run.sh's state file
+    stop_grace_period: 2m
+    environment:
+      EULA: "TRUE"
+      PLOTS_LIVE: ${PLOTS_LIVE:-0}
+      TYPE: PAPER
+      VERSION: ${SMP_VERSION:-26.3}
+      PAPER_BUILD: ${PAPER_BUILD:-277}
+      MEMORY: ${PLOTS_MEMORY:-1G}
+      USE_AIKAR_FLAGS: "true"
+      ONLINE_MODE: "FALSE"
+      MOTD: "smp.cuzzilla.fun plots"
+      LEVEL: plots
+      SEED: "0"                         # flat anyway; never the season's
+      LEVEL_TYPE: minecraft:flat        # the layers are PlotGrid's (grass at 63); smp-polish paves the roads
+      GENERATOR_SETTINGS: '{"layers":[{"block":"minecraft:bedrock","height":1},{"block":"minecraft:stone","height":123},{"block":"minecraft:dirt","height":3},{"block":"minecraft:grass_block","height":1}],"biome":"minecraft:plains"}'
+      ENFORCE_SECURE_PROFILE: "FALSE"
+      MODE: creative
+      FORCE_GAMEMODE: "true"
+      DIFFICULTY: peaceful
+      GENERATE_STRUCTURES: "false"
+      SPAWN_MONSTERS: "false"
+      SPAWN_ANIMALS: "false"
+      SPAWN_NPCS: "false"
+      ALLOW_NETHER: "false"
+      ALLOW_FLIGHT: "true"
+      PVP: "false"
+      MAX_PLAYERS: "10"
+      VIEW_DISTANCE: "8"
+      SIMULATION_DISTANCE: "4"
+      SPAWN_PROTECTION: "0"
+      ENABLE_WHITELIST: "FALSE"         # the Discord gateway is the whitelist
+      OPS: ${SMP_OPS:-}
+      MODRINTH_PROJECTS: |
+        tab-was-taken:HlsRTW5F
+        placeholderapi:pIvQcXW8
+      RCON_PASSWORD: ${RCON_PASSWORD_PLOTS:-}   # its own (./ops.sh secrets), never the season's: unset = a random one
+      REPLACE_ENV_VARIABLES: "TRUE"
+      REPLACE_ENV_IN_PLACE: "FALSE"     # like the smp: only synced /config files are interpolated
+      REPLACE_ENV_DURING_SYNC: "TRUE"
+      COPY_CONFIG_DEST: /data
+      CFG_FORWARDING_SECRET_FILE: /run/secrets/forwarding
+      SMP_POLISH_PRIVATE: /private/polish.yml
+      SMP_PLOTS_IDLE_MINUTES: "10"      # nobody on for this long: it stops by itself
+      SMP_VOICE_URL: http://gateway:8080/internal/voice/positions
+      SMP_BUILDS_URL: http://gateway:8080/internal/schematics/save   # /build save (its secret below says who sends)
+      SMP_BOT_URL: http://bot:8090                   # its chat -> Discord, tagged "plots" (chat + owner notes only)
+      SMP_BOT_SECRET: ${PLOTS_EVENT_SECRET:-}
+      # FastAsyncWorldEdit 2.16.3 (Modrinth z4HZZnLr, version lmHhJ4ZF; GPL-3.0). ./ops.sh plots-install downloads it; run.sh
+      # checks this hash before every start and never starts with another file. build.gradle.kts compiles against the same version.
+      FAWE_SHA512: bb133e5cf1ecac8c6044d35e349e8d6536179b2f53c6bc4193df5643f1a1bcfc98e35226f5c718a753b89ad01f9bed1e3e2a3f903ed4fb34c39f9b1232f3bdde
+    secrets: [forwarding]
+    volumes:
+      - ${SMP_DATA_DIR:-./data}/plots:/data
+      - ${SMP_DATA_DIR:-./data}/plots-wake:/wake:ro       # the gateway's start signal: only this file's time is looked at
+      - ${SMP_DATA_DIR:-./data}/plots-run:/run-state      # asleep / starting / running, for the watchdog
+      - ${SMP_DATA_DIR:-./data}/plots-jars/FastAsyncWorldEdit-Paper-2.16.3.jar:/plugins/FastAsyncWorldEdit-Paper-2.16.3.jar:ro
+      - ${SMP_BACKUP_DIR:-./backups}-plots:/backups
+      - ./plots/run.sh:/plots/run.sh:ro
+      - ./plots/config:/config:ro                         # paper-global.yml (Velocity forwarding), help.yml, FAWE's config
+      - ./smp/plugins/smp-polish.jar:/plugins/smp-polish.jar:ro
+      - ./smp/plugins/TAB:/plugins/TAB:ro                # the tab list: ONE config for every server (TabLines)
+      - ./plots/polish.yml:/private/polish.yml:ro         # plots.server: true
 
   # Discord bot: online status, transmission posts, #general <-> game chat, day recap. The only live Discord
   # connection (the gateway uses the same token for REST only). Talks to the smp over RCON; reads bound names

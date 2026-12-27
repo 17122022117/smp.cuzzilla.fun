@@ -33,6 +33,11 @@ def racing_open(cfg) -> bool:
     return bool(cfg.race_live and cfg.rcon_password_race)
 
 
+def plots_open(cfg) -> bool:
+    """The same for the plot server (PLOTS_LIVE)."""
+    return bool(cfg.plots_live and cfg.rcon_password_plots)
+
+
 class SmpBot(discord.Client):
     def __init__(self, cfg: Config):
         intents = discord.Intents.none()
@@ -48,6 +53,9 @@ class SmpBot(discord.Client):
         self.race_rcon = Rcon("race", cfg.rcon_port, cfg.rcon_password_race or cfg.rcon_password)         # racing (cars)
         # racing counts only once it's open (RACE_LIVE) and its RCON is set up: before that there's no server to reach
         self.race_live = racing_open(cfg)
+        self.plots_rcon = Rcon("plots", cfg.rcon_port, cfg.rcon_password_plots)      # everyone's plots
+        self.plots_rcon.sleeps = True            # up only while somebody is on it: no answer is normal
+        self.plots_live = plots_open(cfg)
         self.tree = app_commands.CommandTree(self)
         self._commands()
         self.reveals = RevealTracker(cfg.state_path)
@@ -127,10 +135,11 @@ class SmpBot(discord.Client):
         @self.tree.command(name="online", description="who's on smp.cuzzilla.fun right now")
         async def online(inter: discord.Interaction):
             await inter.response.defer(ephemeral=True)
-            smp, museum, kitpvp, fps, race = await asyncio.gather(rcon_list(self.rcon), rcon_list(self.museum_rcon),
+            smp, museum, kitpvp, fps, race, plots = await asyncio.gather(rcon_list(self.rcon), rcon_list(self.museum_rcon),
                                                                   rcon_list(self.kitpvp_rcon), rcon_list(self.fps_rcon),
-                                                                  rcon_list(self.race_rcon) if self.race_live else none())
-            await inter.followup.send(commands.online_text(smp, museum, kitpvp, fps, race), ephemeral=True, allowed_mentions=NONE)
+                                                                  rcon_list(self.race_rcon) if self.race_live else none(),
+                                                                  rcon_list(self.plots_rcon) if self.plots_live else none())
+            await inter.followup.send(commands.online_text(smp, museum, kitpvp, fps, race, plots), ephemeral=True, allowed_mentions=NONE)
 
         @self.tree.command(name="season", description="which day of the season it is")
         async def season(inter: discord.Interaction):
@@ -158,7 +167,7 @@ class SmpBot(discord.Client):
             await inter.response.send_message(commands.map_text(), ephemeral=True, suppress_embeds=True)
 
     async def close(self) -> None:
-        for r in (self.rcon, self.kitpvp_rcon, self.museum_rcon, self.fps_rcon, self.race_rcon):
+        for r in (self.rcon, self.kitpvp_rcon, self.museum_rcon, self.fps_rcon, self.race_rcon, self.plots_rcon):
             r.close()
         if self.http_session:
             await self.http_session.close()
@@ -304,6 +313,8 @@ class SmpBot(discord.Client):
                "deathmatch": ("deathmatch", self.fps_rcon)}
         if getattr(self, "race_live", False):   # racing isn't open yet (RACE_LIVE): nothing to send to, never asked
             out["racing"] = ("race", self.race_rcon)
+        if getattr(self, "plots_live", False):
+            out["plots"] = ("plots", self.plots_rcon)
         out["season 0"] = ("season_0", self.museum_rcon)
         return out
 
@@ -341,6 +352,8 @@ class SmpBot(discord.Client):
                     r.quiet_until = time.monotonic() + 60.0
                     log.info("%s isn't reachable (no such host): chat to it paused for a minute", r.host)
                     return
+                if getattr(r, "sleeps", False) and isinstance(e.__cause__, ConnectionRefusedError):
+                    return                       # asleep: nobody there to read it
                 log.info("not relayed to %s (%s): %s", r.host, e, who)
 
     # ---- transmissions ---------------------------------------------------------------------------------------

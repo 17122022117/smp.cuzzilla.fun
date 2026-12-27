@@ -60,6 +60,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private CarNet carNet;
     private Deathmatch deathmatch;
     private Racing racing;
+    private Builds builds;
+    private Plots plots;
     private Gunsmith gunsmith;
     private GunBench gunBench;
     private SurvivalCars cars;
@@ -197,6 +199,13 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         afk = new Afk(this);
         getServer().getPluginManager().registerEvents(afk, this);
         registerQol4Server();
+        builds = new Builds(this);                             // save a build from your own plot (docs/PLOTWORLD-PLAN.md): off without plots
+        getServer().getPluginManager().registerEvents(builds, this);
+        plots = new Plots(this);                               // the plot server (docs/PLOTWORLD-PLAN.md): only with plots.server
+        if (plots.active()) {
+            getServer().getPluginManager().registerEvents(plots, this);
+            getServer().getPluginManager().registerEvents(new PlotGuard(this, plots), this);
+        }
         PolishCommands commands = new PolishCommands(this);
         getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, e -> commands.register(e.registrar()));
         addServerLinks();
@@ -257,6 +266,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
 
     @Override
     public void onDisable() {
+        if (builds != null) builds.shutdown();
+        if (plots != null) plots.shutdown();
         if (shopUx != null) shopUx.shutdown();               // closes shop screens + dialogs (they hold no items)
         if (carNet != null) carNet.disable();               // (every standing car is shelved into the registry first)
         if (cars != null) cars.shutdown();
@@ -296,9 +307,10 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         }, 40);
     }
 
-    /** The deathmatch, the kitpvp arena, the racing server or the Season 0 museum: not the smp itself. */
+    /** The deathmatch, the kitpvp arena, the racing server, the plots or the Season 0 museum: not the smp itself. */
     boolean sideServer() {
-        return settings().on("fps.server") || settings().on("kitpvp.server") || settings().on("race.server") || settings().on("season0.server");
+        return settings().on("fps.server") || settings().on("kitpvp.server") || settings().on("race.server") || settings().on("season0.server")
+                || settings().on("plots.server");
     }
 
     /** Racing is open to players (operator env RACE_LIVE, off by default): only then does anything point at it. */
@@ -306,12 +318,25 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         return fun.cuzzilla.smp.polish.core.race.Live.on(System.getenv("RACE_LIVE"));
     }
 
+    /** The plots are open to players (operator env PLOTS_LIVE, off by default): only then does anything point at them. */
+    boolean plotsLive() {
+        return fun.cuzzilla.smp.polish.core.race.Live.on(System.getenv("PLOTS_LIVE"));
+    }
+
+    /** What is open to players of the side servers that opened one by one: {@code live:} and [[...]] marks in the config. */
+    java.util.Set<String> live() {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        if (raceLive()) out.add("race");
+        if (plotsLive()) out.add("plots");
+        return out;
+    }
+
     /** Pause menu → "Server Links…" (vanilla dialog). https only; anything else in the config is refused loudly. */
     private void addServerLinks() {
         // a side server (deathmatch, arena, season 0) puts the way back first: from there the smp was nowhere in the menu
         var lists = new java.util.ArrayList<java.util.Map<?, ?>>();
         if (sideServer()) lists.addAll(publicConfig().getMapList("side-server-links"));
-        lists.addAll(fun.cuzzilla.smp.polish.core.race.Live.links(publicConfig().getMapList("server-links"), raceLive()));
+        lists.addAll(fun.cuzzilla.smp.polish.core.race.Live.links(publicConfig().getMapList("server-links"), live()));
         var added = new java.util.ArrayList<java.util.Map<String, String>>();
         testHooks().state("server-links", a -> java.util.Map.of("links", java.util.List.copyOf(added)));
         for (var entry : lists) {
@@ -409,6 +434,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     Guns guns() { return guns; }
     Deathmatch deathmatch() { return deathmatch; }
     Racing racing() { return racing; }
+    Builds builds() { return builds; }
+    Plots plots() { return plots; }
     Gunsmith gunsmith() { return gunsmith; }
     GunBench gunBench() { return gunBench; }
     SurvivalCars cars() { return cars; }

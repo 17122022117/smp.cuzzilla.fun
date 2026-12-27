@@ -142,6 +142,7 @@ def _brand_dir() -> Path:
 BRAND_FILES = {
     "gate.css": "text/css",
     "check.js": "text/javascript",
+    "plots.js": "text/javascript",
     "favicon.svg": "image/svg+xml",
     "favicon.png": "image/png",
     "fonts/anton.woff2": "font/woff2",
@@ -330,6 +331,10 @@ async def auth_check(request: web.Request) -> web.Response:
         return web.Response(status=503)
     if request.headers.get("X-SMP-Area") == "race" and not cfg_race_live(request.app["cfg"]):
         return web.Response(status=403)          # nginx shows /race-closed (racing isn't open yet: RACE_LIVE)
+    area = request.headers.get("X-SMP-Area")
+    if area in ("plots", "plots-page"):          # the page itself only once the server is awake (nginx: /plots-wait)
+        if not request.app["cfg"].plots_live or area == "plots-page" and not await request.app["plots"].up():
+            return web.Response(status=403)
     return web.Response(status=204, headers={"X-SMP-Player": player.mc_name})
 
 
@@ -502,6 +507,7 @@ def create_app(cfg: Config, discord: Discord | None = None, db: DB | None = None
     app.router.add_get("/connect/kitpvp", handle_connect)    # KitPvP arena server (bridge picks the host)
     app.router.add_get("/connect/fps", handle_connect)       # FPS deathmatch server (guns test range)
     app.router.add_get("/connect/race", handle_connect)      # racing server (docs/RACING-PLAN.md)
+    app.router.add_get("/connect/plots", handle_connect)     # the plot server (docs/PLOTWORLD-PLAN.md)
     app.router.add_get("/voice", handle_voice)                # proximity voice (voice.py)
     app.router.add_post("/internal/voice/positions", handle_positions)  # smp-polish only (docker network)
     app.router.add_post("/internal/stats", stats_page.handle_post)      # smp-polish only (docker network)
@@ -515,6 +521,10 @@ def create_app(cfg: Config, discord: Discord | None = None, db: DB | None = None
     gallery.setup(app)
     from . import schematics
     schematics.setup(app)
+    from . import builds
+    builds.setup(app)
+    from . import plots
+    plots.setup(app)
     from . import inputs
     inputs.setup(app)
     return app

@@ -36,6 +36,9 @@ final class PolishCommands {
         r.register(stats(), "Deaths and playtime: /stats [player]");
         r.register(plugin.friends().node(), "Friends: /friend <player>");
         r.register(plugin.trade().node(), "Trade items with someone: /trade <player>");
+        r.register(plugin.builds().node(), "Plot server only: save your build as a schematic");
+        r.register(plugin.plots().node(), "Plot server only: /plot home, claim, visit, add, remove, clear");
+        for (var n : plugin.plots().editNodes()) r.register(n, "Plot server only: WorldEdit on your plot");
         r.register(plugin.vault().node(), "Your vault: 9 slots kept forever, even when you die");
         if (plugin.shopUx() != null) r.register(plugin.shopUx().directory.node(), "Chest shops: what's for sale, nearest first, and your own shops");
         r.register(plugin.season0().node(), "Season 0 museum server only: /go [place] jumps to the old spawn or a landmark");

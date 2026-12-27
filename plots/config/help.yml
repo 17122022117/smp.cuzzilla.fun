@@ -1,0 +1,58 @@
+# /help on the plot server (smp-polish HelpCommand; synced to /data like the other side servers').
+ignore-plugins:
+  - All
+index-topics:
+  Default:
+    shortText: smp.cuzzilla.fun
+    permission: bukkit.command.help   # required: left out, Bukkit reads "" and no player can see the index
+    preamble: "plots: creative building, one plot each (two if you want). Commands you have:"
+    commands:
+      - Plots
+      - WorldEdit
+      - Brushes
+      - Saving
+      - /msg
+general-topics:
+  Plots:
+    shortText: your plot and your friends'
+    permission: bukkit.command.help
+    fullText: |
+      /plot home: back to your plot (home 2: the second one)
+      /plot claim: get a second plot, two is the most
+      /plot visit name: have a look at someone's
+      /plot add name: they can build on yours; remove takes it back
+      /plot clear: everything on it goes, it asks first
+      fly anywhere you like, build where you're allowed
+      nothing crosses a plot's edge: water, pistons, trees, boats
+      back to the smp: pause menu, Server Links, smp.cuzzilla.fun
+  WorldEdit:
+    shortText: big edits with a few words
+    permission: bukkit.command.help
+    fullText: |
+      //wand, then left-click and right-click two corners
+      //set stone, //replace dirt stone, //walls, //faces, //hollow
+      //move 5 up, //stack 3 north, //overlay, //smooth
+      //copy, //cut, //paste, //rotate 90, //flip (your own plots)
+      //sphere, //cyl, //pyramid (an h in front: hollow)
+      //undo, //redo; 50%stone,50%dirt mixes blocks
+      //mask dirt: edits only touch dirt; //expand 10 up, //size
+      up to 100,000 blocks at once; brushes: /help brushes
+  Brushes:
+    shortText: painting with blocks
+    permission: bukkit.command.help
+    fullText: |
+      hold a tool, then /brush sphere stone 3
+      right-click: a ball of stone where you look (100 blocks far)
+      /brush cylinder grass_block 4 2: a disc, 2 high
+      -h makes it hollow, 6 is the biggest radius
+      //mask dirt: the brush only changes dirt
+      /brush none takes it off the tool
+  Saving:
+    shortText: keep a build as a schematic
+    permission: bukkit.command.help
+    fullText: |
+      mark a box with //wand (or /build corner1 and corner2)
+      /build save name: it lands in SMP Settings, Schematics
+      only your own plot, up to 128 x 128 x 128 blocks
+      blocks only: no chest contents, no sign text
+      on the smp it then shows you block by block how to build it

@@ -9,8 +9,8 @@ why things are the way they are: docs/DECISIONS.md._
   backup container's shop pause). Hoppers feed shops (`disable-move-event: false`). On top of the 02:03 deploy: cars and the
   world border, scarier lucky blocks. Rollback jar on the homelab: `smp/polish/build/rollback-fd00e536.jar` (the client before:
   site `wave1-prod`); the old plugin doesn't know shops, so empty them first once players use them.
-- **Next:** branch `wave2` = shops + `wave2-ui` + `friends`, full browser gate running, one deploy together. Branch
-  `wave2-next` = that + `bubble-gifs` (merged 12-27, own tests next). + `race-speed` + `schem-ui` (schematics in game, no website page). Being built: `plotworld` (plan approved 12-27), `bases`.
+- **Next:** `wave2` = shops + `wave2-ui` + `friends`: gate done, waiting for the owner's yes to deploy. `wave2-next` = that + `bubble-gifs` +
+  `race-speed` + `schem-ui`: full browser gate running. `wave3` = that + `bases` + `plotworld`: merged, own gate next. One release each.
 - **Friends: built on branch `friends`, not deployed** (FRIENDS-BASES-PLAN §§ 1-2): /friend, sneak + right-click, the Friends
   page, heads on the minimap + world map, no friendly fire, join pings, linked elevators. A deploy needs all three: the
   polish jar, velocity-return (friends on the side servers) and the client. The base block builds on `Friends.areFriends/friendsOf/onChange`.
@@ -23,6 +23,8 @@ why things are the way they are: docs/DECISIONS.md._
   base block, 97 / 129 / 193 blocks, border, only you + friends put up shops and mailboxes, strangers' go back to them with everything,
   8-minute raids. A deploy needs the polish jar, `help.yml`, the client (the block's model) and the bot (the raid DM). Wave 4's
   alarm and turrets plug into `Bases.listen(Events)`, `baseAt`, `allowed`.
+- **Plot server: built on branch `plotworld`, in `wave3`, off until `PLOTS_LIVE=1`** (docs/PLOTWORLD-PLAN.md; how to open it: plots/README.md
+  "Order:"). Before that: a real client build and `./ops.sh plots-measure` on the homelab (owner's yes first).
 - **Resumed 2026-12-26.** Owner-approved order: **wave 1** race-fix leftovers (cars left outside a
   shrinking border, border + creative-copy e2e, full gate), chest shops (gate, owner review, deploy), 4-car pile cost (done),
   touch move + look (done); **wave 2** playtest fixes (food bar gold only as an eating preview, inventory buttons, typing bubble, smooth GIFs, F11 + a Ctrl-sprint fullscreen tip,

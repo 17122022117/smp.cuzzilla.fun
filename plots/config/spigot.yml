@@ -1,0 +1,7 @@
+# Vanilla kicks whoever sends more than about one command a second for a while ("Kicked for spamming"): ten quick //undo and
+# they would be out. smp-polish has its own, gentler limit (config season-guard.commands: it says "slow down a little").
+commands:
+  spam-exclusions:
+    - "//"
+    - "/brush"
+    - "/plot"

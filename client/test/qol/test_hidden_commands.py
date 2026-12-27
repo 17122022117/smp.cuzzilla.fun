@@ -29,6 +29,8 @@ HIDDEN = [
     # the tab list plugins, on every server now (TAB, PlaceholderAPI): hidden by smp-polish hide-commands
     "/tab", "/tab reload", "/tab debug", "/tab:tab", "/placeholderapi", "/papi parse me %player_name%",
     "/placeholderapi:papi", "/placeholderapi:placeholderapi reload",
+    # the plot server's own (docs/PLOTWORLD-PLAN.md): nowhere else, and WorldEdit's not at all
+    "/plot", "/plot home", "//set stone", "//wand", "//copy", "/brush sphere stone 3", "/we", "/worldedit", "/fawe", "/build save x",
 ]
 
 

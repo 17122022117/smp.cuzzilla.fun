@@ -34,7 +34,7 @@ def make_app(site: Path, gateway: str | None, port: int) -> web.Application:
     @web.middleware
     async def headers(request, handler):
         resp = await handler(request)
-        if csp and request.path.startswith(("/game/", "/season0/", "/kitpvp/", "/fps/", "/race/")) and not isinstance(resp, web.WebSocketResponse):
+        if csp and "Content-Security-Policy" not in resp.headers and request.path.startswith(("/game/", "/season0/", "/kitpvp/", "/fps/", "/race/", "/plots/")) and not isinstance(resp, web.WebSocketResponse):
             resp.headers["Content-Security-Policy"] = csp
         return resp
 
@@ -138,6 +138,7 @@ def make_app(site: Path, gateway: str | None, port: int) -> web.Application:
     app.router.add_get("/connect/kitpvp", connect)           # like nginx: the KitPvP page's client
     app.router.add_get("/connect/fps", connect)              # like nginx: the deathmatch page's client
     app.router.add_get("/connect/race", connect)             # like nginx: the racing page's client
+    app.router.add_get("/connect/plots", connect)            # like nginx: the plots page's client
     app.router.add_get("/voice", connect)                    # like nginx: proximity voice WebSocket
     app.router.add_static("/game/", site, show_index=False)
     app.router.add_get("/season0/", game_index)              # like nginx: same files as /game/
@@ -148,6 +149,22 @@ def make_app(site: Path, gateway: str | None, port: int) -> web.Application:
     app.router.add_static("/fps/", site, show_index=False)
     app.router.add_get("/race/", game_index)                 # like nginx: same files as /game/
     app.router.add_static("/race/", site, show_index=False)
+
+    async def plots_page(request):                           # like nginx: only once the plot server is awake
+        if gateway:
+            hdrs = {"Cookie": request.headers.get("Cookie", ""), "X-SMP-Area": "plots-page"}
+            async with aiohttp.ClientSession() as s, s.get(gateway + "/_auth", headers=hdrs) as r:
+                if r.status == 401:
+                    raise web.HTTPFound("/")
+                if r.status == 403:
+                    async with s.get(gateway + "/plots-wait", headers=hdrs, allow_redirects=False) as w:
+                        return web.Response(status=w.status, body=await w.read(), headers={
+                            k: v for k, v in w.headers.items() if k.lower() in ("content-type", "content-security-policy", "location")})
+        return await game_index(request)
+    app.router.add_get("/plots/", plots_page)
+    app.router.add_static("/plots/", site, show_index=False)
+    app.router.add_get("/plots-status", to_gateway)
+    app.router.add_get("/brand/{tail:.*}", to_gateway)
     return app
 
 

@@ -50,6 +50,7 @@ final class ReturnState {
         if ("kitpvp".equals(destination)) return "kitpvp";
         if ("deathmatch".equals(destination)) return "fps";
         if ("racing".equals(destination)) return "race";
+        if ("plots".equals(destination)) return "plots";
         return null;
     }
 
@@ -64,20 +65,26 @@ final class ReturnState {
 
     /** ... plus "racing" (/connect/race, the racing server: docs/RACING-PLAN.md). */
     static String destination(String host, String museumHost, String kitpvpHost, String fpsHost, String raceHost) {
+        return destination(host, museumHost, kitpvpHost, fpsHost, raceHost, null);
+    }
+
+    /** ... plus "plots" (/connect/plots, the plot server: docs/PLOTWORLD-PLAN.md). */
+    static String destination(String host, String museumHost, String kitpvpHost, String fpsHost, String raceHost, String plotsHost) {
         if (isHost(host, museumHost)) return "season 0";
         if (isHost(host, kitpvpHost)) return "kitpvp";
         if (isHost(host, fpsHost)) return "deathmatch";
         if (isHost(host, raceHost)) return "racing";
+        if (isHost(host, plotsHost)) return "plots";
         return null;
     }
 
     /**
-     * The race server's handshake host while racing is live (env RACE_LIVE "1"/"true"/"yes", race/README.md), else null
-     * (nothing is ever called "racing" before it opens).
+     * A side server's handshake host while it is live (env RACE_LIVE or PLOTS_LIVE "1"/"true"/"yes"), else null (nothing is
+     * ever called "racing" or "plots" before it opens).
      */
-    static String raceHost(String raceLive, String host) {
-        if (raceLive == null) return null;
-        String v = raceLive.strip().toLowerCase(java.util.Locale.ROOT);
+    static String liveHost(String live, String host) {
+        if (live == null) return null;
+        String v = live.strip().toLowerCase(java.util.Locale.ROOT);
         return v.equals("1") || v.equals("true") || v.equals("yes") ? host : null;
     }
 

@@ -26,6 +26,8 @@ class Config:
     rcon_password_kitpvp: str = ""
     rcon_password_fps: str = ""
     rcon_password_race: str = ""
+    rcon_password_plots: str = ""
+    plots_live: bool = False         # PLOTS_LIVE=1 (plots/README.md): only then are the plots in cross chat and /online
     race_live: bool = False          # RACE_LIVE=1 (race/README.md): only then is racing in cross chat and /online
     rcon_host: str = "smp"
     rcon_port: int = 25575
@@ -60,6 +62,8 @@ class Config:
             rcon_password_kitpvp=env("RCON_PASSWORD_KITPVP", ""),
             rcon_password_fps=env("RCON_PASSWORD_FPS", ""),
             rcon_password_race=env("RCON_PASSWORD_RACE", ""),
+            rcon_password_plots=env("RCON_PASSWORD_PLOTS", ""),
+            plots_live=env("PLOTS_LIVE", "0").strip().lower() in ("1", "true", "yes"),
             race_live=env("RACE_LIVE", "0").strip().lower() in ("1", "true", "yes"),
             rcon_host=env("RCON_HOST", "smp"),
             rcon_port=int(env("RCON_PORT", "25575")),
@@ -71,8 +75,8 @@ class Config:
             test_phase=env("SMP_LEVEL", "world").strip() == "testworld",
             owner_id=int(env("DISCORD_OWNER_ID", "").strip()) if env("DISCORD_OWNER_ID", "").strip().isdigit() else None,
             guild_id=int(env("GUILD_ID", "").strip()) if env("GUILD_ID", "").strip().isdigit() else None,
-            side_secrets={v: label for k, label in (("KITPVP_EVENT_SECRET", "kitpvp"), ("FPS_EVENT_SECRET", "deathmatch"), ("RACE_EVENT_SECRET", "racing"),
+            side_secrets={v: label for k, label in (("KITPVP_EVENT_SECRET", "kitpvp"), ("FPS_EVENT_SECRET", "deathmatch"), ("RACE_EVENT_SECRET", "racing"), ("PLOTS_EVENT_SECRET", "plots"),
                                                      ("MUSEUM_EVENT_SECRET", "season 0"))
                           if len(v := env(k, "").strip()) >= 32},
-            side_problems=tuple(k for k in ("KITPVP_EVENT_SECRET", "FPS_EVENT_SECRET", "RACE_EVENT_SECRET", "MUSEUM_EVENT_SECRET") if 0 < len(env(k, "").strip()) < 32),
+            side_problems=tuple(k for k in ("KITPVP_EVENT_SECRET", "FPS_EVENT_SECRET", "RACE_EVENT_SECRET", "PLOTS_EVENT_SECRET", "MUSEUM_EVENT_SECRET") if 0 < len(env(k, "").strip()) < 32),
         )
