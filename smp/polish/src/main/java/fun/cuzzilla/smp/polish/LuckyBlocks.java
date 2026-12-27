@@ -513,8 +513,10 @@ final class LuckyBlocks implements Listener {
         spinning.add(spin);
         float[] angle = {0};
         int[] t = {0}, next = {0};
+        long began = System.nanoTime();
         spin.task()[0] = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
-            int now = t[0]++;
+            // the strip runs by the opener's clock: on a server that falls behind, its result must not come late
+            int now = strip ? Math.max(t[0]++, (int) ((System.nanoTime() - began) / 50_000_000L)) : t[0]++;
             if (strip) reel.tick(p, now);
             // the block can go early (its chunk unloaded, an op's /kill): without a strip to finish, that ends the show;
             // the result was rolled at the break and is owed all the same
