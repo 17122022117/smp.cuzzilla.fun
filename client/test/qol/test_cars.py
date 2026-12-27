@@ -32,6 +32,7 @@ def cars(qol):
         qol.con.run(f"ride {n} dismount")
         qol.scene.clear_inv(n)
         qol.con.food(n, 20)
+        qol.con.run(f"effect clear {n}")                   # (the lucky tests leave Resistance V: a shot driver didn't die, 12-27)
         qol.con.run(f"gamemode survival {n}")
     qol.con.run(f"tp {C} {X - 30.5} {GROUND} {Z + 0.5}")
     # B too: a passenger who got out in the last test stands beside the car's door (since getting out puts you there),
