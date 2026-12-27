@@ -46,7 +46,7 @@ why things are the way they are: docs/DECISIONS.md._
 - **SMP handbrake:** halfway = strength 2.5 (spins on flat ground 22 % -> 10 %), reviewer agreed; built on top of the gearbox.
 - **Racing HUD: D** (owner): minimap and sidebar hidden while driving, back on the grid, standing still and at the results.
 - **Night Shift draft A** (hairpin, tight street corner, last corner) is being built; the owner has seen the map.
-- **Lucky block reel round 2: DONE on branch `reel` (4131ef7f), waits for the owner's look at the recordings.** Ships with release 3; jar and client only together (the START
+- **Lucky block reel round 2: DONE on branch `reel` (4131ef7f). Owner saw the recordings (12-27): "i love the result".** Length and loudness stay as they are. Ships with release 3; jar and client only together (the START
   message has a new field); check that no live config overrides `reel-ticks`. Details: `docs/LUCKY-PLAN.md`.
 - **Animal stacking + fewer monsters: DONE on branch `stacking` (71252656), approved by the owner 12-27, ships with release 3 (`wave3`).** 24 per stack, 50 monsters
   per player. Deploy: jar, help.yml, `tools/`, restart smp, and BY HAND `entities.spawning.spawn-limits.monster: 50` in data/smp/config/paper-world-defaults.yml
