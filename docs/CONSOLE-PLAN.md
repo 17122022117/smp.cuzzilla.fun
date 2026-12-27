@@ -23,3 +23,10 @@ price, how games are picked, the controls on keyboard + mouse, iPhone and a real
 - **Fits with the rest:** high scores feed the record boards, a console night for the Saturday event, base rules and friends decide who may
   place and use it like the TV, controllers and consoles never duplicate or vanish.
 - **Order:** after the TV's blocks, power and joining exist. The TV's design leaves room for inputs from the start.
+
+## Decided by the owner (2026-12-27)
+- The first four games as proposed: snake arena, tank battle, top-down mini racing, co-op space shooter. More games can come later, so
+  adding one must be easy (a game is a self-contained part with a card on the home screen).
+- Who may play: the console's owner has a switch, "anyone" or "friends only". Default: anyone (our pick). Turning it to friends only
+  puts non-friends' controllers down. Moving and breaking it: owner and friends (our pick).
+- Still open: prices, controls and the home screen are proposals the owner has not objected to; the final look comes with pictures.
