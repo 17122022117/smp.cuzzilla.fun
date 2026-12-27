@@ -5,6 +5,7 @@ import struct
 import sys
 import time
 import zipfile
+import zlib
 from pathlib import Path
 
 import pytest
@@ -39,27 +40,44 @@ def saved_chunks(f):
     for n in range(1024):
         loc = struct.unpack_from(">I", d, 4 * n)[0]
         if loc:
-            out[n] = d[(loc >> 8) * 4096:((loc >> 8) + (loc & 255)) * 4096]
+            out[n] = d[(loc >> 8) * 4096:((loc >> 8) + (loc & 255)) * 4096].ljust((loc & 255) * 4096, b"\0")   # (the file's end isn't padded)
     return out
 
 
-def crash_between_two_chunk_saves(qol, change, x=X, z=Z):
-    """kill -9 when every chunk but the farm's was written after `change()`. Paper decides itself when it writes which chunk
-    (one nobody needs any more waited over 70 s), so: save, change, save, kill, and the farm's chunk gets its older bytes back."""
-    qol.con.run("forceload remove all")                   # (saved like this: after the crash the test picks who loads first)
-    save(qol)
-    f = next((stack_mod.STACK / "paper").glob(f"{WORLD}/**/overworld/entities/r.{x >> 9}.{z >> 9}.mca"))
-    slot = (z >> 4 & 31) * 32 + (x >> 4 & 31)
-    old = saved_chunks(f)[slot]
-    for at in (X, X2):
-        qol.con.run(f"execute in minecraft:overworld run forceload add {at} {Z}")
+def slot_of(x, z=Z):
+    return (z >> 4 & 31) * 32 + (x >> 4 & 31)
+
+
+def on_disk(raw):
+    """How many animals a saved chunk holds, stacked ones too."""
+    sys.path.insert(0, str(SMP / "tools"))
+    import unstack_herds as u
+    if raw is None:
+        return 0
+    size, how = struct.unpack_from(">IB", raw)
+    assert how == 2
+    root = u.parse(zlib.decompress(raw[5:4 + size]))
+    u.unstack(root)
+    return sum(e["id"][1] == b"minecraft:cow" for e in root["Entities"][1][1])
+
+
+def crash_between_two_chunk_saves(qol, change, second):
+    """kill -9 when the second pen's chunk was written after `change()` and the farm's wasn't. Paper decides itself when it
+    writes which chunk (one nobody needs any more waited over 70 s), so: save, change, save, kill, and the farm's chunk gets
+    its older bytes back. `second`: how many animals the second pen has on disk then."""
+    save(qol)                                             # (while they are held: nobody needs them = written some day)
+    f = next((stack_mod.STACK / "paper").glob(f"{WORLD}/**/overworld/entities/r.{X >> 9}.{Z >> 9}.mca"))
+    old = saved_chunks(f)[slot_of(X)]
+    assert on_disk(old) == 12
     change()
-    qol.con.run("forceload remove all")
+    save(qol)
+    now = saved_chunks(f)
+    qol.con.run("forceload remove all")                   # after the crash the test picks which chunk loads first
     save(qol)
     qol.stack.procs["paper"].p.kill()
     qol.stack.procs["paper"].p.wait(30)
-    now = saved_chunks(f)
-    now[slot] = old
+    assert (on_disk(now.get(slot_of(X))), on_disk(now[slot_of(X2)])) == (12 - second, second)
+    now[slot_of(X)] = old
     head, body = bytearray(8192), b""
     for n, c in now.items():
         struct.pack_into(">I", head, 4 * n, (2 + len(body) // 4096) << 8 | len(c) // 4096)
@@ -157,14 +175,13 @@ def walked_and_merged(qol):
     ids = sorted(count(qol)["ids"])
 
     def walk():
-        wait(lambda: count(qol)["total"] == 12, "still (or again) loaded", 20)
         for u in ids:
             qol.con.run(f"tp {u} {X2 + 0.5} {GROUND} {Z + 0.5}")
         time.sleep(0.5)
         calm(qol)
         assert (count(qol, X2)["entities"], count(qol, X2)["total"], count(qol)["total"]) == (1, 12, 0)
 
-    crash_between_two_chunk_saves(qol, walk)
+    crash_between_two_chunk_saves(qol, walk, 12)
     return ids
 
 
@@ -260,8 +277,6 @@ def test_the_world_download_has_single_animals(qol, farm, tmp_path):
 
 
 def animals(u, f):
-    import struct
-    import zlib
     data, out = f.read_bytes(), []
     for i in range(1024):
         loc = struct.unpack_from(">I", data, 4 * i)[0]
@@ -282,14 +297,13 @@ def test_kill_9_after_one_was_led_away(qol, farm, first):
     ids = sorted([h["self"], *h["rest"]])
 
     def lead():
-        wait(lambda: count(qol)["total"] == 12, "still (or again) loaded", 20)
         qol.con.run(f"data merge entity {h['front']} {{CustomName:\"Walker\"}}")
         wait(lambda: count(qol)["entities"] == 2, "the named one stands alone", 5)
         time.sleep(2.5)                                    # (it gets its new uuid)
         qol.con.run(f"tp @e[type=cow,name=Walker] {X2 + 0.5} {GROUND} {Z + 0.5}")
         wait(lambda: count(qol, X2)["ids"] == [h["self"]], "it is there", 5)
 
-    crash_between_two_chunk_saves(qol, lead)
+    crash_between_two_chunk_saves(qol, lead, 1)
     a, b = (X2, X) if first == "the one" else (X, X2)
     assert back(qol, a)["total"] == (1 if a == X2 else 12)
     qol.con.run(f"execute in minecraft:overworld run forceload add {b} {Z}")
