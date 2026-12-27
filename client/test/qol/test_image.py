@@ -497,11 +497,14 @@ def test_shears_hide_a_whole_picture_and_it_keeps_rendering_and_animating(qol, m
     assert af["visible"] is False, (af, qol.con.logs("SMPFRAME", mark))
     me.aim(X, GROUND, Z, at=(af["x"], af["y"], WALL_Z))
     pics = lambda: json.loads(me.g.js("() => window.__smpHud"))["pictures"]
-    assert [h["key"] for h in pics()["held"] if h["ready"]] == anim["maps"], pics()
+    for k in [h["key"] for h in pics()["held"] if h["key"] != anim["maps"][0]]:     # an earlier test's, still in memory
+        n = next(i["n"] for i in qol.con.test("state", "images")["images"] if k in i["maps"])
+        qol.con.run(f"smppolish image delete {n}", expect="blanked")
+    me.g.wait_until(lambda: [(h["key"], h["ready"]) for h in pics()["held"]] == [(anim["maps"][0], True)], "only this one", 10000)
     before, t0 = pics()["shows"], time.time()
-    me.page.wait_for_timeout(3000)
+    me.page.wait_for_timeout(4000)
     rate = (pics()["shows"] - before) / (time.time() - t0)
-    assert rate >= 3.5, f"{rate:.1f} frames/s played on a hidden moving picture"
+    assert rate >= 3.5, f"{rate:.1f} frames/s played on a hidden moving picture"      # (it has 5)
     with qol.override({"image.cooldown-seconds": 0, "image.client-playback": False}):
         me.page.wait_for_timeout(1500)
         before, t0 = qol.con.test("state", "image-anim", anim["maps"][0])["pushes"], time.time()

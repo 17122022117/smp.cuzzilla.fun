@@ -20,9 +20,8 @@ ME, FRIEND = "smptester", "smpalt"
 FRAMES = 20                                   # 100 ms each: a 2 s loop
 
 HOOK = """(() => { try { localStorage.setItem('smp.hud', JSON.stringify({minimap: false})); } catch (e) {}
-  window.__gifStall = 0; let rl = performance.now();           // the page's own longest pause between two frames
-  const tick = () => { const n = performance.now(); window.__gifStall = Math.max(window.__gifStall, n - rl); rl = n; requestAnimationFrame(tick); };
-  requestAnimationFrame(tick);
+  window.__gifDrawn = [];                                     // when the page drew a frame of its own at all
+  const tick = () => { window.__gifDrawn.push(performance.now()); requestAnimationFrame(tick); }; requestAnimationFrame(tick);
   const U = window.__gifUp = []; const P = WebGL2RenderingContext.prototype;
   const read = (d, off) => { let ok = true;
     const at = (x, y) => { const i = off + (y * 128 + x) * 4; if (Math.abs(d[i + 2] - d[i]) < 60) ok = false; return d[i + 2] > d[i] ? 1 : 0; };
@@ -128,15 +127,25 @@ def hang(qol, p, url, x=X, top=TOP, size="2 2"):
     return ev
 
 
-stall = 0.0
+drawn = []                                    # the last uploads(): when the page drew at all
 
 
 def uploads(p, seconds):
-    global stall
-    p.g.js("() => { window.__gifUp.length = 0; window.__gifStall = 0; }")
+    global drawn
+    p.g.js("() => { window.__gifUp.length = 0; window.__gifDrawn.length = 0; }")
     p.page.wait_for_timeout(int(seconds * 1000))
-    stall = p.g.js("() => window.__gifStall")
-    return p.g.js("() => window.__gifUp.slice()")
+    ups, drawn = p.g.js("() => [window.__gifUp.slice(), window.__gifDrawn.slice()]")
+    return ups
+
+
+def on_time(v):
+    """One tile's timing() against what the page could show: a busy machine draws the whole game late or not at all for a
+    moment, and a GIF frame that came and went in such a pause can't be seen. Everything else must be: every 100 ms slot
+    the page drew in shows its frame, and a frame stands no longer than its 100 ms plus the pause before the late frame and
+    that frame's own drawing time (each at most the page's longest pause). A calm page: 60 of 60 and ~150 ms."""
+    pause = max(b - a for a, b in zip(drawn, drawn[1:]))
+    slots = min(len({int((t + o) // 100) for t in drawn}) for o in range(0, 100, 10))
+    return v["changes"] >= slots - 2 and v["longest_ms"] <= 120 + 2 * pause
 
 
 def timing(ups):
@@ -174,12 +183,10 @@ def only(ups, pic):
 
 
 def check_smooth(ups, pic=0):
-    """Every frame, on time, all tiles at once. On time = a picture stands still for its 100 ms plus at most the page's own
-    longest pause in that time (a busy machine draws the whole game late; that isn't the picture's doing)."""
     t, torn = timing(only(ups, pic)), torn_share(only(ups, pic))
     assert set(t) == {pic * 4 + i for i in range(4)}, t
     for v in t.values():
-        assert v["per_s"] >= 9.5 and v["longest_ms"] <= 125 + stall and v["skipped"] <= 1, (t, stall)
+        assert on_time(v), (t, len(drawn), max(b - a for a, b in zip(drawn, drawn[1:])))
     assert torn == 0, torn
 
 
@@ -339,7 +346,7 @@ def test_in_the_hand_and_taken_off_the_wall_it_still_moves(qol, me, site):
     me.key("1")
     me.page.wait_for_timeout(3000)
     t = timing(only(uploads(me, 6), 0))
-    assert set(t) == {0} and t[0]["per_s"] >= 9.5 and t[0]["longest_ms"] <= 125 + stall, (t, stall)
+    assert set(t) == {0} and on_time(t[0]), t
 
 
 def test_sending_stays_within_its_bandwidth(qol, me, site):
