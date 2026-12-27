@@ -242,7 +242,7 @@ def test_leaving_during_the_spin_keeps_the_loot_for_the_one_who_left(qol, opener
     time.sleep(0.4)
     mark = break_it(qol, alt, bx, y, bz, "diamonds")
     qol.forget(alt.name)                                               # the tab closes mid-spin
-    time.sleep(7)
+    time.sleep(9)
     assert lucky(qol)["owed"] == [f"{alt.name} diamonds due"] and not around(qol, bx, y, bz, r=6)["items"]
     alt = qol.player("smpalt")
     assert wait_opened(qol, mark)["outcome"] == "diamonds"

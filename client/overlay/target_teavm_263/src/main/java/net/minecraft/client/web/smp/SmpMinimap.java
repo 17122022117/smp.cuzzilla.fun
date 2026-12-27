@@ -159,6 +159,7 @@ public final class SmpMinimap {
 		int s = Math.min(SmpHud.size, Math.max(32, g.guiHeight() / 3));
 		shownSize = s;
 		int x0 = g.guiWidth() - s - 4, y0 = 4 + SmpHud.effectRows(mc);
+		x0 += (int) Math.round((s + 12) * SmpReel.mapAway(g.guiWidth(), x0, y0 + s + 14));   // a lucky block's strip needs the corner: it slides out and back
 		g.fill(x0 - 1, y0 - 1, x0 + s + 1, y0 + s + 1, 0xC0050607);
 		shown = true;
 		if (ceiling || tex == null) {
@@ -184,7 +185,7 @@ public final class SmpMinimap {
 		g.centeredText(mc.font, "N", x0 + s / 2, y0 + 2, -6250336);
 		String xyz = px + " " + mc.player.getBlockY() + " " + pz;
 		int half = mc.font.width(xyz) / 2;           // a long line stays on screen (centred under the map when it fits)
-		g.centeredText(mc.font, xyz, Math.min(x0 + s / 2, g.guiWidth() - 2 - half), y0 + s + 3, -1);
+		g.centeredText(mc.font, xyz, Math.min(x0 + s / 2, g.guiWidth() - 2 - half + Math.max(0, x0 + s + 4 - g.guiWidth()) * 3), y0 + s + 3, -1);
 		return true;
 	}
 

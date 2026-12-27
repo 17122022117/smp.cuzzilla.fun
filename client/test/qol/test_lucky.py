@@ -6,7 +6,7 @@ Real crafting clicks and real breaking in the browser client. Every outcome is f
 the reveal (tier, tier sound), the outcome itself, the log, the tally, and the announcement for jackpots and odd
 results (chat + the bot's /event). Then the protections: only a hand break opens it, nothing moves or dupes it, the
 cooldown, trap mobs that only hunt the opener and leave, the side servers that never have it, and the discovery hints
-(each once, at its moment). The openers here have the reel (the strip, test_reel*.py), so an opening takes 5 s. Pictures for the owner go to the stack's shots/ dir (and to SMP_SEND_DIR when set).
+(each once, at its moment). The openers here have the reel (the strip, test_reel*.py), so an opening takes 6.5 s. Pictures for the owner go to the stack's shots/ dir (and to SMP_SEND_DIR when set).
 """
 import os
 import re
@@ -273,7 +273,7 @@ def test_every_outcome_opens_reveals_and_does_what_it_says(qol, opener, pick):
     assert all(s["sound"].endswith("hat") for s in spin[:-1])
     assert spin[-2]["tier"] == NEAR_MISS[tier], f"near miss for {tier}: {spin[-2]}"
     assert all(s["tier"] != "jackpot" for s in spin[:-1]), "gold only ever shows when it is gold"
-    assert 90 <= spin[-1]["tick"] <= 100, f"as long as the opener's strip: {spin[-1]}"
+    assert 120 <= spin[-1]["tick"] <= 130, f"as long as the opener's strip: {spin[-1]}"
     rv = next(l for l in logs if l["event"] == "reveal")
     assert rv["tier"] == tier and rv["title"] == tier.upper() and rv["sound"] == SOUNDS[tier], rv
     assert (rv["heard"] >= 2) if tier == "jackpot" else rv["heard"] == 0, rv

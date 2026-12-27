@@ -194,6 +194,7 @@ public final class SmpHud {
 			case "carArms" -> carArms = a.length < 2 || !a[1].equals("off");
 			case "pickups" -> pickups = a.length < 2 || !a[1].equals("off");
 			case "friends" -> Minecraft.getInstance().gui.setScreen(new SmpFriendsScreen(null));   // the phone's "…" menu
+			case "calm" -> Minecraft.getInstance().options.hideLightningFlash().set(a.length > 1 && a[1].trim().equals("on"));   // tests
 			case "reel" -> {
 				SmpReel.on = a.length < 2 || !a[1].equals("off");
 				SmpReel.tellServer();

@@ -47,6 +47,11 @@ public final class SmpTouch {
 		+ "return Math.max(0, Math.floor((r.left - g.left) * k)) * 10000 + Math.max(0, Math.ceil((r.bottom - g.top) * k));")
 	static native int topBar(int guiWidth);
 
+	/** CSS px per GUI px, as of this frame. */
+	static double cssPerGui() {
+		return lastF > 0 ? lastF : 1;
+	}
+
 	private static long rightAt;                       // when a menu long-press last sent a right click
 
 	/** The right click being handled came from a touch long-press (the world map asks twice then: review CMAP-17). */

@@ -2,6 +2,7 @@ package fun.cuzzilla.smp.polish;
 
 import fun.cuzzilla.smp.polish.core.LuckyDebts;
 import fun.cuzzilla.smp.polish.core.LuckyDebts.Debt;
+import fun.cuzzilla.smp.polish.core.LuckyPick;
 import fun.cuzzilla.smp.polish.core.LuckyTable;
 import fun.cuzzilla.smp.polish.core.LuckyTable.Cell;
 import fun.cuzzilla.smp.polish.core.LuckyTable.Tier;
@@ -458,16 +459,95 @@ final class LuckyBlocks implements Listener {
         opening(p, at, debt);
     }
 
-    /** Which of its shapes a gun, car or gadget result takes ("guns" → "guns:ammo"), so the reel can show the real one. */
+    /** The result with everything about it decided (core/LuckyPick): what the strip shows, says and pays. */
     String exact(String pick, Random r) {
-        if (pick.contains(":")) return pick;
-        List<String> shapes = switch (pick) {
-            case "guns" -> List.of("parts", "ammo", "grenades");
-            case "cars" -> List.of("part", "wheels", "service");
-            case "gadget" -> gadgets();
-            default -> List.of();
-        };
-        return shapes.isEmpty() ? pick : pick + ":" + shapes.get(r.nextInt(shapes.size()));
+        return LuckyPick.complete(pick, r, stock).toString();
+    }
+
+    private static final List<String> TOOLS = List.of("diamond_pickaxe", "diamond_axe", "diamond_shovel", "diamond_sword"), DISCS = new ArrayList<>(),
+            TRIMS = new ArrayList<>();
+    static {
+        for (Material m : Material.values()) {
+            if (m.isLegacy()) continue;
+            if (m.name().startsWith("MUSIC_DISC_")) DISCS.add(m.getKey().getKey());
+            if (m.name().endsWith("_ARMOR_TRIM_SMITHING_TEMPLATE")) TRIMS.add(m.getKey().getKey());
+        }
+    }
+
+    private final LuckyPick.Stock stock = new LuckyPick.Stock() {
+        @Override public List<int[]> loot(String id) {
+            return lootOf(id).values().stream().toList();
+        }
+
+        @Override public List<String> any(String kind) {
+            return switch (kind) {
+                case "tool" -> TOOLS;
+                case "disc" -> DISCS;
+                case "trim" -> TRIMS;
+                case "guns" -> List.of("parts", "ammo", "grenades");
+                case "cars" -> List.of("part", "wheels", "service");
+                case "gadget" -> gadgets();
+                case "ammo" -> ammoKinds();
+                case "grenade" -> Grenades.KINDS;
+                case "car-part" -> List.of("chassis", "engine", "body");
+                default -> List.of();
+            };
+        }
+
+        @Override public int count(String kind) {
+            return kind.equals("disc") ? num("discs", 2) : num("guns.grenades", 3);
+        }
+
+        @Override public String tier(String of, java.util.random.RandomGenerator r) {
+            return LuckyBlocks.this.tier("lucky-blocks." + of + ".tiers", r);
+        }
+    };
+
+    /** The words for a result, the same ones for the card and the line in chat. */
+    private Map<String, String> words(LuckyPick k) {
+        Map<String, String> v = new HashMap<>();
+        var c = plugin.settings().merged();
+        switch (k.key()) {
+            case "books" -> v.put("n", "" + num("books", 3));
+            case "discs" -> v.put("n", "" + k.with().size() / 2);
+            case "tool" -> {
+                v.put("item", k.with().get(0).replace('_', ' '));
+                v.put("n", "" + num("tool-diamonds", 3));
+            }
+            case "guns-parts" -> v.put("tier", k.with().get(0).substring(1));
+            case "guns-ammo" -> {
+                v.put("n", "" + num("guns.ammo", 64));
+                v.put("kind", c.getString("guns.ammo." + k.with().get(0) + ".name", k.with().get(0) + " rounds"));
+            }
+            case "guns-grenades" -> {
+                Map<String, Integer> kinds = new java.util.TreeMap<>();
+                k.with().forEach(g -> kinds.merge(g, 1, Integer::sum));
+                v.put("n", "" + k.with().size());
+                v.put("kinds", String.join(" + ", kinds.entrySet().stream().map(e -> e.getValue() + " " + e.getKey()).toList()));
+            }
+            case "cars-part" -> v.put("part", c.getString("cars.workshop.parts." + k.with().get(0) + ".name", k.with().get(0)).toLowerCase(java.util.Locale.ROOT));
+            case "cars-wheels" -> { v.put("n", "" + num("cars.wheels", 4)); v.put("seats", "" + num("cars.seats", 2)); }
+            case "cars-service" -> { v.put("n", "" + num("cars.tyres", 2)); v.put("kits", "" + num("cars.repair-kits", 2)); }
+            case "gadget-elevators" -> v.put("n", "" + num("elevators", 2));
+            case "zombies" -> v.put("s", "" + num("mob-seconds", 60));
+            default -> {
+                for (int i = 0; i < Math.min(2, k.with().size()); i++) v.put(i == 0 ? "n" : "m", k.with().get(i));
+            }
+        }
+        return v;
+    }
+
+    /** A plain text from config.yml with the result's words in it ("lucky-name-" for the card, "lucky-what-" for everybody). */
+    String text(String prefix, String pick) {
+        LuckyPick k = LuckyPick.of(pick);
+        String t = plugin.settings().messages().getOrDefault(prefix + k.key(), k.id());
+        for (var e : words(k).entrySet()) t = t.replace("<" + e.getKey() + ">", e.getValue());
+        return t;
+    }
+
+    /** The line in chat about a result. */
+    private void tell(Player p, LuckyPick k) {
+        say(p, "lucky-" + k.key(), words(k).entrySet().stream().map(e -> (TagResolver) Placeholder.unparsed(e.getKey(), e.getValue())).toArray(TagResolver[]::new));
     }
 
     Set<String> unavailable() {
@@ -600,13 +680,14 @@ final class LuckyBlocks implements Listener {
         boolean near = p.getWorld().equals(w) && p.getLocation().distanceSquared(at) <= NEAR * NEAR && at.isChunkLoaded();
         LuckyDebts.Pay how = debts.ask(d.id(), new LuckyDebts.Where(true, !p.isDead(), plugin.settings().play(p.getWorld()), near, standing(p)));
         if (how == LuckyDebts.Pay.WAIT) return;
+        String pick = exact(d.pick(), dice);                           // (owed since before the details were rolled along: now)
         boolean late = backAt.remove(d.player()) != null;
         if (how == LuckyDebts.Pay.AT_PLAYER) at = beside(p);
         if (late) {                                                    // they never saw the reveal: it comes with the result
             plugin.messenger().send(p, "lucky-waited", Messenger.Channel.CHAT);
             reveal(p, at, LuckyTable.tier(idOf(d.pick())), true);
         }
-        if (debts.paid(d.id())) open(p, at, d.pick());                 // hands it out, then writes the file without the debt
+        if (debts.paid(d.id())) open(p, at, pick);                 // hands it out, then writes the file without the debt
     }
 
     /**
@@ -674,10 +755,14 @@ final class LuckyBlocks implements Listener {
             case EPIC -> Sound.UI_TOAST_CHALLENGE_COMPLETE;
             case JACKPOT -> Sound.ITEM_TOTEM_USE;
         };
-        w.playSound(at, sound, tier == Tier.TRAP ? 0.6f : 1f, tier == Tier.TRAP ? 1.4f : tier == Tier.COMMON ? 0.8f : 1.2f);
+        // loudness measured (DECISIONS.md § Lucky block reel): the totem at 1 was louder than an explosion, the curse no louder than being hit
+        float volume = switch (tier) { case TRAP -> 0.8f; case COMMON -> 0.6f; case JACKPOT -> 0.7f; default -> 1f; };
+        float pitch = tier == Tier.TRAP ? 1.4f : tier == Tier.COMMON ? 0.8f : 1.2f;
+        for (Player o : at.getNearbyPlayers(16)) if (title || o != p) o.playSound(at, sound, volume, pitch);
+        if (!title && p.isOnline()) p.playSound(p, sound, volume, pitch);    // the strip is on their screen: heard wherever they went
         int heard = 0;
         if (tier == Tier.JACKPOT)                                      // the whole server hears a jackpot
-            for (Player o : Bukkit.getOnlinePlayers()) { o.playSound(o, Sound.UI_TOAST_CHALLENGE_COMPLETE, 0.8f, 1f); heard++; }
+            for (Player o : Bukkit.getOnlinePlayers()) { o.playSound(o, Sound.UI_TOAST_CHALLENGE_COMPLETE, 0.6f, 1f); heard++; }
         if (p.isOnline()) {
             Component head = plugin.messenger().render("lucky-tier-" + tier.name().toLowerCase(), Messenger.Channel.ACTIONBAR);
             // the tier alone, big, in its colour; what it was follows in chat a moment later
@@ -691,10 +776,11 @@ final class LuckyBlocks implements Listener {
     /** Hands the result out. The debt is off the books already; the file loses it right after, in the same tick. */
     private void open(Player p, Location at, String pick) {
         String id = idOf(pick);
-        String sub = pick.contains(":") ? pick.substring(pick.indexOf(':') + 1) : null;
         String detail;
         try {
-            detail = run(p, at, id, sub);
+            LuckyPick k = LuckyPick.of(pick);
+            detail = run(p, at, k);
+            tell(p, k);
         } catch (RuntimeException ex) {
             plugin.getLogger().log(Level.SEVERE, "lucky block " + id + " for " + p.getName() + " failed", ex);
             detail = "failed";
@@ -709,7 +795,7 @@ final class LuckyBlocks implements Listener {
         plugin.getLogger().info("lucky block: " + line);               // every result is logged
         recent.addFirst(line);
         while (recent.size() > RECENT) recent.removeLast();
-        if (LuckyTable.announced(id)) announce(p, id);
+        if (LuckyTable.announced(id)) announce(p, id, text("lucky-what-", pick));
         if (p.isOnline() && !plugin.hints().seen(p, "lucky-after"))     // after their first: where the rest is explained
             Bukkit.getScheduler().runTaskLater(plugin, () -> { if (p.isOnline()) plugin.hints().offer(p, "lucky-after"); }, 80);
         if (reel.watches(p) && !plugin.hints().seen(p, "lucky-reel"))                // once: how to skip it, where to turn it off
@@ -718,68 +804,40 @@ final class LuckyBlocks implements Listener {
                 "tier", LuckyTable.tier(id).name().toLowerCase(), "x", at.getBlockX(), "y", at.getBlockY(), "z", at.getBlockZ()));
     }
 
-    private void announce(Player p, String id) {
-        String what = plugin.settings().messages().getOrDefault("lucky-what-" + id, id);
+    private void announce(Player p, String id, String what) {
         String key = LuckyTable.kind(id) == LuckyTable.Kind.JACKPOT ? "lucky-announce-jackpot" : "lucky-announce-odd";
         for (Player o : Bukkit.getOnlinePlayers())
             plugin.messenger().send(o, key, Messenger.Channel.CHAT, Placeholder.unparsed("player", p.getName()), Placeholder.unparsed("what", what));
         plugin.relay().lucky(p.getName(), id);
     }
 
-    /** Does the outcome; returns a short detail for the log ("" = nothing to add). */
-    private String run(Player p, Location at, String id, String sub) {
+    /** Does the outcome, exactly as {@code k} has it; returns a short detail for the log ("" = nothing to add). */
+    private String run(Player p, Location at, LuckyPick k) {
         World w = at.getWorld();
+        String id = k.id();
         switch (id) {
-            case "metals", "food", "pearls", "coal", "netherite", "totem" -> {
-                String d = loot(at, id);
-                say(p, "lucky-" + id);
-                return d;
-            }
-            case "diamonds" -> {
-                String d = loot(at, id);
-                say(p, "lucky-diamonds", Placeholder.unparsed("n", d.replaceAll("\\D+", "")));
-                return d;
-            }
+            case "metals", "food", "pearls", "diamonds", "coal", "netherite", "totem" -> { return loot(at, k); }
             case "books" -> {
                 int n = num("books", 3);
                 for (int i = 0; i < n; i++) drop(at, Bukkit.getItemFactory().enchantWithLevels(new ItemStack(Material.BOOK), 30, false, rnd));
-                say(p, "lucky-books", Placeholder.unparsed("n", Integer.toString(n)));
                 return n + " books";
             }
             case "discs" -> {
-                int n = num("discs", 2);
-                List<Material> discs = new ArrayList<>(), trims = new ArrayList<>();
-                for (Material m : Material.values()) {
-                    if (m.isLegacy() || !m.isItem()) continue;
-                    if (m.name().startsWith("MUSIC_DISC_")) discs.add(m);
-                    if (m.name().endsWith("_ARMOR_TRIM_SMITHING_TEMPLATE")) trims.add(m);
-                }
-                List<String> got = new ArrayList<>();
-                for (int i = 0; i < n; i++) {
-                    Material d = discs.get(rnd.nextInt(discs.size())), tr = trims.get(rnd.nextInt(trims.size()));
-                    drop(at, new ItemStack(d));
-                    drop(at, new ItemStack(tr));
-                    got.add(d.getKey().getKey());
-                    got.add(tr.getKey().getKey());
-                }
-                say(p, "lucky-discs");
-                return String.join(", ", got);
+                for (String item : k.with()) drop(at, new ItemStack(Material.matchMaterial(item)));
+                return String.join(", ", k.with());
             }
             case "tool" -> {
-                List<Material> tools = List.of(Material.DIAMOND_PICKAXE, Material.DIAMOND_AXE, Material.DIAMOND_SHOVEL, Material.DIAMOND_SWORD);
-                Material m = tools.get(rnd.nextInt(tools.size()));
-                drop(at, Bukkit.getItemFactory().enchantWithLevels(new ItemStack(m), 30, false, rnd));
+                String tool = k.with().get(0);
+                drop(at, Bukkit.getItemFactory().enchantWithLevels(new ItemStack(Material.matchMaterial(tool)), 30, false, rnd));
                 int d = num("tool-diamonds", 3);
                 if (d > 0) drop(at, new ItemStack(Material.DIAMOND, d));
-                say(p, "lucky-tool", Placeholder.unparsed("item", m.getKey().getKey().replace("diamond_", "diamond ")));
-                return m.getKey().getKey();
+                return tool;
             }
-            case "guns" -> { return guns(p, at, sub); }
-            case "cars" -> { return cars(p, at, sub); }
-            case "gadget" -> { return gadget(p, at, sub); }
+            case "guns" -> { return guns(at, k); }
+            case "cars" -> { return cars(at, k); }
+            case "gadget" -> { return gadget(at, k); }
             case "loader" -> {
                 drop(at, plugin.loaders().item());
-                say(p, "lucky-loader");
                 return "chunk loader";
             }
             case "sheep" -> {
@@ -792,12 +850,10 @@ final class LuckyBlocks implements Listener {
                     // the test plot has no mobs: there they are a visit (they leave like trap mobs); in the season they stay
                     if (plugin.settings().testPlot(w)) visit(sh, p);
                 }
-                say(p, "lucky-sheep");
                 return colours.length + " sheep";
             }
             case "confetti" -> {
                 confetti(at);
-                say(p, "lucky-confetti");
                 return "";
             }
             case "dead-bush" -> {
@@ -809,7 +865,6 @@ final class LuckyBlocks implements Listener {
                     drop(at, new ItemStack(Material.CHEST));
                     drop(at, new ItemStack(Material.DEAD_BUSH));
                 }
-                say(p, "lucky-dead-bush");
                 return "";
             }
             case "zombies" -> {
@@ -818,7 +873,6 @@ final class LuckyBlocks implements Listener {
                     Location l = standable(p.getLocation().add(Math.cos(a) * 2.5, 0, Math.sin(a) * 2.5), p.getLocation());
                     hunt(TestGuard.trusted(Zombie.class, () -> l.getWorld().spawn(l, Zombie.class, this::dress)), p);   // the opener's world: they may have left the block's
                 }
-                say(p, "lucky-zombies", Placeholder.unparsed("s", Integer.toString(num("mob-seconds", 60))));
                 return "";
             }
             case "creeper" -> {
@@ -826,18 +880,15 @@ final class LuckyBlocks implements Listener {
                 if (ahead.lengthSquared() < 1e-4) ahead = new Vector(0, 0, 1);
                 Location l = standable(p.getLocation().add(ahead.normalize().multiply(3)), p.getLocation());
                 hunt(TestGuard.trusted(Creeper.class, () -> l.getWorld().spawn(l, Creeper.class, cr -> cr.setPowered(true))), p);
-                say(p, "lucky-creeper");
                 return "";
             }
             case "blind" -> {
                 p.addPotionEffect(new PotionEffect(PotionEffectType.BLINDNESS, 15 * 20, 0));
                 p.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 15 * 20, 1));
-                say(p, "lucky-blind");
                 return "";
             }
             case "launch" -> {
                 launch(p);
-                say(p, "lucky-launch");
                 return "";
             }
             case "lava", "cage", "pit" -> {
@@ -857,7 +908,6 @@ final class LuckyBlocks implements Listener {
                         yield dug + fill(feet, LuckyTable.pitWater(depth), Material.WATER, true);
                     }
                 };
-                say(p, "lucky-" + id);
                 return changed + " blocks";
             }
             case "tnt" -> {
@@ -865,7 +915,6 @@ final class LuckyBlocks implements Listener {
                     x.setFuseTicks(num("tnt-fuse-ticks", 50));
                     x.setSource(p);
                 }));
-                say(p, "lucky-tnt");
                 return "";
             }
             default -> throw new IllegalArgumentException("unknown lucky outcome " + id);
@@ -876,18 +925,24 @@ final class LuckyBlocks implements Listener {
         plugin.messenger().send(p, key, Messenger.Channel.CHAT, v);
     }
 
-    /** A plain outcome from {@code lucky-blocks.loot.<id>}: each item a random count in its range. */
-    private String loot(Location at, String id) {
+    /** The items of a plain outcome ({@code lucky-blocks.loot.<id>}) and how many of each: [min, max], in config order. */
+    private Map<Material, int[]> lootOf(String id) {
+        Map<Material, int[]> out = new LinkedHashMap<>();
         ConfigurationSection s = section("lucky-blocks.loot." + id);
-        List<String> got = new ArrayList<>();
         if (s != null) for (String item : s.getKeys(false)) {
             Material m = Material.matchMaterial(item);
             List<Integer> r = s.getIntegerList(item);
-            if (m == null || r.isEmpty()) {
-                plugin.getLogger().warning("lucky-blocks.loot." + id + "." + item + " is not an item with [min, max]");
-                continue;
-            }
-            int n = LuckyTable.amount(rnd, r.get(0), r.get(r.size() - 1));
+            if (m == null || r.isEmpty()) plugin.getLogger().warning("lucky-blocks.loot." + id + "." + item + " is not an item with [min, max]");
+            else out.put(m, new int[]{r.get(0), r.get(r.size() - 1)});
+        }
+        return out;
+    }
+
+    private String loot(Location at, LuckyPick k) {
+        List<String> got = new ArrayList<>();
+        int i = 0;
+        for (Material m : lootOf(k.id()).keySet()) {
+            int n = k.number(i++);
             for (int left = n; left > 0; left -= m.getMaxStackSize()) drop(at, new ItemStack(m, Math.min(left, m.getMaxStackSize())));
             got.add(n + " " + m.getKey().getKey());
         }
@@ -898,37 +953,29 @@ final class LuckyBlocks implements Listener {
         if (it != null && !it.getType().isAir()) at.getWorld().dropItemNaturally(at, it);
     }
 
+    /** The parts a "gun parts" result of a tier has: what that tier's guns need, and a stock. */
+    List<String> gunParts(String tier) {
+        List<String> parts = new ArrayList<>(plugin.gunsmith().tierParts(tier));
+        if (!parts.contains("stock")) parts.add("stock");
+        return parts;
+    }
+
     /** Gun parts for one tier, a stack of one ammo kind, or grenades (never a finished gun: owner 2026-12-21). */
-    private String guns(Player p, Location at, String sub) {
-        String kind = sub != null ? sub : List.of("parts", "ammo", "grenades").get(rnd.nextInt(3));
-        switch (kind) {
+    private String guns(Location at, LuckyPick k) {
+        switch (k.shape()) {
             case "ammo" -> {
-                List<String> kinds = ammoKinds();
-                String k = kinds.get(rnd.nextInt(kinds.size()));
                 int n = num("guns.ammo", 64);
-                drop(at, plugin.guns().ammo(k, n));
-                String set = plugin.settings().merged().getString("guns.ammo." + k + ".name");
-                say(p, "lucky-guns-ammo", Placeholder.unparsed("n", Integer.toString(n)), Placeholder.unparsed("kind", set != null ? set : k + " rounds"));
-                return n + " " + k + " ammo";
+                drop(at, plugin.guns().ammo(k.with().get(0), n));
+                return n + " " + k.with().get(0) + " ammo";
             }
             case "grenades" -> {
-                int n = num("guns.grenades", 3);
-                List<String> got = new ArrayList<>();
-                for (int i = 0; i < n; i++) {
-                    String g = Grenades.KINDS.get(rnd.nextInt(Grenades.KINDS.size()));
-                    drop(at, plugin.grenades().item(g, 1));
-                    got.add(g);
-                }
-                say(p, "lucky-guns-grenades", Placeholder.unparsed("n", Integer.toString(n)));
-                return String.join(", ", got);
+                for (String g : k.with()) drop(at, plugin.grenades().item(g, 1));
+                return String.join(", ", k.with());
             }
             default -> {
-                String tier = tier("lucky-blocks.guns.tiers");
-                List<String> parts = new ArrayList<>(plugin.gunsmith().tierParts(tier));
-                if (!parts.contains("stock")) parts.add("stock");
+                List<String> parts = gunParts(k.with().get(0));
                 for (String part : parts) drop(at, plugin.gunsmith().part(part, 1));
-                say(p, "lucky-guns-parts", Placeholder.unparsed("tier", tier.substring(1)));
-                return tier + " parts: " + String.join(", ", parts);
+                return k.with().get(0) + " parts: " + String.join(", ", parts);
             }
         }
     }
@@ -937,30 +984,24 @@ final class LuckyBlocks implements Listener {
      * Car parts (owner 2026-12-26), never a finished car: one big part of a tier, a set of wheels and seats, or what
      * keeps a car running (tyres and repair kits).
      */
-    private String cars(Player p, Location at, String sub) {
-        String kind = sub != null ? sub : List.of("part", "wheels", "service").get(rnd.nextInt(3));
+    private String cars(Location at, LuckyPick k) {
         CarParts parts = plugin.cars().parts();
-        switch (kind) {
+        switch (k.shape()) {
             case "wheels" -> {
                 int wheels = num("cars.wheels", 4), seats = num("cars.seats", 2);
                 drop(at, parts.part("wheel", wheels));
                 drop(at, parts.part("seat", seats));
-                say(p, "lucky-cars-wheels", Placeholder.unparsed("n", Integer.toString(wheels)), Placeholder.unparsed("seats", Integer.toString(seats)));
                 return wheels + " wheel, " + seats + " seat";
             }
             case "service" -> {
                 int tyres = num("cars.tyres", 2), kits = num("cars.repair-kits", 2);
                 drop(at, parts.part(CarParts.TYRE, tyres));
                 drop(at, parts.part(CarParts.KIT, kits));
-                say(p, "lucky-cars-service", Placeholder.unparsed("n", Integer.toString(tyres)), Placeholder.unparsed("kits", Integer.toString(kits)));
                 return tyres + " tyre, " + kits + " repair_kit";
             }
             default -> {
-                String id = List.of("chassis", "engine", "body").get(rnd.nextInt(3)) + "_" + tier("lucky-blocks.cars.tiers");
-                drop(at, parts.part(id, 1));
-                String name = plugin.settings().merged().getString("cars.workshop.parts." + id + ".name", id);
-                say(p, "lucky-cars-part", Placeholder.unparsed("part", name.toLowerCase(java.util.Locale.ROOT)));
-                return id;
+                drop(at, parts.part(k.with().get(0), 1));
+                return k.with().get(0);
             }
         }
     }
@@ -974,20 +1015,17 @@ final class LuckyBlocks implements Listener {
         return out;
     }
 
-    private String gadget(Player p, Location at, String sub) {
-        List<String> all = gadgets();
-        String kind = sub != null ? sub : all.get(rnd.nextInt(all.size()));
-        drop(at, switch (kind) {
+    private String gadget(Location at, LuckyPick k) {
+        drop(at, switch (k.shape()) {
             case "glider" -> glider.item();
             case "radio" -> plugin.radios().item(1);
             default -> elevators.item().asQuantity(num("elevators", 2));
         });
-        say(p, "lucky-gadget-" + kind);
-        return kind;
+        return k.shape();
     }
 
     /** A tier (t1, t2, t3) by the weights in the section at {@code path}. */
-    private String tier(String path) {
+    private String tier(String path, java.util.random.RandomGenerator rnd) {
         ConfigurationSection t = section(path);
         Map<String, Integer> w = new LinkedHashMap<>();
         if (t != null) for (String k : t.getKeys(false)) w.put(k, t.getInt(k));

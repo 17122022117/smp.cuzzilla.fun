@@ -1,6 +1,7 @@
 package fun.cuzzilla.smp.polish;
 
 import fun.cuzzilla.smp.polish.core.LuckyDebts.Debt;
+import fun.cuzzilla.smp.polish.core.LuckyPick;
 import fun.cuzzilla.smp.polish.core.LuckyReel;
 import fun.cuzzilla.smp.polish.core.LuckyTable;
 import fun.cuzzilla.smp.polish.core.LuckyTable.Tier;
@@ -26,7 +27,7 @@ import org.bukkit.inventory.ItemStack;
  * The strip an opener sees, over smp:qol 11 (the overlay's SmpReel; numbers in core/LuckyReel). Only a show: the result is
  * rolled and owed before the first message, and nothing the client sends changes it.
  * <pre>
- * server → client 11: 0 START(int show, int ms, byte items, byte start, byte land, short slack ‰, short power × 100, byte n, n × item)
+ * server → client 11: 0 START(int show, int ms, byte items, byte start, byte land, short rest (ms it stands still first), short slack ‰, short power × 100, byte n, n × item)
  *                     1 ITEMS(int show, byte from, byte n, n × item)   2 RESULT(int show, item, UTF tier, UTF name)
  *                     item = byte tier, UTF item id ("" = the gold emblem), UTF item model or "", byte 1 = shimmers
  * client → server 11: 0 SKIP(int show)   1 WATCH(byte 1 = the player wants the strip)
@@ -34,7 +35,7 @@ import org.bukkit.inventory.ItemStack;
  * A client that never says WATCH (an older one, or switched off in SMP Settings) gets the opening without a strip.
  * <p>
  * What a modified client could learn: START has only filler. The result goes out {@link #LEAD} ticks before it rolls into
- * view, which leaves about two seconds in which anyone, modified or not, can see a trap coming. That is worth nothing: the
+ * view, which leaves two to three seconds in which anyone, modified or not, can see a trap coming. That is worth nothing: the
  * result stays owed, whatever they do (core/LuckyDebts). Gold shows as a plain gold emblem until the reveal.
  */
 final class LuckyReelNet implements Listener {
@@ -81,8 +82,17 @@ final class LuckyReelNet implements Listener {
         return lucky.on() && plugin.settings().on("lucky-blocks.reel");
     }
 
+    /** The whole show: it stands still a moment, then it rolls. */
     int ticks() {
-        return Math.max(20, lucky.num("reel-ticks", 100));
+        return rest() + roll();
+    }
+
+    private int rest() {
+        return Math.max(0, lucky.num("reel-rest-ticks", 10));
+    }
+
+    private int roll() {
+        return Math.max(20, lucky.num("reel-ticks", 120));
     }
 
     boolean watches(Player p) {
@@ -95,16 +105,17 @@ final class LuckyReelNet implements Listener {
         List<String> strip = LuckyReel.strip(debt.pick(), rnd, lucky.weights(), lucky.unavailable());
         strip.replaceAll(o -> lucky.exact(o, rnd));
         int slack = LuckyReel.slack(rnd), ticks = ticks();
-        Show s = new Show(++ids, debt, ticks, slack, LuckyReel.sendResultAt(ticks, slack, LEAD), strip, new boolean[1]);
+        Show s = new Show(++ids, debt, ticks, slack, rest() + LuckyReel.sendResultAt(roll(), slack, LEAD), strip, new boolean[1]);
         shows.put(p.getUniqueId(), s);
         plugin.qolNet().send(p, o -> {
             o.writeByte(TYPE);
             o.writeByte(0);
             o.writeInt(s.id);
-            o.writeInt(ticks * 50);
+            o.writeInt(roll() * 50);
             o.writeByte(LuckyReel.COUNT);
             o.writeByte(LuckyReel.START);
             o.writeByte(LuckyReel.LAND);
+            o.writeShort(rest() * 50);
             o.writeShort(slack);
             o.writeShort((int) Math.round(LuckyReel.POWER * 100));
             items(o, strip.subList(0, LuckyReel.LAND));
@@ -134,7 +145,7 @@ final class LuckyReelNet implements Listener {
         if (s == null || !s.debt.id().equals(d.id())) return false;
         shows.remove(p.getUniqueId());
         Tier tier = LuckyTable.tier(LuckyBlocks.idOf(d.pick()));
-        String name = plugin.settings().messages().getOrDefault("lucky-name-" + d.pick().replace(':', '-'), LuckyBlocks.idOf(d.pick()));
+        String name = lucky.text("lucky-name-", d.pick());
         var label = plugin.messenger().render("lucky-tier-" + tier.name().toLowerCase(), Messenger.Channel.ACTIONBAR);
         plugin.qolNet().send(p, o -> {
             o.writeByte(TYPE);
@@ -173,31 +184,32 @@ final class LuckyReelNet implements Listener {
         NamespacedKey model = s.hasItemMeta() && s.getItemMeta().hasItemModel() ? s.getItemMeta().getItemModel() : null;
         o.writeUTF(s.getType().getKey().getKey());
         o.writeUTF(model == null ? "" : model.toString());
-        o.writeByte(pick.equals("tool") || pick.equals("books") ? 1 : 0);
+        o.writeByte(pick.startsWith("tool:") || pick.equals("books") ? 1 : 0);
     }
 
     /** One item that stands for an outcome. */
     ItemStack picture(String pick) {
-        return switch (pick) {
+        LuckyPick k = LuckyPick.of(pick);
+        return switch (k.key()) {
             case "metals" -> new ItemStack(Material.GOLD_INGOT);
             case "food" -> new ItemStack(Material.GOLDEN_CARROT);
             case "sheep" -> new ItemStack(Material.PINK_WOOL);
             case "confetti" -> new ItemStack(Material.FIREWORK_ROCKET);
             case "dead-bush" -> new ItemStack(Material.DEAD_BUSH);
-            case "gadget:glider" -> lucky.glider().item();
-            case "gadget:radio" -> plugin.radios().item(1);
-            case "gadget:elevators" -> lucky.elevators().item();
+            case "gadget-glider" -> lucky.glider().item();
+            case "gadget-radio" -> plugin.radios().item(1);
+            case "gadget-elevators" -> lucky.elevators().item();
             case "pearls" -> new ItemStack(Material.ENDER_PEARL);
-            case "discs" -> new ItemStack(Material.MUSIC_DISC_CAT);
-            case "guns:ammo" -> plugin.guns().ammo(lucky.ammoKinds().get(0), 1);
-            case "guns:grenades" -> plugin.grenades().item(Grenades.KINDS.get(0), 1);
-            case "guns:parts" -> plugin.gunsmith().part("stock", 1);
-            case "cars:wheels" -> plugin.cars().parts().part("wheel", 1);
-            case "cars:service" -> plugin.cars().parts().part(CarParts.KIT, 1);
-            case "cars:part" -> plugin.cars().parts().part("engine_t1", 1);
+            case "discs" -> new ItemStack(Material.matchMaterial(k.with().get(0)));
+            case "guns-ammo" -> plugin.guns().ammo(k.with().get(0), 1);
+            case "guns-grenades" -> plugin.grenades().item(k.with().get(0), 1);
+            case "guns-parts" -> plugin.gunsmith().part(lucky.gunParts(k.with().get(0)).get(0), 1);
+            case "cars-wheels" -> plugin.cars().parts().part("wheel", 1);
+            case "cars-service" -> plugin.cars().parts().part(CarParts.KIT, 1);
+            case "cars-part" -> plugin.cars().parts().part(k.with().get(0), 1);
             case "diamonds" -> new ItemStack(Material.DIAMOND);
             case "books" -> new ItemStack(Material.ENCHANTED_BOOK);
-            case "tool" -> new ItemStack(Material.DIAMOND_PICKAXE);
+            case "tool" -> new ItemStack(Material.matchMaterial(k.with().get(0)));
             case "netherite" -> new ItemStack(Material.NETHERITE_INGOT);
             case "totem" -> new ItemStack(Material.TOTEM_OF_UNDYING);
             case "loader" -> plugin.loaders().item();

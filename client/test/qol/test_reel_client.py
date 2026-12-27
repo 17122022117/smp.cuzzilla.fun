@@ -4,8 +4,11 @@ The movement is measured, not looked at: on local pages the client logs every fr
 (window.__smpReelLog), and that is compared with the formula the server's core/LuckyReel has (LuckyReelTest compares that
 one with the measured real thing). Curves and pictures go to webcraft-sites/wave1-notes/reel-pictures/.
 """
+import base64
 import json
+import os
 import shutil
+import subprocess
 import time
 
 import pytest
@@ -19,7 +22,7 @@ from workdir import WORKDIR
 X, Z = 4200, 1900
 ME, PHONE = "smptester", "smpthird"
 PICS = WORKDIR / "webcraft-sites" / "wave1-notes" / "reel-pictures"
-MS = 5000
+MS = 6000
 
 
 def hud(p):
@@ -150,10 +153,12 @@ def test_every_frame_is_on_the_curve_and_every_item_ticks_once(qol, me):
     (PICS / "ours-curve.json").write_text(json.dumps(l))
     (PICS / "ours-curve.csv").write_text("ms,items\n" + "".join(f"{t},{x}\n" for t, x in l["frames"]))
     (PICS / "ours-ticks.csv").write_text("ms,item\n" + "".join(f"{t},{i}\n" for t, i in l["ticks"]))
-    assert l["ms"] == MS and not l["skipped"] and MS - 1 <= l["revealed"] <= MS + 700, {k: v for k, v in l.items() if k not in ("frames", "ticks")}
+    assert l["ms"] == MS and l["rest"] == 500 and not l["skipped"] and MS - 1 <= l["revealed"] <= MS + 700, {k: v for k, v in l.items() if k not in ("frames", "ticks")}
     a, b = l["start"] + 0.5, l["land"] + l["slack"]
-    off = [abs(x - (b - (b - a) * (1 - min(1, t / MS)) ** l["power"])) for t, x in l["frames"]]
+    off = [abs(x - (b - (b - a) * (1 - max(0, min(1, t / MS))) ** l["power"])) for t, x in l["frames"]]
     assert max(off) < 0.02, f"off the curve by {max(off)} items"
+    still = [x for t, x in l["frames"] if t <= 0]
+    assert len(still) >= 8 and set(still) == {a}, f"it stands still for a moment first: {still}"
     xs = [x for _, x in l["frames"]]
     assert xs == sorted(xs) and len(xs) > 60 and l["land"] + 0.1 <= xs[-1] <= l["land"] + 0.9, (len(xs), xs[-1])
     assert [i for _, i in l["ticks"]] == list(range(l["start"] + 1, l["land"] + 1)), "one tick per item, none twice"
@@ -188,21 +193,132 @@ def test_the_reveal_in_every_rarity(qol, me, pick, tier, rgb):
     wait(p, lambda: st(p)["phase"] == "none", "the card goes by itself", 5)
 
 
-def test_one_second_of_it_frame_by_frame(qol, me):
-    """Pictures for the review: the last two seconds and the reveal, as fast as screenshots go."""
+RECORD = """() => { const ctxs = [], on = AudioNode.prototype.connect;
+    AudioNode.prototype.connect = function (to) { const c = this.context;
+      if (to === c.destination) { if (!c.__rec) { c.__rec = c.createMediaStreamDestination(); ctxs.push(c); } on.call(this, c.__rec); }
+      return on.apply(this, arguments); };
+    window.__record = () => { const v = document.getElementById('game_frame').captureStream(60), all = v.getVideoTracks();
+      // one track: every context's sound mixed by the first one
+      if (ctxs.length) { const m = ctxs[0].createMediaStreamDestination(); ctxs.forEach(c => on.call(ctxs[0].createMediaStreamSource(c.__rec.stream), m)); all.push(...m.stream.getAudioTracks()); }
+      const r = new MediaRecorder(new MediaStream(all), { mimeType: 'video/webm;codecs=vp8,opus', videoBitsPerSecond: 16e6 }), parts = [];
+      r.ondataavailable = e => parts.push(e.data); r.start(500);
+      window.__recorded = () => new Promise(done => { r.onstop = async () => { const f = new FileReader();
+        f.onload = () => done(f.result.split(',')[1]); f.readAsDataURL(new Blob(parts)); }; r.stop(); }); return all.length; }; }"""
+
+
+@pytest.mark.parametrize("pick, name", [("totem", "jackpot"), ("coal", "trap")])
+def test_recordings_with_sound(qol, me, pick, name):
+    """For the review: a whole opening as a video with the game's own sound, taken inside the page (nothing is played on this
+    PC), and its frames one by one. Fails if the picture or the sound isn't there."""
     p = me
-    mark = roll(qol, p, "totem")
-    b = [int(v) for v in box_px(p)]
-    clip = {"x": b[0] - 10, "y": b[1] - 10, "width": b[2] - b[0] + 20, "height": b[3] - b[1] + 20}
-    out = PICS / "sequence"
+    p.page.set_viewport_size({"width": 1280, "height": 720})
+    p.g.page.add_init_script(f"({RECORD})()")
+    p.g.page.reload()
+    p.g.wait_until(lambda: p.g.in_world, "back in the world")
+    p.page.wait_for_timeout(3000)
+    p.grab()
+    at = spot(qol, p.name)
+    qol.con.run(f"playsound minecraft:ui.button.click master {p.name}")
+    p.page.wait_for_timeout(1500)
+    assert p.g.js("() => window.__record()") == 2, "a picture and a sound"
+    mark = roll(qol, p, pick, at)
+    log(p)
+    opened(qol, p, mark)
+    p.page.wait_for_timeout(5500)
+    PICS.mkdir(parents=True, exist_ok=True)
+    webm, mp4 = PICS / f"reel-{name}.webm", PICS / f"reel-{name}.mp4"
+    webm.write_bytes(base64.b64decode(p.g.js("() => window.__recorded()")))
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", webm, "-r", "60", "-c:v", "libx264", "-crf", "17", "-pix_fmt", "yuv420p",
+                    "-vf", "crop=trunc(iw/2)*2:trunc(ih/2)*2", "-c:a", "aac", "-b:a", "192k", mp4], check=True)
+    seen = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-count_packets", "-show_entries", "stream=nb_read_packets",
+                           "-of", "csv=p=0", webm], capture_output=True, text=True, check=True).stdout.strip().strip(",")
+    loud = subprocess.run(["ffmpeg", "-nostats", "-i", mp4, "-af", "volumedetect", "-vn", "-f", "null", "-"], capture_output=True, text=True).stderr
+    webm.unlink()
+    out = PICS / "sequence" / name
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
-    t0, n = time.time(), 0
-    while time.time() - t0 < 7:
-        p.page.screenshot(path=str(out / f"{int((time.time() - t0) * 1000):05d}.png"), clip=clip)
-        n += 1
-    assert n >= 20, n
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", mp4, "-vf", "crop=iw*0.6:ih*0.55:iw*0.2:0", "-q:v", "3", out / "%04d.jpg"], check=True)
+    peak = float(loud.split("max_volume:")[1].split("dB")[0])
+    print(name, "frames recorded:", seen, "peak dB:", peak)
+    assert int(seen) > 300 and -40 < peak, (seen, peak)
+
+
+def test_smooth(qol, me):
+    """Frame times while it rolls, on this machine's GPU: the fast part has to have a frame for every step."""
+    p = me
+    mark = roll(qol, p, "metals")
+    l = log(p)
     opened(qol, p, mark)
+    t = [a for a, _ in l["frames"] if a > 0]
+    d = sorted(b - a for a, b in zip(t, t[1:]))
+    early = [(b[1] - a[1]) for a, b in zip(l["frames"], l["frames"][1:]) if 0 < a[0] < 1000]
+    n = {"frames": len(t), "median": d[len(d) // 2], "p95": d[int(len(d) * 0.95)], "p99": d[int(len(d) * 0.99)], "max": d[-1],
+         "items per frame in the first second": round(sorted(early)[len(early) // 2], 3), "worst": round(max(early), 3)}
+    PICS.mkdir(parents=True, exist_ok=True)
+    (PICS / "frame-times.json").write_text(json.dumps(n))
+    print("frame times (ms):", n)
+    if os.environ.get("SMP_GPU") == "1":
+        assert n["median"] < 18 and n["items per frame in the first second"] < 0.5, n
+
+
+def test_the_minimap_makes_room_and_comes_back(qol, me):
+    p = me
+    p.page.set_viewport_size({"width": 1280, "height": 720})
+    p.page.wait_for_timeout(800)
+    assert st(p).get("mapAway") == 0
+    mark = roll(qol, p, "metals")
+    wait(p, lambda: st(p).get("mapAway") == 1, "the map slid out", 3)
+    log(p)
+    opened(qol, p, mark)
+    wait(p, lambda: st(p).get("mapAway") == 0, "and back in", 6)
+
+
+def test_hide_lightning_flashes_hides_ours(qol, me):
+    """The game's own accessibility setting: the gold flash goes over the whole width, so its corner tells."""
+    p = me
+    corner = {}
+    for hide in (False, True):
+        p.g.js("(v) => { window.__smpHudCmd = 'calm ' + v; }", "on" if hide else "off")
+        p.page.wait_for_timeout(300)
+        p.g.js("() => { window.__smpReelLog = null; window.__cap = null; }")
+        mark = roll(qol, p, "totem")
+        # the page itself grabs the frame right after the reveal (a screenshot from here comes too late)
+        p.g.js("""() => { const c = document.getElementById('game_frame'); const t = setInterval(() => {
+            if (window.__smpReelLog) { clearInterval(t); requestAnimationFrame(() => { const o = document.createElement('canvas'); o.width = 40; o.height = 40;
+              const x = o.getContext('2d'); x.drawImage(c, 10, c.height * 0.25, 40, 40, 0, 0, 40, 40); const d = x.getImageData(0, 0, 40, 40).data;
+              let r = 0, b = 0; for (let i = 0; i < d.length; i += 4) { r += d[i]; b += d[i + 2]; } window.__cap = [r / 1600, b / 1600]; }); } }, 4); }""")
+        corner[hide] = wait(p, lambda: p.g.js("() => window.__cap"), "the frame after the reveal", 12)
+        opened(qol, p, mark)
+        qol.con.clock(11)
+        p.page.wait_for_timeout(5200)
+    p.g.js("() => { window.__smpHudCmd = 'calm off'; }")
+    p.page.wait_for_timeout(300)
+    warm = lambda c: c[0] - c[1]
+    assert warm(corner[False]) > warm(corner[True]) + 25, f"red minus blue at the screen's edge: {corner}"
+
+
+def test_twenty_in_a_row_never_pile_up_sounds(qol, me):
+    p = me
+    p.grab()
+    p.g.js("""() => { window.__now = 0; window.__peak = 0; const s = AudioBufferSourceNode.prototype.start;
+        AudioBufferSourceNode.prototype.start = function () { window.__now++; window.__peak = Math.max(window.__peak, window.__now);
+          this.addEventListener('ended', () => { window.__now--; }); return s.apply(this, arguments); }; }""")
+    at = spot(qol, p.name)
+    outcomes = ["totem", "tool", "books", "coal"]
+    for i in range(20):
+        qol.con.test("state", "lucky-place", f"{at[0]} {at[1]} {at[2]}")
+        time.sleep(0.2)
+        mark = roll(qol, p, outcomes[i % 4], at)
+        p.page.wait_for_timeout(700)
+        p.page.keyboard.press("Enter")
+        opened(qol, p, mark)
+        qol.con.clock(11)
+        p.page.wait_for_timeout(300)
+    peak = p.g.js("() => window.__peak")
+    p.page.wait_for_timeout(9000)
+    left = p.g.js("() => window.__now")
+    print("sounds at once, at most:", peak, "still going 9 s later:", left)
+    assert peak <= 24 and left <= 4, (peak, left)
 
 
 # ------------------------------------------------------------------ skipping, and it never holds you

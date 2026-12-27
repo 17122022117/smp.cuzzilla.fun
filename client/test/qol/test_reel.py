@@ -14,7 +14,8 @@ from qol_fixtures import GROUND, WORLD, Box
 
 X, Z = 4200, 1500
 A, B = "reel_a", "reel_b"
-SECONDS = 5.0
+REST, ROLL = 0.5, 6.0                # it stands still, then it rolls
+SECONDS = REST + ROLL
 COUNT, LAND = 38, 34
 TIERS = ["trap", "common", "uncommon", "rare", "epic", "jackpot"]
 
@@ -66,7 +67,7 @@ class Opener:
             r = Reader(d[2:])
             m = {"show": r.unpack(">i")[0]}
             if op == 0:
-                m["ms"], m["count"], m["start"], m["land"], m["slack"], m["power"], n = r.unpack(">iBBBHHB")
+                m["ms"], m["count"], m["start"], m["land"], m["rest"], m["slack"], m["power"], n = r.unpack(">iBBBHHHB")
                 m["items"] = [item(r) for _ in range(n)]
             elif op == 1:
                 m["from"], n = r.unpack(">BB")
@@ -193,7 +194,7 @@ def test_the_strip_is_filler_until_shortly_before_the_result(qol, nets, place, p
     before = stock(qol, place)
     mark, t0 = place.open(A, pick)
     t, s = a.started(t0)
-    assert (s["ms"], s["count"], s["start"], s["land"], s["power"]) == (SECONDS * 1000, COUNT, 3, LAND, 245) and 100 <= s["slack"] <= 900, s
+    assert (s["ms"], s["rest"], s["count"], s["start"], s["land"], s["power"]) == (ROLL * 1000, REST * 1000, COUNT, 3, LAND, 245) and 100 <= s["slack"] <= 900, s
     assert len(s["items"]) == LAND, "everything before the result, and only that"
     assert all((name == "") == (which == "jackpot") for which, name, _, _ in s["items"]), "gold is one plain emblem on the strip"
     time.sleep(1.5)
@@ -201,7 +202,7 @@ def test_the_strip_is_filler_until_shortly_before_the_result(qol, nets, place, p
     t1, more = wait(lambda: a.messages(1, t0), "the last items")[0]
     assert more["from"] == LAND and len(more["items"]) == COUNT - LAND and more["items"][0][0] == tier
     assert more["items"][0][1] == ("" if tier == "jackpot" else picture or more["items"][0][1])
-    assert 2.0 < t1 - t < 3.0, f"sent {t1 - t:.2f} s in: 0.4 s before it can roll into view"
+    assert 2.8 < t1 - t < 4.1, f"sent {t1 - t:.2f} s in: 0.4 s before it can roll into view"
     assert stock(qol, place) == before, "nothing is handed out before the reveal"
     t2, end = wait(lambda: a.messages(2, t0), "the reveal")[0]
     assert SECONDS - 0.15 < t2 - t < SECONDS + 0.5, t2 - t
@@ -210,7 +211,7 @@ def test_the_strip_is_filler_until_shortly_before_the_result(qol, nets, place, p
     assert o["tier"] == tier
     # everyone else: the block spins for as long, with the ticks and the bell it always had
     spin = events(qol, mark, "spin")
-    assert spin[-1]["tick"] >= 90 and spin[-1]["sound"].endswith("bell") and spin[-1]["tier"] == tier, spin[-1]
+    assert spin[-1]["tick"] >= 120 and spin[-1]["sound"].endswith("bell") and spin[-1]["tier"] == tier, spin[-1]
 
 
 def test_a_client_without_the_strip_opens_as_before(qol, nets, place):

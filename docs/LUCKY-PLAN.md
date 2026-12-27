@@ -24,8 +24,8 @@ in the good outcomes, never a finished gun; chat + Discord hear about jackpots a
   the last results. Rare jackpots are heard by everyone (chat line, server-wide sound, Discord post).
 
 ## The reel (owner 2026-12-26, DECISIONS.md § Lucky block reel)
-The opener sees a strip of 38 items roll past a marker for `reel-ticks` (5 s), one tick per item, then a card with what it was in
-its tier's colour. Enter, a tap on it or d-pad down skips; SMP Settings › Map, waypoints & HUD switches it off (then the ~1.8 s
+The opener sees a strip of 38 items stand still for `reel-rest-ticks` (0.5 s, an unlock sound), then roll past a marker for `reel-ticks` (6 s),
+one tick per item, then a card with exactly what it was in its tier's colour. Traps carry hazard tape. Jackpots get the big card. Enter, a tap on it or d-pad down skips; SMP Settings › Map, waypoints & HUD switches it off (then the ~1.8 s
 opening above). `lucky-blocks.reel: false` switches it off for everyone. The odds are the same either way.
 
 ## Recipe

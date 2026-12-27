@@ -51,7 +51,7 @@ class LuckyReelTest {
                     gap = t.get(i) - t.get(i - 1);
                 }
             }
-            assertTrue((t.get(1) - t.get(0)) * 5 > 0.055, "at the start of a 5 s strip they can still be told apart (16 a second)");
+            assertTrue((t.get(1) - t.get(0)) * 6 > 0.055, "at the start of a 6 s strip they can still be told apart (the real one: 16 a second)");
             assertTrue(t.get(t.size() - 1) < 0.95, "and the last one comes before it stops");
         }
     }
@@ -70,11 +70,11 @@ class LuckyReelTest {
 
     @Test void theResultIsSentShortlyBeforeItCanBeSeenAndNoEarlier() {
         for (int slack = LuckyReel.SLACK_MIN; slack <= LuckyReel.SLACK_MAX; slack += 100) {
-            int at = LuckyReel.sendResultAt(100, slack, 8);
-            double view = LuckyReel.resultInView(slack) * 100;
+            int at = LuckyReel.sendResultAt(120, slack, 8);
+            double view = LuckyReel.resultInView(slack) * 120;
             assertTrue(at <= view - 8 + 1 && at >= view - 9, at + " for " + view);
-            assertTrue(at > 45, "not in the first half: " + at);
-            assertTrue(LuckyReel.position(at / 100.0, slack) + LuckyReel.HALF_VIEW < LuckyReel.LAND);
+            assertTrue(at > 54, "not in the first half: " + at);
+            assertTrue(LuckyReel.position(at / 120.0, slack) + LuckyReel.HALF_VIEW < LuckyReel.LAND);
         }
     }
 

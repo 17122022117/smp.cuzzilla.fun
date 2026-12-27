@@ -21,15 +21,16 @@ import org.teavm.jso.JSBody;
  * for the end early when the player skips.
  * <p>
  * The strip is a HUD piece above the crosshair: nothing is frozen, no key but the skip key is taken, and screens cover it
- * like the hotbar. It moves by the clock, not by frames: {@code left = way × (1 − t)^power}, one tick per item that
- * passes the marker. Then it rests until the server's RESULT, which turns it into the card with what it was.
+ * like the hotbar. It stands still a moment (the unlock sound), then moves by the clock, not by frames:
+ * {@code left = way × (1 − t)^power}, one tick per item that passes the marker. Then it rests until the server's RESULT, which turns it into the card with what it was.
  */
 public final class SmpReel {
 	private SmpReel() {
 	}
 
-	private static final int CARD_MS = 2600, FADE_MS = 350, FLASH_MS = 260, GIVE_UP_MS = 15000;
+	private static final int FADE_MS = 350, FLASH_MS = 260, GIVE_UP_MS = 15000;
 	/** Tier order of the server's core/LuckyTable: trap, common, uncommon, rare, epic, jackpot (docs/BRANDING.md). */
+	private static final int TRAP_TIER = 0, EPIC_TIER = 4, GOLD_TIER = 5;
 	private static final int[] RARITY = {0xC0504D, 0xB0C3D9, 0x4B69FF, 0x8847FF, 0xD32CE6, 0xFFD700};
 
 	/** Gold on the strip: one emblem, whatever it is; what it is comes with the reveal. Our own drawing. */
@@ -61,7 +62,7 @@ public final class SmpReel {
 
 	private static Tile[] tiles;
 	private static int show, start, land, ticked;
-	private static double ms, power, slack;
+	private static double ms, rest, power, slack;
 	private static long startedAt, revealAt;
 	private static Tile result;
 	private static String tierName = "", name = "";
@@ -109,7 +110,7 @@ public final class SmpReel {
 	static void received(final DataInputStream in) throws IOException {
 		int op = in.readByte(), id = in.readInt();
 		if (op == 0) {
-			int time = in.readInt(), count = in.readUnsignedByte(), from = in.readUnsignedByte(), to = in.readUnsignedByte();
+			int time = in.readInt(), count = in.readUnsignedByte(), from = in.readUnsignedByte(), to = in.readUnsignedByte(), still = in.readUnsignedShort();
 			double s = in.readUnsignedShort() / 1000.0, p = in.readUnsignedShort() / 100.0;
 			if (count > 100 || to >= count || from >= to || time < 100 || p < 1) {
 				return;
@@ -120,6 +121,7 @@ public final class SmpReel {
 			tiles = t;
 			show = id;
 			ms = time;
+			rest = still;
 			start = from;
 			land = to;
 			slack = s;
@@ -127,6 +129,7 @@ public final class SmpReel {
 			ticked = from;
 			asked = false;
 			startedAt = now();
+			Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.VAULT_INSERT_ITEM, 1.3f, 0.8f));   // the key in the lock
 			if (SmpQolNet.localPage()) {
 				frames = new StringBuilder();
 				ticks = new StringBuilder();
@@ -179,7 +182,7 @@ public final class SmpReel {
 	/** Key, tap or controller button: ask for the result now; on the card: away with it. */
 	static void skip() {
 		if (revealAt != 0) {
-			revealAt = Math.min(revealAt, now() - CARD_MS);
+			revealAt = Math.min(revealAt, now() - holdMs());
 		} else if (tiles != null && !asked) {
 			asked = SmpQolNet.send(11, o -> {
 				o.writeByte(0);
@@ -188,7 +191,12 @@ public final class SmpReel {
 		}
 	}
 
-	/** What the marker points at after {@code t} ms, in items from the left end (core/LuckyReel.position). */
+	/** How long the card stays: gold is a moment (review 2026-12-27), the rest makes room again. */
+	private static int holdMs() {
+		return result.tier == GOLD_TIER ? 4600 : result.tier == EPIC_TIER ? 3400 : 2600;
+	}
+
+	/** What the marker points at after {@code t} ms of rolling (before 0 it stands still), in items from the left end (core/LuckyReel.position). */
 	private static double position(final double t) {
 		double from = start + 0.5, to = land + slack;
 		return to - (to - from) * Math.pow(1 - Math.max(0, Math.min(1, t / ms)), power);
@@ -207,7 +215,7 @@ public final class SmpReel {
 		if (pressed) {
 			skip();
 		}
-		long now = now(), t = now - startedAt;
+		long now = now(), t = now - startedAt - (long) rest;
 		if (revealAt == 0) {
 			double pos = position(t);
 			boolean tick = false;
@@ -229,83 +237,136 @@ public final class SmpReel {
 				revealAt = now;
 				version++;
 				if (frames != null) {
-					publishLog("{\"show\":" + show + ",\"ms\":" + (int) ms + ",\"start\":" + start + ",\"land\":" + land + ",\"slack\":" + slack
+					publishLog("{\"show\":" + show + ",\"ms\":" + (int) ms + ",\"rest\":" + (int) rest + ",\"start\":" + start + ",\"land\":" + land + ",\"slack\":" + slack
 						+ ",\"power\":" + power + ",\"skipped\":" + asked + ",\"revealed\":" + t + ",\"frames\":[" + frames + "],\"ticks\":[" + ticks + "]}");
 				}
 			} else if (t > ms + GIVE_UP_MS) {                     // the server never said: it is owed and will come
 				reset();
 			}
-		} else if (now - revealAt > CARD_MS + FADE_MS) {
+		} else if (now - revealAt > holdMs() + FADE_MS) {
 			reset();
 		}
 	}
 
 	// ------------------------------------------------------------------ drawing
 
-	/** Sizes for this screen: a strip above the crosshair, five items wide where there is room, three on a narrow phone. */
-	private record Layout(int cx, int y, int tileW, int tileH, int gap, int half, int icon) {
+	/** Sizes for this screen, in GUI px. {@code cap}: the caption's scale, {@code mark}: the marker's width. */
+	private record Layout(int cx, int y, int tileW, int tileH, int gap, int half, float icon, float cap, float mark) {
 		int pitch() {
 			return this.tileW + this.gap;
 		}
 	}
 
+	/**
+	 * A strip above the crosshair, five items wide where there is room. Phones count in the glass's own px: tiles 70 high
+	 * lying down, three across standing up, and words a thumb's distance away can read.
+	 */
 	private static Layout layout(final int w, final int h) {
-		int tileH = Math.max(30, Math.min(54, Math.min(h * 22 / 100, w * 21 / 100)));
+		int bar = SmpTouch.topBar(w);
+		double css = bar < 0 ? 0 : SmpTouch.cssPerGui();             // 0 = no touch controls
+		int tileH;
+		if (css > 0) {
+			tileH = (int) Math.round(w < h ? (w - 8) / 3.1 * 3 / 4 : 70 / css);
+			tileH = Math.max(30, Math.min(tileH, h * 22 / 100));
+		} else {
+			tileH = Math.max(30, Math.min(54, Math.min(h * 22 / 100, w * 21 / 100)));
+		}
 		int tileW = tileH * 4 / 3, gap = Math.max(2, tileH / 13);
 		int half = Math.min((tileW + gap) * 5 / 2, w / 2 - 3);
-		int bar = SmpTouch.topBar(w);
+		float cap = css > 0 ? (float) Math.max(1, Math.min(2, 14 / (8 * css))) : 1;
+		double gs = Math.max(1, Minecraft.getInstance().getWindow().getGuiScale());
+		float mark = (float) (css > 0 ? 2.5 / css : Math.max(2, Math.round(gs * 1.34)) / gs);
 		int top = Math.max(20, bar < 0 ? 0 : bar % 10000 + 6);
 		// the crosshair stays free: the caption under the strip ends 14 px above it
-		int y = Math.max(4, Math.min(Math.max(top, h * 13 / 100), h / 2 - 14 - 12 - tileH));
-		return new Layout(w / 2, y, tileW, tileH, gap, half, tileH >= 40 ? 2 : 1);
+		int y = Math.max(4, Math.min(Math.max(top, h * 13 / 100), h / 2 - 14 - 4 - Math.round(8 * cap) - tileH));
+		float icon = (float) (Math.floor(tileH * 0.62 / 16 * gs) / gs);   // whole screen px, or the items' own pixels get uneven
+		return new Layout(w / 2, y, tileW, tileH, gap, half, Math.max(1, icon), cap, mark);
 	}
 
 	/** True while it moves (SmpHud.draw). */
 	static boolean draw(final GuiGraphicsExtractor g) {
 		if (tiles == null) {
-			return false;
+			return away > 0 && SmpHud.minimap;
 		}
 		Layout l = layout(g.guiWidth(), g.guiHeight());
 		if (revealAt == 0) {
-			strip(g, l, position(now() - startedAt));
+			strip(g, l, position(now() - startedAt - rest));
 		} else {
 			card(g, l, now() - revealAt);
 		}
 		return true;
 	}
 
+	private static double away;
+	private static long awayAt;
+
+	/** The minimap makes room while the strip needs its corner: 0 = in its place, 1 = off the screen's side. */
+	static double mapAway(final int guiW, final int mapLeft, final int mapBottom) {
+		long now = now();
+		double step = Math.min(50, now - awayAt) / 200.0;
+		awayAt = now;
+		Layout l = tiles != null && revealAt == 0 ? layout(guiW, Minecraft.getInstance().getWindow().getGuiScaledHeight()) : null;
+		boolean room = l == null || l.cx + l.half < mapLeft - 2 || l.y - 4 > mapBottom;
+		away = Math.max(0, Math.min(1, away + (room ? -step : step)));
+		return away * away * (3 - 2 * away);
+	}
+
 	private static int argb(final double alpha, final int rgb) {
 		return (int) (255 * Math.max(0, Math.min(1, alpha))) << 24 | rgb & 0xFFFFFF;
 	}
 
-	private static void strip(final GuiGraphicsExtractor g, final Layout l, final double pos) {
-		int x0 = l.cx - l.half, x1 = l.cx + l.half, y1 = l.y + l.tileH, lens = Math.min(l.pitch(), l.half);
-		double in = Math.min(1, (now() - startedAt) / 180.0);
-		g.fill(x0, l.y - 2, x1, y1 + 2, argb(0.94 * in, SmpHudKit.VOID));
-		// outside the lens: a little smaller and dim. Inside: full size and bright, over a darker ground
-		row(g, l, pos, 0.88f, x0, l.cx - lens, true);
-		row(g, l, pos, 0.88f, l.cx + lens, x1, true);
-		g.fill(l.cx - lens, l.y - 3, l.cx + lens, y1 + 3, argb(0.94 * in, SmpHudKit.VOID));
-		row(g, l, pos, 1f, l.cx - lens, l.cx + lens, false);
-		// the ends run out into the dark
-		int fade = Math.max(8, l.half / 4);
-		for (int i = 0; i < fade; i++) {
-			int c = argb(0.92 * (1 - i / (double) fade), SmpHudKit.VOID);
-			g.fill(x0 + i, l.y - 2, x0 + i + 1, y1 + 2, c);
-			g.fill(x1 - i - 1, l.y - 2, x1 - i, y1 + 2, c);
-		}
-		// the marker
-		g.fill(l.cx - 1, l.y - 4, l.cx + 2, y1 + 4, 0x60000000);
-		g.fill(l.cx, l.y - 4, l.cx + 1, y1 + 4, SmpHudKit.GLOW);
-		String s = asked ? "…" : SmpTouch.topBar(g.guiWidth()) >= 0 ? "tap to skip" : SmpGamepad.inUse() ? "d-pad down · skip"
-			: SmpHud.keyName(keySkip).toLowerCase(java.util.Locale.ROOT) + " · skip";
-		net.minecraft.client.gui.Font f = Minecraft.getInstance().font;
-		SmpHudKit.text(g, s, l.cx - f.width(s) / 2, y1 + 6, SmpHudKit.DIM);
-		where(g, x0, l.y - 4, x1, y1 + 16);
+	/** A rectangle with fractions of a px. */
+	private static void rect(final GuiGraphicsExtractor g, final float x, final float y, final float w, final float h, final int col) {
+		g.pose().pushMatrix();
+		g.pose().translate(x, y);
+		g.pose().scale(w, h);
+		g.fill(0, 0, 1, 1, col);
+		g.pose().popMatrix();
 	}
 
-	/** The tiles of one of the two layers, cut to x0..x1. The marker points at the same spot of the same tile in both. */
-	private static void row(final GuiGraphicsExtractor g, final Layout l, final double pos, final float scale, final int x0, final int x1, final boolean dim) {
+	private static void centered(final GuiGraphicsExtractor g, final String s, final int cx, final int y, final float scale, final int col) {
+		g.pose().pushMatrix();
+		g.pose().translate(cx, y);
+		g.pose().scale(scale, scale);
+		SmpHudKit.text(g, s, -Minecraft.getInstance().font.width(s) / 2, 0, col);
+		g.pose().popMatrix();
+	}
+
+	private static final float SMALL = 0.88f;
+	private static final int FEATHER = 8, SLICES = 4;
+
+	private static void strip(final GuiGraphicsExtractor g, final Layout l, final double pos) {
+		int x0 = l.cx - l.half, x1 = l.cx + l.half, y1 = l.y + l.tileH, lens = Math.min(l.pitch(), l.half - FEATHER);
+		double in = Math.min(1, (now() - startedAt) / 180.0);
+		g.fill(x0, l.y - 2, x1, y1 + 2, argb(0.94 * in, SmpHudKit.VOID));
+		// a glass over the middle: full size and bright there, a little smaller and dim outside, from one to the other over 8 px
+		row(g, l, pos, SMALL, x0, l.cx - lens, 1);
+		row(g, l, pos, SMALL, l.cx + lens, x1, 1);
+		int step = FEATHER / SLICES, inner = lens - FEATHER;
+		for (int k = 0; k < SLICES; k++) {
+			float out = (k + 0.5f) / SLICES, scale = 1 - (1 - SMALL) * out;
+			row(g, l, pos, scale, l.cx + inner + k * step, l.cx + inner + (k + 1) * step, out);
+			row(g, l, pos, scale, l.cx - inner - (k + 1) * step, l.cx - inner - k * step, out);
+		}
+		row(g, l, pos, 1f, l.cx - inner, l.cx + inner, 0);
+		// the ends run out into the dark
+		int fade = Math.max(8, l.half / 4);
+		for (int i = 0; i < fade; i += 2) {
+			int c = argb(0.92 * (1 - i / (double) fade), SmpHudKit.VOID);
+			g.fill(x0 + i, l.y - 2, x0 + i + 2, y1 + 2, c);
+			g.fill(x1 - i - 2, l.y - 2, x1 - i, y1 + 2, c);
+		}
+		// the marker
+		rect(g, l.cx - l.mark / 2 - 1, l.y - 4, l.mark + 2, l.tileH + 8, 0x70000000);
+		rect(g, l.cx - l.mark / 2, l.y - 4, l.mark, l.tileH + 8, SmpHudKit.GLOW);
+		String s = asked ? "…" : SmpTouch.topBar(g.guiWidth()) >= 0 ? "tap to skip" : SmpGamepad.inUse() ? "d-pad down · skip"
+			: SmpHud.keyName(keySkip).toLowerCase(java.util.Locale.ROOT) + " · skip";
+		centered(g, s, l.cx, y1 + 6, l.cap, SmpHudKit.DIM);
+		where(g, x0, l.y - 4, x1, y1 + 8 + Math.round(8 * l.cap));
+	}
+
+	/** The tiles of one part of the strip, cut to x0..x1. The marker points at the same spot of the same tile in all of them. */
+	private static void row(final GuiGraphicsExtractor g, final Layout l, final double pos, final float scale, final int x0, final int x1, final float dim) {
 		if (x1 <= x0) {
 			return;
 		}
@@ -323,17 +384,38 @@ public final class SmpReel {
 		g.disableScissor();
 	}
 
-	/** A plate, its rarity colour rising from the bottom, the item, the rarity bar. */
-	private static void tile(final GuiGraphicsExtractor g, final Layout l, final Tile t, final boolean dim) {
-		int w = l.tileW, h = l.tileH, bar = Math.max(2, h / 16), rgb = t == null ? 0x474B51 : RARITY[t.tier];
-		g.fillGradient(0, 0, w, h, 0xFF4A4F56, 0xFF2B2F34);
-		g.fillGradient(0, h * 45 / 100, w, h - bar, argb(0, rgb), argb(0.55, rgb));
+	/** A plate (light in the middle, or coal and discs sink in), its rarity colour rising from the bottom, the item, the bar. */
+	private static void tile(final GuiGraphicsExtractor g, final Layout l, final Tile t, final float dim) {
+		int w = l.tileW, h = l.tileH, rgb = t == null ? 0x474B51 : RARITY[t.tier];
+		boolean trap = t != null && t.tier == TRAP_TIER;
+		int bar = trap ? Math.max(4, h / 9) : Math.max(2, h / 16);
+		g.fillGradient(0, 0, w, h * 45 / 100, 0xFF50565E, 0xFF858D97);
+		g.fillGradient(0, h * 45 / 100, w, h, 0xFF858D97, 0xFF33373D);
+		g.fillGradient(0, h * 50 / 100, w, h - bar, argb(0, rgb), argb(0.6, rgb));
 		if (t != null) {
 			picture(g, t, w / 2F, (h - bar) / 2F, l.icon);
 		}
-		g.fill(0, h - bar, w, h, 0xFF000000 | rgb);
-		if (dim) {
-			g.fill(0, 0, w, h, 0x8C050607);
+		if (trap) {
+			hazard(g, 0, h - bar, w, bar);
+		} else {
+			g.fill(0, h - bar, w, h, 0xFF000000 | rgb);
+		}
+		if (dim > 0) {
+			g.fill(0, 0, w, h, argb(0.55 * dim, 0x050607));
+		}
+	}
+
+	/** Hazard tape in our blood red: red alone would mean the best there is to anyone who knows cases. */
+	private static void hazard(final GuiGraphicsExtractor g, final int x, final int y, final int w, final int h) {
+		g.fill(x, y, x + w, y + h, 0xFF000000 | RARITY[TRAP_TIER]);
+		int band = Math.max(3, h);
+		for (int r = 0; r < h; r++) {
+			for (int c = -r; c < w; c += 2 * band) {
+				int a = Math.max(0, c), b = Math.min(w, c + band);
+				if (b > a) {
+					g.fill(x + a, y + h - 1 - r, x + b, y + h - r, 0xFF1A0D0D);
+				}
+			}
 		}
 	}
 
@@ -350,31 +432,91 @@ public final class SmpReel {
 		g.pose().popMatrix();
 	}
 
-	/** The reveal: the strip is gone, what it was stands there in its colour. */
+	/** A soft light behind the item, or dark things (netherite, coal) sink into the card. */
+	private static void glow(final GuiGraphicsExtractor g, final int cx, final int cy, final int radius, final int rgb, final double alpha) {
+		for (int k = 3; k >= 1; k--) {
+			int rad = radius * k / 3;
+			for (int dy = -rad; dy < rad; dy += 2) {
+				int half = (int) Math.sqrt(rad * rad - (dy + 1) * (dy + 1));
+				g.fill(cx - half, cy + dy, cx + half, cy + dy + 2, argb(alpha / 3, rgb));
+			}
+		}
+	}
+
+	/** Twelve rays out of the middle, turning slowly. */
+	private static void rays(final GuiGraphicsExtractor g, final int cx, final int cy, final int length, final double turn, final int rgb, final double alpha) {
+		for (int i = 0; i < 12; i++) {
+			g.pose().pushMatrix();
+			g.pose().translate(cx, cy);
+			g.pose().rotate((float) (turn + i * Math.PI / 6));
+			for (int k = 0; k < 4; k++) {                           // wider and fainter going out
+				int a = length * k / 4, b = length * (k + 1) / 4, half = 1 + k * (i % 2 == 0 ? 2 : 1);
+				g.fillGradient(-half, a, half, b, argb(alpha * (1 - k / 4.0), rgb), argb(alpha * (1 - (k + 1) / 4.0), rgb));
+			}
+			g.pose().popMatrix();
+		}
+	}
+
+	/** The reveal: the strip is gone, what it was stands there in its colour. Gold is a moment, epic half of one. */
 	private static void card(final GuiGraphicsExtractor g, final Layout l, final long t) {
-		net.minecraft.client.gui.Font f = Minecraft.getInstance().font;
-		int rgb = RARITY[result.tier], iconPx = l.icon * 24;
-		double out = t <= CARD_MS ? 1 : 1 - (t - CARD_MS) / (double) FADE_MS;
-		int w = Math.min(g.guiWidth() - 8, Math.max(l.tileW * 2, Math.max(f.width(name), f.width(tierName)) + 24)), h = iconPx + 30;
-		int x0 = l.cx - w / 2, x1 = x0 + w, y0 = Math.max(4, Math.min(l.y, g.guiHeight() / 2 - 14 - h)), y1 = y0 + h;
+		Minecraft mc = Minecraft.getInstance();
+		net.minecraft.client.gui.Font f = mc.font;
+		boolean gold = result.tier == GOLD_TIER, epic = result.tier == EPIC_TIER, trap = result.tier == TRAP_TIER;
+		// the game's own accessibility settings: Hide Lightning Flashes = no flashes, Distortion Effects = less shake and turning
+		boolean flashes = !mc.options.hideLightningFlash().get();
+		double motion = mc.options.screenEffectScale().get();
+		int rgb = RARITY[result.tier], hold = holdMs();
+		double out = t <= hold ? 1 : 1 - (t - hold) / (double) FADE_MS;
+		int iconPx = 48, w = Math.max(150, Math.max(f.width(name), f.width(tierName)) + 24), h = iconPx + 30;
+		float want = (gold ? 1.5f : epic ? 1.2f : 1f) * Math.max(1, l.cap);
+		float s = Math.min(want, Math.min((g.guiWidth() - 6) / (float) w, (g.guiHeight() / 2 - 8 - 2) / (float) h));
+		int top = Math.max(2, Math.min(l.y, (int) (g.guiHeight() / 2 - 8 - h * s)));
+		if (gold && flashes && t < 420) {                             // across the whole screen, once
+			int a = argb(0.55 * Math.pow(1 - t / 420.0, 2), rgb), mid = top + (int) (h * s / 2);
+			g.fillGradient(0, 0, g.guiWidth(), mid, argb(0, rgb), a);
+			g.fillGradient(0, mid, g.guiWidth(), Math.min(g.guiHeight(), 2 * mid), a, argb(0, rgb));
+		}
+		double shake = trap && t < 340 ? 3 * motion * (1 - t / 340.0) * Math.sin(t * 0.075) : 0;
+		g.pose().pushMatrix();
+		g.pose().translate((float) (l.cx + shake), top);
+		g.pose().scale(s, s);
+		int x0 = -w / 2, x1 = x0 + w, cy = 27 + iconPx / 2;
 		if (out < 0.999) {                                           // fading: the ground alone, thinning out
-			g.fill(x0 + 1, y0, x1 - 1, y1, argb(0.86 * out, SmpHudKit.VOID));
-			g.fill(x0 + 6, y0 + 25, x1 - 6, y0 + 26, argb(out, rgb));
+			g.fill(x0 + 1, 0, x1 - 1, h, argb(0.86 * out, SmpHudKit.VOID));
+			g.fill(x0 + 6, 25, x1 - 6, 26, argb(out, rgb));
+			g.pose().popMatrix();
 			return;
 		}
-		SmpHudKit.panel(g, x0, y0, x1, y1);
-		SmpHudKit.text(g, tierName, l.cx - f.width(tierName) / 2, y0 + 5, 0xFF000000 | rgb);
-		String n = SmpHudKit.fit(f, name, w - 12);
-		SmpHudKit.text(g, n, l.cx - f.width(n) / 2, y0 + 15, SmpHudKit.TEXT);
-		int line = (int) ((w - 12) / 2 * Math.min(1, t / 160.0));      // the line under the name grows out of the middle
-		g.fill(l.cx - line, y0 + 25, l.cx + line, y0 + 26, 0xFF000000 | rgb);
-		g.fillGradient(x0 + 2, y0 + 26, x1 - 2, y1 - 2, argb(0, rgb), argb(0.35, rgb));
-		float pop = 1.5F * l.icon * (float) (1 + 0.35 * Math.pow(1 - Math.min(1, t / 220.0), 2));
-		picture(g, result, l.cx, y0 + 27 + iconPx / 2F, pop);
-		if (t < FLASH_MS) {
-			g.fill(x0 + 1, y0, x1 - 1, y1, argb(0.7 * (1 - t / (double) FLASH_MS), rgb));
+		SmpHudKit.panel(g, x0, 0, x1, h);
+		g.fillGradient(x0 + 2, 26, x1 - 2, h - 2, argb(0, rgb), argb(trap ? 0.3 : 0.4, rgb));
+		if (gold || epic) {
+			g.enableScissor(x0 + 2, 27, x1 - 2, h - 2);              // (the scissor follows the pose)
+			rays(g, 0, cy, w * 2 / 3, t * 0.00035 * motion, gold ? 0xFFE680 : 0xF0A0FF, (gold ? 0.5 : 0.28) * Math.min(1, t / 400.0));
+			g.disableScissor();
 		}
-		where(g, x0, y0, x1, y1);
+		glow(g, 0, cy, 24, gold ? 0xFFF3B0 : trap ? 0xC9CDD2 : 0xDDE6F0, gold ? 0.8 : trap ? 0.4 : 0.5);
+		if (gold || epic) {                                          // the border breathes in its colour
+			double pulse = 0.55 + 0.45 * Math.sin(t * 2 * Math.PI / 900);
+			for (int k = 0; k < (gold ? 3 : 2); k++) {
+				g.outline(x0 - k, -k, w + 2 * k, h + 2 * k, argb((gold ? 1 : 0.7) * (k == 0 ? 1 : pulse / k), rgb));
+			}
+		}
+		SmpHudKit.text(g, tierName, -f.width(tierName) / 2, 5, 0xFF000000 | rgb);
+		SmpHudKit.text(g, name, -f.width(name) / 2, 15, SmpHudKit.TEXT);
+		int line = (int) ((w - 12) / 2 * Math.min(1, t / 160.0));      // the line under the name grows out of the middle
+		if (trap) {
+			hazard(g, -line, 25, 2 * line, 3);
+		} else {
+			g.fill(-line, 25, line, 26, 0xFF000000 | rgb);
+		}
+		picture(g, result, 0, cy + 1, 2.5F * (float) (1 + (gold ? 0.5 : 0.3) * Math.pow(1 - Math.min(1, t / 240.0), 2)));
+		if (trap) {                                                   // the colour drains out of it
+			g.fill(x0 + 1, 0, x1 - 1, h, argb(flashes && t < 420 ? 0.8 * (1 - t / 420.0) : 0, 0x9A9D9F));
+		} else if (flashes && t < FLASH_MS) {
+			g.fill(x0 + 1, 0, x1 - 1, h, argb(0.7 * (1 - t / (double) FLASH_MS), rgb));
+		}
+		g.pose().popMatrix();
+		where(g, l.cx - (int) (w * s / 2), top, l.cx + (int) (w * s / 2), top + (int) (h * s));
 	}
 
 	// ------------------------------------------------------------------ touch: a tap on it skips (client/smp-touch.js)
@@ -403,6 +545,6 @@ public final class SmpReel {
 	static String state() {
 		return "{\"on\":" + on + ",\"phase\":\"" + (tiles == null ? "none" : revealAt == 0 ? "strip" : "card") + "\",\"show\":" + show
 			+ ",\"asked\":" + asked + ",\"known\":" + (tiles != null && tiles[land] != null) + ",\"tier\":" + SmpHud.json(tierName) + ",\"name\":" + SmpHud.json(name)
-			+ ",\"box\":[" + box[0] + "," + box[1] + "," + box[2] + "," + box[3] + "]}";
+			+ ",\"mapAway\":" + away + ",\"box\":[" + box[0] + "," + box[1] + "," + box[2] + "," + box[3] + "]}";
 	}
 }
