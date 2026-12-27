@@ -80,7 +80,8 @@ def wait_opened(qol, mark, timeout=15):
         if done:
             return done[0]
         time.sleep(0.1)
-    raise AssertionError(f"never opened: {qol.con.logs('SMPLUCKY', mark)}")
+    logs = [l for l in qol.con.logs("SMPLUCKY", mark) if l["event"] != "spin"]
+    raise AssertionError(f"never opened: {logs}, owed {lucky(qol)['owed']}, players {[qol.con.player(n) for n in {l['player'] for l in logs}]}")
 
 
 def open_it(qol, p, bx, y, bz, pick):
@@ -217,8 +218,10 @@ def test_a_trap_follows_the_opener_into_another_dimension(qol, opener):
     bx, y, bz = site(qol, 5)
     nx, ny, nz = 300, 100, 300
     qol.con.run(f"execute in minecraft:the_nether run forceload add {nx - 16} {nz - 16} {nx + 16} {nz + 16}", expect=r"(?i)chunk|force")
-    qol.con.run(f"execute in minecraft:the_nether run fill {nx - 4} {ny - 1} {nz - 4} {nx + 4} {ny + 4} {nz + 4} air")
-    qol.con.run(f"execute in minecraft:the_nether run fill {nx - 4} {ny - 1} {nz - 4} {nx + 4} {ny - 1} {nz + 4} obsidian")
+    # a closed room: the Nether is another one in every stack, and lava running into an open one makes the trap wait (it only
+    # springs on dry ground), 17 s instead of 7 when measured (12-27)
+    qol.con.run(f"execute in minecraft:the_nether run fill {nx - 5} {ny - 1} {nz - 5} {nx + 5} {ny + 5} {nz + 5} obsidian")
+    qol.con.run(f"execute in minecraft:the_nether run fill {nx - 4} {ny} {nz - 4} {nx + 4} {ny + 4} {nz + 4} air")
     qol.con.run(f"forceload add {nx - 16} {nz - 16} {nx + 16} {nz + 16}", expect=r"(?i)chunk|force")
     stand(qol, p, bx, y, bz)
     with qol.override({"lucky-blocks.opening-ticks": 100, "lucky-blocks.tnt-fuse-ticks": 400}):

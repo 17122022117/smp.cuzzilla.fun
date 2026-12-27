@@ -253,7 +253,8 @@ def test_recordings_with_sound(qol, me, tmp_path, pick, name):
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", mp4, "-vf", "crop=iw*0.6:ih*0.55:iw*0.2:0", "-q:v", "3", out / "%04d.jpg"], check=True)
     peak = float(loud.split("max_volume:")[1].split("dB")[0])
     print(name, "frames recorded:", seen, "peak dB:", peak)
-    assert int(seen) > 300 and -40 < peak, (seen, peak)
+    # for the review a frame for nearly every 1/60 s; beside other test stacks the recorder drops frames, so there: a moving picture
+    assert int(seen) > (500 if UNCAPPED else 60) and -40 < peak, (seen, peak)
 
 
 def test_smooth(qol, me):

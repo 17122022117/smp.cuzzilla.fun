@@ -339,6 +339,7 @@ def test_waypoints_range_share_and_the_world_map_can_be_forgotten(qol, player):
     qol.scene.tp(p.name, X + 150.5, GROUND, Z + 0.5)
     time.sleep(0.5)
     cmd("waypoint far")
+    wait(lambda: names() == ["far"], "the new waypoint is there")            # (the page publishes its state a moment later)
     qol.scene.tp(p.name, X + 0.5, GROUND, Z + 0.5, facing=(X + 150, GROUND + 1, Z))
     wait(lambda: hud(p)["waypoints"][0]["screen"] is not None, f"on screen 150 m off: {hud(p)['waypoints']}")
     cmd("wp-range 0")                                                    # any -> within 100 m
