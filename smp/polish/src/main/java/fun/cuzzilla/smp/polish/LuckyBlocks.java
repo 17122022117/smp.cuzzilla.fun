@@ -116,6 +116,9 @@ final class LuckyBlocks implements Listener {
         Tally(String name) { this.name = name; }
     }
 
+    /** On the lucky sheep: a gift stays the sheep it is (it never joins an animal stack). */
+    static final org.bukkit.NamespacedKey GIFT = new org.bukkit.NamespacedKey("smp", "lucky-sheep");
+
     private final SmpPolish plugin;
     private final File file;
     private final NamespacedKey tag, recipeKey, lookKey, mobKey;
@@ -644,7 +647,10 @@ final class LuckyBlocks implements Listener {
                     double a = 2 * Math.PI * i / colours.length;
                     DyeColor c = colours[i];
                     Location l = standable(at.clone().add(Math.cos(a) * 2.5, -0.5, Math.sin(a) * 2.5), at.clone().add(0, -0.5, 0));
-                    Sheep sh = TestGuard.trusted(Sheep.class, () -> w.spawn(l, Sheep.class, s -> s.setColor(c)));
+                    Sheep sh = TestGuard.trusted(Sheep.class, () -> w.spawn(l, Sheep.class, s -> {
+                        s.setColor(c);
+                        s.getPersistentDataContainer().set(GIFT, org.bukkit.persistence.PersistentDataType.BYTE, (byte) 1);
+                    }));
                     // the test plot has no mobs: there they are a visit (they leave like trap mobs); in the season they stay
                     if (plugin.settings().testPlot(w)) visit(sh, p);
                 }

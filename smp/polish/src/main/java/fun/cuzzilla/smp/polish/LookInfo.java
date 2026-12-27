@@ -58,7 +58,8 @@ final class LookInfo {
             String n = Bukkit.getOfflinePlayer(t.getOwnerUniqueId()).getName();
             owner = n == null ? "someone" : n;
         }
-        return LookLines.lines(new LookLines.Animal(true, an.getAge(), an.isLoveMode(), an.getAgeLock(), owner));
+        int together = plugin.animals(target);
+        return LookLines.lines(together, new LookLines.Animal(true, an.getAge(), an.isLoveMode(), an.getAgeLock(), owner));
     }
 
     /** Same world, within reach + slack, on the crosshair (with a little tolerance) and not behind a block. */

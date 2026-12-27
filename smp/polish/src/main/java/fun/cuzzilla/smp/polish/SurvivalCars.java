@@ -1650,6 +1650,11 @@ final class SurvivalCars implements Listener, CarNet.Rules {
     }
 
     /** A melee-like hit from the driver: armour and Protection count, PvP rules, kill credit and combat tag are vanilla's. */
+    /** This one is being run over right now: a car meets everyone on the spot (animal stacking). */
+    boolean ramming(org.bukkit.entity.Entity v) {
+        return ranOver.containsKey(v.getUniqueId());
+    }
+
     private void hitBy(LivingEntity v, Live l, Player driver, double damage) {
         if (damage <= 0) return;
         DamageSource.Builder s = DamageSource.builder(DamageType.MOB_ATTACK).withDamageLocation(l.at());

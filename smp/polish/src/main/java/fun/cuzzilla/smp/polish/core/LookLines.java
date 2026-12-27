@@ -13,6 +13,13 @@ public final class LookLines {
 
     private LookLines() {}
 
+    /** together: how many stand together as this one (animal stacking). */
+    public static List<String> lines(int together, Animal a) {
+        List<String> out = lines(a);
+        if (together > 1) out.addFirst(together + " standing together");
+        return out;
+    }
+
     public static List<String> lines(Animal a) {
         List<String> out = new ArrayList<>();
         if (a.owner() != null) out.add("owner: " + a.owner());

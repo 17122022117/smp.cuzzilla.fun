@@ -169,7 +169,7 @@ final class SeasonGuard implements Listener {
 
     private int countIn(Chunk c, boolean villagers) {
         int n = 0;
-        for (Entity e : c.getEntities()) if (villagers ? isVillager(e) : e instanceof Animals) n++;
+        for (Entity e : c.getEntities()) if (villagers ? isVillager(e) : e instanceof Animals) n += plugin.animals(e);
         return n;
     }
 

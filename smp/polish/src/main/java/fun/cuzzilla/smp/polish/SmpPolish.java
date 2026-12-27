@@ -72,6 +72,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private ItemChat itemChat;                             // QoL batch 4 (worker A): look-at lines for QolNet
     private Shops shops;
     private Bases bases;
+    private Herds herds;                                   // animal stacking
     private Combat combat;                                 // 1.8 combat (its item patch is a per-holder view: shops see through it)                                   // chest shops (docs/CHEST-SHOPS-PLAN.md)
 
     @Override
@@ -216,6 +217,10 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(seasonGuard, this);
         lagWatch = new LagWatch(this, seasonGuard);
         museum = new Museum(this);
+        if (!sideServer()) {                                   // penned animals stand together as one (DECISIONS.md)
+            herds = new Herds(this);
+            getServer().getPluginManager().registerEvents(herds, this);
+        }
         season0 = new Season0(this);
         kitpvp = new KitPvp(this);
         deathmatch = new Deathmatch(this);
@@ -278,6 +283,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         if (friends != null) friends.shutdown();
         if (bases != null) bases.shutdown();
         if (mailboxes != null) mailboxes.shutdown();
+        if (herds != null) herds.shutdown();
         if (shops != null) shops.shutdown();             // arriving items back to their hoppers before the final save
         if (lucky != null) lucky.shutdown();
         if (images != null) images.shutdown();
@@ -482,6 +488,9 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     ShopsApi shops() { return shops; }
     /** Bases: whose land it is ({@code baseAt}, {@code allowed}), what happens to it ({@code listen}). */
     Bases bases() { return bases; }
+    Herds herds() { return herds; }
+    /** How many animals this entity stands for (animal stacking): what every animal cap counts. */
+    int animals(org.bukkit.entity.Entity e) { return herds == null ? 1 : herds.size(e); }
     Shops shopsCore() { return shops; }
     Combat combat() { return combat; }
 

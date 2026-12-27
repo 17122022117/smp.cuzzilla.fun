@@ -795,7 +795,7 @@ image:
 # the player (action bar) and the owner (log + Discord DM, once per kind+chunk per note-cooldown-seconds).
 season-guard:
   enabled: true
-  animals-per-chunk: 32      # breeding/eggs refused at this many animals in the chunk
+  animals-per-chunk: 32      # breeding/eggs refused at this many animals in the chunk (stacks count whole)
   villagers-per-chunk: 24
   withers-per-player: 1      # living withers one player may have built
   note-cooldown-seconds: 600
@@ -822,6 +822,18 @@ season-guard:
   commands: { commands: 12, per-seconds: 4 }
   sign-max-chars: 90
   book: { max-pages: 50, max-chars-per-page: 1024, max-chars: 25600 }
+
+# Penned animals stand together as one (docs/DECISIONS.md § Animals that stand together; Herds.java): cows, pigs, sheep and
+# chickens of one kind in a closed pen are one entity with a "×12" tag. Off: the stacks come apart again by themselves, a few
+# every 5 s, as there is room, wherever their chunk is loaded. Leave the plugin in until they have.
+animal-stacking:
+  enabled: true
+  min-animals: 5             # fewer of a kind in a pen stay as they are (a stack that's there takes in even one)
+  max-stack: 24              # animals in one stack. Not more: 25 on one spot and vanilla crushes them when they come apart
+                             # (gamerule max_entity_cramming). The chunk's limit, season-guard.animals-per-chunk, counts them all
+  calm-seconds: 60           # in the pen this long and nobody fed, hit, led or sheared them; out of the pen this long: apart again
+  reach: 4                   # blocks between two that join
+  pen-blocks: 400            # a pen has at most this many spots to stand on (20 x 20); bigger is a meadow
 
 # Lag watchdog (season worlds). Tick time = average ms per tick (50 = full speed). The view distance: view-distance.
 lag-watch:
@@ -1223,6 +1235,8 @@ messages:
   # --- QoL batch 4 (worker A): server group
   hint-portals: "<glow>▚</glow> <text>portals remember: going back leads to the portal you came from</text>"
   hint-slabs: "<glow>▚</glow> <text>double slabs break one half at a time</text> <iron>· sneak to break both</iron>"
+  herd-tag: "<glow>×<count></glow>"
+  hint-herds: "<glow>▚</glow> <text>penned animals of a kind stand together</text> <iron>· you still get them one by one</iron>"
   hint-pets: "<glow>▚</glow> <text>your own hits don't hurt your pets</text> <iron>· sneak to hit anyway</iron>"
   hint-doors: "<glow>▚</glow> <text>double doors open together</text> <iron>· left-click with an empty hand to knock</iron>"
   hint-ladders: "<glow>▚</glow> <text>a ladder on a ladder goes down to the bottom · climbing is quicker too</text>"
