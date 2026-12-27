@@ -119,3 +119,52 @@ def test_our_own_client_after_a_restart_from_afar(race, driver, clean):
     wait_for(lambda: events(race, since, "restart", D), "the restart", 10)
     assert stands(race, SPRINT, "our client, from half way")
     drives_off(KeyPursuit(race, D, driver.page, pts, v=8.0))
+
+
+def test_whoever_braked_into_reverse_stands_on_the_start(race, driver, clean):
+    """S held through the finish and past standstill is reverse gear with its creep armed: let go, and put on the start (by
+    itself after a sprint, or by a restart), the car stands there until a key is pressed, and its driver's client needs no
+    correction after the one that put it there."""
+    bot(race, D, "on")
+    act(race, D, "trial", SPRINT)
+    seated(race, D)
+    _, pts = line_of(race, SPRINT)
+
+    def into_reverse():
+        bot(race, D, "drive", 0, 0, 1)
+        wait_for(lambda: run_of(race, D)["speed"] < 1, "braking", 5)
+        time.sleep(0.8)                                          # held on: it backs up
+        bot(race, D, "drive", 0, 0, 0)
+
+    def stays(what):
+        assert stands(race, SPRINT, what)
+        r, seen = run_of(race, D), bot(race, D, "?")["corrections"]
+        time.sleep(5)
+        now = run_of(race, D)
+        moved = math.hypot(now["x"] - r["x"], now["z"] - r["z"])
+        print(f"STAYS {what}: {moved:.2f} blocks in 5 s, {bot(race, D, '?')['corrections'] - seen} corrections")
+        assert moved < 0.1
+        assert bot(race, D, "?")["corrections"] == seen
+
+    pursuit = Pursuit(race, D, pts, ahead=9.0, gain=1.4)
+    pursuit.v = 10.0
+    since = mark(race)
+    pursuit.until(lambda r: r and r["along"] > 45, "off the line", 40)
+    into_reverse()
+    act(race, D, "restart", "standing")
+    wait_for(lambda: events(race, since, "restart", D), "the restart", 10)
+    stays("a restart after braking into reverse")
+
+    since = mark(race)
+    drive = Pursuit(race, D, pts, ahead=9.0, gain=1.4)
+    n = len(pts)
+
+    def finished(r):
+        near = [pts[(drive.i + k) % n] for k in range(12)]
+        step = any(b[1] - a[1] > 0.6 for a, b in zip(near[:8], near[1:9]))
+        drive.v = 6.0 if step else min(14.0, math.sqrt(6.0 / max(1e-6, max(abs(p[4]) for p in near))))
+        return events(race, since, "lap", D)
+    drive.until(finished, "the finish", 300)
+    into_reverse()
+    wait_for(lambda: events(race, since, "restart", D), "back to the start by itself", 15)
+    stays("the finish with S held")
