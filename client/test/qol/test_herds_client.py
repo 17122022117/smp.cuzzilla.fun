@@ -35,7 +35,9 @@ def farm(qol):
     qol.scene.con.run(f"fill {X - 3} {GROUND - 1} {Z - 3} {X + 3} {GROUND - 1} {Z + 3} grass_block")
     calm(qol)
 
-    def together():                                        # (7 x 7 spots: one may stand out of reach until it walks closer)
+    def together():                                        # (7 x 7 spots: two groups may stand further apart than the 5 blocks)
+        for x, kind in ((X, "cow"), (X + 16, "sheep")):
+            qol.con.run(f"tp @e[type={kind},x={x},y={GROUND},z={Z},distance=..7] {x + 0.5} {GROUND} {Z + 0.5}")
         qol.con.test("state", "herd-look")
         return count(qol, X, Z)["entities"] == 1 and count(qol, X + 16, Z)["entities"] == 1
 

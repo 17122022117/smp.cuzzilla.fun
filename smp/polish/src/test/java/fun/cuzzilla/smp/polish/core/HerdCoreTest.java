@@ -187,4 +187,34 @@ class HerdCoreTest {
             assertEquals(new PenFill.Cell(0, 5, 0), PenFill.standing(at[0], at[1], 5, free), at[0] + " " + at[1]);
         assertEquals(new PenFill.Cell(2, 5, 0), PenFill.standing(1.83, 0.5, 5, free), "the one outside stays outside");
     }
+
+    private static List<PenFill.Group> groups(PenFill.Grid g, PenFill.Cell... at) {
+        return PenFill.groups(g, List.of(at), true, 100);
+    }
+
+    @Test
+    void oneOnTheGateGetsAwayTheOnesInsideDont() {
+        var g = grid("#####", "#   #", "#####");
+        var in = new PenFill.Cell(1, 1, 1);
+        var in2 = new PenFill.Cell(3, 1, 1);
+        for (var gate : List.of(new PenFill.Cell(4, 2, 1), new PenFill.Cell(4, 1, 1)))       // on top of it; stuck in it
+            assertEquals(List.of(new PenFill.Group(false, List.of(0)), new PenFill.Group(true, List.of(1, 2))), groups(g, gate, in, in2));
+        assertEquals(List.of(new PenFill.Group(true, List.of(0, 1))), groups(g, in, in2));
+    }
+
+    @Test
+    void aHerdInTheOpenIsOpenOneByOneAndCheap() {
+        int[] looked = {0};
+        var field = new PenFill.Grid() {
+            @Override public int top(int x, int y, int z) { looked[0]++; return y <= 0 ? 16 : 0; }
+            @Override public boolean fluid(int x, int y, int z) { return false; }
+        };
+        PenFill.fill(field, 0, 1, 0, true, 400);
+        int one = looked[0];
+        looked[0] = 0;
+        var spots = new PenFill.Cell[100];
+        for (int i = 0; i < 100; i++) spots[i] = new PenFill.Cell(i % 10 * 2, 1, i / 10 * 2);
+        for (var g : PenFill.groups(field, List.of(spots), true, 400)) assertFalse(g.closed());
+        assertTrue(looked[0] < 6 * one, "a hundred cost less than six full walks: " + looked[0] + " / " + one);
+    }
 }

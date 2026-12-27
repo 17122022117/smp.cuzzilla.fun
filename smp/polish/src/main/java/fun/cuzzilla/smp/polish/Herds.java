@@ -556,15 +556,17 @@ final class Herds implements Listener {
 
     // ------------------------------------------------------------------ the pen
     private PenFill.Pen pen(Animals a) {
-        World w = a.getWorld();
-        PenFill.Grid grid = new PenFill.Grid() {
+        PenFill.Cell c = spot(a);
+        return PenFill.fill(grid(a.getWorld()), c.x(), c.y(), c.z(), a.getHeight() > 1, num("pen-blocks"));
+    }
+
+    private PenFill.Grid grid(World w) {
+        return new PenFill.Grid() {
             @Override public int top(int x, int y, int z) { return Herds.this.top(w, x, y, z); }
             @Override public boolean fluid(int x, int y, int z) {
                 return w.isChunkLoaded(x >> 4, z >> 4) && w.getBlockAt(x, y, z).isLiquid();
             }
         };
-        PenFill.Cell c = spot(a);
-        return PenFill.fill(grid, c.x(), c.y(), c.z(), a.getHeight() > 1, num("pen-blocks"));
     }
 
     /** The spot it stands on. A chicken pressed against a fence has its middle inside the fence's block: then the one beside it. */
@@ -649,19 +651,10 @@ final class Herds implements Listener {
                 for (Animals a : same) pennedSince.remove(a.getUniqueId());
                 continue;
             }
-            List<Animals> todo = new ArrayList<>(same);
-            while (!todo.isEmpty()) {
-                PenFill.Pen pen = pen(todo.getFirst());
-                Set<PenFill.Cell> cells = new HashSet<>(pen.cells());
-                List<Animals> in = new ArrayList<>();
-                for (var it = todo.iterator(); it.hasNext(); ) {
-                    Animals a = it.next();
-                    if (in.isEmpty() || cells.contains(spot(a))) {
-                        in.add(a);
-                        it.remove();
-                    }
-                }
-                if (pen.closed()) penned(in, now, calm, min);
+            var pens = PenFill.groups(grid(w), same.stream().map(this::spot).toList(), same.getFirst().getHeight() > 1, num("pen-blocks"));
+            for (PenFill.Group g : pens) {
+                List<Animals> in = g.who().stream().map(same::get).toList();
+                if (g.closed()) penned(in, now, calm, min);
                 else for (Animals a : in) open(a, now, calm);
             }
         }

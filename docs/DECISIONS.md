@@ -1466,7 +1466,7 @@ Why: every animal costs a tick and every viewer's client a model; a farm is the 
   it. So a front goes on under a new uuid whenever somebody joins or steps out (it remembers who it was), both copies come in,
   and they are compared animal by animal: each stays once ("is in the world twice" in the log).
 - **What is a pen:** a flood fill from the animal finds no way out: steps up one block, any drop, swimming, open gates; at most
-  400 spots. An unloaded chunk counts as a way out. **Together:** at least 5 of the exact same kind (species, variant, wool colour,
+  400 spots. An unloaded chunk counts as a way out. One that stands on the gate can leave; the ones inside still can't. **Together:** at least 5 of the exact same kind (species, variant, wool colour,
   shorn or not), in one chunk, each a minute in the pen without anybody touching, hitting or luring it, within 5 blocks. So a
   wild herd never stacks, nor do two animals somebody just led home. Later ones join the stack one by one after their minute.
 - **Never in a stack:** a name, a lead, a saddle or anything else worn, a rider, a boat, babies, love, the 5 minutes after breeding, fire,

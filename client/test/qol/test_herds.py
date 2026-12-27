@@ -187,8 +187,9 @@ def test_colours_wool_and_variants_never_mix(qol, farm):
 
 
 def test_forty_make_two_stacks(qol, farm):
-    flock(qol, n=20)
-    flock(qol, n=20, x=X + 1)
+    for x in (X - 1, X + 1):                                # (over 24 pressed together and vanilla's cramming hurts some: not calm)
+        for z in (Z - 1, Z + 1):
+            flock(qol, n=10, x=x, z=z)
     calm(qol)
     c = count(qol)
     assert c["total"] == 40 and sorted(h["size"] for h in herds(qol)) == [16, 24], c
@@ -237,7 +238,16 @@ def test_a_hit_that_doesnt_kill_stays_with_the_one_that_was_hit(qol, farm):
     assert (c["total"], c["hurt"]) == (12, 1), c
 
 
-def test_shearing(qol, farm):
+@pytest.fixture
+def bare_floor(qol, farm):
+    """No grass: a shorn sheep eats it now and then and is woolly again (vanilla)."""
+    box = f"{X - 1} {GROUND - 1} {Z - 1} {X + 1} {GROUND - 1} {Z + 1}"
+    qol.con.run(f"fill {box} stone")
+    yield
+    qol.con.run(f"fill {box} grass_block")
+
+
+def test_shearing(qol, farm, bare_floor):
     stack(qol, "sheep")
     hold(qol, "shears")
     for done in range(1, 13):
@@ -347,14 +357,17 @@ def test_a_dispenser_shears_one(qol, farm):
 
 
 def test_the_chunk_cap_counts_the_whole_stack(qol, farm):
-    flock(qol, n=30)
+    for x in (X - 1, X, X + 1):                            # (over 24 pressed together: see above)
+        flock(qol, n=10, x=x)
     calm(qol)
     flock(qol, n=2, extra=",InLove:600")
     time.sleep(6)
     c = count(qol)
     assert c["total"] == 32 and COW + "/baby" not in c["kinds"], c
     clean(qol)
-    flock(qol, n=28)
+    for x in (X - 1, X + 1):
+        for z in (Z - 1, Z + 1):
+            flock(qol, n=7, x=x, z=z)
     calm(qol)
     assert count(qol)["entities"] == 2
     flock(qol, n=2, extra=",InLove:600")

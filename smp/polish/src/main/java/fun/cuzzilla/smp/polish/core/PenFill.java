@@ -28,6 +28,9 @@ public final class PenFill {
     /** closed: nothing leads out. cells: every spot reached, nearest first (also when not closed, up to the limit). */
     public record Pen(boolean closed, List<Cell> cells) {}
 
+    /** Animals that belong together: those of one closed pen, or one that can get out. who: their places in the list. */
+    public record Group(boolean closed, List<Integer> who) {}
+
     /** A mob's jump, in sixteenths (1.25 blocks). */
     static final int JUMP = 20;
     private static final int DEEPEST = 64;
@@ -48,17 +51,50 @@ public final class PenFill {
 
     /** tall: needs two free cells (a cow; not a chicken). */
     public static Pen fill(Grid grid, int x, int y, int z, boolean tall, int max) {
+        return fill(grid, new Cell(x, y, z), tall, max, Set.of());
+    }
+
+    /** away: spots known to lead out; getting to one is getting away. */
+    private static Pen fill(Grid grid, Cell from, boolean tall, int max, Set<Cell> away) {
         PenFill f = new PenFill(grid, tall, max);
         List<Cell> cells = new ArrayList<>();
-        f.reach(new Cell(x, y, z));
+        f.reach(from);
         while (!f.todo.isEmpty()) {
             Cell c = f.todo.poll();
             cells.add(c);
-            if (cells.size() > max) f.open = true;
+            if (cells.size() > max || away.contains(c)) f.open = true;
             if (f.open) break;
             f.around(c);
         }
         return new Pen(!f.open, List.copyOf(cells));
+    }
+
+    /**
+     * Who is shut in with whom, each standing on its spot. Whatever can be walked to inside a closed pen is shut in too. A way
+     * <em>in</em> is no way out, though: one that stands on the gate reaches both sides and gets away, those inside don't.
+     */
+    public static List<Group> groups(Grid grid, List<Cell> spots, boolean tall, int max) {
+        List<Group> out = new ArrayList<>();
+        Set<Cell> away = new HashSet<>();                       // (so a herd in a field isn't a whole walk for each of them)
+        boolean[] done = new boolean[spots.size()];
+        for (int i = 0; i < done.length; i++) {
+            if (done[i]) continue;
+            Pen pen = fill(grid, spots.get(i), tall, max, away);
+            if (!pen.closed) {
+                away.add(spots.get(i));
+                out.add(new Group(false, List.of(i)));
+                continue;
+            }
+            Set<Cell> cells = new HashSet<>(pen.cells);
+            List<Integer> who = new ArrayList<>();
+            for (int j = i; j < done.length; j++)
+                if (!done[j] && cells.contains(spots.get(j))) {
+                    who.add(j);
+                    done[j] = true;
+                }
+            out.add(new Group(true, who));
+        }
+        return out;
     }
 
     public interface Free {
