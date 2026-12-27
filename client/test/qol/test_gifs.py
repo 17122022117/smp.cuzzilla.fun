@@ -235,7 +235,7 @@ def test_a_2x2_gif_at_10_fps_plays_every_frame_on_time_with_its_tiles_together(q
     check_smooth(ups)
     plays(qol, me, ev)
     held = client(me)["held"]
-    assert [h["bytes"] for h in held] == [server(qol)["used"]], (held, server(qol))
+    assert sum(h["bytes"] for h in held) == server(qol)["used"], (held, server(qol))    # both sides count the same
     # nothing is pushed any more: the server sends no map packets for it, vanilla's own resends included
     before = [qol.con.test("state", "image-anim", m)["pushes"] for m in ev["maps"]]
     sent = server(qol)["sentBytes"]

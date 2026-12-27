@@ -5,7 +5,7 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
 ## 2026-12-27: typing bubble and smooth GIFs (bubble-gifs, not deployed)
 - What you type in chat shows live above your head within 32 blocks, never commands; ON / READ / OFF in SMP Settings.
 - GIFs on image maps are sent once and played by the browser. Before and after, a 2x2 GIF at 10 fps on the dev PC:
-  6.0 -> 10.0 frame changes a second, longest standstill 506 -> 133 ms, tiles on different frames 79 % -> 0 % of the time.
+  6.0 -> 10.0 frame changes a second, longest standstill 506 -> 116-163 ms, tiles on different frames 79 % -> 0 % of the time.
   Memory, worst-case GIFs (2x2, 64 frames of noise): PC full with 6 of them 198 -> 222 MB heap, phone profile with 2 197 -> 205 MB,
   textures unchanged; freed again after deleting. Up to 2.5 MB each to send, once. What doesn't fit: 6 whole frames a second.
 - Why and how: DECISIONS.md § Typing bubble, § Moving pictures play in the browser. Tests: qol/test_typing.py, qol/test_gifs.py.
