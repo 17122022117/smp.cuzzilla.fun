@@ -258,7 +258,7 @@ def test_a_controllers_cursor_moves_the_hand(qol, two):
         pad.tap(Y)
         wait(b, lambda: body(b).get("open", 0) > 0.9, "its inventory")
         pad.steer_to(a.player_inv_slot_xy(13))
-        wait(b, lambda: near(b, A, (8 + 4 * 18 + 8, 84 + 8)), lambda: f"{body(b)['cursor']}")
+        wait(b, lambda: near(b, A, (8 + 4 * 18 + 8, 84 + 8)), lambda: f"{body(b)} server {qol.con.test('state', 'live', A)} pad {pad.cursor()} own {live(a)}")
         n = body(b)["poked"]
         pad.steer_to(a.player_inv_slot_xy(0))
         pad.tap(X_BTN)
@@ -286,7 +286,7 @@ def test_a_phones_finger_is_the_hand(qol, two):
         g.wait_until(lambda: g.js("() => !!document.querySelector('.tc-field')"), "the touch layer", 10000)
         qol.con.run(f"clear {PHONE}")
         qol.con.run(f"item replace entity {PHONE} hotbar.0 with cobblestone 10")
-        qol.con.run(f"tp {PHONE} {X + 2.5} {GROUND} {Z + 1.5} 0 0")
+        qol.con.run(f"tp {PHONE} {X + 2.5} {GROUND} {Z + 1.5} 117 0")                 # facing A
         r = g.js("() => { const r = document.querySelector(\".st-top [aria-label='Inventory']\").getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }")
         g.page.touchscreen.tap(*r)
         wait(b, lambda: body(b, PHONE).get("open", 0) > 0.9, lambda: f"{live(b)}")

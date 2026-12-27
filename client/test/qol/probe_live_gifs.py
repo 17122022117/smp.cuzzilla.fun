@@ -234,7 +234,7 @@ def test_pictures(qol, two):
         qol.con.run(f"tp {A} {X + 0.5} {GROUND} {Z - 0.7} 0 35")
         a.page.wait_for_timeout(300)
         a.use()
-        wait(b, lambda: body(b).get("open", 0) > 0.95, f"{scr}: {a.g.screens[n:]}")
+        wait(b, lambda: body(b).get("open", 0) > 0.95, lambda: f"{scr}: {a.g.screens[n:]} {body(b)} {qol.con.test('state', 'live', A)} {qol.con.player(A)}")
         shot(f"menu-{scr}")
         a.close_screen()
         a.page.wait_for_timeout(400)

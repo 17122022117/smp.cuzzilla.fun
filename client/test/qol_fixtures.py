@@ -28,6 +28,7 @@ import stack as stack_mod
 SMP = stack_mod.SMP
 CONFIG = SMP / "smp" / "polish" / "src" / "main" / "resources" / "config.yml"
 WORLD = "qolworld"
+MAX_PLAYERS = os.environ.get("SMP_MAX_PLAYERS", "8")      # more only for a measurement with a crowd
 PLAYERS = [("111111111111111111", "smptester"), ("222222222222222222", "smpalt"), ("333333333333333333", "smpthird")]
 # Season 0 museum server (docs/QOL3-PLAN.md M): runs only when the gitignored fixture exists (a slice of the real old
 # world around its spawn, from the homelab's prepared copy). Its own visitor, so nobody is on two servers at once.
@@ -100,7 +101,7 @@ class QolStack(stack_mod.Stack):
         super().write_configs()
         paper = stack_mod.STACK / "paper"
         props = (paper / "server.properties").read_text()
-        props = re.sub(r"(?m)^max-players=.*$", "max-players=8", props) + f"level-name={WORLD}\n"
+        props = re.sub(r"(?m)^max-players=.*$", f"max-players={MAX_PLAYERS}", props) + f"level-name={WORLD}\n"
         (paper / "server.properties").write_text(props)
         for suffix in ("", "_nether", "_the_end"):  # fresh, deterministic world every run
             shutil.rmtree(paper / f"{WORLD}{suffix}", ignore_errors=True)
