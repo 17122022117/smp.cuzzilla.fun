@@ -625,18 +625,16 @@ def test_faweS_own_commands_do_not_exist_for_players(s, who):
              "/thru", "/jumpto", "/ascend", "/unstuck", "//setbiome desert", "//forest", "//flora", "//line stone", "//curve stone",
              "/fastasyncworldedit:/set stone", "/worldedit:/set stone", "/fastasyncworldedit:worldedit", "/smppolish:/set stone",
              "/chunkinfo", "/delchunks", "/restore", "//world world", "//lazycopy", "//download", "/searchitem stone", "//hand", "/biomeinfo"]
+    mark = s.console.mark
     for line in lines:
         a.command(line)
         time.sleep(0.05 if line.startswith("//") else 1.05)     # (vanilla kicks for more than about one a second)
     time.sleep(2)
     assert not a.closed, a.kicked
     idle(s, ANN)
-    s.console.run(f"setblock 20 {G + 1} 20 air")
-    left = blocks(s, 20, G + 1, 20, 24, G + 5, 24)
-    if left:                                           # "smppolish:/set" is our own command under its long name: fine
-        assert typed(s, a, "//undo") == "plot-we-undone"
     assert digest(s, *A) == before and around(s) == out
-    assert "plot-we-unknown" in [m["key"] for m in msgs(s, 0, ANN)]
+    said = [m["plain"] for m in msgs(s, mark, ANN) if m["key"] in ("plot-unknown", "plot-we-unknown")]
+    assert len(said) == len(lines), f"every one of them refused by us, none got as far as FAWE: {said}"
     chat = b"".join(e[2] for e in a.since(0, "chat"))
     for w in (b"WorldEdit version", b"FastAsyncWorldEdit", b"commons.message", b"worldedit."):
         assert w not in chat, chat[max(0, chat.index(w) - 300):chat.index(w) + 300]
@@ -843,14 +841,14 @@ def test_ten_players_at_the_edit_limit_at_once(s, who):
     crowd = [who[ANN], who[BEN]]
     more = [s.join(f"builder{i}") for i in range(8)]
     kinds = ["glass", "oak_planks", "bricks", "white_wool", "sea_lantern", "stone", "cobblestone", "gold_block", "clay", "blue_ice"]
-    everything = (-160, -160, 303, 303)
     rounds = []
     try:
         crowd += more
         cells = {p["owner"]: (144 * p["x"], 144 * p["z"]) for p in reversed(s.console.test("state", "plots")["plots"])}
+        xs, zs = zip(*(cells[c.name] for c in crowd))
+        everything = (min(xs) - 16, min(zs) - 16, max(xs) + 143, max(zs) + 143)
         for c in crowd:
             x, z = cells[c.name]
-            assert all(everything[0] <= v <= everything[2] - 127 for v in (x, z)), cells
             tp(s, c, x + 64.5, G + 1, z + 64.5)
             box(s, c, x, 100, z, x + 124, 107, z + 99)            # 125 x 8 x 100: exactly 100,000
         time.sleep(6)

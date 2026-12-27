@@ -1123,6 +1123,7 @@ messages:
   plot-clearing: "<glow>▚</glow> <text>clearing your plot...</text>"
   plot-cleared: "<glow>▚</glow> <text>all grass again.</text>"
   # WorldEdit on the plots
+  plot-unknown: "<iron>▚ <word> isn't a command here · /help plots has the list</iron>"
   plot-we-unknown: "<iron>▚ <word> isn't a command here · /help worldedit has the list</iron>"
   plot-we-usage: "<iron>▚ like this:</iron> <glow><usage></glow>"
   plot-we-flag: "<iron>▚ <word> doesn't work here · like this:</iron> <glow><usage></glow>"

@@ -422,9 +422,11 @@ final class Plots implements Listener {
         if (SMP_ONLY.contains(CommandNames.base(e.getMessage()))) {
             e.setCancelled(true);
             say(e.getPlayer(), "plot-not-here");
-        } else if (label.startsWith("/") && !own().contains(label)) {      // "//schem", "//regen": say so instead of nothing
+        } else if (!CommandNames.sideServerShows(label, own())) {
+            // what isn't in the tree doesn't run either: FastAsyncWorldEdit answers "/we", "/worldedit version" and others without
+            // asking for a permission, and "fastasyncworldedit:…" is one more way in
             e.setCancelled(true);
-            say(e.getPlayer(), "plot-we-unknown", "word", "/" + label);
+            say(e.getPlayer(), label.startsWith("/") ? "plot-we-unknown" : "plot-unknown", "word", "/" + label);
         }
     }
 
