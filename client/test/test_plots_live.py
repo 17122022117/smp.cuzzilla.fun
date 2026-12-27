@@ -10,6 +10,7 @@ import json
 import math
 import re
 import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -793,6 +794,90 @@ def test_shooting_and_throwing_from_your_own_plot(s, who):
     s.console.run(f"fill 126 {G + 1} 60 126 {G + 1} 61 air")
 
 
+# ---------------------------------------------------------------- lag
+def ticks(s) -> dict:
+    return s.console.test("state", "plot-ticks")
+
+
+def bulk(s, lines: list[str]):
+    """Many console commands without waiting for each one's answer; back when the last one ran."""
+    p = s.procs["plots"].p
+    for ln in lines:
+        p.stdin.write(ln + "\n")
+    p.stdin.flush()
+    s.console.test("state", "plot-ticks")
+
+
+def test_ten_players_at_the_edit_limit_at_once(s, who):
+    crowd = [who[ANN], who[BEN]]
+    more = [s.join(f"builder{i}") for i in range(8)]
+    try:
+        crowd += more
+        cells = {p["owner"]: (p["x"], p["z"]) for p in reversed(s.console.test("state", "plots")["plots"])}
+        for c in crowd:
+            x, z = (144 * v for v in cells[c.name])
+            tp(s, c, x + 64.5, G + 1, z + 64.5)
+            box(s, c, x, 100, z, x + 124, 107, z + 99)            # 125 x 8 x 100: exactly 100,000
+        time.sleep(6)
+        quiet, mark, t0 = ticks(s), s.console.mark, time.time()
+        for c in crowd:
+            c.command("//set 50%oak_stairs[facing=east],50%stone")
+        wait(lambda: len([e for e in s.console.logs("SMPPLOT", mark) if e.get("changed") == 100_000]) == 10, 90, "ten edits")
+        took = time.time() - t0
+        busy = ticks(s)
+        for c in crowd:
+            c.command("//undo")
+        wait(lambda: all(msgs(s, mark, c.name)[-1]["key"] != "plot-we-done" and not desk(s, c.name)["busy"] for c in crowd), 90, "ten undos")
+        back = ticks(s)
+        REPORT["ten edits of 100,000 at once"] = {"s": round(took, 2), "quiet": quiet, "edits": busy, "undos": back}
+        for c in crowd:
+            assert not c.closed, (c.name, c.kicked)
+            x, z = (144 * v for v in cells[c.name])
+            assert blocks(s, x, 90, z, x + 127, 120, z + 127) == 0, "all of it is taken back"
+        assert busy["p95"] < 50 and back["p95"] < 50, REPORT["ten edits of 100,000 at once"]
+    finally:
+        for c in more:
+            c.close()
+
+
+def test_a_plot_full_of_entities(s, who):
+    """Two more of each kind than a chunk may hold, in each of the plot's 64 chunks."""
+    kinds = ("armor_stand", "minecart", "oak_boat")
+    bulk(s, [f"summon {k} {cx * 16 + 2 + 1.4 * i} {G + 1 + 3 * n} {cz * 16 + 4 + 4 * n}"
+             for cx in range(8) for cz in range(8) for n, k in enumerate(kinds) for i in range(10)])
+    time.sleep(6)
+    per: dict = {}
+    for t in things(s):
+        key = (t["type"], math.floor(t["x"] / 16), math.floor(t["z"] / 16))
+        per[key] = per.get(key, 0) + 1
+    t = ticks(s)
+    REPORT["full of entities"] = {"entities": sum(per.values()), **t}
+    assert max(per.values()) <= 8 and sum(per.values()) >= 64 * 3 * 6, per
+    assert t["p95"] < 50, t
+
+
+def test_redstone_clocks_everywhere_are_held_to_the_budget(s, who):
+    """28 clocks in every one of the plot's 64 chunks, and one chunk with 120: that one is far over the budget."""
+    y = G + 1
+    before, mark = digest(s, *A), s.console.mark
+    spots = [(cx, cz, 2 + 6 * i, 2 * n, 1 + 2 * j) for cx in range(8) for cz in range(8) if (cx, cz) != (4, 4)
+             for i in range(2) for n in range(2) for j in range(7)]
+    spots += [(4, 4, 3 * i, 2 * n, 2 * j) for i in range(5) for n in range(3) for j in range(8)]
+    bulk(s, [f"setblock {cx * 16 + dx + k} {y + dy} {cz * 16 + dz} observer[facing={way}]"
+             for cx, cz, dx, dy, dz in spots for k, way in ((0, "east"), (1, "west"))])
+    worst = []
+    for _ in range(4):
+        time.sleep(5)
+        worst.append(ticks(s)["p95"])
+    paused = [ln.split("chunk ")[1].split(" (")[0] for ln in s.procs["plots"].lines[mark:] if "redstone paused" in ln]
+    REPORT[f"{len(spots)} clocks"] = {"p95 each 5 s": worst, "chunks paused": paused}
+    for layer in range(0, 5, 2):
+        bulk(s, [f"fill 0 {y + layer} {16 * i} 127 {y + layer} {16 * i + 15} air" for i in range(8)])
+    time.sleep(1)
+    assert "4,4" in paused and max(worst) < 50, REPORT[f"{len(spots)} clocks"]
+    assert digest(s, *A) == before
+
+
 # ---------------------------------------------------------------- clearing, saving, restarting
 def test_clearing_a_plot(s, who):
     a, b = who[ANN], who[BEN]
@@ -875,4 +960,59 @@ def test_plots_survive_a_restart_and_a_damaged_list_stops_everything(s, who):
     f.write_text(good)
     restart()
     assert s.console.test("state", "plots")["plots"] == plots
+    who[ANN], who[BEN] = s.join(ANN), s.join(BEN)
+
+
+def test_a_backup_put_back_boots_with_everything(s, who):
+    """What plots/run.sh packs (its own tar line), checked and unpacked like ./ops.sh plots-restore does."""
+    a = who[ANN]
+    box(s, a, 30, G + 1, 30, 34, G + 3, 34)
+    assert typed(s, a, "//set bricks") == "plot-we-done"
+    before, plots = digest(s, *A), s.console.test("state", "plots")["plots"]
+    for c in who.values():
+        c.close()
+    s.procs["plots"].stop("stop")
+    file, aside = stack_mod.STACK / "plots-19990101-000000.tar.gz", s.folder.with_name("plots.aside")
+    shutil.rmtree(aside, ignore_errors=True)
+    left_out = re.findall(r"--exclude='([^']+)'", (SMP / "plots/run.sh").read_text())
+    assert "*.jar" in left_out and len(left_out) >= 6
+    subprocess.run(["tar", "-C", str(s.folder), "-czf", str(file), *(f"--exclude={x}" for x in left_out), "."], check=True)
+    subprocess.run([sys.executable, str(SMP / "tools/plots_backup.py"), "check", str(file)], check=True)
+    s.folder.rename(aside)
+    s.folder.mkdir()
+    try:
+        subprocess.run(["tar", "xzf", str(file), "-C", str(s.folder)], check=True)
+        for d in ("cache", "libraries", "versions"):              # the container fetches these and the jars again
+            shutil.copytree(aside / d, s.folder / d, dirs_exist_ok=True)
+        for jar in (aside / "plugins").glob("*.jar"):
+            shutil.copy(jar, s.folder / "plugins")
+        s.start_plots()
+        assert s.console.test("state", "plots")["plots"] == plots and digest(s, *A) == before
+    finally:
+        shutil.rmtree(aside, ignore_errors=True)
+        file.unlink(missing_ok=True)
+    who[ANN], who[BEN] = s.join(ANN), s.join(BEN)
+
+
+def test_it_stops_by_itself_when_empty_and_never_with_somebody_on(s, who):
+    for c in who.values():
+        c.close()
+    s.procs["plots"].stop("stop")
+    s.start_plots(SMP_PLOTS_IDLE_MINUTES="10")
+    a = s.join(ANN)
+    proc = s.procs["plots"].p
+    try:
+        s.console.clock(3600)
+        time.sleep(4)
+        assert proc.poll() is None and not a.closed, "an hour with somebody on"
+    finally:
+        a.close()
+    time.sleep(3)
+    s.console.clock(9 * 60)
+    time.sleep(4)
+    assert proc.poll() is None, "nine minutes empty"
+    s.console.clock(70)
+    wait(lambda: proc.poll() is not None, 60, "the server to stop by itself")
+    assert proc.returncode == 0
+    s.start_plots()
     who[ANN], who[BEN] = s.join(ANN), s.join(BEN)

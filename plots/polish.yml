@@ -10,3 +10,5 @@ voice:
   server: plots
 guns:
   enabled: false
+shops:
+  enabled: false              # a shop sign can be crafted in creative too
