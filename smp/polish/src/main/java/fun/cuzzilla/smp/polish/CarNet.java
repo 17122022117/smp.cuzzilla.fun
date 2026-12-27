@@ -395,17 +395,25 @@ final class CarNet implements Listener, PluginMessageListener {
         // a launch car on its real pack geometry (SMP_CARS_GEOMETRY = the private cars-geometry.json), its seats the
         // pack's, [ahead] blocks in front (default 6); the driving client's tests drive these.
         // "car-dialog <player>": a two-button server dialog (as the race server's and the mailbox's), to see that it
-        // shows at once wherever the player is, a car seat too
+        // shows at once wherever the player is, a car seat too. "car-dialog <player> lost": its button's click waits for an
+        // answer that never comes
         plugin.testHooks().state("car-dialog", a -> {
-            Player p = Bukkit.getPlayerExact(a.trim());
+            String[] v = a.trim().split("\\s+");
+            Player p = Bukkit.getPlayerExact(v[0]);
             if (p == null) {
                 return Map.of("error", "no such player");
             }
+            boolean lost = v.length > 1 && v[1].equals("lost");
+            var one = io.papermc.paper.registry.data.dialog.ActionButton.builder(net.kyori.adventure.text.Component.text("one"));
+            if (lost) one.action(io.papermc.paper.registry.data.dialog.action.DialogAction.customClick((view, who) -> { },
+                    net.kyori.adventure.text.event.ClickCallback.Options.builder().build()));
             p.showDialog(io.papermc.paper.dialog.Dialog.create(f -> f.empty()
                     .base(io.papermc.paper.registry.data.dialog.DialogBase.builder(net.kyori.adventure.text.Component.text("a test dialog"))
-                            .canCloseWithEscape(true).build())
+                            .canCloseWithEscape(true).pause(false)
+                            .afterAction(lost ? io.papermc.paper.registry.data.dialog.DialogBase.DialogAfterAction.WAIT_FOR_RESPONSE
+                                    : io.papermc.paper.registry.data.dialog.DialogBase.DialogAfterAction.CLOSE).build())
                     .type(io.papermc.paper.registry.data.dialog.type.DialogType.multiAction(List.of(
-                            io.papermc.paper.registry.data.dialog.ActionButton.builder(net.kyori.adventure.text.Component.text("one")).build(),
+                            one.build(),
                             io.papermc.paper.registry.data.dialog.ActionButton.builder(net.kyori.adventure.text.Component.text("two")).build())).build())));
             return Map.of("shown", true, "vehicle", String.valueOf(p.getVehicle()));
         });

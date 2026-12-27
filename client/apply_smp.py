@@ -1494,6 +1494,21 @@ PATCH_EDITS = [
          "      ItemStack carried = this.menu.getCarried();\n"
          "      if (slot != null && this.shouldAddSlotToQuickCraft(slot, carried)"),
     ]),
+    # server dialogs (menus, cards, Server Links): no "this is a custom screen" button beside the title (owner 12-27: "just
+    # there for no reason"). It was also vanilla's way out of a dialog that can't be closed: every one of ours closes with
+    # Esc (test_configs), and the wait for an answer has its own Back after 5 s. It used to take the keyboard's first
+    # focus too; now nothing has it, or a jump pressed while a dialog comes up would press the dialog's first button
+    ("net/minecraft/client/gui/screens/dialog/DialogScreen", [
+        ("      this.warningButton = this.createWarningButton();\n      this.warningButton.setTabOrderGroup(-10);\n", ""),
+        ("      this.layout.addToHeader(this.createTitleWithWarningButton());\n",
+         "      this.layout.addToHeader(new StringWidget(this.title, this.font)); // SMP: the title alone\n"),
+        ("      this.addRenderableWidget(this.warningButton);\n", ""),
+        ("      this.layout.arrangeElements();\n      this.makeSureWarningButtonIsInBounds();\n",
+         "      this.layout.arrangeElements();\n"),
+        ("   protected LayoutElement createTitleWithWarningButton() {\n",
+         "   @Override\n   protected void setInitialFocus() { // SMP: Tab goes to the first button, nothing has the focus before\n   }\n\n"
+         "   protected LayoutElement createTitleWithWarningButton() {\n"),
+    ]),
 ]
 
 # Mojang classes webcraft doesn't patch itself (so they're not in its manifest yet): added as "isolated" families, the
@@ -1514,6 +1529,7 @@ NEW_FAMILIES = [
     "net/minecraft/client/renderer/entity/EntityRenderer",             # thermal sights: heat sources marked ...
     "net/minecraft/client/renderer/SubmitNodeCollection",              # ... and drawn into their own phase
     "net/minecraft/client/gui/screens/inventory/AbstractContainerScreen",  # QoL batch 4: the inventory button bar
+    "net/minecraft/client/gui/screens/dialog/DialogScreen",            # server dialogs without vanilla's warning button
 ]
 
 
