@@ -62,6 +62,8 @@ why things are the way they are: docs/DECISIONS.md._
   parked, look for a legitimate way later. A Twitch tab next to the game is not wanted.
   Watching TOGETHER is the point: everyone at a TV sees the same video at the same moment. Inspiration: Garry's Mod Cinema (link requests,
   queue, vote-skip, server clock) and Metastream; behaviour only, no code copied (GPL / no licence found).
+  Decided 12-27: craftable TV sizes in tiers (bigger = prestige, same videos; a cinema wall is optional), fullscreen while watching without
+  a restart, sound that fades with distance and is cut by walls and doors.
 - **New bigger race tracks (owner 12-27):** branch `race-maps`, for the x1.2 cars; drift maps and the card race menu are on `drift`.
 - **Game console for the TV (owner's idea 12-27):** docs/CONSOLE-PLAN.md; brainstorm with the owner, built after the TV's blocks.
 - **TV:** spike works without shader packs (docs/TV-PLAN.md § Steps); step 2a (shader packs, leaks, edge cases)
