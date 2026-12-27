@@ -1487,3 +1487,19 @@ Why: every animal costs a tick and every viewer's client a model; a farm is the 
   a portal whole; when lightning hits, one pig turns and the others step out unhurt; sheep inside a woolly stack don't graze, so the grass
   stays greener; a shorn one steps out where it ate; eggs drop where the front stands; a baby zombie can't ride a stacked
   chicken; wild animals in a natural hollow without a way out count as penned; a stack counts as one for natural animal spawns.
+
+## Fewer monsters per player: 50, not 70 (2026-12-27)
+- Bukkit's limit of 70 is made for monsters spread over the 17 x 17 chunks vanilla spawns in. Paper counts it per player, and with our
+  simulation distance of 6 they all stand in 13 x 13: 1.7 times as crowded. 41 would be vanilla's density, 50 stays 1.2 times above.
+- Measured on the owner's PC (`client/test/herd_bench.py mobs`: one player on the surface at night, a fresh server for each value,
+  one run each): see the table. Every player far from the others adds that much.
+
+| limit | monsters | under the sky | ms per tick (average) |
+|---|---|---|---|
+| 70 | 69-71 | 20-24 | 4.1 |
+| 50 | 51-52 | 17-18 | 2.6 |
+| 40 | 39-41 | 4-15 | 2.1 |
+| 0 | 0 | 0 | 1.7 |
+
+- Spawners, raids, patrols and trial chambers don't count and aren't touched. A dark-room farm makes at most as much less as the limit is
+  lower (-29 %), and only while monsters wait in it instead of dying; one that kills at once is held back by the spawn attempts, not the limit.

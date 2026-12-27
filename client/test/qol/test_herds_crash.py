@@ -15,6 +15,7 @@ from .test_friends import wait
 from .test_herds import COW, X, Z, calm, clean, count, flock, herds, pen, stack
 
 SAVED = "Saved the game"
+UNLOAD = 25          # Paper keeps a chunk nobody needs for 10 s (delay-chunk-unloads-by), then it writes it
 
 
 @pytest.fixture
@@ -146,7 +147,7 @@ def test_kill_9_between_two_chunk_saves(qol, farm):
     qol.con.run("save-on")
     only(qol, X)                                                         # unloading saves the second chunk alone
     wait(lambda: count(qol, x2)["entities"] == 0, "the second chunk is unloaded", 90)
-    time.sleep(5)                                                        # (and written)
+    time.sleep(UNLOAD)
     qol.restart_server(hard=True)
     first = back(qol)
     assert first["total"] == 12, first
@@ -172,7 +173,7 @@ def test_the_other_way_round_too(qol, farm):
     calm(qol)
     only(qol, X)
     wait(lambda: count(qol, x2)["entities"] == 0, "the second chunk is unloaded", 90)
-    time.sleep(5)
+    time.sleep(UNLOAD)
     qol.restart_server(hard=True)
     assert back(qol, x2)["total"] == 12
     qol.con.run(f"execute in minecraft:overworld run forceload add {X} {Z}")
@@ -281,7 +282,7 @@ def test_kill_9_after_one_was_led_away(qol, farm):
     assert count(qol, x2)["ids"] == [h["self"]]
     only(qol, X)
     wait(lambda: count(qol, x2)["entities"] == 0, "the second chunk is unloaded", 90)
-    time.sleep(5)
+    time.sleep(UNLOAD)
     qol.restart_server(hard=True)
     assert back(qol, x2)["total"] == 1
     qol.con.run(f"execute in minecraft:overworld run forceload add {X} {Z}")

@@ -86,6 +86,7 @@ def me(qol):
 @pytest.fixture
 def farm(qol, me):
     qol.con.run(f"gamemode survival {ME}")
+    qol.con.run(f"attribute {ME} entity_interaction_range base set 8")      # (they walk about: everyone in the pen is in reach)
     qol.con.run(f"effect clear {ME}")
     qol.con.run(f"effect give {ME} resistance 1000 4 true")
     qol.scene.clear_inv(ME)

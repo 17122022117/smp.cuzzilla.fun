@@ -124,9 +124,9 @@ def mobs(seconds):
         try:
             for line in ("difficulty normal", "gamerule spawn_mobs true", "time set 18000"):
                 con.run(line)
-            c = bot(s, con, 0, 200, 0)
+            c = bot(s, con, -110, 200, 0)
             time.sleep(20)
-            con.run(f"execute in minecraft:overworld run spreadplayers 0 0 0 20 false {BOT}")
+            con.run(f"execute in minecraft:overworld run spreadplayers -110 0 0 40 false {BOT}", expect="Spread 1")
             time.sleep(90)                       # (the cap fills up)
             assert not c.kicked and not c.closed, c.kicked
             seen = [con.test("state", "monsters")]
