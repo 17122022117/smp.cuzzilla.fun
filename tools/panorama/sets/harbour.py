@@ -136,11 +136,13 @@ def _quay_and_town(c, shore, r, a) -> None:
         c.box(round(tx - q), y + 37 + k, round(tz - q), round(tx + q), y + 37 + k, round(tz + q), "dark_prismarine")
     c.box(tx, y + 46, tz, tx, y + 49, tz, "lightning_rod[facing=up]")
     for dx, dz, ax in ((-4, 0, 0), (0, 4, 1), (4, 0, 0), (0, -4, 1)):                     # a dial on each side
-        for u in range(-2, 3):
-            for v in range(-2, 3):
-                if abs(u) + abs(v) < 4:
+        right = 1 if (dx, dz) in ((-4, 0), (0, 4)) else -1                                 # clockwise as seen from outside
+        hands = {(0, 0), (0, 1), (0, 2), (right, -1)}                                      # five o'clock
+        for u in range(-3, 4):
+            for v in range(-3, 4):
+                if u * u + v * v < 11:
                     p = (tx + dx, y + 24 + v, tz + u) if ax == 0 else (tx + u, y + 24 + v, tz + dz)
-                    c.set(*p, parts.GREEN if (u or v) and abs(u) + abs(v) > 1 else "polished_blackstone")
+                    c.set(*p, "polished_blackstone" if (u, v) in hands else parts.GREEN)
 
 
 def _pier(c) -> None:
