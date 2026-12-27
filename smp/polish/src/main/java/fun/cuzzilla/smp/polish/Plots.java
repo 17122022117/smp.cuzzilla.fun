@@ -458,6 +458,7 @@ final class Plots implements Listener {
             int[] b = java.util.Arrays.stream(a.split(" ")).mapToInt(Integer::parseInt).toArray();
             long hash = 1125899906842597L, blocks = 0;
             Map<BlockData, Integer> known = new HashMap<>();
+            Map<String, Integer> kinds = new java.util.TreeMap<>();                 // what a difference is made of
             for (int cx = b[0] >> 4; cx <= b[3] >> 4; cx++) for (int cz = b[2] >> 4; cz <= b[5] >> 4; cz++) {
                 var shot = world.getChunkAt(cx, cz).getChunkSnapshot(false, false, false);
                 for (int y = b[1]; y <= b[4]; y++) {
@@ -467,11 +468,12 @@ final class Plots implements Listener {
                             BlockData d = shot.getBlockData(x & 15, y, z & 15);
                             if (d.getMaterial().isAir()) continue;
                             blocks++;
+                            kinds.merge(d.getMaterial().getKey().getKey(), 1, Integer::sum);
                             hash = 31 * (31 * (31 * (31 * hash + x) + y) + z) + known.computeIfAbsent(d, k -> k.getAsString().hashCode());
                         }
                 }
             }
-            return Map.of("hash", Long.toHexString(hash), "blocks", blocks);
+            return Map.of("hash", Long.toHexString(hash), "blocks", blocks, "kinds", kinds);
         });
         plugin.testHooks().state("plot-things", a -> {           // every entity that isn't a player, and the plot it is in
             List<Object> out = new ArrayList<>();
@@ -485,9 +487,9 @@ final class Plots implements Listener {
         plugin.testHooks().state("plot-labels", a -> {           // every command word FastAsyncWorldEdit itself registered
             Set<String> out = new java.util.TreeSet<>();
             Bukkit.getCommandMap().getKnownCommands().forEach((k, v) -> {
-                if (v instanceof org.bukkit.command.PluginIdentifiableCommand c && c.getPlugin().getName().equals("FastAsyncWorldEdit")) out.add(k);
+                if (k.startsWith("fastasyncworldedit:")) out.add(k);
             });
-            return Map.of("labels", out, "ours", own());
+            return Map.of("labels", out, "all", new java.util.TreeSet<>(Bukkit.getCommandMap().getKnownCommands().keySet()), "ours", own());
         });
         plugin.testHooks().state("plot-ticks", a -> {            // how long the last 100 ticks took, ms
             long[] t = Bukkit.getTickTimes().clone();

@@ -109,7 +109,19 @@ def give(s, c: McClient, item, slot=0):
 
 def digest(s, x1, z1, x2, z2, y1=-64, y2=319) -> str:
     d = s.console.test("state", "plot-digest", x1, y1, z1, x2, y2, z2)
-    return f"{d['hash']}/{d['blocks']}"
+    return f"{d['hash']}/{d['blocks']} " + " ".join(f"{k}={n}" for k, n in d["kinds"].items())
+
+
+def settled(s, timeout=20):
+    """Waits until nothing in Ann's plot flows any more: the same for two seconds."""
+    last, since = digest(s, *A), time.time()
+    end = time.time() + timeout
+    while time.time() - since < 2:
+        assert time.time() < end, "her plot never comes to rest"
+        time.sleep(0.4)
+        now = digest(s, *A)
+        if now != last:
+            last, since = now, time.time()
 
 
 def blocks(s, x1, y1, z1, x2, y2, z2) -> int:
@@ -588,7 +600,7 @@ def test_faweS_own_commands_do_not_exist_for_players(s, who):
     a = who[ANN]
     got = s.console.test("state", "plot-labels")
     ours, theirs = set(got["ours"]), {l.split(":")[-1] for l in got["labels"]}
-    assert len(theirs) > 50, "FAWE did register its commands (else this proves nothing)"
+    assert len(theirs) > 50, f"FAWE did register its commands (else this proves nothing); all there are: {got['all']}"
     for l in sorted(theirs - ours - {"help"}):
         assert not a.has_word(l), f"/{l} is in the command tree"
     for l in ("fastasyncworldedit", "worldedit", "fawe", "smppolish", "plugins", "version"):
@@ -643,6 +655,7 @@ def hands(s, c, x, y, z):
 def test_a_strangers_hands_do_nothing(s, who):
     b = who[BEN]
     y = G + 1
+    t0 = time.time()
     s.console.run(f"setblock 126 {y} 60 oak_door[half=lower]")
     s.console.run(f"setblock 126 {y + 1} 60 oak_door[half=upper]")
     s.console.run(f"setblock 126 {y} 62 lever[face=floor]")
@@ -655,7 +668,7 @@ def test_a_strangers_hands_do_nothing(s, who):
     s.console.run(f"setblock 126 {y} 69 water")
     s.console.run(f"summon armor_stand 125.5 {y} 61.5")
     s.console.run(f'summon item_frame 125.5 {y + 1} 63.5 {{Facing:4b,Item:{{id:"minecraft:diamond"}}}}')
-    time.sleep(1.5)
+    settled(s)                                             # (the water runs for a few seconds)
     before, out, ents = digest(s, *A), around(s), len(things(s))
     tp(s, b, 128.5, y, 60.5, 90, 40)                       # on the road, an arm's length away
     for z in (60, 62, 63, 64, 65, 66, 67, 68, 69):
@@ -664,7 +677,9 @@ def test_a_strangers_hands_do_nothing(s, who):
     hands(s, b, 127, G, 65)                                # her ground
     for x in (128, 130):
         hands(s, b, x, G, 69)                              # the road belongs to nobody
-    for c in [e[2] for e in b.since(0, "add")]:
+    hers = [e[2] for e in b.since(t0, "add")]
+    assert len(hers) >= 2, "he sees her armour stand and her frame"
+    for c in hers:
         b.attack(c)
         b.interact(c)
     time.sleep(1)

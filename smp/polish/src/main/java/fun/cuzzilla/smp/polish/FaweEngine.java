@@ -1,17 +1,24 @@
 package fun.cuzzilla.smp.polish;
 
 import com.fastasyncworldedit.core.Fawe;
+import com.fastasyncworldedit.core.FaweCache;
 import com.fastasyncworldedit.core.configuration.Settings;
 import com.fastasyncworldedit.core.extent.clipboard.CPUOptimizedClipboard;
+import com.fastasyncworldedit.core.extent.processor.ProcessorScope;
 import com.fastasyncworldedit.core.history.DiskStorageHistory;
 import com.fastasyncworldedit.core.history.changeset.AbstractChangeSet;
 import com.fastasyncworldedit.core.internal.exception.FaweException;
 import com.fastasyncworldedit.core.limit.FaweLimit;
+import com.fastasyncworldedit.core.queue.IBatchProcessor;
+import com.fastasyncworldedit.core.queue.IChunk;
+import com.fastasyncworldedit.core.queue.IChunkGet;
+import com.fastasyncworldedit.core.queue.IChunkSet;
 import com.sk89q.worldedit.EditSession;
 import com.sk89q.worldedit.EditSessionBuilder;
 import com.sk89q.worldedit.MaxChangedBlocksException;
 import com.sk89q.worldedit.WorldEdit;
 import com.sk89q.worldedit.bukkit.BukkitAdapter;
+import com.sk89q.worldedit.extent.Extent;
 import com.sk89q.worldedit.extent.clipboard.BlockArrayClipboard;
 import com.sk89q.worldedit.function.mask.BlockMask;
 import com.sk89q.worldedit.function.mask.ExistingBlockMask;
@@ -32,8 +39,10 @@ import com.sk89q.worldedit.regions.CuboidRegion;
 import com.sk89q.worldedit.regions.Region;
 import com.sk89q.worldedit.session.ClipboardHolder;
 import com.sk89q.worldedit.world.block.BlockState;
+import com.sk89q.worldedit.world.block.BlockTypesCache;
 import fun.cuzzilla.smp.polish.core.plot.EditCommands;
 import fun.cuzzilla.smp.polish.core.plot.EditShape;
+import fun.cuzzilla.smp.polish.core.plot.Hollow;
 import fun.cuzzilla.smp.polish.core.plot.PlotGrid;
 import fun.cuzzilla.smp.polish.core.schem.BlockBox;
 import org.bukkit.Bukkit;
@@ -163,6 +172,37 @@ final class FaweEngine {
                 .limit(limit).allowedRegions(new Region[]{region(w, plot.box())});
     }
 
+    /**
+     * Counts the blocks with data (chests, signs, banners) that really get set, chunk by chunk just before they are: FAWE's
+     * own MAX_BLOCKSTATES only counts those that come with their data, so an empty chest from "//set chest" was free.
+     */
+    private static final class TileCount implements IBatchProcessor {
+        private static final boolean[] TILE = new boolean[BlockTypesCache.states.length];
+        static {
+            for (int i = 0; i < TILE.length; i++) TILE[i] = BlockTypesCache.states[i] != null && BlockTypesCache.states[i].getMaterial().isTile();
+        }
+        private final AtomicInteger n = new AtomicInteger();
+
+        boolean over() { return n.get() > MAX_TILES; }
+
+        @Override
+        public IChunkSet processSet(IChunk chunk, IChunkGet get, IChunkSet set) {
+            int here = 0;
+            for (int layer = set.getMinSectionPosition(); layer <= set.getMaxSectionPosition(); layer++) {
+                char[] in = set.hasSection(layer) ? set.loadIfPresent(layer) : null;
+                if (in != null) for (char c : in) if (TILE[c]) here++;
+            }
+            if (n.addAndGet(here) > MAX_TILES) throw FaweCache.MAX_TILES;
+            return set;
+        }
+
+        @Override
+        public Extent construct(Extent child) { throw new IllegalStateException("a session without a queue"); }
+
+        @Override
+        public ProcessorScope getScope() { return ProcessorScope.READING_BLOCKS; }
+    }
+
     private interface Work { void on(EditSession s) throws Exception; }
 
     /** All of it or nothing: what a failed edit had already changed is put back. */
@@ -172,10 +212,12 @@ final class FaweEngine {
         String no = null;
         long charged = 0;
         EditSession s = null;
+        TileCount tiles = new TileCount();
         try {
             EditSessionBuilder b = session(j.world, j.plot, limit).changeSet(true, j.who);
             s = b.build();
             changes = (AbstractChangeSet) s.getChangeSet();
+            s.addProcessor(tiles);
             if (!j.mask.isEmpty()) s.setMask(mask(j.mask, s));
             work.on(s);
         } catch (Throwable t) {
@@ -190,6 +232,7 @@ final class FaweEngine {
         } catch (Throwable t) {
             if (no == null) no = why(t);
         }
+        if (tiles.over()) no = "plot-we-too-many-tiles";
         if (changes == null) return Result.no(no == null ? "plot-we-failed" : no, charged);
         long n = changes.longSize();
         Undo undo = new Undo(j.plot, changes, n);
@@ -318,7 +361,7 @@ final class FaweEngine {
             case "/walls": return edit(j, false, s -> s.makeCuboidWalls(box, pattern(a.get(0))));
             case "/faces": return edit(j, false, s -> s.makeCuboidFaces(box, pattern(a.get(0))));
             case "/overlay": return edit(j, false, s -> s.overlayCuboidBlocks(box, pattern(a.get(0))));
-            case "/hollow": return edit(j, false, s -> s.hollowOutRegion(box, j.cmd.count(0, 1), pattern(or(a.get(1), "air")), new SolidBlockMask(s)));
+            case "/hollow": return edit(j, false, s -> hollow(s, j.box, j.cmd.count(0, 1), pattern(or(a.get(1), "air"))));
             case "/smooth": return edit(j, false, s -> new HeightMap(s, box).applyFilter(new HeightMapFilter(new GaussianKernel(5, 1.0)), j.cmd.count(0, 1)));
             case "/move": return edit(j, false, s -> s.moveRegion(box, step, j.cmd.count(0, 1), false, false,
                     flags.contains('a') ? new ExistingBlockMask(s) : null, pattern(or(a.get(2), "air"))));
@@ -390,6 +433,15 @@ final class FaweEngine {
     /** Counts what it changes, not what it looks at (EditSession.replaceBlocks charges the whole box). */
     private static void replace(EditSession s, Region box, Mask from, Pattern to) throws Exception {
         for (BlockVector3 p : box) if (from.test(p)) to.apply(s, p, p);
+    }
+
+    private static void hollow(EditSession s, BlockBox b, int thickness, Pattern to) throws Exception {
+        Mask solid = new SolidBlockMask(s);
+        Hollow.inside((int) b.sizeX(), (int) b.sizeY(), (int) b.sizeZ(), thickness, (x, y, z) -> solid.test(BlockVector3.at(b.x1() + x, b.y1() + y, b.z1() + z)),
+                (x, y, z) -> {
+                    BlockVector3 p = BlockVector3.at(b.x1() + x, b.y1() + y, b.z1() + z);
+                    to.apply(s, p, p);
+                });
     }
 
     private Result copy(Job j, Region box, BlockVector3 at) {
