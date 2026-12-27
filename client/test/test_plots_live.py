@@ -37,7 +37,7 @@ def s():
     st = PlotStack(Path("."))
     st.start()
     # grass under a block turns to dirt and back within seconds: no random ticks, so that "exactly as before" can be asked
-    st.console.run("gamerule random_tick_speed 0", expect="is now set to: 0")
+    st.console.run("gamerule random_tick_speed 0", expect="random_tick_speed is now set to 0")
     try:
         for n, uid in IDS.items():
             st.ctl("on", uid, n)
