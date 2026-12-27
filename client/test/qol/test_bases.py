@@ -29,16 +29,16 @@ class Hands(Net):
     """A raw client that can hold the mine button on a block."""
     seq = 100
 
-    def dig(self, x, y, z, what=START):
+    def dig(self, x, y, z, what=START, face=1):
         Hands.seq += 1
-        self.c.send(SB["player_action"], varint(what) + struct.pack(">Qb", packed(x, y, z), 1) + varint(Hands.seq))
+        self.c.send(SB["player_action"], varint(what) + struct.pack(">Qb", packed(x, y, z), face) + varint(Hands.seq))
 
     def swing(self):
         self.c.send(SB["punch"])
 
-    def hit(self, at, seconds):
+    def hit(self, at, seconds, face=1):
         """Holds the button for this long: a swing every tick or so, like the game."""
-        self.dig(*at)
+        self.dig(*at, face=face)
         end = time.time() + seconds
         while time.time() < end:
             self.swing()

@@ -125,7 +125,7 @@ def test_only_your_own_drops(qol, land):
     a, b, c = land
     x = BX - 4
     tp(qol, C, x, Z)
-    qol.con.run(W + f'summon item {x}.5 {G}.2 {Z}.5 {{Item:{{id:"minecraft:emerald",count:3}}}}')
+    qol.con.run(W + f'summon item {x}.5 {G + 0.2} {Z + 0.5} {{Item:{{id:"minecraft:emerald",count:3}}}}')
     time.sleep(1.5)
     assert held(qol, C, "emerald") == 0
     tp(qol, A, x, Z)
@@ -138,7 +138,7 @@ def test_only_your_own_drops(qol, land):
                                      ("iron_golem", "arrow"), ("cow", "explosion")])
 def test_nobody_hurts_what_lives_in_a_base(qol, land, what, by):
     x = BX - 4
-    qol.con.run(W + f"summon {what} {x}.5 {G} {Z}.5 {{NoAI:1b,Tags:[\"bt\"]}}")
+    qol.con.run(W + f"summon {what} {x}.5 {G} {Z + 0.5} {{NoAI:1b,Tags:[\"bt\"]}}")
     sel = "@e[tag=bt,limit=1]"
 
     def hurt(who, ok):
@@ -148,7 +148,7 @@ def test_nobody_hurts_what_lives_in_a_base(qol, land, what, by):
         return ("base-not-yours" in said(qol, mark, who)) != ok
     assert hurt(C, False), "refused with a line"
     assert hurt(A, True), "its owner may"
-    qol.con.run(W + f"tp {sel} {BX + 4}.5 {G} {Z}.5")
+    qol.con.run(W + f"tp {sel} {BX + 4}.5 {G} {Z + 0.5}")
     time.sleep(2)
     assert hurt(C, True), "outside anybody may"
     qol.con.run(W + "kill @e[tag=bt]")
@@ -157,11 +157,11 @@ def test_nobody_hurts_what_lives_in_a_base(qol, land, what, by):
 # ------------------------------------------------------------------ machines: outside the border, into it
 
 def tnt(qol, at):
-    qol.con.run(W + f"summon tnt {at}.5 {G} {Z}.5 {{fuse:5}}")
+    qol.con.run(W + f"summon tnt {at}.5 {G} {Z + 0.5} {{fuse:5}}")
 
 
 def creeper(qol, at):
-    qol.con.run(W + f"summon creeper {at}.5 {G} {Z}.5 {{Fuse:1,ignited:1b}}")
+    qol.con.run(W + f"summon creeper {at}.5 {G} {Z + 0.5} {{Fuse:1,ignited:1b}}")
 
 
 def wall(qol, at, block="dirt"):
@@ -238,15 +238,15 @@ def dispenser(qol, x):
 
 @machine
 def falling(qol, x):
-    qol.con.run(W + f'summon falling_block {x + 1}.5 {G + 5} {Z}.5 {{BlockState:{{Name:"minecraft:gold_block"}},Time:1,Motion:[-0.12,0.1,0.0]}}')
+    qol.con.run(W + f'summon falling_block {x + 1}.5 {G + 5} {Z + 0.5} {{BlockState:{{Name:"minecraft:gold_block"}},Time:1,Motion:[-0.25,0.1,0.0]}}')
     time.sleep(2)
-    return any(kind(qol, x - d, G, Z) == "gold_block" for d in range(4))
+    return any(kind(qol, x - d, G, Z) == "gold_block" for d in range(8))
 
 
 @machine
 def wither_skull(qol, x):
     wall(qol, x)
-    qol.con.run(W + f"summon fireball {x + 3}.5 {G + 1} {Z}.5 {{Motion:[-0.6,0.0,0.0],acceleration_power:0.1d,ExplosionPower:2}}")
+    qol.con.run(W + f"summon fireball {x + 3}.5 {G + 1} {Z + 0.5} {{Motion:[-0.6,0.0,0.0],acceleration_power:0.1d,ExplosionPower:2}}")
     time.sleep(2)
     return any(kind(qol, x, G + dy, Z + dz) != "dirt" for dy in (0, 1) for dz in (-1, 0, 1))
 
@@ -274,9 +274,13 @@ def test_a_strangers_hopper_cart_takes_nothing(qol, land):
     c.click_block(BX + 2, G, Z)
     wait(lambda: held(qol, C, "hopper_minecart") == 0, "C's cart is on the rails")
     cart = "@e[type=hopper_minecart,limit=1]"
+
+    def enabled():
+        return "1" in qol.con.run(f"data get entity {cart} Enabled", expect=r"entity data: (.*)")[1]
+    assert enabled(), "outside it works"
     qol.con.run(W + f"data merge entity {cart} {{Motion:[-0.4,0.0,0.0]}}")
-    wait(lambda: qol.con.run(f"data get entity {cart} Enabled", expect=r"data: 0b"), "inside it's off", 10)
-    qol.con.run(W + f"tp {cart} {BX - 4}.5 {G} {Z}.5")
+    wait(lambda: not enabled(), "inside it's off", 10)
+    qol.con.run(W + f"tp {cart} {BX - 4}.5 {G} {Z + 0.5}")
     time.sleep(2)
     assert "diamond" in str(qol.con.container(BX - 4, G + 1, Z)) and "5" in str(qol.con.container(BX - 4, G + 1, Z))
 
@@ -314,7 +318,9 @@ def test_somebodys_home_without_a_bed(qol, three, chests, ok):
         c.click_block(BX - 7 + i, G - 1, Z)
         wait(lambda i=i: kind(qol, BX - 7 + i, G, Z) == "barrel", "C's barrel")
     got = place(qol, a, X, Z)
-    assert (base(qol, A) is not None) is ok and ("base-lived" in got) is not ok, got
+    fine = base(qol, A) is not None
+    clean(qol)                                        # (they would live there for every test after this one)
+    assert fine is ok and ("base-lived" in got) is not ok, got
 
 
 # ------------------------------------------------------------------ what it costs

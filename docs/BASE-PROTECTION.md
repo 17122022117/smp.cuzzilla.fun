@@ -132,25 +132,108 @@ Cost: the chunks of the square (49 to 169) are fetched in the background, 16 a t
   "no luck? their walls come back and you wait a day"
 - Crafting a jammer, "no raids for a while": "use it on your base block" / "nobody can raid you while it runs, day and night" / "raiding someone else ends it"
 
-**Base menu:** "protected: only you + friends break, build and open chests here" · "raids: possible while you or a friend are online" / "raids: off for 2 d 4 h (jammer)" /
-"raids: someone is raiding you now" · next step: "next: craft a Signal Jammer to stop raids" / "next: a new jammer works from tomorrow (5 h)".
+(`<...>` is filled in; generated from config.yml, the messages' keys start with `base-`)
 
-**Refused, first time (chat):** "this is Name's base · you can't break, build or open things here · a breach charge starts a raid". **Later (one line):** "Name's base · not yours to touch".
+**Refused, the first time ever (chat)**
+- "this is <name>'s base: you can't break, build or open things here · a breach charge starts a raid (recipe book) · locked in? hold the mine button and you get out"
 
-**Charge refused:** "nobody is home: raids only start while the owner or a friend is online" · "a Signal Jammer protects this base for 2 d 4 h" · "you raided this base already · again in 23 h" ·
-"this base was just raided · again in 20 min" · "use it on a block inside someone's base" · "that's your own base" · "this ends your own jammer · click again to raid".
+**Refused, from then on (one line, at most every 2 s)**
+- "<name>'s base · you can't do that here"
+- "someone's base block · a breach charge starts a raid"
 
-**Raid, bar (always):** raiders "get to the base block · 34 blocks ↗ · raid ends in 21:40", at the block "break the base block · 6:12 left"; defenders "stop them · they're digging in at x y z · 21:40 left",
-"stop them at the base block · 6:12 left".
-**Raid, once (chat):** raider "dig in: walls take longer than normal and drop nothing · chests stay shut until the base block breaks"; defender "place any block into a hole to put the wall back · hold out
-until the time is up"; first undiggable block "you can't dig this · keep holding to squeeze past".
+**This land can't be yours**
+- "a base can't stand on this land · try somewhere else"
+- "someone who isn't your friend lives here · go further away"
+- "someone who isn't your friend sleeps here"
+- "a base just fell here · try again later"
 
-**Dying in it:** "you're 430 blocks from the base because it's being raided · your bed works again after the raid".
-**End, raiders:** "raid over: nobody dug or hit for 5 minutes" / "raid over: 30 minutes are up" + "the walls are back · you can raid this base again in 24 h"; won: "the base block broke: everything here is open now".
-**End, defenders:** "you held them off · everything they dug is back". Restart: "the raid ended with the restart · the walls are back" (+ starter "your charge is back").
-**After a fall:** "your base fell · chests and blocks on that land are open to everyone now" / "safe: your vault, shops, mailbox and the base block (on its way back to you)" / "in 1 h you can put it up again, with a free
-1-day jammer". Same words at the next login if they were away.
-**Warp refused:** "that warp is next to a base that's being raided · try again after the raid".
+**Charge refused (it isn't used up)**
+- "use it on a block inside someone's base"
+- "that's your own base · use it on someone else's"
+- "that's a friend's base"
+- "a raid is already on here · just dig in"
+- "nobody is home · a raid only starts while the owner or a friend is online"
+- "a Signal Jammer protects this base for <time>"
+- "you raided this base already · again in <time>"
+- "this base was just raided · again in <time>"
+- "this ends your own jammer · click again to raid"
+
+**The raid's bar, raiders**
+- "raid get to the base block · <end> left"
+- "raid break the base block: <left> to go · <end> left"
+- and above the hotbar: "base block: <way>" (34 blocks ↗ · 12 down)
+
+**The raid's bar, defenders**
+- chat, once: "your base is being raided! Your base block is at <x> <y> <z> · stop them"
+- chat, once: "<name>'s base is being raided! The base block is at <x> <y> <z> · help stop them"
+- "raid keep them away from your base block · <end> left"
+- "raid stop them: they dig at <x> <y> <z> · <end> left"
+- "raid stop them at the base block: <left> until it breaks · <end> left"
+
+**In a raid, once per player (chat)**
+- "dig your way to the base block and break it · walls take longer than normal and drop nothing · chests stay shut until the block breaks (<minutes> minutes of hitting)"
+- "keep them away from the base block until the time is up · place any block into a hole and the wall comes back · then everything they dug comes back by itself"
+- "this one can't be dug · keep holding the button to squeeze past it"
+
+**In a raid, when it happens**
+- "squeezing past: <seconds> s · keep holding"
+- "no room behind this · try another place"
+- "that stays shut until the base block breaks"
+- "in a raid you can only place plain blocks, ladders and torches"
+- "this raid has dug as much as it can · go for the base block"
+- "next block in <seconds> s"
+- "the wall comes back here · place a block to bring it back now"
+
+**Dying in it**
+- "you're <blocks> blocks from the base because it's being raided · your bed works again after the raid"
+- "you're <blocks> blocks from the base you raid · the raid goes on, your bed works again after it"
+
+**The end, raiders**
+- "raid over: nobody dug or hit for <minutes> minutes · the walls are back · you can raid this base again in <time>"
+- "raid over: the <minutes> minutes are up · the walls are back · you can raid this base again in <time>"
+- "the base block broke: you won · everything here is open now"
+
+**The end, defenders**
+- "you held them off · everything they dug is back"
+- "<name>'s base held · everything they dug is back"
+- "someone raided your base while you were away, and it held · everything they dug is back"
+- "the raid on your base ended with a server restart · everything they dug is back"
+- who started it, after a restart: "your raid ended with a server restart · the walls are back · your breach charge comes back to you"
+
+**After a fall**
+- "your base fell · chests and blocks on that land are open to everyone now"
+- "your base fell while you were away · chests and blocks on that land are open to everyone now"
+- "<name>'s base fell"
+- "safe: your vault, shops and mailbox · your base block is on its way back to you, as big as it was"
+- "in <time> you can put it up again · the first <free> nobody can raid it (a free jammer)"
+- "you just lost one · you can put up a base again in <time>"
+- "a free jammer is on: nobody can raid your base for <time>"
+
+**Jammer**
+- "jammer on: nobody can raid your base for <time>"
+- "one is running already · <time> until the next works"
+- "a new jammer works in <time>"
+- "not during a raid"
+- "only the owner can put a jammer on"
+- on the block: "jammed · <time> left"
+
+**Base menu**
+- "protected: only you + friends break, build and open chests here"
+- "raids: possible while you or a friend are online"
+- "raids: off for <time> (jammer)"
+- "raids: off for <time> (you just held one off)"
+- "raids: someone is raiding you now"
+- "next: craft a Signal Jammer (recipe book) to stop raids for days"
+- "next: a new jammer works in <time>"
+- "next: keep them away from this block"
+
+**Locked in as a visitor**
+- "locked in? keep holding: out in <seconds> s"
+- "you're outside the base"
+
+**Warps**
+- "that warp is next to a base that's being raided · try again after the raid"
+- "this is someone's base · set your warp outside"
 
 ## 6. Cost
 Land lookup: per world a short array of squares, no config and no map lookups; most events end there. No listener on hopper moves, block physics or player moves. Attributes and bars only for

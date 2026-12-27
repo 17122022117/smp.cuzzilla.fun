@@ -412,8 +412,13 @@ final class BaseRaids implements Listener {
     /** Behind this block, in the direction they push: where they could stand, and how many blocks it is. */
     private record Past(Location to, int blocks) { }
 
+    /** Through the side they hit; if that leads nowhere (the top of a chest), the way they look. */
     private Past past(Player p, Hold h) {
-        BlockFace d = h.face.getOppositeFace();
+        Past t = past(p, h, h.face.getOppositeFace());
+        return t != null ? t : past(p, h, p.getFacing());
+    }
+
+    private Past past(Player p, Hold h, BlockFace d) {
         for (int i = 1; i <= bases.cfg("raid.past-blocks", 16); i++) {
             Block b = h.block.getRelative(d, i);
             for (Block feet : new Block[]{b, b.getRelative(0, -1, 0)})

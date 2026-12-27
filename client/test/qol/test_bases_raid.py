@@ -56,9 +56,10 @@ def drops(qol):
 
 def dig_house(qol):
     """Everything that can be dug, dug; the chest stays."""
-    n = breaks(qol, C, HX, G - 1, HZ, HX + 4, G + 3, HZ + 1)
+    breaks(qol, C, HX, G - 1, HZ, HX + 4, G + 3, HZ + 1)
     assert "chest" in kind(qol, HX, G, HZ + 1)
-    assert n >= 50 - 1, n
+    n = bases(qol)[A]["dug"]
+    assert n == 10 + len(HOUSE) - 1, n                 # (the floor and the house, without the chest)
     assert not drops(qol), "nothing drops"
 
 
@@ -131,7 +132,7 @@ def test_the_time_is_up(qol, three):
     aim(qol, C)
     raid(qol, c)
     mark = qol.con.mark
-    for _ in range(6):
+    for _ in range(7):
         c.hit(AT, 0.6)
         qol.con.clock(280)
     wait(lambda: not bases(qol)[A]["raid"], "thirty minutes")
@@ -187,7 +188,8 @@ def test_after_a_fall_it_is_all_open(qol, three):
     assert "base-charge-jammed" in charge(qol, c)
 
 
-def test_squeezing_past_a_wall_of_chests_and_out_again(qol, three):
+@pytest.mark.parametrize("face", [4, 1])                # the side towards them, or its top: then it goes the way they look
+def test_squeezing_past_a_wall_of_chests_and_out_again(qol, three, face):
     a, b, c = three
     place(qol, a, X, Z)
     qol.scene.fill(X + 4, G, Z - 3, X + 8, G + 3, Z + 3, "chest")
@@ -195,7 +197,7 @@ def test_squeezing_past_a_wall_of_chests_and_out_again(qol, three):
     tp(qol, C, X + 2, Z + 1, facing=(X + 4, G, Z + 1))
     raid(qol, c)
     mark = qol.con.mark
-    c.hit((X + 4, G, Z + 1), 4)
+    c.hit((X + 4, G, Z + 1), 4, face=face)
     p = qol.con.player(C)
     assert math.floor(p["x"]) == X + 5, p
     assert "hint-base-past" in said(qol, mark, C) or "base-past" in said(qol, mark, C)
@@ -232,14 +234,19 @@ def test_a_raider_who_logs_off_in_there_is_put_out_at_the_next_login(qol, three,
 
 
 @pytest.mark.parametrize("who", [A, C])
-def test_who_dies_in_it_comes_back_far_away(qol, three, who):
+def test_who_dies_in_it_comes_back_far_away(qol, three, who, request):
     a, b, c = three
+
+    def bed(x):
+        qol.con.run(W + f"spawnpoint {who} {x} {G} {Z}")
+    request.addfinalizer(lambda: bed(X - 1500))        # (or C sleeps in there for every test after this one)
     place(qol, a, X, Z)
     aim(qol, C)
-    qol.con.run(W + f"spawnpoint {who} {X + 6} {G} {Z}")
+    bed(X + 6)
     raid(qol, c)
     wait(lambda: bases(qol)[A]["raid"]["spots"] >= 1, "places to come back to", 60)
     for _ in range(2):
+        time.sleep(3.5)                                # (nothing kills a client that is still loading in)
         mark = qol.con.mark
         qol.con.run(f"kill {who}")
         wait(lambda: qol.con.player(who).get("dead"), "dead")
@@ -251,12 +258,13 @@ def test_who_dies_in_it_comes_back_far_away(qol, three, who):
         assert 399 <= far <= 501, far
         assert ("base-back-far" if who == A else "base-back-far-raider") in said(qol, mark, who)
     over(qol)
+    time.sleep(3.5)
     qol.con.run(f"kill {who}")
     wait(lambda: qol.con.player(who).get("dead"), "dead")
     qol.con.test("state", "respawn", who)
     time.sleep(0.8)
     p = qol.con.player(who)
-    assert math.hypot(p["x"] - X, p["z"] - Z) < 300 or p["x"] < 1000, "after it: like always"
+    assert math.hypot(p["x"] - X, p["z"] - Z) < 20, "after it: your bed again"
 
 
 def test_the_jammer(qol, three):
@@ -303,16 +311,16 @@ def test_no_warp_to_a_raid(qol, three):
     place(qol, a, X, Z)
     aim(qol, C)
     mark = qol.con.mark
-    qol.con.run(f"execute as {C} run warp set")
+    c.c.command("/warp set")
     time.sleep(0.5)
     assert "warp-set-base" in said(qol, mark, C)
     tp(qol, A, X + 5, Z)
-    qol.con.run(f"execute as {A} at {A} run warp set")
+    a.c.command("/warp set")
     code = wait(lambda: [w["code"] for w in qol.con.test("state", "warps") if w["owner"] == A], "A's warp")[0]
     raid(qol, c)
     tp(qol, A, X + 300, Z)
     mark = qol.con.mark
-    qol.con.run(f"execute as {A} at {A} run warp {code}")
+    a.c.command(f"/warp {code}")
     wait(lambda: "warp-raid" in said(qol, mark, A), "not now")
     qol.con.test("reset", "warps")
 
