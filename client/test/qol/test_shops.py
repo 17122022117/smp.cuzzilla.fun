@@ -178,7 +178,7 @@ def wait_screen(p, part, n, timeout=20):
     while time.time() < deadline:
         if any(part in s for s in p.g.screens[n:]):
             return
-        time.sleep(0.1)
+        p.page.wait_for_timeout(100)                       # (not time.sleep: the page's messages only arrive while it is asked)
     p.screenshot(f"fail-{p.name}-{part}-{int(time.time())}")
     raise AssertionError(f"{p.name}: no {part} screen; screens {p.g.screens[-6:]}")
 

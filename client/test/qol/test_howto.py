@@ -92,6 +92,7 @@ def test_a_fight_keeps_it_away_and_a_hit_closes_it(qol, me):
     qol.con.run(f"damage {A} 1 minecraft:mob_attack by {A}")          # (by yourself: not a fight)
     qol.con.run(f"summon zombie {X + 6} {GROUND} {Z + 6} {{NoAI:1b,Silent:1b,Tags:[\"howto\"]}}")
     try:
+        time.sleep(1)                                                 # (a second blow within half a second doesn't count)
         hit = f"damage {A} 1 minecraft:mob_attack by @e[tag=howto,limit=1]"
         qol.con.run(hit)
         n, mark = place(qol, me)
