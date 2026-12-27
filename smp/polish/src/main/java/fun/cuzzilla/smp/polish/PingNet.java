@@ -83,6 +83,21 @@ final class PingNet implements Listener {
         plugin.getLogger().info("SMPPING {\"player\":\"" + name + "\",\"x\":" + x + ",\"y\":" + y + ",\"z\":" + z + ",\"to\":" + n + "}");
     }
 
+    /**
+     * Chest shops: "show me where" from /shops: the same marker a ping draws (8 s, a dot on both maps), for one player
+     * only, labelled with what the shop sells. Only for shops whose owner shows the location (ShopDirectory checks).
+     */
+    static void mark(SmpPolish plugin, Player to, int x, int y, int z, String label) {
+        String l = label.length() > 32 ? label.substring(0, 31) + "…" : label;
+        plugin.qolNet().send(to, out -> {
+            out.writeByte(PINGED);
+            out.writeInt(x);
+            out.writeInt(y);
+            out.writeInt(z);
+            out.writeUTF(l);
+        });
+    }
+
     private void refuse(String why) {
         refused.merge(why, 1, Integer::sum);
     }

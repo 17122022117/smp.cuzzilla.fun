@@ -161,6 +161,8 @@ lines:
   first-end: ["<ember>▚ season first</ember> <player> <iron>· the first to reach the end</iron>"]
   first-diamonds: ["<ember>▚ season first</ember> <player> <iron>· the season's first diamonds</iron>"]
   first-dragon: ["<ember>▚ season first</ember> <player> <iron>· killed the ender dragon</iron>"]
+  first-shop: ["<ember>▚ season first</ember> <player> <iron>· opened the season's first shop</iron>"]
+  first-sale: ["<ember>▚ season first</ember> <player> <iron>· made the season's first shop sale</iron>"]
   # daily title (daily.at)
   daily-deaths: ["<ember>▚ today</ember> <iron>most deaths:</iron> <players> <blood>(<n>)</blood>"]
   daily-playtime: ["<ember>▚ today</ember> <iron>most active:</iron> <players> <glow>(<time>)</glow>"]
@@ -222,6 +224,7 @@ help:
     /vault: "9 slots kept forever, even when you die"
     /trade: "swap items safely: /trade <player>"
     /image: "hang a picture: /image <link>"
+    /shops: "chest shops nearby, and your own"
     /msg: "a private message: /msg <player> <text>"
     /me: "an action line: /me waves"
     /teammsg: "message your team"
@@ -247,6 +250,10 @@ help:
     gunsmith: Bench
     weapon: Guns
     mail: Mailbox
+    shop: Shops
+    sell: Shops
+    buy: Shops
+    showcase: Shops
     letter: Mailbox
     elytra: Flying
     glider: Flying
@@ -1682,12 +1689,168 @@ messages:
   hint-mouse-tweaks: "<glow>▚</glow> <text>scroll over a stack to move one item across · shift-drag to move many</text>"
   qol-quick-stack: "<glow>▚</glow> <text><stacks> stack<s> into <chests> chest<cs></text>"
   qol-quick-stack-none: "<iron>▚ no chest nearby already holds those items</iron>"
+  # --- shops: core messages (worker A, docs/CHEST-SHOPS-PLAN.md) ---
+  shop-frozen: "<iron>▚ the shopkeeper is counting · try again in a moment</iron>"
+  shop-gone: "<iron>▚ that shop isn't there any more</iron>"
+  shop-not-now: "<iron>▚ not right now</iron>"
+  shop-mode: "<iron>▚ shops trade in survival only</iron>"
+  shop-too-far: "<iron>▚ step closer to the shop</iron>"
+  shop-tap-again: "<iron>▚ closed your other screen · tap again</iron>"
+  shop-one-moment: "<iron>▚ one moment · tap again</iron>"
+  shop-cursor: "<iron>▚ put down what you're holding on the cursor first</iron>"
+  shop-stale: "<iron>▚ that offer ran out · here's the fresh one</iron>"
+  shop-own: "<iron>▚ it's your own shop</iron>"
+  shop-not-yours: "<iron>▚ only the owner can do that</iron>"
+  shop-slow-down: "<iron>▚ easy · one at a time</iron>"
+  shop-not-lost: "<iron>▚ that shop still stands · open it there</iron>"
+  shop-error: "<blood>▚ that didn't work · nothing changed</blood>"
+  shop-limit: "<iron>▚ you have <max> shops already · close one first</iron>"
+  shop-done: "<glow>▚</glow> <text>done</text>"
+  shop-sold-out: "<iron>▚ sold out</iron>"
+  shop-cant-pay: "<iron>▚ you don't have enough to pay</iron>"
+  shop-no-room: "<iron>▚ make room in your inventory first</iron>"
+  shop-till-full: "<iron>▚ the till is full · the owner has to empty it</iron>"
+  shop-no-budget: "<iron>▚ this shop's budget ran out</iron>"
+  shop-stock-full: "<iron>▚ the shop is full</iron>"
+  shop-nothing-to-sell: "<iron>▚ you don't have what this shop buys</iron>"
+  shop-wrong-item: "<iron>▚ that item doesn't go in here</iron>"
+  shop-empty-slot: "<iron>▚ nothing there</iron>"
+  shop-not-for-till: "<iron>▚ the till only takes payments</iron>"
+  shop-listing-gone: "<iron>▚ that one just sold</iron>"
+  shop-price-changed: "<iron>▚ the price changed · have another look</iron>"
+  shop-paused: "<iron>▚ this shop is paused</iron>"
+  shop-bad-terms: "<iron>▚ that amount or price doesn't work</iron>"
+  shop-not-empty: "<iron>▚ the shop isn't empty</iron>"
+  shop-arriving: "<iron>▚ items are still arriving from a hopper · try again in a few minutes</iron>"
+  shop-no-sign: "<iron>▚ you need a Shop Sign</iron>"
+  shop-too-big: "<iron>▚ that item is too big for a shop</iron>"
+  shop-wrong-kind: "<iron>▚ this shop doesn't work that way</iron>"
+  shop-off: "<iron>▚ shops are off here</iron>"
+  shop-setup-world: "<iron>▚ shops only open in the season worlds and the test plot</iron>"
+  shop-setup-kind: "<iron>▚ a shop needs a chest or a barrel</iron>"
+  shop-setup-already: "<iron>▚ that's a shop already</iron>"
+  shop-setup-not-placed: "<iron>▚ only a chest or barrel you placed yourself can be your shop</iron>"
+  shop-setup-double: "<iron>▚ shops are single chests · sneak-place to keep a chest single</iron>"
+  shop-setup-not-empty: "<iron>▚ empty the chest first</iron>"
+  shop-sign-use: "<iron>▚ right-click a chest or barrel you placed with it</iron>"
+  shop-place-beside: "<iron>▚ sneak to place a chest beside a shop</iron>"
+  shop-break-not-yours: "<iron>▚ that's <owner>'s shop</iron>"
+  shop-break-close-first: "<iron>▚ close the shop from its menu first · everything comes back to you</iron>"
+  shop-broken: "<glow>▚</glow> <text>shop taken down</text> <iron>· here's your sign back</iron>"
+  # --- shops: experience messages (worker B) ---
+  # setup (a Shop Sign on a chest/barrel you placed): kind dialog -> picker -> terms -> open
+  shops-ux-kind-title: "open a shop"
+  shops-ux-kind-body: "<text>what kind of shop?</text>\n<iron>the items stay in the shop's own storage, never in the chest itself</iron>"
+  shops-ux-kind-sell: "sell"
+  shops-ux-kind-sell-tip: "you sell one item for a price you pick"
+  shops-ux-kind-buy: "buy"
+  shops-ux-kind-buy-tip: "you pay others for an item you want, out of a budget"
+  shops-ux-kind-showcase: "showcase"
+  shops-ux-kind-showcase-tip: "every item is its own listing with its own price (gear, guns, shulkers)"
+  shops-ux-pick-sell: "tap the item you want to sell"
+  shops-ux-pick-sell-title: "<doom>tap what you sell</doom>"   # window titles: dark, at most 160 px
+  shops-ux-pick-want: "tap the item you want to buy"
+  shops-ux-pick-want-title: "<doom>tap what you buy</doom>"
+  shops-ux-pick-pay: "tap what buyers pay you with"
+  shops-ux-pick-pay-title: "<doom>tap the price item</doom>"
+  shops-ux-pick-pay-buy: "tap what you pay sellers with"
+  shops-ux-pick-pay-buy-title: "<doom>tap what you pay with</doom>"
+  shops-ux-pick-not-that: "<iron>▚ not that one · pick a normal item</iron>"
+  shops-ux-pick-same: "<iron>▚ the price can't be the item itself · pick another</iron>"
+  shops-ux-terms-title: "your shop's terms"
+  shops-ux-terms-sell: "<text>you sell <ember><item></ember> for <ember><pay></ember></text>\n<iron>pick how many per sale and the price</iron>"
+  shops-ux-terms-buy: "<text>you buy <ember><item></ember> and pay with <ember><pay></ember></text>\n<iron>pick how many per sale and what you pay</iron>"
+  shops-ux-terms-showcase: "<text>each item gets its own price</text>\n<iron>new items start at this price in <pay> · tap one later to change it</iron>"
+  shops-ux-amount: "per sale"
+  shops-ux-stacks: "+ stacks of <n>"
+  shops-ux-amount-buy: "you buy per sale"
+  shops-ux-price: "price in <pay>"
+  shops-ux-default-price: "starting price in <pay>"
+  shops-ux-location: "show where it is (/shops, maps, Discord)"
+  shops-ux-open: "open shop"
+  shops-ux-opened: "<glow>▚</glow> <text>your shop is open</text> <iron>· tap items in your inventory to stock it · right-click the chest to come back</iron>"
+  shops-ux-cancel: "cancel"
+  shops-ux-back: "back"
+  shops-ux-save: "save"
+  shops-ux-mode: "<iron>▚ shops are for survival play · switch back to trade</iron>"
+  shops-ux-bad-number: "<iron>▚ that didn't look right · nothing changed</iron>"
+  # buyers
+  shops-ux-buyer-title: "<owner>'s shop"
+  shops-ux-buyer-terms: "<text><ember><item></ember> for <ember><pay></ember></text>"
+  shops-ux-buyer-sell-terms: "<text>pays <ember><pay></ember> for <ember><item></ember></text>"
+  shops-ux-buyer-can: "<glow><left> left</glow> <iron>· you can buy</iron> <glow><can></glow>"
+  shops-ux-buyer-cant: "<glow><left> left</glow> <iron>· you need <pay> (and room) to buy</iron>"
+  shops-ux-buyer-soldout: "<iron>sold out · check back later</iron>"
+  shops-ux-buyer-paused: "<iron>paused by the owner for now</iron>"
+  shops-ux-buyer-frozen: "<iron>the shopkeeper is counting · try again in a moment</iron>"
+  shops-ux-buyer-sell-can: "<glow>room for <left></glow> <iron>· you can sell</iron> <glow><can></glow>"
+  shops-ux-buyer-sell-cant: "<glow>room for <left></glow> <iron>· you need <item> to sell</iron>"
+  shops-ux-buyer-notbuying: "<iron>not buying right now · check back later</iron>"
+  shops-ux-buy-one: "buy 1"
+  shops-ux-buy-max: "buy max (<can>)"
+  shops-ux-sell-one: "sell 1"
+  shops-ux-sell-max: "sell max (<can>)"
+  shops-ux-browse-title: "<doom><owner>'s showcase</doom>"
+  shops-ux-listing-terms: "<text><ember><item></ember> for <ember><pay></ember></text>"
+  shops-ux-listing-buy: "buy"
+  # the owner's menu
+  shops-ux-owner-title: "<doom>your <kind></doom>"
+  shops-ux-settings-title: "shop settings"
+  shops-ux-settings-body: "<iron>changing the price or amount: buyers with an open window see the new terms first</iron>"
+  shops-ux-listed: "listed in /shops"
+  shops-ux-paused: "paused"
+  shops-ux-listing-price-title: "this item's price"
+  shops-ux-listing-count: "price"
+  shops-ux-pay-with: "pay with"
+  shops-ux-take-out: "take it out instead (back to your inventory)"
+  shops-ux-close-title: "close this shop?"
+  shops-ux-close-body: "<text>everything comes back to you: <ember><stock></ember> in stock, <ember><till></ember> in the till, and the sign</text>\n<iron>what doesn't fit in your inventory stays in the shop: make room and close it again</iron>"
+  shops-ux-close-yes: "close shop"
+  shops-ux-closed: "<glow>▚</glow> <text>shop closed</text> <iron>· everything is back in your inventory, the sign too</iron>"
+  shops-ux-close-partial: "<iron>▚ your inventory is full · the rest stays in the shop: make room and close again</iron>"
+  # notes to the owner
+  shops-ux-sales: "<glow>▚</glow> <text><what></text> <iron>· <left></iron>"
+  shops-ux-note-soldout: "<ember>▚</ember> <text>a shop sold out:</text> <iron><shop></iron>"
+  shops-ux-note-soldout-buy: "<ember>▚</ember> <text>a buy shop stopped buying (budget or room):</text> <iron><shop></iron>"
+  shops-ux-note-tillfull: "<ember>▚</ember> <text>a till is full, that shop is paused:</text> <iron><shop></iron>"
+  shops-ux-away: "<glow>▚</glow> <text>while you were away: <what></text>"
+  shops-ux-away-tills: "<glow>▚</glow> <text>while you were away: <what></text> <iron>· tills are waiting</iron>"
+  shops-ux-away-notes: "<ember>▚</ember> <text><what></text> <iron>· /shops → my shops</iron>"
+  # /shops
+  shops-ux-dir-title: "<doom>shops nearby</doom>"
+  shops-ux-dir-mine-title: "<doom>my shops</doom>"
+  shops-ux-dir-off: "<iron>▚ shops only work in the season worlds</iron>"
+  shops-ux-dir-marked: "<glow>▚</glow> <text>marked on your screen and maps for a few seconds</text>"
+  # one-time hints
+  hint-shops: "<glow>▚</glow> <text>craft a Shop Sign (sign + gold ingot) to sell stuff to friends</text>"
+  hint-shops-crafted: "<glow>▚</glow> <text>right-click a chest you placed with the Shop Sign</text>"
+  hint-shops-look: "<glow>▚</glow> <text>right-click a shop to see what it sells</text>"
+  hint-shops-sold: "<glow>▚</glow> <text>first sale · open your shop to empty the till</text>"
 
 # Screenshot gallery (client F2 + gateway /gallery): only its one-time hint lives here.
 gallery:
   hint: true
   hint-minutes: 45       # or the first trip to the Nether / the End, whichever comes first
   schematics-hint-minutes: 150   # the schematics hint (for builders), after the gallery one
+
+# Chest shops (docs/CHEST-SHOPS-PLAN.md). Core keys (worker A) first, experience keys (worker B) below them.
+shops:
+  enabled: true
+  # --- core (worker A) ---
+  per-player: 10             # live shops per player, per world group (season / test plot)
+  reach: 6                   # blocks from the eyes to the shop
+  stacks-cap: 9              # amount ≤ 9 × the sell item's stack size, price ≤ 9 × the pay item's (listings too)
+  per-tick: 20               # transactions per tick server-wide (the rest: "one moment")
+  per-second: 8              # transactions per player per second
+  feed-cap: 256              # hopper feed: items per shop per window
+  feed-window-seconds: 300
+  # every transaction writes the whole shop file (YAML + fsync). Measured 12-24 (ShopFilesTest, -Dshops.measure=true):
+  # 256 KB 5 ms, 1 MB 21 ms, 2 MB 42 ms, 8 MB 167 ms per write. 512 KB keeps a write near 10 ms (a fifth of a tick).
+  max-stack-kb: 64           # one stack's serialized size (setup, stocking; a shulker of gear is a few KB)
+  max-shop-kb: 512           # stock + till of one shop
+  arriving-min-seconds: 600  # hopper items: stock after 3 world saves AND this long (2x the 5 min autosave)
+  # --- experience (worker B) ---
+  hint-after-minutes: 30       # the "craft a Shop Sign" hint, for players without a shop
 
 # One-time discovery hints (owner rule: every feature is advertised, lightly). Each player sees each one once, ever.
 # Message key: hint-<id>. List ids under `off` to silence single hints.

@@ -112,7 +112,7 @@ public final class SmpInvBar implements AbstractContainerScreen.WebBar {
 				}
 			}
 		} else if (s instanceof ContainerScreen || s instanceof ShulkerBoxScreen) {
-			if (SmpQolNet.has(SmpQolNet.F_SORT)) {
+			if (SmpQolNet.has(SmpQolNet.F_SORT) && !SmpQolNet.buttonMenu(window)) {   // a shop menu: every slot is a button
 				int first = Integer.MAX_VALUE, last = 0;                                // the container's own rows
 				for (Slot sl : menu.slots) {
 					if (!(sl.container instanceof Inventory)) {

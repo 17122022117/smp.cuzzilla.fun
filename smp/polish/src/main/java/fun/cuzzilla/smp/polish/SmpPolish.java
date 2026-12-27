@@ -65,6 +65,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private Grenades grenades;
     private LookInfo lookInfo;
     private ItemChat itemChat;                             // QoL batch 4 (worker A): look-at lines for QolNet
+    private Shops shops;
+    private Combat combat;                                 // 1.8 combat (its item patch is a per-holder view: shops see through it)                                   // chest shops (docs/CHEST-SHOPS-PLAN.md)
 
     @Override
     public void onEnable() {
@@ -92,7 +94,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(new Twerk(this), this);
         getServer().getPluginManager().registerEvents(new GalleryHint(this), this);
         getServer().getPluginManager().registerEvents(new Anvil(this), this);
-        getServer().getPluginManager().registerEvents(new Combat(this), this);
+        combat = new Combat(this);
+        getServer().getPluginManager().registerEvents(combat, this);
         guns = new Guns(this);                                 // guns (docs/GUNS-PLAN.md): on where guns.enabled
         getServer().getPluginManager().registerEvents(guns, this);
         carNet = new CarNet(this);                             // cars (docs/CARS-PLAN.md § Netcode): off unless cars.enabled
@@ -134,6 +137,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         loaders = new ChunkLoaders(this);
         getServer().getPluginManager().registerEvents(loaders, this);
         mailboxes = new Mailboxes(this);                       // owner 2026-12-21
+        shops = new Shops(this);                               // chest shops (docs/CHEST-SHOPS-PLAN.md): recovery runs here, before any join
+        getServer().getPluginManager().registerEvents(shops, this);
         getServer().getPluginManager().registerEvents(mailboxes, this);
         cars = new SurvivalCars(this, carNet);                 // cars in survival (docs/CARS-PLAN.md § Survival): season worlds only
         if (cars.on()) {
@@ -145,6 +150,10 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         if (testHooks().active() && carNet.on()) new CarBot(this, carNet);   // real-server tests: a scripted car client
         carWorkshop = new CarWorkshop(this);                   // the Car Workshop block (refused as an item where cars are off)
         getServer().getPluginManager().registerEvents(carWorkshop, this);
+        if (!sideServer()) {                                   // chest shops, the experience (worker B): menus, dialogs, displays
+            shopUx = new ShopUx(this, shops);
+            getServer().getPluginManager().registerEvents(shopUx, this);
+        }
         // mod-style pack (owner 2026-12-10)
         getServer().getPluginManager().registerEvents(new FastLeafDecay(this), this);
         getServer().getPluginManager().registerEvents(new DurabilityWarning(this), this);
@@ -164,7 +173,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         // special items on vanilla bases never feed a vanilla recipe or the stonecutter (review MODS-14)
         getServer().getPluginManager().registerEvents(new SpecialItems(this, s -> elevators.isElevatorItem(s) || glider.isGlider(s) || radios.isRadio(s) || armored.isArmored(s) || guns.isGun(s) || guns.isAmmo(s) || gunsmith.isPart(s) || grenades.isGrenade(s)
                 || (loaders != null && loaders.isLoaderItem(s)) || lucky.isLuckyItem(s) || gunBench.isBenchItem(s) || carWorkshop.isWorkshopItem(s) || cars.parts().ours(s)
-                || (mailboxes != null && mailboxes.isMailboxItem(s))), this);
+                || (mailboxes != null && mailboxes.isMailboxItem(s)) || (shops != null && shops.isShopSign(s))), this);
         new LightOverlay(this);
         getServer().getPluginManager().registerEvents(new DynamicLights(this), this);
         drops = new SignalDrops(this);
@@ -236,6 +245,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
 
     @Override
     public void onDisable() {
+        if (shopUx != null) shopUx.shutdown();               // closes shop screens + dialogs (they hold no items)
         if (carNet != null) carNet.disable();               // (every standing car is shelved into the registry first)
         if (cars != null) cars.shutdown();
         if (graves != null) graves.shutdown();
@@ -243,6 +253,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         if (trade != null) trade.shutdown();                 // before the vault and the mail: offers go home first
         if (vault != null) vault.shutdown();
         if (mailboxes != null) mailboxes.shutdown();
+        if (shops != null) shops.shutdown();             // arriving items back to their hoppers before the final save
         if (lucky != null) lucky.shutdown();
         if (images != null) images.shutdown();
         if (season0 != null) season0.shutdown();
@@ -422,5 +433,17 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     TabLines tabLines() { return tabLines; }
     LookInfo lookInfo() { return lookInfo; }
     ItemChat itemChat() { return itemChat; }
+    /** Chest shops: the core API (worker A). B builds on this only. */
+    ShopsApi shops() { return shops; }
+    Shops shopsCore() { return shops; }
+    Combat combat() { return combat; }
+
+    /** Chest shops: what players see and touch (worker B). Null until the core is up (or on a side server). */
+    ShopUx shopUx() { return shopUx; }
+    private ShopUx shopUx;
+
+    void milestonesShop(String id, Player p) {
+        if (milestones != null) milestones.shopFirst(id, p);
+    }
 
 }

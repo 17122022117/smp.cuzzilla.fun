@@ -603,6 +603,10 @@ imgs = list((d / "images").glob("*.bin")) if (d / "images").is_dir() else []
 bad = [p.name for p in imgs if p.stat().st_size != 128 * 128]
 if bad: sys.exit(f"damaged image maps: {bad}")
 print(f"  ok  {len(imgs)} image map(s)")
+shops = sorted((d / "shops").glob("*.yml")) if (d / "shops").is_dir() else []
+for f in shops:
+    yaml.safe_load(f.read_text())          # chest shops: one file per shop (+ index.yml), same check
+print(f"  ok  {len(shops)} chest shop file(s)")
 PY
   : > "$work/restore.log"
   docker run -d -i --name "$name" --network none --user "$(id -u):$(id -g)" -v "$work:/srv" -w /srv \
@@ -616,7 +620,12 @@ PY
   echo stop | docker attach --no-stdin=false "$name" >/dev/null 2>&1 || docker exec "$name" sh -c 'kill -TERM 1'
   docker wait "$name" >/dev/null 2>&1 || true; docker rm -f "$name" >/dev/null 2>&1 || true
   local errors; errors="$(grep -ciE "\] ERROR|Exception" "$work/restore.log" || true)"
-  grep -E "Done \(|Preparing level|SmpPolish\] (graves|vault|image)" "$work/restore.log" | cut -c1-140 | head -6
+  grep -E "Done \(|Preparing level|SmpPolish\] (graves|vault|image|shops:)" "$work/restore.log" | cut -c1-160 | head -7
+  # chest shops: the backup was taken frozen (tools/backup-hooks), so recovery at boot must find nothing to repair
+  if grep -qE "\[shops\]|closed for repairs" "$work/restore.log"; then
+    grep -E "\[shops\]|closed for repairs" "$work/restore.log" | cut -c1-200 | head -5
+    die "chest shops need attention after the restore (see above)"
+  fi
   local gw; gw="$(ls -t "${BACKUPS%/}-gateway"/gateway-*.db 2>/dev/null | head -1 || true)"
   if [[ -n "$gw" ]]; then
     local n; n="$(gw_db_check "$gw")" || die "gateway backup damaged: $gw"

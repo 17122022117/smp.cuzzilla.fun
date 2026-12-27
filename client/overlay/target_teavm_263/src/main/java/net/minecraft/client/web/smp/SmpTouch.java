@@ -37,6 +37,16 @@ public final class SmpTouch {
 	private static int ctrlStage;              // drop the whole stack: Ctrl + drop, Ctrl held across a tick
 	private static long ctrlUntil;
 
+	/** The page's row of top buttons while it shows, in GUI px: left edge * 10000 + bottom edge; -1 = none. */
+	@JSBody(params = "guiWidth", script = "var root = document.getElementById('smp-touch'), c = document.getElementById('game_frame');"
+		+ "var bar = root && c && root.classList.contains('st-on') ? root.querySelector('.st-top') : null;"
+		+ "if (!bar) { return -1; }"
+		+ "var r = bar.getBoundingClientRect(), g = c.getBoundingClientRect();"
+		+ "if (r.height < 1 || g.width < 1 || getComputedStyle(bar).visibility === 'hidden') { return -1; }"
+		+ "var k = guiWidth / g.width;"
+		+ "return Math.max(0, Math.floor((r.left - g.left) * k)) * 10000 + Math.max(0, Math.ceil((r.bottom - g.top) * k));")
+	static native int topBar(int guiWidth);
+
 	private static long rightAt;                       // when a menu long-press last sent a right click
 
 	/** The right click being handled came from a touch long-press (the world map asks twice then: review CMAP-17). */

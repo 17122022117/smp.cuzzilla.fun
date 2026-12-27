@@ -999,3 +999,39 @@ def test_lines_stuck_behind_a_lagging_server_are_dropped_not_shown_minutes_late(
         assert [c for c in lag_seen if " old " in c] == [], f"stale lines were shown late: {lag_seen}"
         lag_srv.close()
     run(go())
+
+
+def test_shops_text_lists_items_prices_and_areas_but_never_names():
+    """Discord /shops (docs/CHEST-SHOPS-PLAN.md § 3.7): stocked shops first, a hidden shop has no area, no player name
+    ever (the export has none; even a smuggled "owner" key is not shown), markdown escaped."""
+    from smpbot import commands as c
+    snap = {"smp": {"shops": [
+        {"kind": "sell", "item": "Netherite Ingot", "count": 1, "pay": "Diamond", "price": 12, "state": "sold out", "left": 0,
+         "area": "~1.2k NE of spawn"},
+        {"kind": "sell", "item": "Oak Log", "count": 32, "pay": "Iron Ingot", "price": 2, "state": "open", "left": 5,
+         "area": "near spawn", "owner": "Bob"},
+        {"kind": "buy", "item": "Wheat", "count": 16, "pay": "Emerald", "price": 1, "state": "open", "left": 7},
+        {"kind": "showcase", "item": "*Sharp* Sword", "count": 1, "pay": "Diamond", "price": 30, "state": "open", "left": 1},
+        {"kind": "sell", "item": "", "count": 1, "pay": "Diamond", "price": 1, "state": "open"},          # junk: dropped
+        {"kind": "sell", "item": "x", "count": "1", "pay": "Diamond", "price": 1, "state": "open"},       # junk: dropped
+        "garbage"]}}
+    t = c.shops_text(snap)
+    lines = t.split("\n")
+    assert lines[0] == "**4** shops:"
+    assert "Bob" not in t
+    assert lines[-1] == "• 1 Netherite Ingot for 12 Diamond · sold out · \\~1.2k NE of spawn"   # sold out last
+    assert "• buys 16 Wheat for 1 Emerald · room for 7" in lines                              # hidden: no area
+    assert "• 32 Oak Log for 2 Iron Ingot · 5 left · near spawn" in lines
+    assert "• 1 \\*Sharp\\* Sword for 30 Diamond · 1 left" in lines
+    # search by item or payment
+    assert c.shops_text(snap, "wheat").split("\n") == ["**1** shop with wheat:", "• buys 16 Wheat for 1 Emerald · room for 7"]
+    assert c.shops_text(snap, "DIAMOND").startswith("**2** shops with diamond:")
+    assert c.shops_text(snap, "cake").startswith("no shop sells or buys cake right now")
+    assert c.shops_text({"smp": {"shops": []}}).startswith("no shops yet")
+    assert c.shops_text(None) == "no shop list yet, try again in a minute"
+    # long lists stop under Discord's limit with a pointer to the in-game list
+    many = {"smp": {"shops": [{"kind": "sell", "item": f"Item {i:03}", "count": 1, "pay": "Diamond", "price": i + 1,
+                                "state": "open", "left": 3, "area": "~2.5k SW of spawn"} for i in range(200)]}}
+    t = c.shops_text(many)
+    assert len(t) < 2000 and t.endswith("more · /shops in game shows them all")
+    assert t.count("\n• ") == c.SHOPS_MAX_ROWS

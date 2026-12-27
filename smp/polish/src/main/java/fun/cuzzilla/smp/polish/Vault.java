@@ -71,6 +71,7 @@ final class Vault implements Listener {
     private final java.util.concurrent.ExecutorService writer = java.util.concurrent.Executors.newSingleThreadExecutor(
             r -> { Thread t = new Thread(r, "smppolish-vault-writer"); t.setDaemon(true); return t; });
     private boolean saveQueued;
+    private final java.util.Set<UUID> inFlight = new java.util.HashSet<>();   // written off-thread, player not saved yet
     private boolean broken;
 
     Vault(SmpPolish plugin) {
@@ -138,6 +139,11 @@ final class Vault implements Listener {
         p.playSound(p.getLocation(), Sound.BLOCK_ENDER_CHEST_OPEN, 0.5f, 1.1f);
         plugin.testHooks().log("SMPVAULT", Map.of("event", "opened", "player", p.getName()));
         return SINGLE_SUCCESS;
+    }
+
+    /** A vault change of this player that isn't on disk with their player file yet (chest shops wait for it). */
+    boolean pendingFor(UUID u) {
+        return dirty.contains(u) || inFlight.contains(u) || open.containsKey(u);
     }
 
     long combatLeft(Player p) {
@@ -260,6 +266,7 @@ final class Vault implements Listener {
         encoded.keySet().retainAll(stored.keySet());
         java.util.Set<UUID> owners = new java.util.HashSet<>(dirty);
         dirty.clear();
+        if (!now) inFlight.addAll(owners);
         YamlConfiguration y = new YamlConfiguration();
         unreadable.forEach((k, v) -> y.set("vaults." + k, v));
         encoded.forEach((k, v) -> y.set("vaults." + k, v));
@@ -268,6 +275,7 @@ final class Vault implements Listener {
                 SafeYaml.save(y, file);
             } catch (IOException ex) {
                 plugin.getLogger().log(Level.SEVERE, "could not save " + file, ex);
+                if (plugin.isEnabled()) Bukkit.getScheduler().runTask(plugin, () -> inFlight.removeAll(owners));
                 return;
             }
             if (now || !plugin.isEnabled()) return;
@@ -276,6 +284,7 @@ final class Vault implements Listener {
                     Player p = Bukkit.getPlayer(u);
                     if (p != null && p.isOnline()) p.saveData();
                 }
+                inFlight.removeAll(owners);
             });
         };
         if (now) write.run();

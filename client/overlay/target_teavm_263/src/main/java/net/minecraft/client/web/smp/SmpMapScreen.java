@@ -309,6 +309,7 @@ public final class SmpMapScreen extends Screen {
 				g.centeredText(this.font, label, x, y - 14, c);
 			}
 		}
+		SmpShopMarkers.drawOnWorldMap(g, this::screenX, this::screenY, this.width, this.height);    // chest shops
 		// your own parked cars (only you are told where they are): a car mark + its name; off-screen ones at the edge
 		for (fun.cuzzilla.smp.cars.net.CarCodec.Own c : SmpCarOwn.all()) {
 			if (!SmpCarOwn.here(mc, c.world)) {
@@ -357,6 +358,9 @@ public final class SmpMapScreen extends Screen {
 					+ ((c.flags & fun.cuzzilla.smp.cars.net.Net.OWN_WRECKED) != 0 ? " · wrecked" : "")
 					+ ((c.flags & fun.cuzzilla.smp.cars.net.Net.OWN_DRIVEN) != 0 ? " · someone is driving it" : "");
 			}
+		}
+		if (hover == null) {
+			hover = SmpShopMarkers.hover(this::screenX, this::screenY, mouseX, mouseY);
 		}
 		if (hover == null) {
 			hover = (int) Math.floor(this.worldX(mouseX)) + "  " + (int) Math.floor(this.worldZ(mouseY));

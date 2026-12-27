@@ -126,7 +126,14 @@ public final class SmpLookAt {
 
 	/** The panel's content, for webcraft's HUD cache fingerprint. */
 	static long hash() {
-		return hash;
+		return covered(Minecraft.getInstance()) ? 0 : hash;
+	}
+
+	/** A menu is open: the HUD still draws behind it, and the panel lay over a dialog's title and the phone's back
+	 *  button (chest shops, 12-26). The chat is typed at the bottom, so it keeps the panel. */
+	private static boolean covered(final Minecraft mc) {
+		net.minecraft.client.gui.screens.Screen s = mc.gui.screen();
+		return s != null && !(s instanceof net.minecraft.client.gui.screens.ChatScreen);
 	}
 
 	private static void build(final Minecraft mc) {
@@ -277,18 +284,30 @@ public final class SmpLookAt {
 		colors.add(c);
 	}
 
+	/** Where it was drawn last, GUI px ("x,y,w,h"), empty while it isn't: for the HUD state the tests read. */
+	private static String box = "";
+
 	static boolean draw(final GuiGraphicsExtractor g) {
-		if (title.isEmpty()) {
+		Minecraft mc = Minecraft.getInstance();
+		box = "";
+		if (title.isEmpty() || covered(mc)) {
 			return false;
 		}
-		Minecraft mc = Minecraft.getInstance();
 		int w = mc.font.width(title);
 		for (String l : lines) {
 			w = Math.max(w, mc.font.width(l));
 		}
 		int x = 4, y = 4, iconW = icon.isEmpty() ? 0 : 20;
 		int h = 6 + 10 + lines.size() * 10;
-		SmpHudKit.panel(g, x, y, x + iconW + w + 8, y + Math.max(h, iconW > 0 ? 24 : 0));   // the HUD kit's frame
+		// a phone's top buttons (pause, chat, ...) are page elements over the game: a panel long enough to reach them
+		// goes below them
+		int bar = SmpTouch.topBar(g.guiWidth());
+		if (bar >= 0 && x + iconW + w + 8 > bar / 10000 - 2) {
+			y = bar % 10000 + 4;
+		}
+		int bh = Math.max(h, iconW > 0 ? 24 : 0);
+		SmpHudKit.panel(g, x, y, x + iconW + w + 8, y + bh);   // the HUD kit's frame
+		box = x + "," + y + "," + (iconW + w + 8) + "," + bh;
 		if (!icon.isEmpty()) {
 			g.item(icon, x + 3, y + 3);
 		}
@@ -304,6 +323,6 @@ public final class SmpLookAt {
 		for (int i = 0; i < lines.size(); i++) {
 			b.append(i > 0 ? "," : "").append(SmpHud.json(lines.get(i)));
 		}
-		return b.append("]}").toString();
+		return b.append("],\"box\":").append(SmpHud.json(box)).append("}").toString();
 	}
 }

@@ -29,12 +29,14 @@ def border(cars):
     # A inside every border these tests set: left where the last test ended (1400 blocks off), the border itself killed
     # them, and a dead owner is given their car at the respawn, not now
     q.con.run(f"tp {A} {X - 30.5} {GROUND} {Z + 5.5}")
+    q.con.test("reset", "mailboxes")       # no mailbox from another test: a car that comes back would go in there
     time.sleep(0.5)
     try:
         yield q
         for w in (A, B, C):
             assert not q.con.player(w).get("dead"), f"{w} died in this test (outside the border?)"
     finally:
+        q.con.test("reset", "mailboxes")
         q.con.run("worldborder center 0 0")
         q.con.run(f"worldborder set {OPEN}")
 
@@ -200,7 +202,10 @@ def test_cars_the_border_passed_while_their_land_was_unloaded(border):
     wait(lambda: car(q, near)["live"], "the near one stands again", timeout=60)
     c = settled(q, near, "stood up inside")
     assert reach_x(c) < X + 4.01, c
-    wait(lambda: held_car(q, A), "A has the far one")
+    try:
+        wait(lambda: held_car(q, A), "A has the far one")
+    except AssertionError as e:
+        raise AssertionError(f"{e}; car: {car(q, far)}; mailboxes: {q.con.test('state', 'mailboxes')}; A's mail: {mail(q)}") from e
     assert valid(q, near, A, B, C) == 1 and valid(q, far, A, B, C) == 1
 
 

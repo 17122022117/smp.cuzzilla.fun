@@ -44,6 +44,9 @@ final class LookNet {
     private final SmpPolish plugin;
     /** Entity lines (A's LookInfo.lines once merged); empty until then. */
     BiFunction<Player, Entity, List<String>> entityLines = (p, e) -> List.of();
+    /** Chest shops (docs/CHEST-SHOPS-PLAN.md § 3.5): the shop line for a shop body, null for any other block. A shop
+     *  body is never peeked into (its own inventory is empty anyway; the shop's stock lives in its file). */
+    BiFunction<Player, Block, List<String>> shopLines = (p, b) -> null;
     private final Map<UUID, String> last = new HashMap<>();             // test probe: last answer per player
     private final Map<String, Integer> refused = new LinkedHashMap<>();
 
@@ -95,8 +98,12 @@ final class LookNet {
                 return;
             }
             Block b = w.getBlockAt(x, y, z);
-            String why = why(p, b);
-            if (!why.isEmpty()) {
+            List<String> shop = ContainerAccess.isKind(b.getType()) && aimedAt(p, BoundingBox.of(b),
+                    attr(p, Attribute.BLOCK_INTERACTION_RANGE, 4.5) + 2) ? shopLines.apply(p, b) : null;
+            String why = shop != null ? "" : why(p, b);
+            if (shop != null) {
+                lines = safe(shop);
+            } else if (!why.isEmpty()) {
                 refuse(p, why);
                 lines = List.of();                              // an answer anyway: the client drops old lines
             } else {
