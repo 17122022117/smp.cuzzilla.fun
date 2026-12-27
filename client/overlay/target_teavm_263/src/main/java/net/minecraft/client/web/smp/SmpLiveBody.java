@@ -65,6 +65,7 @@ final class SmpLiveBody {
 	boolean strong, sitting, crouching, drawn;
 	boolean shown;                                                        // the panel was drawn last time (tests)
 	int poked;                                                            // clicks played (tests, sounds)
+	float leap;                                                           // the biggest step any pose took in one frame (tests: nothing snaps)
 	private float pokeAge = 9, wokeAge = 9, rate, sinceKey = 9, nextTap, breath;
 	private int pending, hand;
 	private final float[] tapAge = {9, 9}, tapSize = {0, 0}, keyGoal = {0, 0};
@@ -163,10 +164,14 @@ final class SmpLiveBody {
 			play(true, 0.016f);
 		}
 		dt = Math.min(dt, 0.1f);
+		float o0 = open.at, t0 = type.at, s0 = sleep.at;
 		open.to(menuUp ? 1 : 0, menuUp ? 0.16f : 0.13f, dt);
 		type.to(typeUp ? 1 : 0, typeUp ? 0.17f : 0.24f, dt);
 		sleep.to(sleepUp ? 1 : 0, sleepUp ? 1.1f : 0.2f, dt);         // sinks slowly, wakes fast
 		free.to(menuUp || typeUp ? 1 : 0, 0.12f, dt);
+		if (dt < 0.05f) {                                             // (a stalled test machine's frames say nothing)
+			leap = Math.max(leap, Math.max(Math.abs(open.at - o0), Math.max(Math.abs(type.at - t0), Math.abs(sleep.at - s0))));
+		}
 		near.to(reach, 0.15f, dt);
 		breath += dt;
 		pokeAge += dt;
@@ -264,7 +269,7 @@ final class SmpLiveBody {
 
 	/** Panel in the model's own measures (pixels, y down, facing -z), before scale and tilt. */
 	float panelY() {
-		return 5.2f + (crouching ? 3.2f : 0) - (sitting ? 3 : 0) + (float) Math.sin(breath * 1.1) * 0.12f;
+		return 6.6f + (crouching ? 3.2f : 0) - (sitting ? 3 : 0) + (float) Math.sin(breath * 1.1) * 0.12f;
 	}
 
 	float panelZ() {
@@ -333,7 +338,7 @@ final class SmpLiveBody {
 			ModelPart point = rightMain ? m.rightArm : m.leftArm, hold = rightMain ? m.leftArm : m.rightArm;
 			float push = poke() * 1.5f;
 			reach(point, o, px, cy + py * ca, cz + py * sa + 1.0f, push);
-			float hx = (rightMain ? 1 : -1) * (menu.w() / 2f * k - 1.2f), hy = Math.min(5.5f, menu.h() / 2f * k * 0.62f);
+			float hx = (rightMain ? 1 : -1) * (menu.w() / 2f * k - 1.2f), hy = Math.min(2.2f, menu.h() / 2f * k * 0.3f);
 			reach(hold, o, hx, cy + hy * ca + 0.6f, cz + hy * sa + 0.4f, 0);
 		}
 	}

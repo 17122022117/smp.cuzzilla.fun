@@ -9,11 +9,13 @@ import time
 import pytest
 
 from mcclient import offline_uuid
+from qol.test_gamepad import B as PAD_B
+from qol.test_gamepad import STUB, X_BTN, Y, Pad
 from qol.test_typing import _pump, hud, open_chat
-from qol_fixtures import GROUND
+from qol_fixtures import GROUND, PLAYERS, Driver
 
 X, Z = 6800, 1300
-A, B = "smptester", "smpalt"
+A, B, PHONE = "smptester", "smpalt", "smpthird"
 
 
 def state(p):
@@ -135,14 +137,14 @@ def test_own_inventory_and_a_quick_change_of_menus(qol, two):
     a.key("e")
     wait(b, lambda: body(b).get("kind") == 1 and body(b)["items"].get("40") == "stone x7", lambda: f"{body(b)}")
     a.close_screen()
-    seen = []
-    a.key("e")
-    for _ in range(12):
-        seen.append(body(b).get("open", 0))
-        b.page.wait_for_timeout(40)
+    for _ in range(3):                                              # open, shut, open: turned round in the middle
+        a.key("e")
+        b.page.wait_for_timeout(120)
+    wait(b, lambda: body(b).get("open", 0) > 0.95, lambda: f"{body(b)}")
+    leap = body(b)["leap"]                                          # measured by the client itself, frame by frame
     a.close_screen()
     wait(b, lambda: not body(b), "gone")
-    assert all(abs(q - p) < 0.75 for p, q in zip(seen, seen[1:])), seen
+    assert 0 < leap < 0.4, f"nothing snaps: {leap}"
 
 
 def test_typing_moves_the_hands_and_names_the_typist_only_for_text(qol, two):
@@ -239,3 +241,63 @@ def test_a_gun_a_shield_and_water_keep_their_own_pose(qol, two):
         a.page.mouse.up(button="right")
         a.key("3")
         a.key("1")
+
+
+def near(p, who, want):
+    c = body(p, who).get("cursor") or (999, 999)
+    return max(abs(c[0] - want[0]), abs(c[1] - want[1])) <= 4
+
+
+def test_a_controllers_cursor_moves_the_hand(qol, two):
+    a, b = two
+    qol.con.run(f"item replace entity {A} hotbar.0 with diamond 3")
+    a.g.js(STUB)
+    pad = Pad(a)
+    pad.neutral()
+    try:
+        pad.tap(Y)
+        wait(b, lambda: body(b).get("open", 0) > 0.9, "its inventory")
+        pad.steer_to(a.player_inv_slot_xy(13))
+        wait(b, lambda: near(b, A, (8 + 4 * 18 + 8, 84 + 8)), lambda: f"{body(b)['cursor']}")
+        n = body(b)["poked"]
+        pad.steer_to(a.player_inv_slot_xy(0))
+        pad.tap(X_BTN)
+        wait(b, lambda: body(b)["poked"] == n + 1 and "36" not in body(b)["items"], lambda: f"{body(b)}")
+        pad.tap(PAD_B)
+        wait(b, lambda: not body(b), "closed")
+    finally:
+        pad.neutral()
+        a.g.js("() => { if (window.__smpRealPads) navigator.getGamepads = window.__smpRealPads; }")
+
+
+def test_a_phones_finger_is_the_hand(qol, two):
+    from conftest import Game
+    a, b = two
+    qol.forget(PHONE)
+    ctx = qol.browser.new_context(viewport={"width": 844, "height": 390}, device_scale_factor=2, is_mobile=True, has_touch=True)
+    ctx.add_cookies([qol.stack.cookie(next(u for u, n in PLAYERS if n == PHONE))])
+    ctx.add_init_script("try { localStorage.setItem('smp.voice', JSON.stringify({mode: 'off'})) } catch (e) {}")
+    g = Game(ctx.new_page(), qol.stack.base)
+    try:
+        g.open()
+        g.wait_until(lambda: g.in_world, "the phone in the world")
+        g.page.wait_for_timeout(2000)
+        g.page.touchscreen.tap(422, 195)
+        g.wait_until(lambda: g.js("() => !!document.querySelector('.tc-field')"), "the touch layer", 10000)
+        qol.con.run(f"clear {PHONE}")
+        qol.con.run(f"item replace entity {PHONE} hotbar.0 with cobblestone 10")
+        qol.con.run(f"tp {PHONE} {X + 2.5} {GROUND} {Z + 1.5} 0 0")
+        r = g.js("() => { const r = document.querySelector(\".st-top [aria-label='Inventory']\").getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }")
+        g.page.touchscreen.tap(*r)
+        wait(b, lambda: body(b, PHONE).get("open", 0) > 0.9, lambda: f"{live(b)}")
+        geo = Driver(g, PHONE, qol.con)
+        n = body(b, PHONE)["poked"]
+        g.page.touchscreen.tap(*geo.player_inv_slot_xy(20))
+        wait(b, lambda: near(b, PHONE, (8 + 2 * 18 + 8, 84 + 18 + 8)) and body(b, PHONE)["poked"] == n + 1, lambda: f"{body(b, PHONE)}")
+        assert body(b, PHONE)["items"] == {}, "not a friend"
+        # and the phone draws the others
+        a.key("e")
+        g.wait_until(lambda: json.loads(g.js("() => window.__smpHud"))["live"]["bodies"].get(A, {}).get("open", 0) > 0.9, "A's menu on the phone", 8000)
+        a.close_screen()
+    finally:
+        ctx.close()

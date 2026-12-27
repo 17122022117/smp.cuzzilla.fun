@@ -116,7 +116,7 @@ final class SmpLivePanel {
 		ps.scale(k, k, k);
 		// from here: menu pixels, x to the player's right, y up, z towards the player; 0 = the middle
 		float left = -m.w() / 2f, top = m.h() / 2f;
-		to.submitCustomGeometry(ps, RenderTypes.entityTranslucent(m.texture(), false), (pose, vc) -> {
+		to.submitCustomGeometry(ps, RenderTypes.text(m.texture()), (pose, vc) -> {
 			for (SmpLiveMenus.Piece p : m.pieces()) {
 				quad(pose, vc, left + p.x(), top - p.y(), p.w(), p.h(), 0, p.u() / m.texW(), p.v() / 256, (p.u() + p.uw()) / m.texW(),
 					(p.v() + p.vh()) / 256, alpha << 24 | 0xFFFFFF, glow);
@@ -130,7 +130,7 @@ final class SmpLivePanel {
 		boolean bars = near && b.readable;
 		if (slot >= 0 || bars) {
 			float flash = b.pokeFlash();
-			to.submitCustomGeometry(ps, RenderTypes.entityTranslucent(WHITE, false), (pose, vc) -> {
+			to.submitCustomGeometry(ps, RenderTypes.text(WHITE), (pose, vc) -> {
 				if (slot >= 0) {                                       // vanilla's light square under the mouse, brighter on a click
 					int c = (int) ((0x58 + 0x80 * flash) * o) << 24 | 0xFFFFFF;
 					float x = left + m.slots()[slot * 2], y = top - m.slots()[slot * 2 + 1];
@@ -210,7 +210,7 @@ final class SmpLivePanel {
 	/** The player's own picture in their inventory, from their skin (front of each part, 2 menu pixels per skin pixel). */
 	private static void figure(final PoseStack ps, final SubmitNodeCollector to, final AvatarRenderState s, final float cx, final float top, final int alpha, final int light) {
 		int arm = s.skin.model() == PlayerModelType.SLIM ? 3 : 4, c = Math.min(255, alpha + 40) << 24 | 0xFFFFFF;
-		to.submitCustomGeometry(ps, RenderTypes.entityTranslucent(s.skin.body().texturePath(), false), (pose, vc) -> {
+		to.submitCustomGeometry(ps, RenderTypes.text(s.skin.body().texturePath()), (pose, vc) -> {
 			for (int side = -1; side <= 1; side += 2) {
 				float z = side * 0.6f;
 				part(pose, vc, cx - 8, top, 8, 8, 8, 8, z, c, light);
@@ -231,18 +231,25 @@ final class SmpLivePanel {
 		quad(pose, vc, x, y, w * 2, h * 2, z, u / 64f, v / 64f, (u + w) / 64f, (v + h) / 64f, colour, light);
 	}
 
-	/** x, y = the top left corner; drawn once, seen from both sides. Lit like something facing the sky, whichever way it hangs. */
+	/**
+	 * x, y = the top left corner. In the text render type: lit by the light around it but not shaded by where it faces, so the
+	 * panel is as bright from the front as from the player's side. That type draws one side of a quad, hence two of them.
+	 */
 	private static void quad(final PoseStack.Pose pose, final VertexConsumer vc, final float x, final float y, final float w, final float h, final float z,
 			final float u0, final float v0, final float u1, final float v1, final int colour, final int light) {
 		vertex(pose, vc, x, y, z, u0, v0, colour, light);
 		vertex(pose, vc, x, y - h, z, u0, v1, colour, light);
 		vertex(pose, vc, x + w, y - h, z, u1, v1, colour, light);
 		vertex(pose, vc, x + w, y, z, u1, v0, colour, light);
+		vertex(pose, vc, x + w, y, z, u1, v0, colour, light);
+		vertex(pose, vc, x + w, y - h, z, u1, v1, colour, light);
+		vertex(pose, vc, x, y - h, z, u0, v1, colour, light);
+		vertex(pose, vc, x, y, z, u0, v0, colour, light);
 	}
 
 	private static void vertex(final PoseStack.Pose pose, final VertexConsumer vc, final float x, final float y, final float z, final float u, final float v,
 			final int colour, final int light) {
-		vc.addVertex(pose, x, y, z).setColor(colour).setUv(u, v).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(0, 1, 0);
+		vc.addVertex(pose, x, y, z).setColor(colour).setUv(u, v).setLight(light);
 	}
 
 	// ------------------------------------------------------------------ items on their way
@@ -302,7 +309,7 @@ final class SmpLivePanel {
 			x += sx / sl * f.bend * arc * 0.5;
 			z += sz / sl * f.bend * arc * 0.5;
 			y += arc * (0.45 + Math.abs(f.bend) * 0.3);
-			float size = 0.95f * Math.min(1, t / 0.14f) * (t > 0.72f ? 1 - (t - 0.72f) / 0.28f * 0.85f : 1);    // appears, shrinks into its place
+			float size = 0.7f * Math.min(1, t / 0.14f) * (t > 0.72f ? 1 - (t - 0.72f) / 0.28f * 0.85f : 1);    // appears, shrinks into its place
 			ps.pushPose();
 			ps.translate(x - cam.pos.x, y - cam.pos.y, z - cam.pos.z);
 			ps.rotateDegrees(Axis.YP, f.spin + t * 300);
@@ -345,10 +352,10 @@ final class SmpLivePanel {
 				continue;
 			}
 			pose.pushPose();
-			pose.translate(-5 + p * 11 + Mth.sin(p * 7 + i * 2) * 1.6f, -5 - p * 21, i * 0.03f);
+			pose.translate(-9 + p * 24 + Mth.sin(p * 6 + i * 2) * 1.4f, -5 - p * 30, i * 0.03f);
 			pose.rotate(Axis.ZP, Mth.sin(p * 5 + i) * 0.16f);
 			pose.scale(size, size, size);
-			to.submitText(pose, -2.5f, -4, ZZ[p > 0.45f ? 1 : 0], false, Font.DisplayMode.NORMAL, LightCoordsUtil.FULL_BRIGHT, alpha << 24 | 0xE8E6E1, 0, 0);
+			to.submitText(pose, -2.5f, -4, ZZ[p > 0.45f ? 1 : 0], false, Font.DisplayMode.NORMAL, LightCoordsUtil.FULL_BRIGHT, alpha << 24 | 0xF4F2EE, 0, alpha << 24 | 0x3A4048);
 			pose.popPose();
 		}
 		pose.popPose();

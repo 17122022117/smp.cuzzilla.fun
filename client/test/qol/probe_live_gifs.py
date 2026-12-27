@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from qol.test_live import A, B, X, Z, befriend, body, wait
-from qol.test_typing import hud, open_chat
+from qol.test_typing import _pump, hud, open_chat
 from qol_fixtures import GROUND
 
 OUT = Path(os.environ.get("LIVE_GIFS", "/tmp/live-gifs"))
@@ -32,8 +32,8 @@ LAG_JS = """(ms => { const W = window.WebSocket; const wait = () => ms / 2 * (0.
 
 
 class Rec:
-    def __init__(self, p, name):
-        self.p, self.name = p, name
+    def __init__(self, p, name, crop=None):
+        self.p, self.name, self.crop = p, name, crop
 
     def __enter__(self):
         self.p.g.js(REC)
@@ -45,7 +45,7 @@ class Rec:
         webm = OUT / f"{self.name}{'-lag%d' % LAG if LAG else ''}.webm"
         webm.write_bytes(data)
         subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", webm, "-vf",
-                        "fps=33,crop=iw*0.62:ih*0.9,scale=480:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4",
+                        "fps=33," + (self.crop or "crop=iw*0.43:ih*0.86:iw*0.275:ih*0.06") + ",scale=480:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4",
                         webm.with_suffix(".gif")], check=True)
 
 
@@ -65,6 +65,7 @@ def two(qol):
         qol.browser.new_context = real
         assert a.g.js("() => window.__lagged || 0"), "the lag shim isn't in the way of the game's socket"
     b = qol.player(B)
+    _pump[:] = [b.page]
     for p in (a, b):
         p.close_any_screen()
         qol.con.run(f"gamemode survival {p.name}")
@@ -72,6 +73,8 @@ def two(qol):
         qol.scene.clear_inv(p.name)
         hud(p, "live on")
         hud(p, "minimap off")
+    for rule in ("send_command_feedback", "show_advancement_messages"):
+        qol.con.run(f"gamerule {rule} false")
     qol.con.run("time set 6000")
     qol.scene.clear_area(X, Z, r=8)
     qol.scene.set(X, GROUND, Z + 1, "chest[facing=north]")
@@ -90,9 +93,13 @@ def two(qol):
 
 
 def camera(qol, b, side):
-    at = {"front": (0.9, 2.6, 160), "side": (-3.0, -0.7, -90), "back": (1.2, -3.2, 22), "close": (0.7, 1.9, 163)}[side]
-    qol.con.run(f"gamemode creative {b.name}")
-    qol.con.run(f"tp {b.name} {X + 0.5 + at[0]} {GROUND + 0.2} {Z - 0.7 + at[1]} {at[2]} 14")
+    """Around A, looking at their chest; a spectator has no hand or hotbar in the picture."""
+    x, y, z = {"front": (1.3, 1.5, 2.5), "side": (-3.0, 1.4, 0.4), "back": (1.9, 2.2, -2.2), "close": (0.6, 1.5, 1.6), "far": (4, 2, 10)}[side]
+    qol.con.run(f"gamemode spectator {b.name}")
+    qol.con.run(f"tp {b.name} {X + 0.5 + x} {GROUND + y - 1.62} {Z - 0.7 + z} facing {X + 0.5} {GROUND + 1.45 - 1.62} {Z - 0.7}")
+    b.page.keyboard.down("F3")                                       # F3 + D: an empty chat
+    b.page.keyboard.press("d")
+    b.page.keyboard.up("F3")
     b.page.wait_for_timeout(900)
 
 
@@ -152,7 +159,7 @@ def test_chat_line(qol, two):
     a, b = two
     camera(qol, b, "front")
     open_chat(b)
-    with Rec(b, "chatline"):
+    with Rec(b, "chatline", "crop=iw*0.68:ih:0:0"):
         open_chat(a)
         a.page.keyboard.type("hello from over here", delay=110)
         a.page.wait_for_timeout(1400)
@@ -186,8 +193,9 @@ def test_changes_in_the_middle(qol, two):
         a.page.keyboard.type("wait", delay=60)
         a.page.keyboard.press("Escape")
         a.page.wait_for_timeout(120)
-        a.open_screen(lambda: a.use())
-        a.page.mouse.move(*a.container_slot_xy(3, 12), steps=5)
+        a.key("e")
+        a.page.wait_for_timeout(450)
+        a.page.mouse.move(*a.player_inv_slot_xy(12), steps=5)
         a.page.mouse.down()
         a.close_screen()                                            # closed in the middle of a click
         a.page.mouse.up()
@@ -215,16 +223,41 @@ def test_pictures(qol, two):
     qol.con.run("time set 18000")
     shot("chest-night")
     qol.con.run("time set 6000")
-    qol.con.run(f"tp {B} {X + 3} {GROUND} {Z + 11} 162 4")
+    camera(qol, b, "far")
     shot("chest-far")
     a.close_screen()
-    qol.con.test("state", "gun-give", f"{A} ak47")
     for i, scr in enumerate(("furnace", "crafting_table", "anvil", "hopper", "shulker_box", "brewing_stand", "enchanting_table", "loom")):
         qol.scene.set(X, GROUND, Z + 1, scr)
         camera(qol, b, "back")
         n = len(a.g.screens)
+        a.page.wait_for_timeout(1200)                               # (Chromium won't lock the mouse again right after Escape)
+        qol.con.run(f"tp {A} {X + 0.5} {GROUND} {Z - 0.7} 0 35")
+        a.page.wait_for_timeout(300)
         a.use()
         wait(b, lambda: body(b).get("open", 0) > 0.95, f"{scr}: {a.g.screens[n:]}")
         shot(f"menu-{scr}")
         a.close_screen()
         a.page.wait_for_timeout(400)
+    qol.scene.set(X, GROUND, Z + 1, "air")
+    assert qol.con.test("state", "gun-give", f"{A} ak47")["given"]
+    qol.con.run(f"item replace entity {A} hotbar.0 with air")
+    for n in "123456789":                                            # wherever the gun went
+        a.key(n)
+        if "smp" in str(qol.con.inv(A)["slots"].get(str(int(n) - 1), "")):
+            break
+    camera(qol, b, "front")
+    shot("gun-held")
+    a.key("e")
+    shot("gun-inventory")
+    a.close_screen()
+    open_chat(a)
+    a.page.keyboard.type("hello", delay=60)
+    shot("gun-typing")
+    a.page.keyboard.press("Escape")
+    a.page.wait_for_timeout(500)
+    a.sneak(True)
+    shot("sneak")
+    a.sneak(False)
+    qol.con.clock(301)
+    wait(b, lambda: body(b).get("sleep", 0) > 0.95, "asleep", 12)
+    shot("gun-asleep")

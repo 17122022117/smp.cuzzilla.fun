@@ -535,7 +535,7 @@ public final class SmpLive {
 				s.append(first ? "" : ",").append(SmpHud.json(e == null ? "#" + b.id : e.getName().getString())).append(":{\"kind\":").append(b.kind)
 					.append(",\"rows\":").append(b.rows).append(",\"open\":").append(two(b.open.at)).append(",\"type\":").append(two(b.type.at))
 					.append(",\"sleep\":").append(two(b.sleep.at)).append(",\"typing\":").append(b.typing()).append(",\"strong\":").append(b.strong)
-					.append(",\"near\":").append(two(b.near.at)).append(",\"panel\":").append(b.shown).append(",\"poked\":").append(b.poked)
+					.append(",\"leap\":").append(two(b.leap)).append(",\"near\":").append(two(b.near.at)).append(",\"panel\":").append(b.shown).append(",\"poked\":").append(b.poked)
 					.append(",\"readable\":").append(b.readable).append(",\"cursor\":[").append(Math.round(b.x.at)).append(',').append(Math.round(b.y.at)).append("],\"items\":{");
 				first = false;
 				boolean f = true;
