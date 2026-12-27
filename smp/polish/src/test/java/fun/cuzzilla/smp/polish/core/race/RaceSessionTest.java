@@ -202,8 +202,11 @@ class RaceSessionTest {
         s.leave("b", go + 41);
         List<Out> out = new ArrayList<>();
         run(s, go + 41, go + 40 + 60.1, out);
-        assertEquals("c", of(out, Kind.DNF).get(0).who(), "c never got back to the line");
+        assertEquals("c", of(out, Kind.TIMED_OUT).get(0).who(), "c never got back to the line");
+        assertTrue(of(out, Kind.DNF).isEmpty(), "but isn't out");
         assertEquals(List.of("a", "c", "b"), of(out, Kind.RESULTS).get(0).order(), "c went further than b");
+        assertEquals(2, s.finalPlace("c"));
+        assertEquals(0, s.finalPlace("b"), "b left");
     }
 
     @Test void aReadyGridCanAlsoComeFromSomeoneLeaving() {
@@ -223,7 +226,7 @@ class RaceSessionTest {
         RaceSession s = formed(rev, 0);
         s.ready("a", true, 0);
         s.ready("b", true, 0);
-        assertEquals(List.of("c", "a", "b"), of(s.ready("c", true, 0), Kind.GRID).get(0).order(), "slowest first, no time at the very front");
+        assertEquals(List.of("a", "c", "b"), of(s.ready("c", true, 0), Kind.GRID).get(0).order(), "slowest first, no time in the middle");
         Rules rnd = new Rules(1, 2, 8, 60, 3, 1, 0.2, 3, 3, 5, 60, 15, RaceSession.Grid.RANDOM);
         RaceSession r = formed(rnd, 0.0);                             // the source always says 0: a fixed shuffle
         r.ready("a", true, 0);

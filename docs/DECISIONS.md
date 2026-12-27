@@ -1398,3 +1398,18 @@ page + map heads (smp:qol 9 in, 8 out, feature 2048); FriendFire = no damage. Ot
 - **All six faces or none**, decoded off the main thread, then faded in from exactly the plain faces' colour.
 - **Phones and devices with little memory get 512 px** (6 MB of video memory instead of 14; the game's own took 25 everywhere).
 - **A soft shade behind the text** instead of darker pictures: the text has a contrast of at least 4.5 all the way round.
+
+
+## Race sessions: nobody left behind (2026-12-27)
+Rules in `core/race/RaceSession` and `RaceVote` (RaceLifeTest plays whole races with 1, 2, 3 and 8 drivers); with real clients: `qol/test_race_session.py`.
+- **Race again:** everyone joins the next race first, then everyone is ready. One by one, the first two started it without the third.
+- **The vote is part of the session**, on one clock. Before, the session closed itself just before the vote's own time was
+  looked at, so one silent friend left everybody on the finished track. Whoever leaves is no longer waited for.
+- **Who comes along:** everyone still there, answered or not (the dialog says so). The lobby for whoever neither answered nor
+  drove off the start, and for a last one who didn't ask for another race.
+- **"Next track"** skips tracks with a race on and tracks with too few grid slots (Quarry Dash has four).
+- **Time after the winner:** 60 s or 1.3 reference laps of the driver's own car, whichever is longer. Whoever still drives then
+  gets a place by distance ("time was up · 87 % of the race"), not "out". Out = left the race.
+- **A race nobody drives** (no gate reached by anyone for 2 minutes, no winner yet) ends without places; it used to block the track for good.
+- **Reverse grid:** drivers without a time start in the middle. They were on pole, in front of the whole field.
+- **Alone on the server** the time trial is on top of the menu; a race needs a second driver.
