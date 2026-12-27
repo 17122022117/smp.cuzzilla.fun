@@ -171,7 +171,7 @@ final class QolNet implements PluginMessageListener, Listener {
             drop("short", p);
         } catch (RuntimeException e) {
             drop("error", p);
-            plugin.getLogger().warning("smp:qol " + type + " from " + p.getName() + ": " + e);
+            plugin.handlerLog().failed("smp:qol " + type, p.getName(), e, System.nanoTime() / 1_000_000L);
         }
     }
 

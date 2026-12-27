@@ -40,6 +40,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     // --- QoL batch 4 (worker B)
     private Sorting sorting;
     private QolNet qolNet;
+    private fun.cuzzilla.smp.polish.core.HandlerLog handlerLog;
     private ContainerAccess containerAccess;
     private InvButtons invButtons;
     private LookNet lookNet;
@@ -101,6 +102,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(combat, this);
         guns = new Guns(this);                                 // guns (docs/GUNS-PLAN.md): on where guns.enabled
         getServer().getPluginManager().registerEvents(guns, this);
+        handlerLog = new fun.cuzzilla.smp.polish.core.HandlerLog(getLogger());
         carNet = new CarNet(this);                             // cars (docs/CARS-PLAN.md § Netcode): off unless cars.enabled
         if (carNet.on()) getServer().getPluginManager().registerEvents(carNet, this);
         grenades = new Grenades(this);                         // frag / flash / smoke (no block damage)
@@ -432,6 +434,9 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     // --- QoL batch 4 (worker B)
     Sorting sorting() { return sorting; }
     QolNet qolNet() { return qolNet; }
+
+    /** For what throws while a client's message is handled. */
+    fun.cuzzilla.smp.polish.core.HandlerLog handlerLog() { return handlerLog; }
     ContainerAccess containerAccess() { return containerAccess; }
     /** Server lines in the look-at panel; A's LookInfo plugs in through {@code lookNet().entityLines}. */
     LookNet lookNet() { return lookNet; }

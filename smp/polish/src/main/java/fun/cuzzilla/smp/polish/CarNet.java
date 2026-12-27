@@ -348,6 +348,12 @@ final class CarNet implements Listener, PluginMessageListener {
             }
 
             @Override
+            public void failed(long player, int type, RuntimeException e) {
+                Player p = players.get(player);
+                plugin.handlerLog().failed("smp:car " + type, p == null ? "entity " + player : p.getName(), e, now());
+            }
+
+            @Override
             public void horn(int car) {
                 Body b = cars.get(car);
                 if (b != null) {
