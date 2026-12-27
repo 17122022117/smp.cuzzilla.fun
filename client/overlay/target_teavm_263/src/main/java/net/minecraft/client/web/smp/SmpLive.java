@@ -451,6 +451,11 @@ public final class SmpLive {
 		return BODIES.isEmpty() ? null : BODIES.get(id);
 	}
 
+	/** Others' bodies move for us. What they do arrives up to a tenth of a second after the icon's own message: no icon in between. */
+	static boolean on() {
+		return mode != 2 && SmpQolNet.has(SmpQolNet.F_LIVE);
+	}
+
 	/** The body itself says what this icon would: a panel in their hands, hands on the keys, asleep. */
 	static boolean says(final Player p, final int id) {
 		SmpLiveBody b = bodyOf(p.getId());
@@ -464,7 +469,7 @@ public final class SmpLive {
 		if (b.strong || mc.player == null || p.distanceToSqr(mc.gameRenderer.mainCamera().position()) > PANEL_RANGE * PANEL_RANGE) {
 			return false;
 		}
-		return id == SmpActivity.TYPING || id == SmpActivity.WRITING || b.kind != 0;
+		return id == SmpActivity.TYPING || id == SmpActivity.WRITING || b.kind != 0 || b.open.at > 0.05f;   // (still closing)
 	}
 
 	// ------------------------------------------------------------------ sounds (others only: the server never tells us about ourselves)

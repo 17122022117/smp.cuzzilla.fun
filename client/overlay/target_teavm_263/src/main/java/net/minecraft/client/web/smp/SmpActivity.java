@@ -47,7 +47,7 @@ public final class SmpActivity {
 
 	private static int mine = NONE, sent = NONE;
 	private static long sentAt;
-	private static final Map<Integer, long[]> others = new HashMap<>();   // entity id → {id, last heard}
+	private static final Map<Integer, long[]> others = new HashMap<>();   // entity id → {id, last heard, since}
 	static long version;
 
 	/** Our own activity from the open screen. */
@@ -104,7 +104,9 @@ public final class SmpActivity {
 			}
 			return;
 		}
-		long[] old = others.put(entityId, new long[] {id, System.currentTimeMillis()});
+		long now = System.currentTimeMillis();
+		long[] old = others.get(entityId);
+		others.put(entityId, new long[] {id, now, old != null && old[0] == id ? old[2] : now});
 		if (old == null || old[0] != id) {
 			version++;
 		}
@@ -138,8 +140,8 @@ public final class SmpActivity {
 			others.remove(player.getId());
 			return null;
 		}
-		// the line itself is up there, or the body shows it: never the same thing twice
-		return a[0] == TYPING && SmpTyping.shows(player) || SmpLive.says(player, (int) a[0]) ? null : MARKS[(int) a[0]];
+		// the line itself is up there, or the body shows it (or is about to): never the same thing twice
+		return SmpLive.on() && System.currentTimeMillis() - a[2] < 400 || a[0] == TYPING && SmpTyping.shows(player) || SmpLive.says(player, (int) a[0]) ? null : MARKS[(int) a[0]];
 	}
 
 	/** Test probe: what we send, and the players we'd mark (by name). */
