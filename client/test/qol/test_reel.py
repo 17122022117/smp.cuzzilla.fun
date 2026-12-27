@@ -496,3 +496,64 @@ def test_nothing_holds_the_opener_while_it_rolls(qol, nets, place):
     t2, _ = wait(lambda: a.messages(2, t0), "the reveal")[0]
     assert SECONDS - 0.15 < t2 - t < SECONDS + 0.5
     paid_once(qol, place, mark, A, before)
+
+
+# ------------------------------------------------------------------ the card tells the truth
+
+TOOLS = {"diamond_pickaxe", "diamond_axe", "diamond_shovel", "diamond_sword"}
+EVERY = ["metals", "food", "diamonds", "books", "pearls", "discs", "tool:diamond_axe", "tool:diamond_shovel", "tool:diamond_sword", "tool:diamond_pickaxe",
+         "tool", "guns:parts", "guns:ammo", "guns:grenades", "cars:part", "cars:wheels", "cars:service", "gadget:glider", "gadget:radio",
+         "gadget:elevators", "sheep", "confetti", "dead-bush", "netherite", "totem", "loader",
+         "coal", "zombies", "blind", "launch", "creeper", "lava", "cage", "pit", "tnt"]
+
+
+@pytest.mark.parametrize("pick", EVERY)
+def test_tile_card_chat_and_payout_are_the_same_thing(qol, nets, place, pick):
+    """The epic card showed a pickaxe while the payout picked one of four tools (review 2026-12-27). Everything that is
+    rolled is rolled with the result, so the tile, the card, the line in chat and what lands on the ground agree."""
+    a = there(qol, nets, A)
+    place.stand(A)
+    qol.con.run(f"effect give {A} resistance 60 4 true")
+    mark, t0 = place.open(A, pick)
+    a.started(t0)
+    _, more = wait(lambda: a.messages(1, t0), "the result's tile")[0]
+    tile = more["items"][0]
+    _, end = wait(lambda: a.messages(2, t0), "the card")[0]
+    card, name = end["item"], end["name"]
+    o = opened(qol, mark, A)
+    if tile[0] == "jackpot":
+        assert tile[1] == "" and card[1], "gold is the star until the card"
+    else:
+        assert tile == card, (tile, card)
+    time.sleep(0.6)
+    got = qol.con.test("state", "lucky-around", f"{place.x} {GROUND} {place.z} 6 {A}")
+    items = dict(got["items"])
+    for k, v in got["inv"].items():
+        items[k] = items.get(k, 0) + v
+    chat = " ".join(m["plain"] for m in qol.con.logs("SMPMSG", mark) if m["to"] == A and m["key"].startswith("lucky-")
+                    and not m["key"].startswith("lucky-announce"))
+    oid = pick.split(":")[0]
+    told = (card, name, chat, o["detail"], items)
+    if TIERS.index(tile[0]) and oid not in ("sheep", "confetti", "dead-bush"):
+        assert card[1] in items, f"the card shows something that wasn't paid: {told}"
+    if oid == "tool":
+        tool = (TOOLS & set(items)).pop()
+        assert o["detail"] == tool == card[1] and (":" not in pick or tool == pick.split(":")[1]), told
+        assert tool.replace("_", " ") in name and tool.replace("_", " ") in chat, told
+    if oid in ("metals", "food", "diamonds", "pearls", "netherite"):
+        for n in items.values():
+            assert str(n) in name.split() and str(n) in chat.split(), told
+    if oid == "discs":
+        assert sum(items.values()) == 4 and "2" in name, told
+    if pick == "guns:ammo":
+        assert str(items[card[1]]) in name and name in chat, told
+        assert o["detail"].split()[1] in card[2], told
+    if pick == "guns:parts":
+        assert o["detail"][1] in name and o["detail"][1] in chat, told
+    if pick == "guns:grenades":
+        assert o["detail"].split(", ")[0].split("_")[0] in card[2], told
+    if pick == "cars:part":
+        kind, tier = o["detail"].split("_")
+        assert kind in card[2] and tier in card[2] and name in chat, told
+    if tile[0] == "trap":
+        assert name.startswith("your diamonds. now "), told
