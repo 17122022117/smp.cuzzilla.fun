@@ -627,7 +627,9 @@ def test_faweS_own_commands_do_not_exist_for_players(s, who):
              "/chunkinfo", "/delchunks", "/restore", "//world world", "//lazycopy", "//download", "/searchitem stone", "//hand", "/biomeinfo"]
     for line in lines:
         a.command(line)
+        time.sleep(0.05 if line.startswith("//") else 1.05)     # (vanilla kicks for more than about one a second)
     time.sleep(2)
+    assert not a.closed, a.kicked
     idle(s, ANN)
     s.console.run(f"setblock 20 {G + 1} 20 air")
     left = blocks(s, 20, G + 1, 20, 24, G + 5, 24)
