@@ -84,3 +84,10 @@ stay possible for someone who works for it.
 - **Edges to cover:** TNT, creepers, fire, lava and water from outside, pistons, hoppers, minecarts, cars, ender pearls, item frames, armour stands,
   animals, beds, doors and buttons (usable or not), lucky block traps, borders between bases, server restart mid-raid (dug blocks still come
   back, no dupes), a base placed around someone else's things (their chests stay theirs to open).
+
+### 9b. Owner's answer (12-27): likes the raid rules "for now", plus a shield item
+- **Signal Jammer** (his idea, after Clash of Clans' Shield; the name is ours): crafted, put on your base block, no raid can start while it runs. 1, 3
+  or 5 real days, "relatively expensive". Proposed: 8 diamonds + redstone / 20 diamonds + gold / 1 netherite ingot + 16 diamonds.
+- Proposed limits: 1 day of break after one runs out, no stacking; starting a raid ends your own; not during a raid; visible on the
+  block with the time left. After a base falls, the next base starts with a free 1-day jammer.
+- **Defenders who die:** spawn may be too harsh (owner). Proposed: back about 200 blocks outside the base border instead of at spawn.
