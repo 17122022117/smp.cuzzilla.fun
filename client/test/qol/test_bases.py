@@ -259,6 +259,7 @@ def test_only_friends_open_shops_and_put_up_mailboxes_inside(qol, three):
             assert r["key"] == "base-not-yours"
         qol.scene.clear_inv(who)
         qol.con.test("state", "mail-item", who)
+        qol.con.test("hints", who)
         mark = qol.con.mark
         n.click_block(X + dx, GROUND - 1, Z + 3)
         time.sleep(0.6)

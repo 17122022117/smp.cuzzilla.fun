@@ -502,11 +502,13 @@ final class BaseRaids implements Listener {
         if (bases.busy(null)) return false;                              // (a backup copies the files: ended a moment later)
         long again = now + (long) (num("raid.again-hours", 24) * 3_600_000), rest = now + minutes("raid.rest-minutes", 30);
         boolean away = Bukkit.getPlayer(owner) == null;
+        long t0 = System.nanoTime();
         if (!bases.settle(owner, x -> {
             BaseBook.Rec n = x.withShield(x.shield().held(r.raiders, again, rest, now));
             return away ? n.tell("base-news-held") : n;
         }, r.starter, r.charge)) return false;
         bases.crash("held");
+        long t1 = System.nanoTime();
         boolean time = end == Siege.End.TIME;
         String name = bases.book().get(owner).name();
         for (UUID u : r.raiders) {
@@ -518,9 +520,9 @@ final class BaseRaids implements Listener {
             bases.chat(p, p.getUniqueId().equals(owner) ? "base-held" : "base-held-friend", Bases.ph("name", name));
             p.playSound(p.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, SoundCategory.PLAYERS, 0.6f, 1.2f);
         }
-        bases.log("held", null, Map.of("owner", name, "why", end.name()));
         close(owner, r);
         walls.restore(owner);
+        bases.log("held", null, Map.of("owner", name, "why", end.name(), "file-us", (t1 - t0) / 1000, "rest-us", (System.nanoTime() - t1) / 1000));
         return true;
     }
 

@@ -351,51 +351,68 @@ def test_pistons_slime_and_honey(qol, lonely):
             s(x + dx, y + 1, z, "air")
 
 
-def test_an_end_crystal(qol, lonely):
-    ring(qol)
-    x, y, z = AT
-    qol.scene.set(x, y + 1, z, "air")
-    qol.con.run(f"summon end_crystal {x + 0.5} {y + 1} {z + 0.5}")
-    time.sleep(0.3)
-    qol.con.run("damage @e[type=end_crystal,limit=1] 5 minecraft:generic")
-    wait(lambda: len(broken(qol)) > 5, "the blast took the stone around it")
+def with_and_without(qol, blow):
+    """In the base nothing breaks, the block neither; the same thing on the same spot without a base does break the ring
+    (so a green first half can't mean that nothing happened)."""
+    n = blow(qol)
+    assert max(n) == 0, f"a base: every block stays {n}"
     still_there(qol)
+    qol.con.run("kill @e[type=!player,type=!item_display,type=!text_display]")
+    qol.con.test("reset", "bases")
+    n = blow(qol)
+    assert min(n) > 3, f"no base: it does what it always does {n}"
+
+
+def test_an_end_crystal(qol, lonely):
+    x, y, z = AT
+
+    def blow(qol):
+        ring(qol)
+        qol.scene.set(x, y + 1, z, "air")
+        qol.con.run(f"summon end_crystal {x + 0.5} {y + 1} {z + 0.5}")
+        time.sleep(0.3)
+        before = len(broken(qol))
+        qol.con.run("damage @e[type=end_crystal,limit=1] 5 minecraft:generic")
+        time.sleep(1.5)
+        return [len(broken(qol)) - before]
+    with_and_without(qol, blow)
 
 
 def test_a_wither(qol, lonely):
     qol.con.run("difficulty normal")
     x, y, z = AT
-    ring(qol)
-    qol.con.run(f"summon wither {x + 0.5} {y + 2} {z + 0.5} {{Invul:10}}")
-    wait(lambda: len(broken(qol)) > 5, "its birth took the stone around it", 15)
-    still_there(qol)
-    # and its bite: a hurt wither breaks every block it touches
-    ring(qol)
-    n = 0
-    for _ in range(12):
-        qol.con.run(f"tp @e[type=wither] {x + 0.5} {y + 1} {z + 0.5}")
-        qol.con.run("damage @e[type=wither,limit=1] 1 minecraft:generic")
-        time.sleep(0.7)
-        n = len(broken(qol))
-        if n > 3:
-            break
-    assert n > 3, "the wither bit nothing: no control"
-    still_there(qol)
+
+    def blow(qol):
+        """Its birth, then its bite: a hurt wither breaks every block it touches."""
+        ring(qol)
+        before = len(broken(qol))
+        qol.con.run(f"summon wither {x + 0.5} {y + 2} {z + 0.5} {{Invul:10}}")
+        time.sleep(4)
+        n = len(broken(qol)) - before
+        ring(qol)
+        for _ in range(8):
+            qol.con.run(f"tp @e[type=wither] {x + 0.5} {y + 1} {z + 0.5}")
+            qol.con.run("damage @e[type=wither,limit=1] 1 minecraft:generic")
+            time.sleep(0.7)
+        return [n, len(broken(qol)) - before]
+    with_and_without(qol, blow)
 
 
 def test_the_dragon(qol, lonely):
     x, y, z = AT
-    ring(qol, "dirt")
-    n = 0
-    for _ in range(12):
-        qol.con.run("kill @e[type=ender_dragon]")
-        qol.con.run(f"summon ender_dragon {x + 0.5} {y} {z + 0.5} {{DragonPhase:10}}")
-        time.sleep(0.7)
-        n = len(broken(qol))
-        if n > 3:
-            break
-    assert n > 3, "the dragon flew through nothing: no control"
-    still_there(qol)
+
+    def blow(qol):
+        ring(qol, "dirt")
+        before = n = len(broken(qol))
+        for _ in range(12):
+            qol.con.run("kill @e[type=ender_dragon]")
+            qol.con.run(f"summon ender_dragon {x + 0.5} {y} {z + 0.5} {{DragonPhase:10}}")
+            time.sleep(0.7)
+            n = len(broken(qol))
+            if n - before > 3:
+                break
+        return [n - before]
+    with_and_without(qol, blow)
 
 
 # ------------------------------------------------------------------ 6. the Nether and the End

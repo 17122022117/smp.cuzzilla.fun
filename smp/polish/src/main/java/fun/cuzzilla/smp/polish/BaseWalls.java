@@ -60,7 +60,7 @@ final class BaseWalls implements Listener {
         final Set<At> open = new HashSet<>();
         int lines;
         boolean raid, restoring, unforced;
-        long doneAt;
+        long doneAt, longest;                                            // (longest: the longest batch of the repair, ns)
         int saves;
         Log(UUID owner, Base base, File file) { this.owner = owner; this.base = base; this.file = file; }
     }
@@ -221,14 +221,16 @@ final class BaseWalls implements Listener {
             l.restoring = false;
             l.doneAt = bases.now();
             l.saves = 0;
-            bases.log("restored", null, Map.of("owner", bases.book().get(l.owner).name(), "left", l.open.size()));
+            bases.log("restored", null, Map.of("owner", bases.book().get(l.owner).name(), "left", l.open.size(), "longest-us", l.longest / 1000));
             return;
         }
         w.getChunkAtAsync(c.peek().x() >> 4, c.peek().z() >> 4).thenAccept(ch -> {
             ch.addPluginChunkTicket(plugin);
             Bukkit.getScheduler().runTaskTimer(plugin, t -> {
                 if (logs.get(l.owner) == l) {
+                    long t0 = System.nanoTime();
                     batch(l, w, c, bases.cfg("raid.restore-per-tick", 200));
+                    l.longest = Math.max(l.longest, System.nanoTime() - t0);
                     if (!c.isEmpty()) return;
                 }
                 t.cancel();
