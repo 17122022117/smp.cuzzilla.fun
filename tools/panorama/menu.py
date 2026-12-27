@@ -2,7 +2,7 @@
 """Photographs the real menu of a built client site with its background turning (no server needed: the page is told the server
 refuses the login, which is the screen a player sees when kicked or refused).
 
-  SMP_SITE=<site> tools/heavy.sh client/test/.venv/bin/python tools/panorama/menu.py <out folder> dirs loop sizes others world [--blur N]
+  SMP_SITE=<site> tools/heavy.sh client/test/.venv/bin/python tools/panorama/menu.py <out folder> dirs loop sizes others world [--preset fast|fancy|fabulous]
 
 dirs   four pictures, a quarter turn apart, 1920x1080
 loop   one whole turn (about 180 s) as frames, joined into loop.mp4 at twelve times the speed
@@ -38,10 +38,8 @@ SIZES = [                                 # name, css width, height, pixel ratio
 
 
 class Menu:
-    def __init__(self, browser, base, w, h, dpr=1, touch=False, gui=0, blur=None, refuse=True, cookie=None):
-        opts = ["version:5023", 'graphicsPreset:"custom"', f"guiScale:{gui}", "tutorialStep:none"]
-        if blur is not None:
-            opts.append(f"menuBackgroundBlurriness:{blur}")
+    def __init__(self, browser, base, w, h, dpr=1, touch=False, gui=0, preset="fast", refuse=True, cookie=None):
+        opts = ["version:5023", f'graphicsPreset:"{preset}"', f"guiScale:{gui}", "tutorialStep:none"]
         self.ctx = browser.new_context(viewport={"width": w, "height": h}, device_scale_factor=dpr, has_touch=touch, is_mobile=touch)
         self.ctx.add_init_script("localStorage.setItem('minecraft_web:defaults', '3'); if (!localStorage.getItem('mc:/options.txt'))"
                                  f" localStorage.setItem('mc:/options.txt', {json.dumps(chr(10).join(opts) + chr(10))});")
@@ -71,8 +69,8 @@ class Menu:
         self.ctx.close()
 
 
-def others(browser, base, out, blur) -> None:
-    m = Menu(browser, base, 1920, 1080, gui=3, blur=blur)                # 640x360 GUI pixels
+def others(browser, base, out, preset) -> None:
+    m = Menu(browser, base, 1920, 1080, gui=3, preset=preset)                # 640x360 GUI pixels
     m.settle()
     m.page.mouse.click(960, (180 + 48 + 10) * 3)
     m.g.wait_until(lambda: "OptionsScreen" in m.g.screens[-1], "Options")
@@ -92,13 +90,13 @@ def others(browser, base, out, blur) -> None:
     m.close()
 
 
-def world(browser, out, blur) -> None:
+def world(browser, out, preset) -> None:
     """The background is thrown out of video memory when a world opens and read again afterwards: is it whole when it is back?"""
     from panorama.render import SetStack
     s = SetStack(SITE, {})
     try:
         s.start()
-        m = Menu(browser, s.base, 1920, 1080, gui=3, blur=blur, refuse=False, cookie=s.cookie())
+        m = Menu(browser, s.base, 1920, 1080, gui=3, preset=preset, refuse=False, cookie=s.cookie())
         for f in out.glob("join-*.jpg"):
             f.unlink()
         n = 0
@@ -128,7 +126,7 @@ def main() -> None:
     a = argparse.ArgumentParser()
     a.add_argument("out", type=Path)
     a.add_argument("what", nargs="+", choices=["dirs", "loop", "sizes", "others", "world"])
-    a.add_argument("--blur", type=int)
+    a.add_argument("--preset", default="fast", choices=["fast", "fancy", "fabulous"], help="Low (what a new player has: no menu blur), Medium (2), High (5)")
     a = a.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
     port = stack_mod.free_port()
@@ -140,7 +138,7 @@ def main() -> None:
         with sync_playwright() as p:
             b = p.chromium.launch(args=["--use-angle=vulkan", "--enable-features=Vulkan", "--ignore-gpu-blocklist", "--enable-gpu", "--mute-audio"])
             if "dirs" in a.what or "loop" in a.what:
-                m = Menu(b, base, 1920, 1080, blur=a.blur)
+                m = Menu(b, base, 1920, 1080, preset=a.preset)
                 print("screen:", m.settle(), flush=True)
                 t0 = time.time()
                 if "loop" in a.what:
@@ -166,14 +164,14 @@ def main() -> None:
                 m.close()
             if "sizes" in a.what:
                 for name, w, h, dpr, touch, gui in SIZES:
-                    m = Menu(b, base, w, h, dpr, touch, gui, a.blur)
+                    m = Menu(b, base, w, h, dpr, touch, gui, a.preset)
                     print(name, m.settle(), flush=True)
                     m.shot(a.out / f"size-{name}.png")
                     m.close()
             if "others" in a.what:
-                others(b, base, a.out, a.blur)
+                others(b, base, a.out, a.preset)
             if "world" in a.what:
-                world(b, a.out, a.blur)
+                world(b, a.out, a.preset)
             b.close()
     finally:
         srv.terminate()

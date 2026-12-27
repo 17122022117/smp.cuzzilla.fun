@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Turns the raw photographs of a set (render.py) into the six finished faces.
 
-  client/test/.venv/bin/python tools/panorama/finish.py <folder of render.py> [--size 1024] [--ship 512]
+  client/test/.venv/bin/python tools/panorama/finish.py <folder of render.py> [--size 1024] [--ship 768]
 
 1. Of the shots of each face, picks the combination whose shared edges match best (water and lamps move a little between shots).
 2. Shrinks them (the photographs are taken at twice the size or more).
 3. Adds the glow around lights and a slight grade. Both work on the sphere (cube.py), so they can't make a seam.
 4. Measures every shared edge, before and after, and writes faces/panorama_<n>.png (1024 px), the same at the size for the
-   client in ship/ (512 px: under the menu's blur nobody can tell them apart, at a third of the download), seams.json and sheet.jpg.
+   client in ship/ (768 px), seams.json and sheet.jpg.
 """
 from __future__ import annotations
 
@@ -139,13 +139,14 @@ def main() -> None:
     a = argparse.ArgumentParser()
     a.add_argument("folder", type=Path)
     a.add_argument("--size", type=int, default=1024)
-    a.add_argument("--ship", type=int, default=512)
+    a.add_argument("--ship", type=int, default=768)
     a = a.parse_args()
     mod = importlib.import_module(f"panorama.sets.{a.folder.name}")
     big, info = pick(a.folder / "raw")
     big = horizon(big)
     out = np.clip(finish(big, a.size, getattr(mod, "GRADE", {})), 0, 255).round()
-    small = cube.shrink(out, a.ship).round()
+    small = np.stack([np.stack([np.asarray(Image.fromarray(out[f, ..., c].astype(np.float32)).resize((a.ship,) * 2, Image.BOX))      # area
+                                for c in range(3)], -1) for f in range(6)]).round()                      # means: nothing from outside the face
     for name, c in (("faces", out), ("ship", small)):
         (a.folder / name).mkdir(exist_ok=True)
         for f in range(6):
