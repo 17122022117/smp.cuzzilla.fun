@@ -156,6 +156,43 @@ def test_silence_doesnt_stop_the_next_race_and_a_slow_driver_isnt_out(race, thre
     assert r["track"] == TRACK
 
 
+def test_a_driver_without_a_time_starts_in_the_middle(race, three, driver):
+    """The reverse grid: the slower of the two with a time in front, the faster behind, and the one without a time between
+    them (they were on pole, in front of the whole field)."""
+    car = game(race)["tracks"][TRACK]["oneMake"]
+    since = mark(race)
+    for w in (D, R):
+        bot(race, w, "on")
+        act(race, w, "trial", TRACK, car)
+        seated(race, w)
+    drivers = {w: Together(race, w, path(race, run_of(race, w)["copy"])["points"], v=v, ahead=10.0, gain=1.5) for w, v in ((D, 11.0), (R, 9.5))}
+    began = time.time()
+    while drivers:
+        assert time.time() < began + 240, (list(drivers), events(race, since, "lap"))
+        Together.now = game(race)["runs"]
+        for w in list(drivers):
+            if any(e["valid"] for e in events(race, since, "lap", w)):
+                drivers.pop(w).stop()
+            else:
+                drivers[w].step()
+        time.sleep(0.03)
+    best = {w: run_of(race, w)["best"] for w in (D, R)}
+    assert run_of(race, T) is None and best[D] > 0 and best[R] > 0 and best[D] != best[R], best
+    for w in ALL:
+        bot(race, w, "on")
+        act(race, w, "open", TRACK, car, 1)
+    for w in ALL:
+        seated(race, w)
+    for w in ALL:
+        act(race, w, "ready")
+    wait_for(lambda: live(race)[0]["phase"] in ("GRID", "LIGHTS") and all(run_of(race, w)["held"] for w in ALL), "the grid", 20)
+    time.sleep(0.5)
+    slow, fast = sorted((D, R), key=lambda w: -best[w])
+    print(f"GRID {by_grid(race, ALL)}, bests {best}")
+    assert by_grid(race, ALL) == [slow, T, fast], best
+    shot(driver, "grid-untimed-in-the-middle")
+
+
 def test_leaving_and_dropping_out_during_the_vote(race, three, third):
     """After the results one goes to the lobby and one loses the connection: the vote doesn't wait for them, and the one who
     stays gets a race that others can join."""
