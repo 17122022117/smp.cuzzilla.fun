@@ -453,5 +453,46 @@ final class Plots implements Listener {
             return Map.of("plots", out, "broken", broken, "world", world == null ? "" : world.getName(),
                     "border", world == null ? 0 : world.getWorldBorder().getSize());
         });
+        // x1 y1 z1 x2 y2 z2 -> one number for every block state in the box, and how many aren't air
+        plugin.testHooks().state("plot-digest", a -> {
+            int[] b = java.util.Arrays.stream(a.split(" ")).mapToInt(Integer::parseInt).toArray();
+            long hash = 1125899906842597L, blocks = 0;
+            Map<BlockData, Integer> known = new HashMap<>();
+            for (int cx = b[0] >> 4; cx <= b[3] >> 4; cx++) for (int cz = b[2] >> 4; cz <= b[5] >> 4; cz++) {
+                var shot = world.getChunkAt(cx, cz).getChunkSnapshot(false, false, false);
+                for (int y = b[1]; y <= b[4]; y++) {
+                    if (shot.isSectionEmpty((y - world.getMinHeight()) >> 4)) continue;
+                    for (int x = Math.max(b[0], cx << 4); x <= Math.min(b[3], (cx << 4) + 15); x++)
+                        for (int z = Math.max(b[2], cz << 4); z <= Math.min(b[5], (cz << 4) + 15); z++) {
+                            BlockData d = shot.getBlockData(x & 15, y, z & 15);
+                            if (d.getMaterial().isAir()) continue;
+                            blocks++;
+                            hash = 31 * (31 * (31 * (31 * hash + x) + y) + z) + known.computeIfAbsent(d, k -> k.getAsString().hashCode());
+                        }
+                }
+            }
+            return Map.of("hash", Long.toHexString(hash), "blocks", blocks);
+        });
+        plugin.testHooks().state("plot-things", a -> {           // every entity that isn't a player, and the plot it is in
+            List<Object> out = new ArrayList<>();
+            for (Entity e : world.getEntities()) if (!(e instanceof Player)) {
+                Location l = e.getLocation();
+                PlotGrid.Cell c = PlotGrid.at(l.getBlockX(), l.getBlockZ());
+                out.add(Map.of("type", e.getType().getKey().getKey(), "x", l.getX(), "y", l.getY(), "z", l.getZ(), "plot", c == null ? "" : c.x() + "," + c.z()));
+            }
+            return Map.of("things", out);
+        });
+        plugin.testHooks().state("plot-labels", a -> {           // every command word FastAsyncWorldEdit itself registered
+            Set<String> out = new java.util.TreeSet<>();
+            Bukkit.getCommandMap().getKnownCommands().forEach((k, v) -> {
+                if (v instanceof org.bukkit.command.PluginIdentifiableCommand c && c.getPlugin().getName().equals("FastAsyncWorldEdit")) out.add(k);
+            });
+            return Map.of("labels", out, "ours", own());
+        });
+        plugin.testHooks().state("plot-ticks", a -> {            // how long the last 100 ticks took, ms
+            long[] t = Bukkit.getTickTimes().clone();
+            java.util.Arrays.sort(t);
+            return Map.of("worst", t[t.length - 1] / 1e6, "p95", t[t.length * 95 / 100] / 1e6, "median", t[t.length / 2] / 1e6);
+        });
     }
 }

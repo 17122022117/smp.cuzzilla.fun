@@ -23,7 +23,7 @@ def names_from_list(out: str | None) -> list[str] | None:
 
 
 def online_text(smp_out: str | None, museum_out: str | None, kitpvp_out: str | None = None, fps_out: str | None = None,
-                race_out: str | None = None) -> str:
+                race_out: str | None = None, plots_out: str | None = None) -> str:
     from .voice import escape_md
     smp, museum, kitpvp = names_from_list(smp_out), names_from_list(museum_out), names_from_list(kitpvp_out)
     fps, race = names_from_list(fps_out), names_from_list(race_out)
@@ -40,6 +40,8 @@ def online_text(smp_out: str | None, museum_out: str | None, kitpvp_out: str | N
         lines.append(f"{len(fps)} in deathmatch: " + ", ".join(escape_md(n) for n in sorted(fps, key=str.lower)))
     if race:
         lines.append(f"{len(race)} racing: " + ", ".join(escape_md(n) for n in sorted(race, key=str.lower)))
+    if plots := names_from_list(plots_out):
+        lines.append(f"{len(plots)} building on the plots: " + ", ".join(escape_md(n) for n in sorted(plots, key=str.lower)))
     if museum:
         lines.append(f"{len(museum)} in season 0: " + ", ".join(escape_md(n) for n in sorted(museum, key=str.lower)))
     return "\n".join(lines)

@@ -750,6 +750,51 @@ def test_racing_stays_out_of_cross_chat_and_online_until_race_live(monkeypatch):
     assert race.got == ['smppolish fromserver smp "bob" hi']
 
 
+def test_the_plots_are_in_cross_chat_only_once_live_and_asleep_is_no_news(monkeypatch, caplog):
+    """PLOTS_LIVE like RACE_LIVE; and as that server sleeps most of the day, a line it can't take is dropped without a word."""
+    import logging
+    from types import SimpleNamespace
+    from smpbot import commands
+    from smpbot.config import Config
+    from smpbot.main import SmpBot, plots_open
+    from smpbot.rcon import RconError
+    for k, v in {"DISCORD_BOT_TOKEN": "t", "DISCORD_BRIDGE_CHANNEL_ID": "7", "BOT_EVENT_SECRET": "s" * 40, "RCON_PASSWORD": "p",
+                 "PLOTS_EVENT_SECRET": "q" * 40}.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.delenv("PLOTS_LIVE", raising=False)
+    cfg = Config.from_env()
+    assert not cfg.plots_live and not plots_open(cfg) and cfg.side_secrets["q" * 40] == "plots"
+    monkeypatch.setenv("PLOTS_LIVE", "1")
+    assert not plots_open(Config.from_env()), "never with the season server's password"
+    monkeypatch.setenv("RCON_PASSWORD_PLOTS", "own")
+    assert plots_open(Config.from_env())
+
+    class Fake:
+        def __init__(self, host, up=True):
+            self.host, self.up, self.got = host, up, []
+
+        async def command(self, cmd):
+            if not self.up:
+                raise RconError("RCON unavailable") from ConnectionRefusedError()
+            self.got.append(cmd)
+            return ""
+    smp, plots = Fake("smp"), Fake("plots", up=False)
+    plots.sleeps = True
+    bot = SimpleNamespace(rcon=smp, kitpvp_rcon=Fake("k"), museum_rcon=Fake("m"), fps_rcon=Fake("f"), plots_rcon=plots, plots_live=False)
+    bot.servers = lambda: SmpBot.servers(bot)
+    bot.relay = lambda r, who, msg, command=None: SmpBot.relay(bot, r, who, msg, command)
+    assert "plots" not in bot.servers()
+    bot.plots_live = True
+    with caplog.at_level(logging.INFO):
+        run(SmpBot.mirror(bot, None, "bob", "hi"))
+    assert not caplog.records
+    plots.up = True
+    run(SmpBot.mirror(bot, None, "bob", "hi"))
+    run(SmpBot.mirror(bot, "plots", "bob", "look at this"))
+    assert plots.got == ['smppolish fromserver smp "bob" hi'] and smp.got == ['smppolish fromserver plots "bob" look at this']
+    assert "1 building on the plots: bob" in commands.online_text(None, None, plots_out="There are 1 of a max of 10 players online: bob")
+
+
 def test_an_item_card_crosses_with_the_chat_line_and_odd_codes_are_dropped():
     """QoL batch 4 #15: "[item]" in chat. smp-polish sends the held item's sanitised card as an opaque base64url code;
     the bot passes it on to every other server (`smppolish fromserveritem`, which re-checks it) and Discord gets the

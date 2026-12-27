@@ -34,6 +34,11 @@ class Config:
     kitpvp_host: str = "kitpvp.arena"     # handshake address for /connect/kitpvp: Velocity forced host -> kitpvp
     fps_host: str = "fps.arena"           # handshake address for /connect/fps: Velocity forced host -> fps (guns)
     race_host: str = "race.track"         # handshake address for /connect/race: Velocity forced host -> race (racing)
+    plots_host: str = "plots.build"       # handshake address for /connect/plots: Velocity forced host -> plots
+    plots_live: bool = False   # PLOTS_LIVE=1: the plots are open (plots/README.md); until then /plots/ and /connect/plots are shut
+    plots_server: str = "plots"           # where the plot server answers pings (plots.py: is it awake?)
+    plots_port: int = 25565
+    plots_wake: str = ""                  # PLOTS_WAKE: the file whose time wakes it; empty = nothing to wake
     voice_secret: str = ""     # the smp's smp-polish -> /internal/* (BOT_EVENT_SECRET); empty = voice positions off
     museum_secret: str = ""    # Season 0's smp-polish (MUSEUM_EVENT_SECRET): its own players' positions + its stats only
     kitpvp_secret: str = ""    # the arena's smp-polish (KITPVP_EVENT_SECRET): same, for kitpvp
@@ -113,6 +118,11 @@ class Config:
             fps_secret=env("FPS_EVENT_SECRET", ""),
             race_secret=env("RACE_EVENT_SECRET", ""),
             plots_secret=env("PLOTS_EVENT_SECRET", ""),
+            plots_host=env("PLOTS_HOST", "plots.build"),
+            plots_live=env("PLOTS_LIVE", "0").strip().lower() in ("1", "true", "yes"),
+            plots_server=env("PLOTS_SERVER", "plots"),
+            plots_port=int(env("PLOTS_PORT", "25565")),
+            plots_wake=env("PLOTS_WAKE", ""),
             race_live=env("RACE_LIVE", "0").strip().lower() in ("1", "true", "yes"),
             backup_dir=env("BACKUP_DIR", ""),
             opens_at=float(env("SMP_OPENS_AT", "") or 0),

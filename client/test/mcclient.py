@@ -17,8 +17,9 @@ PROTOCOL = 777          # 26.3
 # play ids, 26.3 (server jar --reports → generated/reports/packets.json)
 CB = {"add_entity": 1, "chunk_batch_finished": 11, "custom_payload": 24, "disconnect": 32, "entity_position_sync": 35,
       "keep_alive": 45, "move_entity_pos": 54, "move_entity_pos_rot": 55, "ping": 62, "player_position": 73,
-      "remove_entities": 78, "set_entity_data": 101, "set_passengers": 109, "start_configuration": 120, "teleport_entity": 128}
-SB = {"accept_teleportation": 0, "attack": 1, "chat": 9, "chat_command": 7, "interact": 26, "move_player_pos_rot": 31,
+      "remove_entities": 78, "set_entity_data": 101, "set_passengers": 109, "start_configuration": 120, "teleport_entity": 128,
+      "command_suggestions": 15, "commands": 16, "system_chat": 124}
+SB = {"accept_teleportation": 0, "attack": 1, "chat": 9, "chat_command": 7, "command_suggestion": 15, "interact": 26, "move_player_pos_rot": 31,
       "player_action": 41, "set_carried_item": 54, "use_item": 67, "use_item_on": 66, "chunk_batch_received": 11, "configuration_acknowledged": 16, "custom_payload": 22,
       "keep_alive": 28, "player_loaded": 44, "pong": 45}
 ENTITY_TYPES = {70: "interaction", 73: "item_display", 159: "player"}
@@ -83,6 +84,7 @@ class McClient:
         """`host`: the address in the handshake (Velocity's forced hosts pick the server by it)."""
         self.name, self.channels = name, channels
         self.rot, self.seq = (0.0, 0.0), 0
+        self.tree, self.offered = b"", None
         self.sock = socket.create_connection(("127.0.0.1", port), timeout=30)
         self.threshold = -1
         self.trace = [] if __import__("os").environ.get("MCCLIENT_TRACE") else None
@@ -229,6 +231,13 @@ class McClient:
         elif pid in (CB["move_entity_pos"], CB["move_entity_pos_rot"]):
             eid = r.varint()
             self.events.append((now, CB_NAMES[pid], eid, tuple(v / 4096 for v in r.unpack(">hhh"))))   # a relative move
+        elif pid == CB["commands"]:
+            self.tree = r.rest()                         # the command tree as it came (has_word)
+        elif pid == CB["command_suggestions"]:
+            r.varint(), r.varint(), r.varint()
+            self.offered = [(r.string(), r.take(1) == b"\1" and self._skip(r))[0] for _ in range(r.varint())]
+        elif pid == CB["system_chat"]:
+            self.events.append((now, "chat", r.rest()))
         elif pid == CB["set_entity_data"]:
             self.events.append((now, CB_NAMES[pid], r.varint()))
 
@@ -250,6 +259,23 @@ class McClient:
             elif e[1] in ("move_entity_pos", "move_entity_pos_rot") and e[2] == eid and pos:
                 pos = [p + d for p, d in zip(pos, e[3])]
         return pos
+
+    @staticmethod
+    def _skip(r):
+        raise NotImplementedError("a suggestion with a tooltip")
+
+    def has_word(self, word: str) -> bool:
+        """Is `word` a command (or an argument's name) in the tree the server sent?"""
+        return string(word) in self.tree
+
+    def suggest(self, line: str, timeout: float = 5) -> list[str]:
+        """What Tab offers for "/plot vis" or "//set sto"."""
+        self.offered = None
+        self.send(SB["command_suggestion"], varint(1) + string(line))
+        end = time.time() + timeout
+        while self.offered is None and time.time() < end:
+            time.sleep(0.02)
+        return self.offered or []
 
     # ------------------------------------------------------------ a player's hands (creative): what a real client sends
     def command(self, line: str):

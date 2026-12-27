@@ -498,6 +498,16 @@ def test_parallel_membership_checks_share_one_discord_lookup():
 
 
 
+def test_plots_route_and_secret_are_its_own():
+    from types import SimpleNamespace
+    from smpgate import bridge
+    from smpgate.config import internal_source
+    cfg = SimpleNamespace(museum_host="a", kitpvp_host="b", fps_host="c", race_host="d", plots_host="plots.build", voice_secret="v" * 40,
+                          museum_secret="", kitpvp_secret="", fps_secret="", race_secret="", plots_secret="p" * 40)
+    assert bridge.side_host(cfg, "/connect/plots") == "plots.build" and bridge.server_of("/connect/plots") == "plots"
+    assert internal_source(cfg, "p" * 40) == "plots" and internal_source(cfg, "") is None
+
+
 def test_race_server_route_and_secret_are_its_own():
     """The racing server (docs/RACING-PLAN.md): /connect/race -> Velocity forced host race.track, voice server "race",
     and its own event secret speaks only for itself (never for the smp or another side server)."""

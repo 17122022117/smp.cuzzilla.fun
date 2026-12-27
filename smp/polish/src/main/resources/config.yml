@@ -1089,7 +1089,7 @@ qol4-server:
 messages:
   # --- saving a build from your own plot (Builds; only where plots exist)
   # the plot server (Plots, PlotGuard, PlotWorldEdit; docs/PLOTWORLD-PLAN.md)
-  plot-welcome: "<glow>▚</glow> <text>plots. this one is yours: build whatever you like, in creative.</text><newline><iron>WorldEdit works here:</iron> <glow>//wand</glow> <iron>marks a box,</iron> <glow>//set stone</glow> <iron>fills it,</iron> <glow>//undo</glow> <iron>takes it back</iron><newline><iron>everything else:</iron> <glow>/help plots</glow>"
+  plot-welcome: "<glow>▚</glow> <text>this plot is yours: build whatever you like.</text><newline><glow>//wand</glow> <iron>marks a box,</iron> <glow>//set stone</glow> <iron>fills it,</iron> <glow>//undo</glow> <iron>takes it back</iron><newline><iron>everything else:</iron> <glow>/help plots</glow>"
   plot-welcome-short: "<glow>▚</glow> <text>plots.</text> <iron>/plot home takes you to yours · /help plots</iron>"
   plot-not-here: "<iron>▚ that's an smp thing · here it's /plot, /build and WorldEdit (/help plots)</iron>"
   plot-usage: "<glow>▚</glow> <glow>/plot home</glow><iron>,</iron> <glow>claim</glow> <iron>(a second one),</iron> <glow>visit</glow> <iron>name,</iron> <glow>add</glow> <iron>name,</iron> <glow>remove</glow> <iron>name,</iron> <glow>clear</glow>"

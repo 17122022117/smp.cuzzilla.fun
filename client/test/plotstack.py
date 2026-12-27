@@ -53,7 +53,12 @@ def write_plots(folder: Path, port: int, forwarding: str, fresh: bool = True) ->
     conf = SMP / "plots" / "config"
     (folder / "config" / "paper-global.yml").write_text(
         (conf / "config" / "paper-global.yml").read_text().replace("${CFG_FORWARDING_SECRET}", forwarding))
-    (folder / "help.yml").write_text((conf / "help.yml").read_text())
+    for f in ("help.yml", "bukkit.yml"):
+        (folder / f).write_text((conf / f).read_text())
+    private = yaml.safe_load((SMP / "plots" / "polish.yml").read_text())
+    # the bots type faster than anyone could (12 commands in 4 s is the limit for people: season-guard, its own tests)
+    private["season-guard"] = {"commands": {"commands": 100000}}
+    (stack_mod.STACK / "plots-polish.yml").write_text(yaml.safe_dump(private))
     plugins = folder / "plugins"
     plugins.mkdir(exist_ok=True)
     install_tab(plugins)
@@ -63,7 +68,7 @@ def write_plots(folder: Path, port: int, forwarding: str, fresh: bool = True) ->
 
 
 def java_env(ports: dict, **more: str) -> dict[str, str]:
-    env = dict(os.environ, SMP_POLISH_PRIVATE=str(SMP / "plots" / "polish.yml"), SMP_POLISH_TEST="1", SMP_BOT_SECRET=SECRET,
+    env = dict(os.environ, SMP_POLISH_PRIVATE=str(stack_mod.STACK / "plots-polish.yml"), SMP_POLISH_TEST="1", SMP_BOT_SECRET=SECRET,
                SMP_BUILDS_URL=f"http://127.0.0.1:{ports['gateway']}/internal/schematics/save", SMP_PLOTS_IDLE_MINUTES="0")
     env.update(more)
     return env

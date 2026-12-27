@@ -459,7 +459,7 @@ services:
       MODRINTH_PROJECTS: |
         tab-was-taken:HlsRTW5F
         placeholderapi:pIvQcXW8
-      RCON_PASSWORD: ${RCON_PASSWORD_PLOTS:-${RCON_PASSWORD}}   # its own (./ops.sh secrets)
+      RCON_PASSWORD: ${RCON_PASSWORD_PLOTS:-}   # its own (./ops.sh secrets), never the season's: unset = a random one
       REPLACE_ENV_VARIABLES: "TRUE"
       REPLACE_ENV_IN_PLACE: "FALSE"     # like the smp: only synced /config files are interpolated
       REPLACE_ENV_DURING_SYNC: "TRUE"
