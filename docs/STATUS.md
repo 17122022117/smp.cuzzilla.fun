@@ -60,6 +60,7 @@ why things are the way they are: docs/DECISIONS.md._
 - **Cars (owner 12-21, later):** research done (docs/CARS-RESEARCH.md): no mod can be reused like TaCZ (all assets reserved), so our own engine with Ultimate Car Mod-style survival; owner chose the detailed Immersive Vehicles look (permission granted, private pack only), simple fuel, tyre wear + repairs, elytra-cruise top speed, faster on roads.
 - **Racing mode (owner 12-22, after the cars are finished):** a side server with tracks, a car selection menu, time trials,
   sprints and circuits. Also a proving ground for tuning the cars. Not started; idea only.
+- **Owner 12-27: build ALL of docs/ENGAGEMENT-PLAN.md + the small parked ideas, before the season where possible** (waves A-F there; designs first).
 - **Engagement features (owner 12-22, after launch):** 15 picked from a research list (advancements, records, weekly paper,
   gun kill counters, trophies + shiny mobs, Field Log, Saturday event night, radio hunts, ...): docs/ENGAGEMENT-PLAN.md.
 - **KitPvP bug (owner 12-23, to fix):** a player standing on the very edge of the spawn can get stuck between spawn
