@@ -22,7 +22,7 @@ general-topics:
       /plot visit name: have a look at someone's
       /plot add name: they can build on yours; remove takes it back
       /plot clear: everything on it goes, it asks first
-      you can walk and fly anywhere, and build where you're allowed
+      fly anywhere you like, build where you're allowed
       nothing crosses a plot's edge: water, pistons, trees, boats
       back to the smp: pause menu, Server Links, smp.cuzzilla.fun
   WorldEdit:
@@ -42,7 +42,7 @@ general-topics:
     permission: bukkit.command.help
     fullText: |
       hold a tool, then /brush sphere stone 3
-      right-click: a ball of stone where you look, up to 100 blocks away
+      right-click: a ball of stone where you look (100 blocks far)
       /brush cylinder grass_block 4 2: a disc, 2 high
       -h makes it hollow, 6 is the biggest radius
       //mask dirt: the brush only changes dirt
