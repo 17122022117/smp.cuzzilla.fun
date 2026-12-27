@@ -1421,3 +1421,6 @@ game, so on the creative test plot people broke whatever they looked at.
   under the crosshair after 0.6 s, so a click without effect explains itself. A key press still takes the mouse too.
 - Menus, touch and controllers are untouched. A browser that never gives the mouse gets its clicks back after 3 tries and 3 s.
 - Price: a hit in the same moment a menu closes can be lost. Rejected: only in creative (a wrong hit on a villager, pet or friend is as bad).
+- **Moving the mouse before that click doesn't turn the view either** (measured 12-27: 320 px on a fresh page = 48 degrees). The browser also
+  sends one jump to the page's corner when it gives the lock, now and then before it says so (2 of 10 in headless Chromium: 96 degrees); both are
+  dropped. For 600 ms after a menu closes small moves still count, because the lock comes back about 350 ms after an Esc.

@@ -374,6 +374,27 @@ EDITS = [
     ("target_teavm_263/vendor/lwjgl/org/lwjgl/sdl/SDLBrowser.java",
      "\t\t\tsmpLockedAt = now(); // SmpLock\n",
      "\t\t\tsmpLockedAt = now(); // SmpLock\n\t\t\tsmpTaken = 0;\n"),
+    # --- and moving the mouse before that click doesn't turn the view (measured 12-27: 320 px on a fresh page = 48 degrees;
+    #     taking the lock can also send one jump to the page's corner BEFORE pointerlockchange = 96 degrees). For 600 ms after
+    #     the game starts wanting the mouse small moves still count: closing a menu with Esc gets the lock ~350 ms later.
+    ("target_teavm_263/vendor/lwjgl/org/lwjgl/sdl/SDLBrowser.java",
+     "\t\t} else {\n\t\t\tmouseX = event.getOffsetX();\n\t\t\tmouseY = event.getOffsetY();\n\t\t}\n"
+     "\t\tSDLEventQueue.pushMotion(canvasWindowId(), buttonMask, mouseX, mouseY, dx, dy);",
+     "\t\t} else {\n\t\t\tif (smpDropsMove(dx, dy)) { // SmpLock\n\t\t\t\treturn;\n\t\t\t}\n"
+     "\t\t\tmouseX = event.getOffsetX();\n\t\t\tmouseY = event.getOffsetY();\n\t\t}\n"
+     "\t\tSDLEventQueue.pushMotion(canvasWindowId(), buttonMask, mouseX, mouseY, dx, dy);"),
+    ("target_teavm_263/vendor/lwjgl/org/lwjgl/sdl/SDLBrowser.java",
+     "\tprivate static void onMouseMove(MouseEvent event) {\n",
+     "\tprivate static double smpWantedAt = -1e9; // SmpLock: when the game last started wanting the mouse\n\n"
+     "\t/** A move without the lock while the game wants the mouse: not a look. */\n"
+     "\tprivate static boolean smpDropsMove(float dx, float dy) {\n"
+     "\t\tif (!relativeMode) {\n\t\t\treturn false;\n\t\t}\n"
+     "\t\tif (canvas != null && isPointerLocked(canvas)) {\n\t\t\treturn true; // the lock's own jump, just before pointerlockchange\n\t\t}\n"
+     "\t\treturn smpWantsCursor() && (now() - smpWantedAt > 600 || Math.max(Math.abs(dx), Math.abs(dy)) > SPIKE_FLOOR);\n\t}\n\n"
+     "\tprivate static void onMouseMove(MouseEvent event) {\n"),
+    ("target_teavm_263/vendor/lwjgl/org/lwjgl/sdl/SDLBrowser.java",
+     "\t\trelativeMode = enabled;\n",
+     "\t\tif (enabled && !relativeMode) { // SmpLock\n\t\t\tsmpWantedAt = now();\n\t\t}\n\t\trelativeMode = enabled;\n"),
     # --- controller (overlay SmpGamepad): one public way in for synthetic input, the same path upstream's touch
     #     buttons use (kinds 0 key, 1 mouse button, 2 absolute move, 3 relative move, 4 text) + 5 = wheel. Vendored
     #     LWJGL can't see our classes, so the overlay calls in.
