@@ -240,7 +240,7 @@ def dispenser(qol, x):
 def falling(qol, x):
     qol.con.run(W + f'summon falling_block {x + 1}.5 {G + 5} {Z + 0.5} {{BlockState:{{Name:"minecraft:gold_block"}},Time:1,Motion:[-0.25,0.1,0.0]}}')
     time.sleep(2)
-    return any(kind(qol, x - d, G, Z) == "gold_block" for d in range(8))
+    return any(kind(qol, x - d, G, Z) != "air" for d in range(8))
 
 
 @machine

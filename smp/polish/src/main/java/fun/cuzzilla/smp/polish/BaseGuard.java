@@ -291,11 +291,12 @@ final class BaseGuard implements Listener {
             return;
         }
         if (bases.isBase(b) || plugin.guarded(b)) return;                // (they have their own rules)
-        boolean opens = m.isInteractable() && !visitor(b) && !own(p, b);
+        // (a ripe field too: features harvest by hand. Sneaking with something in hand builds against it, like everywhere)
+        boolean opens = (m.isInteractable() || b.getBlockData() instanceof org.bukkit.block.data.Ageable) && !visitor(b) && !own(p, b) && !(p.isSneaking() && in != null);
         boolean acts = in != null && works(in.getType()) && !(p.getGameMode() == GameMode.ADVENTURE);
-        if (!visitor(b) && !own(p, b)) e.setUseInteractedBlock(Event.Result.DENY);      // (also what a feature makes of it: a ripe field)
+        if (opens) e.setUseInteractedBlock(Event.Result.DENY);           // (only then: a refused block also stops the item in hand)
         if (acts) e.setUseItemInHand(Event.Result.DENY);
-        if ((opens || acts || b.getBlockData() instanceof org.bukkit.block.data.Ageable) && e.getHand() == EquipmentSlot.HAND) tell(p, f);
+        if ((opens || acts) && e.getHand() == EquipmentSlot.HAND) tell(p, f);
     }
 
     /** What anybody may use in a base: doors a hand opens, and what only shows them their own things. */

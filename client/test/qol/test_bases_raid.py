@@ -31,8 +31,8 @@ HOUSE = {                                             # what is easy to get wron
     (0, 0, 0): "stone_bricks", (0, 1, 0): "oak_stairs[facing=east,half=top,shape=straight]", (0, 2, 0): "sand", (0, 3, 0): "sand",
     (1, 0, 0): "oak_door[facing=south,half=lower,hinge=right,open=true]", (1, 1, 0): "oak_door[facing=south,half=upper,hinge=right,open=true]",
     (2, 0, 0): "obsidian", (2, 1, 0): "oak_log[axis=x]", (2, 1, 1): "wall_torch[facing=south]", (2, 0, 1): "stone_pressure_plate",
-    (3, 0, 0): "glass_pane[east=true,west=true]", (3, 1, 0): "oak_slab[type=top,waterlogged=true]", (3, 0, 1): "rail[shape=east_west]",
-    (0, 0, 1): "chest[facing=south]", (4, 0, 0): "oak_leaves[distance=7,persistent=false]", (4, 1, 0): "redstone_lamp[lit=false]",
+    (3, 0, 0): "glass_pane[east=true,west=true]", (4, -1, 1): "oak_slab[type=bottom,waterlogged=true]", (3, 1, 0): "redstone_lamp[lit=false]", (3, 0, 1): "rail[shape=east_west]",
+    (0, 0, 1): "chest[facing=south]", (4, 0, 0): "oak_leaves[distance=1,persistent=false]", (4, 1, 0): "oak_log[axis=y]",
 }
 
 
@@ -59,7 +59,7 @@ def dig_house(qol):
     breaks(qol, C, HX, G - 1, HZ, HX + 4, G + 3, HZ + 1)
     assert "chest" in kind(qol, HX, G, HZ + 1)
     n = bases(qol)[A]["dug"]
-    assert n == 10 + len(HOUSE) - 1, n                 # (the floor and the house, without the chest)
+    assert n == 9 + len(HOUSE) - 1, n                  # (the floor, one of it a wet slab, and the house without the chest)
     assert not drops(qol), "nothing drops"
 
 
@@ -95,7 +95,7 @@ def test_a_failed_raid_leaves_every_block_as_it_was(qol, three):
     # a raider builds: plain blocks only
     qol.scene.clear_inv(C)
     qol.scene.give(C, "cobblestone", 3)
-    tp(qol, C, HX + 3, HZ + 5)
+    tp(qol, C, HX + 3, HZ + 2)
     c.click_block(HX + 3, G - 2, HZ)
     wait(lambda: kind(qol, HX + 3, G - 1, HZ) == "cobblestone", "a stone in the hole")
     qol.scene.clear_inv(C)
@@ -106,7 +106,7 @@ def test_a_failed_raid_leaves_every_block_as_it_was(qol, three):
     assert kind(qol, HX + 1, G - 1, HZ + 1) == "air" and "base-raid-build" in said(qol, mark, C) and held(qol, C, "tnt") == 3
     # its owner puts a block into a hole: the wall itself, for free
     qol.scene.give(A, "dirt", 4)
-    tp(qol, A, HX + 2, HZ + 5)
+    tp(qol, A, HX + 2, HZ + 2)
     a.click_block(HX + 2, G - 2, HZ)
     wait(lambda: kind(qol, HX + 2, G - 1, HZ) == "stone", "stone was there, stone comes back")
     assert held(qol, A, "dirt") == 4, "the block in hand isn't used"
@@ -273,6 +273,7 @@ def test_the_jammer(qol, three):
     qol.scene.clear_inv(A)
     qol.con.test("state", "base-jammer", A, 1)
     tp(qol, A, X + 2, Z)
+    time.sleep(1.6)                                    # (the click that put it up doesn't do anything else)
     mark = qol.con.mark
     a.click_block(*AT)
     wait(lambda: "base-jam-on" in said(qol, mark, A), "on")
@@ -293,9 +294,12 @@ def test_the_jammer(qol, three):
     mark = qol.con.mark
     qol.con.test("reset", "bases")
     # raiding ends your own
+    tp(qol, C, X + 200, Z)
+    time.sleep(1)
     place(qol, c, X + 200, Z)
     qol.scene.clear_inv(C)
     qol.con.test("state", "base-jammer", C, 0)
+    time.sleep(1.6)
     c.click_block(X + 200, G, Z)
     wait(lambda: bases(qol)[C]["jam"] > 0, "C's own runs")
     place(qol, a, X, Z)
@@ -411,11 +415,11 @@ def test_kill_9_in_a_raid(qol, crew, point, saved):
     wait(lambda: not bases(qol)[A]["restoring"] and bases(qol)[A]["dug"] == 0, "back", 20)
     after = look(qol)
     assert {k: (before[k], after[k]) for k in before if before[k] != after[k]} == {}
-    assert kind(qol, X - 3, G - 1, Z) != "air"
+    assert kind(qol, X - 3, G - 1, Z) in ("dirt", "grass_block", "stone")
     assert "diamond" in str(qol.con.container(HX, G, HZ + 1)) and base(qol, A)
     if point == "held":
         time.sleep(4)
-        assert held(qol, C, "echo_shard") == 0 and not bases(qol)[C]["owed"], "it failed before the server died: the charge is used up"
+        assert held(qol, C, "echo_shard") == 0 and not bases(qol).get(C, {}).get("owed"), "it failed before the server died: the charge is used up"
     else:
         wait(lambda: held(qol, C, "echo_shard") == 1, "the charge is back", 20)
         time.sleep(4)
