@@ -10,7 +10,7 @@ why things are the way they are: docs/DECISIONS.md._
   world border, scarier lucky blocks. Rollback jar on the homelab: `smp/polish/build/rollback-fd00e536.jar` (the client before:
   site `wave1-prod`); the old plugin doesn't know shops, so empty them first once players use them.
 - **Next:** branch `wave2` = shops + `wave2-ui` + `friends`, full browser gate running, one deploy together. Being built:
-  `bubble-gifs`, `race-speed`, `schem-ui` (schematics in game, no website page), `plotworld` (plan approved 12-27), `bases`.
+  `bubble-gifs`, `race-speed`, `schem-ui` (schematics in game, no website page), `plotworld` (the plot server: built, off until `PLOTS_LIVE=1`; how to open it: plots/README.md "Order:"), `bases`.
 - **Resumed 2026-12-26.** Owner-approved order: **wave 1** race-fix leftovers (cars left outside a
   shrinking border, border + creative-copy e2e, full gate), chest shops (gate, owner review, deploy), 4-car pile cost (done),
   touch move + look (done); **wave 2** playtest fixes (food bar gold only as an eating preview, inventory buttons, typing bubble, smooth GIFs, F11 + a Ctrl-sprint fullscreen tip,
