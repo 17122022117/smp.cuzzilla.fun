@@ -46,6 +46,8 @@ IRON = {(0, 0, 0): "iron_ore", (0, 0, 1): "deepslate_iron_ore", (0, 0, 2): "iron
 
 
 def mine(p, sneaking=True, at=O, timeout=8.0):
+    """Mines the block at `at`; returns the console mark from before it (for vein_last)."""
+    since = p.con.mark
     if sneaking:
         p.sneak(True)
     try:
@@ -55,14 +57,23 @@ def mine(p, sneaking=True, at=O, timeout=8.0):
         if sneaking:
             p.sneak(False)
     time.sleep(0.6)
+    return since
 
 
 def tool(qol, p):
     return qol.con.inv(p.name)["slots"].get("0")
 
 
-def vein_last(qol):
-    return qol.con.test("state", "vein-last")
+def vein_last(qol, since):
+    """The result of the vein mined after `since`. The rest of a vein breaks over several ticks (veinminer.tick-budget-ms;
+    on a busy machine one block a tick, 3 s for a full one), so wait for its record, never read an older vein's."""
+    end = time.time() + 15
+    while time.time() < end:
+        got = qol.con.logs("SMPVEIN", since)
+        if got:
+            return got[-1]
+        time.sleep(0.05)
+    raise AssertionError(f"no vein was mined; the last one: {qol.con.test('state', 'vein-last')}")
 
 
 def collect(qol, p):
@@ -78,8 +89,7 @@ def test_sneak_mines_the_whole_vein_at_hand_mining_cost(qol, miner):
     led = qol.ledger(AREA)
     before = led.totals()
     ex0 = qol.con.player(miner.name)["exhaustion"]
-    mine(miner)
-    v = vein_last(qol)
+    v = vein_last(qol, mine(miner))
     assert v["group"] == "iron_ore" and v["planned"] == 13 and v["broken"] == 13 and v["stop"] == "done", v
     assert qol.con.count(AREA, "*iron_ore") == 0
     t = tool(qol, miner)
@@ -127,8 +137,7 @@ def test_cap_is_64_including_the_first_block(qol, miner):
     qol.scene.fill(O[0] - 2, O[1], O[2], O[0] + 2, O[1] + 4, O[2] + 4, "coal_ore")   # 125 blocks
     led = qol.ledger(AREA)
     before = led.totals()
-    mine(miner)
-    v = vein_last(qol)
+    v = vein_last(qol, mine(miner))
     assert v["planned"] == 64 and v["broken"] == 64, v
     assert qol.con.count(AREA, "coal_ore") == 125 - 64
     collect(qol, miner)
@@ -149,8 +158,7 @@ def test_ancient_debris_and_other_ores_are_never_veinmined(qol, miner):
 def test_stops_before_the_tool_breaks(qol, miner):
     give_tool(qol, miner, "diamond_pickaxe[damage=1556]")       # 1561 max: 5 uses left
     cluster(qol, IRON)
-    mine(miner)
-    v = vein_last(qol)
+    v = vein_last(qol, mine(miner))
     t = tool(qol, miner)
     assert t is not None and t["type"] == "diamond_pickaxe", "the tool broke"
     assert t["damage"] == 1560 and v["broken"] == 4 and v["stop"] == "tool-durability", (t, v)
@@ -161,8 +169,7 @@ def test_nothing_extra_when_starving(qol, miner):
     cluster(qol, IRON)
     qol.con.food(miner.name, 0)
     try:
-        mine(miner)
-        v = vein_last(qol)
+        v = vein_last(qol, mine(miner))
         assert v["broken"] == 1 and v["stop"] == "hunger", v
         assert qol.con.count(AREA, "*iron_ore") == 12
     finally:

@@ -733,6 +733,8 @@ def test_the_grid_holds_still_under_throttle_taps(race, driver, rival, built, pi
                     break
                 for w in (D, R):
                     r = run_of(race, w)
+                    if events(race, since, "go"):         # lights out while we asked: from here on a car may roll
+                        break
                     server_most[w] = max(server_most[w], math.hypot(r["x"] - s0[w][0], r["z"] - s0[w][1]))
                 driver.page.wait_for_timeout(100)
         rows = driver.g.js("() => { const t = window.__smpCarTrace || []; window.__smpCarTrace = null; return t; }")
