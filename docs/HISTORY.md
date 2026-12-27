@@ -2,6 +2,16 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-27 (evening): menu backgrounds, first click, map saves, race again LIVE
+- Deployed main 8246129f ~18:40 with the owner's yes, nobody online: backup, pull, `gradlew jar`, smp, race, fps, kitpvp and museum
+  restarted, client `hotfix-prod2` pushed (index md5 08a49ebb). All healthy, no errors in the logs, checksums match, watchdog ok.
+- In it: three night scenes behind the menu (one at random), the click that takes the cursor does nothing else ("click to play"), no jump of the
+  view at the lock, an F5 keeps the last map changes, "race again" with 3+ players, slow drivers, grid order, no car in the air or creeping back.
+- Tests on the final build: 69 browser tests, 7 more on the production client with the real packs, 0 failed. Java 1,220, 0 failed, 2 skipped (before the map
+  merge, which touches only client code). Racing e2e 24 of 24, mouse set 157 of 157 on the build before it.
+- Not tried by anyone yet: the menu background in Safari (iPhone).
+- Rollback: `smp/polish/build/rollback-e89fbc70.jar` on the homelab, client `wave2-next-prod`.
+
 ## 2026-12-27 (late morning): typing bubble, GIFs, faster race cars, schematics LIVE
 - Deployed main e89fbc70 ~11:20 with the owner's yes, nobody online: backup, pull, `gradlew jar`, smp, race, fps, kitpvp and
   museum restarted, client pushed, nginx synced, gateway rebuilt. Checksums match, watchdog ok.
