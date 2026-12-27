@@ -1045,6 +1045,7 @@ class QolEnv:
         g.page.wait_for_timeout(2500)
         d = Driver(g, name, self.con)
         self._drivers[name] = d
+        self.con.test("state", "card", name, "known")   # no how-it-works card over an unrelated test (test_howto.py wants them)
         return d
 
     def _respawn(self, name: str) -> None:

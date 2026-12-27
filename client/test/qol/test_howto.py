@@ -27,6 +27,7 @@ def me(qol):
     qol.con.run(f"gamemode survival {A}")
     qol.con.test("clock", 30)                          # an earlier test's fight is over
     qol.con.test("hints", A)
+    qol.con.test("state", "card", A, "new")
     yield p
     close_dialog(p)
     p.close_any_screen()

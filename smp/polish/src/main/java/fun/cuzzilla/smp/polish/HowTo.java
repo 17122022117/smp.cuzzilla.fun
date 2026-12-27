@@ -91,8 +91,10 @@ final class HowTo implements Listener {
         this.plugin = plugin;
         quiet.onFight(this::hit);
         plugin.testHooks().state("card", a -> {
-            Player p = Bukkit.getPlayerExact(a);
+            String[] v = a.trim().split("\\s+");              // `state card <player> [known|new]`
+            Player p = Bukkit.getPlayerExact(v[0]);
             Up u = p == null ? null : up.get(p.getUniqueId());
+            if (p != null && v.length > 1) known(p.getUniqueId(), v[1].equals("known"));
             return Map.of("open", u == null ? "" : u.card().id, "cards", List.copyOf(cards.keySet()));
         });
     }
@@ -132,6 +134,15 @@ final class HowTo implements Listener {
         mark(p, c);
         show(p, c, false, back == null ? HowTo::dismiss : back);
         return true;
+    }
+
+    /** Test mode: this player had every card already, or none. */
+    void known(UUID who, boolean yes) {
+        for (Card c : cards.values()) {
+            var s = plugin.store().hints.computeIfAbsent(who, u -> new java.util.HashSet<>());
+            if (yes) s.add(key(c)); else s.remove(key(c));
+        }
+        plugin.store().save();
     }
 
     private boolean wanted(Player p, String id) {
