@@ -360,7 +360,7 @@
 	var stick = {
 		name: "stick", x: 0, y: 0,                            // where the finger landed: the middle
 		/** a finger from the look side, while another one looks: only on the stick's own half of the screen */
-		takes: function (f) { return S.left ? f.x > window.innerWidth / 2 : f.x < window.innerWidth / 2; },
+		takes: function (f) { return !onReel(f.x, f.y) && (S.left ? f.x > window.innerWidth / 2 : f.x < window.innerWidth / 2); },
 		start: function (f) {
 			stick.x = f.x; stick.y = f.y;
 			joyBase.style.display = "block";
@@ -381,6 +381,13 @@
 	};
 
 	// ---- world: look / tap / hold ---------------------------------------------------------------------------------------
+	/** On a lucky block's strip (SmpReel publishes where, in per mille of the canvas): a tap there skips it. */
+	function onReel(x, y) {
+		var b = flag("reel") && playing ? String(window.__smpReelBox || "").split(",") : [], c = document.getElementById("game_frame");
+		if (b.length !== 4 || !c) { return false; }
+		var r = c.getBoundingClientRect(), px = (x - r.left) * 1000 / r.width, py = (y - r.top) * 1000 / r.height;
+		return px >= +b[0] && px <= +b[2] && py >= +b[1] && py <= +b[3];
+	}
 	var look = {
 		name: "look", x: 0, y: 0, sx: 0, sy: 0, moved: false, held: false, timer: 0,
 		takes: function () { return true; },
@@ -388,7 +395,8 @@
 			look.x = look.sx = f.x; look.y = look.sy = f.y;
 			look.moved = !fresh;                                  // it waited behind another finger: no tap, no hold
 			look.held = false;
-			if (!S.taps || !fresh) { return; }
+			look.reel = fresh && onReel(f.x, f.y);
+			if (!S.taps || !fresh || look.reel) { return; }
 			look.timer = setTimeout(function () {
 				if (!look.moved) { st.attack = 1; look.held = true; }       // hold = break / attack
 			}, HOLD_MS);
@@ -400,7 +408,9 @@
 		},
 		end: function (f, how) {
 			clearTimeout(look.timer);
-			if (look.held) { st.attack = 0; }
+			if (look.reel && !look.moved && how === "up") { ev("reelskip"); }
+			else if (look.reel) { look.reel = false; }
+			else if (look.held) { st.attack = 0; }
 			else if (S.taps && !look.moved && how === "up") { ev("use"); }        // tap = use / place; on a mob the game hits instead
 			look.held = false;
 		}

@@ -138,19 +138,22 @@ def test_the_pit_deletes_what_is_built_into_the_floor(qol, opener):
     qol.scene.clear_inv(p.name)
 
 
-# ------------------------------------------------------------------ the spin is 1.8 s in which things happen
+# ------------------------------------------------------------------ the opening takes seconds in which things happen (more: test_reel.py)
 
 def test_a_server_stop_during_the_spin_still_pays_out(qol, opener):
-    """The block is gone at the break and the loot comes 36 ticks later from a scheduled task: a restart in between
-    (the nightly one, an op's /stop) ate the block and gave nothing."""
+    """The block is gone at the break and the loot comes seconds later: a restart in between (the nightly one, an op's
+    /stop) ate the block and gave nothing. It is owed, and paid once the opener is back."""
     p = opener
     bx, y, bz = site(qol, 2)
     stand(qol, p, bx, y, bz)
-    with qol.override({"lucky-blocks.opening-ticks": 400}):            # a long spin: the stop lands inside it for sure
+    with qol.override({"lucky-blocks.reel-ticks": 400}):               # a long one: the stop lands inside it for sure
         break_it(qol, p, bx, y, bz, "diamonds")
         time.sleep(0.5)
         assert lucky(qol)["spinning"] == 1
         qol.restart_server()
+    wait_opened(qol, 0)                                                # (a new console: everything since the start)
+    time.sleep(2)
+    assert len([l for l in qol.con.logs("SMPLUCKY", 0) if l["event"] == "opened"]) == 1
     got = around(qol, bx, y, bz, r=6, who=p.name)
     diamonds = got["items"].get("diamond", 0) + got["inv"].get("diamond", 0)
     st = lucky(qol)
@@ -228,19 +231,24 @@ def test_a_trap_follows_the_opener_into_another_dimension(qol, opener):
     assert stray == 0, "the TNT went off in the overworld, at the coordinates the opener has in the Nether"
 
 
-def test_leaving_during_the_spin_keeps_the_loot_and_skips_the_trap(qol, opener):
+def test_leaving_during_the_spin_keeps_the_loot_for_the_one_who_left(qol, opener):
+    """Nothing lies at the block for others: it is owed (a trap as well, test_reel.py) and comes when they are back."""
     p = opener
     alt = qol.player("smpalt")
     bx, y, bz = site(qol, 6)
     qol.con.test("state", "lucky-place", f"{bx} {y} {bz + 3}")
     qol.scene.tp(alt.name, bx - 2.5, y, bz + 0.5)
     time.sleep(0.4)
-    with qol.override({"lucky-blocks.opening-ticks": 100}):
-        mark = break_it(qol, alt, bx, y, bz, "diamonds")
-        qol.forget(alt.name)                                           # the tab closes mid-spin
-        o = wait_opened(qol, mark)
-    assert o["outcome"] == "diamonds"
-    assert 10 <= around(qol, bx, y, bz, r=4)["items"].get("diamond", 0) <= 16, "the loot waits where the block was"
+    mark = break_it(qol, alt, bx, y, bz, "diamonds")
+    qol.forget(alt.name)                                               # the tab closes mid-spin
+    time.sleep(7)
+    assert lucky(qol)["owed"] == [f"{alt.name} diamonds due"] and not around(qol, bx, y, bz, r=6)["items"]
+    alt = qol.player("smpalt")
+    assert wait_opened(qol, mark)["outcome"] == "diamonds"
+    time.sleep(1)
+    got = around(qol, bx, y, bz, r=6, who=alt.name)
+    assert 10 <= got["items"].get("diamond", 0) + got["inv"].get("diamond", 0) <= 16, got
+    qol.scene.clear_inv(alt.name)
     assert lucky(qol)["tally"][alt.name] == {"opened": 1, "best": "diamonds"}
     qol.con.run(f"kill @e[type=item,x={bx - 8},y={y - 2},z={bz - 8},dx=16,dy=8,dz=16]")
 

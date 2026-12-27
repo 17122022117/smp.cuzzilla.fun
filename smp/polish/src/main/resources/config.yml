@@ -976,6 +976,9 @@ lucky-blocks:
   enabled: true
   cooldown-seconds: 10   # per player, from one opening to the next: a row of them can't be chained into a mob farm
   opening-ticks: 36      # the build-up before the reveal (~1.8 s): the block spins, ticks speed up, the colours flicker
+  reel: true             # the opener's own client shows a strip of items rolling by instead (they can switch it off)
+  reel-ticks: 100        # how long the strip rolls (5 s); for everyone else the block spins that long
+  trap-delay-ticks: 10   # after a strip's reveal, before the trap springs: time to read it
   mob-seconds: 60        # trap mobs go for the opener only, drop nothing and leave after this
   launch-height: 12      # "thrown up": blocks; slow falling for the second half of the fall
   pit-depth: 10          # the floor drops this far; the bottom is water
@@ -1295,6 +1298,41 @@ messages:
   hint-lucky-recipe: "<glow>▚</glow> <text>gold blocks? a lucky block: 4 gold blocks in the corners, 2 diamonds top and bottom, ender pearl, dropper and amethyst block across the middle</text> <iron>· it's in your recipe book · /help lucky</iron>"
   hint-lucky-seen: "<glow>▚</glow> <text>lucky block: break it by hand</text> <iron>· loot, a trap or a jackpot · /help lucky</iron>"
   hint-lucky-after: "<glow>▚</glow> <text>every outcome and the real odds:</text> <iron>/help lucky</iron>"
+  hint-lucky-reel: "<glow>▚</glow> <text>skip the reel: Enter, a tap on it, or d-pad down</text> <iron>· SMP Settings turns it off</iron>"
+  lucky-block-owed: "<iron>▚ easy · the last one isn't done with you</iron>"
+  lucky-waited: "<glow>▚ lucky</glow> <text>you left before the reveal. it waited for you</text>"
+  # the names under the reveal (plain text)
+  lucky-name-metals: "iron + gold"
+  lucky-name-food: "dinner + bottles o' enchanting"
+  lucky-name-gadget-glider: "a hang glider"
+  lucky-name-gadget-radio: "a two-way radio"
+  lucky-name-gadget-elevators: "elevators"
+  lucky-name-sheep: "sheep. all of them"
+  lucky-name-confetti: "confetti"
+  lucky-name-dead-bush: "something very special"
+  lucky-name-pearls: "pearls + golden apples"
+  lucky-name-discs: "music + trim templates"
+  lucky-name-guns-parts: "gun parts"
+  lucky-name-guns-ammo: "ammo"
+  lucky-name-guns-grenades: "grenades"
+  lucky-name-cars-part: "a car part"
+  lucky-name-cars-wheels: "wheels + seats"
+  lucky-name-cars-service: "tyres + repair kits"
+  lucky-name-diamonds: "diamonds"
+  lucky-name-books: "enchanted books"
+  lucky-name-tool: "an enchanted diamond tool"
+  lucky-name-netherite: "netherite"
+  lucky-name-totem: "a totem of undying"
+  lucky-name-loader: "a chunk loader"
+  lucky-name-coal: "coal"
+  lucky-name-zombies: "company"
+  lucky-name-blind: "lights out"
+  lucky-name-launch: "up you go"
+  lucky-name-creeper: "sss"
+  lucky-name-lava: "the floor is lava"
+  lucky-name-cage: "caged"
+  lucky-name-pit: "mind the gap"
+  lucky-name-tnt: "run"
   lucky-block-world: "<iron>▚ lucky blocks only work in the season worlds</iron>"
   lucky-block-wait: "<iron>▚ easy · the next lucky block in <s> s</iron>"
   lucky-metals: "<glow>▚ lucky</glow> <text>a pile of iron and gold</text>"

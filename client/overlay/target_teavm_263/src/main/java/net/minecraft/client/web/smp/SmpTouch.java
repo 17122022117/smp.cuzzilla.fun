@@ -219,6 +219,9 @@ public final class SmpTouch {
 		if (screen instanceof net.minecraft.client.gui.screens.ChatScreen) {
 			b.append("chat ");
 		}
+		if (playing && SmpReel.showing()) {
+			b.append("reel ");                  // a tap on the strip skips it
+		}
 		if (playing && mc.player != null) {
 			if (mc.player.getAbilities().flying) {
 				b.append("fly ");
@@ -320,6 +323,7 @@ public final class SmpTouch {
 			case "pause" -> { if (playing) mc.pauseGame(false); }
 			case "persp" -> SmpKeys.click(o.keyTogglePerspective);
 			case "ping" -> SmpPings.request();                          // QoL batch 4 #14
+			case "reelskip" -> SmpReel.skip();
 			case "pick" -> SmpKeys.click(o.keyPickItem);
 			case "offhand" -> SmpKeys.click(o.keySwapOffhand);
 			// the capture itself (owner 2026-12-14: a synthetic F2 press did nothing on iPhones, Safari and home-screen app)

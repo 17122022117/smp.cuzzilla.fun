@@ -1,7 +1,7 @@
 # Lucky block (owner answers 2026-12-21; odds table approved by the owner 2026-12-21; not live yet)
 
 Code: smp-polish `LuckyBlocks` + `core/LuckyTable`; chances in `config.yml` `lucky-blocks:`; look `client/icons/make_lucky.py`.
-Tests: `core/LuckyTableTest` (gradle), `client/test/qol/test_lucky.py` (e2e, every outcome), `qol/test_lucky_hard.py` (stop/crash mid-spin, traps on awkward ground), `bot/tests` (`lucky` event),
+Tests: `core/LuckyTableTest` (gradle), `client/test/qol/test_lucky.py` (e2e, every outcome), `qol/test_lucky_hard.py` (stop/crash mid-spin, traps on awkward ground), `qol/test_reel.py` + `test_reel_client.py` (the reel), `bot/tests` (`lucky` event),
 `test_configs.py` (the /help odds match the table).
 
 **Owner's choices (2026-12-21):** the expensive recipe below; *harsher* traps (lava, cage, pit, TNT) allowed
@@ -22,6 +22,11 @@ in the good outcomes, never a finished gun; chat + Discord hear about jackpots a
   break, before the spin starts, and nothing about the odds changes.
 - **A tally.** Every player's opened count and best pull are kept (lucky.yml); ops read them in `/smppolish lucky` with
   the last results. Rare jackpots are heard by everyone (chat line, server-wide sound, Discord post).
+
+## The reel (owner 2026-12-26, DECISIONS.md § Lucky block reel)
+The opener sees a strip of 38 items roll past a marker for `reel-ticks` (5 s), one tick per item, then a card with what it was in
+its tier's colour. Enter, a tap on it or d-pad down skips; SMP Settings › Map, waypoints & HUD switches it off (then the ~1.8 s
+opening above). `lucky-blocks.reel: false` switches it off for everyone. The odds are the same either way.
 
 ## Recipe
 Crafting table: gold block in each corner, a diamond top and bottom middle, **ender pearl · dropper · amethyst block**
@@ -69,8 +74,8 @@ Never in it: elytra, beacon/nether star, dragon egg, mace parts, spawners, finis
   anywhere is the design; the skeptic pass briefly made built blocks drop as items, reverted). The lava ring only
   fills cells that hold it in: next to a hole or a trench those cells stay ground. Mob and TNT traps happen where the
   opener is, in the opener's dimension.
-- The result is owed from the break on: a server stop during the spin pays the loot out where the block was (a trap is
-  skipped, like for an opener who logged off). After a crash, a block the rolled-back world still has is a lucky block
+- The result is owed from the break on (lucky.yml `owed:`): leaving, switching servers, dying, a stop or a crash only make it
+  wait, loot and trap alike, until the opener is back (traps: until they stand on solid ground). After a crash, a block the rolled-back world still has is a lucky block
   again (its look display is the witness).
 - The item is never fuel: a furnace won't burn it (SpecialItems, like the crafting and Crafter guards).
 - Trap mobs only go for the opener (other targets cancelled, they can't hurt anyone else), drop nothing, and leave
@@ -86,4 +91,5 @@ Each hint once per player, ever, in the action bar, at the moment it helps:
 2. within 6 blocks of a placed one (in sight): what it is + "/help lucky";
 3. crafting or placing one: place it, break it by hand, a gamble, the cooldown;
 4. 4 s after the first opening: "every outcome and the real odds: /help lucky".
+5. 7 s after the first opening with the reel: how to skip it and where to turn it off.
 The item's lore says it in one line; `/help features` → `/help lucky` (recipe, how to open, the odds by tier, the trap rules).
