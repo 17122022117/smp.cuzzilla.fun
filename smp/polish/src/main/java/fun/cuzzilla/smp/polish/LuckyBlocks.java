@@ -517,7 +517,8 @@ final class LuckyBlocks implements Listener {
             case "guns-parts" -> v.put("tier", k.with().get(0).substring(1));
             case "guns-ammo" -> {
                 v.put("n", "" + num("guns.ammo", 64));
-                v.put("kind", c.getString("guns.ammo." + k.with().get(0) + ".name", k.with().get(0) + " rounds"));
+                String set = c.getString("guns.ammo." + k.with().get(0) + ".name");   // (an inline default would skip the shipped layer)
+                v.put("kind", set != null ? set : k.with().get(0) + " rounds");
             }
             case "guns-grenades" -> {
                 Map<String, Integer> kinds = new java.util.TreeMap<>();
@@ -525,7 +526,7 @@ final class LuckyBlocks implements Listener {
                 v.put("n", "" + k.with().size());
                 v.put("kinds", String.join(" + ", kinds.entrySet().stream().map(e -> e.getValue() + " " + e.getKey()).toList()));
             }
-            case "cars-part" -> v.put("part", c.getString("cars.workshop.parts." + k.with().get(0) + ".name", k.with().get(0)).toLowerCase(java.util.Locale.ROOT));
+            case "cars-part" -> v.put("part", plugin.cars().parts().label(k.with().get(0)).toLowerCase(java.util.Locale.ROOT));
             case "cars-wheels" -> { v.put("n", "" + num("cars.wheels", 4)); v.put("seats", "" + num("cars.seats", 2)); }
             case "cars-service" -> { v.put("n", "" + num("cars.tyres", 2)); v.put("kits", "" + num("cars.repair-kits", 2)); }
             case "gadget-elevators" -> v.put("n", "" + num("elevators", 2));

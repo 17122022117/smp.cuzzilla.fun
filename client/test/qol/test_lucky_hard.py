@@ -6,6 +6,7 @@ ground that isn't a clean lawn (a hole in the lava ring, valuables in the pit's 
 world), a lucky block shift-clicked into a furnace, and the look after a restart.
 """
 import signal
+import re
 import time
 
 import pytest
@@ -243,7 +244,8 @@ def test_leaving_during_the_spin_keeps_the_loot_for_the_one_who_left(qol, opener
     mark = break_it(qol, alt, bx, y, bz, "diamonds")
     qol.forget(alt.name)                                               # the tab closes mid-spin
     time.sleep(9)
-    assert lucky(qol)["owed"] == [f"{alt.name} diamonds due"] and not around(qol, bx, y, bz, r=6)["items"]
+    owed = lucky(qol)["owed"]
+    assert len(owed) == 1 and re.fullmatch(rf"{alt.name} diamonds:1[0-6] due", owed[0]) and not around(qol, bx, y, bz, r=6)["items"]
     alt = qol.player("smpalt")
     assert wait_opened(qol, mark)["outcome"] == "diamonds"
     time.sleep(1)

@@ -4,6 +4,7 @@ The openers are raw protocol clients that speak smp:qol 11 like the overlay does
 off the wire; and the items are counted before and after in every case (`ledger`: the ground, every container and every
 online player). What the strip looks like is in test_reel_client.py.
 """
+import re
 import struct
 import time
 
@@ -173,6 +174,12 @@ def diamonds(o):
     return int("".join(ch for ch in o["detail"] if ch.isdigit()))
 
 
+def owes_diamonds(qol, who):
+    """The one debt there is, down to how many: {n} (empty = something else)."""
+    m = [re.fullmatch(rf"{who} diamonds:(\d+) due", o) for o in lucky(qol)["owed"]]
+    return m[0][1] if len(m) == 1 and m[0] else ""
+
+
 def paid_once(qol, place, mark, who, before):
     """Exactly the logged number of diamonds came into the world, by one payment, and nothing is owed any more."""
     o = opened(qol, mark, who)
@@ -272,7 +279,7 @@ def test_leaving_mid_reel_makes_the_loot_wait_for_the_opener(qol, nets, place):
     time.sleep(1)
     a.c.close()
     time.sleep(SECONDS + 1)
-    assert not events(qol, mark, "opened") and lucky(qol)["owed"] == [f"{A} diamonds due"], lucky(qol)
+    assert not events(qol, mark, "opened") and owes_diamonds(qol, A), lucky(qol)
     assert stock(qol, place) == before, "nothing lies around for others in the meantime"
     a = there(qol, nets, A)
     o = paid_once(qol, place, mark, A, before)
@@ -297,7 +304,7 @@ def test_going_to_another_server_mid_reel(qol, nets, place):
     a.started(t0)
     arena = Opener(qol, A, watch=None, host="kitpvp.arena")   # the arena's page: a new session of the same player
     time.sleep(SECONDS)
-    assert not events(qol, mark, "opened") and lucky(qol)["owed"] == [f"{A} diamonds due"], lucky(qol)
+    assert not events(qol, mark, "opened") and owes_diamonds(qol, A), lucky(qol)
     arena.c.close()
     a.c.close()
     time.sleep(1)
@@ -315,7 +322,7 @@ def test_dying_mid_reel_pays_after_the_respawn(qol, nets, place):
     qol.con.run(f"kill {A}")
     wait(lambda: a.messages(2, t0), "the strip ends as always")
     time.sleep(1.5)
-    assert not events(qol, mark, "opened") and lucky(qol)["owed"] == [f"{A} diamonds due"], lucky(qol)
+    assert not events(qol, mark, "opened") and owes_diamonds(qol, A), lucky(qol)
     qol.con.test("state", "respawn", A)
     o = opened(qol, mark, A)
     # at the spawn, out of the counted region: come back with what they picked up, count the rest there
@@ -345,6 +352,36 @@ def test_a_server_stop_mid_reel(qol, nets, place):
     paid_once(qol, place, mark, A, before)
     st = [b for b in lucky(qol)["blocks"] if b["x"] == place.x]
     assert [b["z"] for b in st] == [place.z + 3], f"only the unopened one is left: {st}"
+
+
+def test_a_debt_from_before_the_details_still_pays(qol, nets, place):
+    """The first version of the reel only owed "tool"; it still pays one of the four, and says which."""
+    a = there(qol, nets, A)
+    place.stand(A)
+    before = stock(qol, place)
+    _, t0 = place.open(A, "tool:diamond_shovel")
+    a.started(t0)
+    a.c.close()
+    time.sleep(SECONDS + 1)
+    assert lucky(qol)["owed"] == [f"{A} tool:diamond_shovel due"]
+    changed = []
+
+    def older(server):
+        f = next(server.glob("plugins/*/lucky.yml"))
+        text = f.read_text()
+        changed.append(text.count("tool:diamond_shovel"))
+        f.write_text(text.replace("tool:diamond_shovel", "tool"))
+    qol.restart_server(between=older)
+    drop(nets)
+    time.sleep(1)
+    assert changed == [1] and lucky(qol)["owed"] == [f"{A} tool due"]
+    there(qol, nets, A)
+    o = opened(qol, 0, A)
+    time.sleep(1)
+    got = qol.ledger(place.box).diff(before, stock(qol, place))
+    assert o["detail"] in TOOLS and got == {o["detail"]: 1, "diamond": 3}, (o, got)
+    chat = " ".join(m["plain"] for m in qol.con.logs("SMPMSG", 0) if m["to"] == A and m["key"] == "lucky-tool")
+    assert o["detail"].replace("_", " ") in chat, chat
 
 
 @pytest.mark.parametrize("saved", ["before the break", "after the break"])
@@ -554,7 +591,7 @@ def test_tile_card_chat_and_payout_are_the_same_thing(qol, nets, place, pick):
     if pick == "guns:grenades":
         assert o["detail"].split(", ")[0].split("_")[0] in card[2], told
     if pick == "cars:part":
-        kind, tier = o["detail"].split("_")
-        assert kind in card[2] and tier in card[2] and name in chat, told
+        kind, tier = o["detail"].split("_")                # (the tiers share their picture; the name says which)
+        assert kind in card[2] and name == f"{kind} (tier {tier[1]})" and name in chat, told
     if tile[0] == "trap":
         assert name.startswith("your diamonds. now "), told
