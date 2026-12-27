@@ -30,7 +30,8 @@ why things are the way they are: docs/DECISIONS.md._
 - **From the owner's test drive (12-27), all before the big racing update:** (1) drift side-switch feels like a magnet, then snaps: two new variants to drive
   (handbrake worker); (2) real gears, manual + automatic in racing, drift AND on the SMP, drag strip manual: branch `gearbox` (cars stop in 3rd at the
   governor today); (3) gold is far too easy (owner beat it by 6-8 s on lap one): better bot, new medal times LAST, after the physics is final; target: first
-  laps bronze at most, gold 5-10 s ahead of them; (4) slipstream more forgiving for keyboards; (5) race physics for the SMP: proposal = gears + manual/automatic, softer fade to top speed, wind/view, wall fix; not speed, power, grip, slipstream (owner looking at it).
+  laps bronze at most, gold 5-10 s ahead of them; (4) slipstream more forgiving for keyboards; (5) race physics for the SMP, confirmed by the owner: gears + manual/automatic, softer fade to top speed, wind/view, wall fix; NOT speed, power, grip, slower
+  steering, slipstream; fuel and tyre wear stay. SMP cars are slower by nature (own gearing and drag, all gears used), never by a limiter one can feel.
   Decided 12-27: shift on left/right click or X/Z, RB/LB, phone buttons; one board with an "M" for manual; drag strip manual on phones too; slower approach to
   top speed; SMP handbrake gets a spin catcher HALFWAY between today's and the racing one.
 - **Browse skins / schematics in the game:** approved, `docs/BROWSE-PLAN.md`; starts after the small update and bases.
