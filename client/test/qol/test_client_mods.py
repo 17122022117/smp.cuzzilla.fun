@@ -198,9 +198,17 @@ def test_chat_lines_carry_the_senders_head(qol, player):
     p.page.keyboard.press("Escape")
 
 
+def command(p, cmd):
+    """Gives the HUD one command and waits until a frame has taken it and the state published after that is there. There is
+    one slot: a command set over one not taken yet replaces it (on slow frames a 'worldmap off' was lost like that)."""
+    p.g.js("(c) => { window.__smpHudCmd = c; }", cmd)
+    wait(lambda: p.g.js("() => window.__smpHudCmd == null"), f"the game took {cmd!r}")
+    p.g.js("() => { window.__smpHud = null; }")
+    wait(lambda: hud(p), f"the state after {cmd!r}")
+
+
 def probe(p, x, z):
-    p.g.js(f"() => {{ window.__smpHudCmd = 'probe {x} {z}'; }}")
-    time.sleep(0.8)
+    command(p, f"probe {x} {z}")
     return hud(p)["probe"]
 
 
@@ -211,10 +219,10 @@ def test_the_minimap_is_not_esp(qol, player):
     vic = qol.player("smpalt")
     wait(lambda: hud(p).get("minimap", {}).get("painted", 0) >= 128, "the map painted")
     hx, hz, ox = X + 6, Z + 6, X + 8
+    qol.scene.set(hx, GROUND + 2, hz, "stone")                           # the roof first: before it there is nothing to hide
     qol.scene.set(hx, GROUND, hz, "diamond_block")                       # a hidden "base": diamond under a stone roof
-    qol.scene.set(hx, GROUND + 2, hz, "stone")
     qol.scene.set(ox, GROUND, hz, "diamond_block")                       # the same diamond in the open, for comparison
-    time.sleep(1.5)                                                       # a full repaint is 16 frames
+    wait(lambda: probe(p, ox, hz) != probe(p, ox + 1, hz), "the open diamond on the minimap")
     open_diamond = probe(p, ox, hz)
     roofed = probe(p, hx, hz)
     assert open_diamond not in (0, -15724012) and roofed != open_diamond, (roofed, open_diamond)
@@ -230,9 +238,32 @@ def test_the_minimap_is_not_esp(qol, player):
 
 
 def mapprobe(p, x, z):
-    p.g.js(f"() => {{ window.__smpHudCmd = 'mapprobe {x} {z}'; }}")
-    time.sleep(0.8)
+    command(p, f"mapprobe {x} {z}")
     return hud(p)["probe"]
+
+
+def elsewhere(p):
+    """Leaves for another site (localhost is one to 127.0.0.1): the next page of the game then starts in a fresh process.
+    Reloads in one process pile up memory (20 of them: 10 GB)."""
+    try:
+        p.page.goto(p.g.base.replace("127.0.0.1", "localhost") + "/robots.txt")
+    except Exception as e:                                                # (its own error page is another process too)
+        print("elsewhere:", str(e).splitlines()[0])
+
+
+DIAMOND, GOLD = 31, 30                                                    # vanilla's map colours of the two blocks
+STORED = """([region, i]) => new Promise(ok => { const rq = indexedDB.open('smp-worldmap', 1);
+    rq.onerror = () => ok('no database');
+    rq.onsuccess = () => { const db = rq.result, c = db.transaction('r').objectStore('r').openCursor(); let v = 'no such region';
+        c.onerror = () => { db.close(); ok('unreadable'); };
+        c.onsuccess = () => { const r = c.result; if (!r) { db.close(); ok(v); return; }
+            if (r.key.endsWith(region)) v = atob(r.value).charCodeAt(i) >> 2;
+            r.continue(); }; }; })"""
+
+
+def stored(p, x, z):
+    """The map colour of that column as this browser has it stored (not what the game has in memory)."""
+    return p.g.js(STORED, [f"|{x >> 7}|{z >> 7}", ((z & 127) << 7) | (x & 127)])
 
 
 def test_the_world_map_remembers_what_you_saw_and_isnt_esp(qol, player):
@@ -243,27 +274,23 @@ def test_the_world_map_remembers_what_you_saw_and_isnt_esp(qol, player):
     wait(lambda: hud(p).get("worldmap", {}).get("scanned", 0) >= 25, f"world map reading chunks: {hud(p).get('worldmap')}")
     wait(lambda: hud(p).get("minimap", {}).get("painted", 0) >= 128, "the minimap painted")
     hx, hz, ox = X + 6, Z - 6, X + 8
+    qol.scene.set(hx, GROUND + 2, hz, "stone")                           # the roof first: before it the diamond is in plain view
     qol.scene.set(hx, GROUND, hz, "diamond_block")
-    qol.scene.set(hx, GROUND + 2, hz, "stone")
     qol.scene.set(ox, GROUND, hz, "diamond_block")
-    wait(lambda: mapprobe(p, ox, hz) == probe(p, ox, hz) != 0, "the open diamond on the world map, as on the minimap", 20)
+    ground = mapprobe(p, X + 3, Z + 3)
+    wait(lambda: mapprobe(p, ox, hz) == probe(p, ox, hz) != ground,
+         "the open diamond on the world map, as on the minimap", 20)
     roofed = mapprobe(p, hx, hz)
     assert roofed == probe(p, hx, hz) and roofed != mapprobe(p, ox, hz), "the world map shows under a roof (ESP)"
     qol.scene.set(hx, GROUND + 2, hz, "air")
     wait(lambda: mapprobe(p, hx, hz) == mapprobe(p, ox, hz), "the uncovered diamond shows", 20)
-    # saved in this browser (every 15 s; opening/closing the map saves too)
-    p.g.js("() => { window.__smpHudCmd = 'worldmap'; }")
+    # saved in this browser when the map closes: the diamond itself, not only its region (stored earlier, without it)
+    command(p, "worldmap")
     wait(lambda: hud(p).get("mapscreen", {}).get("open"), "the map opened")
-    p.g.js("() => { window.__smpHudCmd = 'worldmap off'; }")
-    count = """() => new Promise(ok => { const rq = indexedDB.open('smp-worldmap', 1);
-        rq.onsuccess = () => { const c = rq.result.transaction('r').objectStore('r').count(); c.onsuccess = () => ok(c.result); };
-        rq.onerror = () => ok(-1); })"""
-    wait(lambda: p.g.js(count) > 0, "regions stored in IndexedDB")
-    keys = """() => new Promise(ok => { const rq = indexedDB.open('smp-worldmap', 1);
-        rq.onsuccess = () => { const c = rq.result.transaction('r').objectStore('r').getAllKeys(); c.onsuccess = () => ok(c.result); };
-        rq.onerror = () => ok(-1); })"""
-    region = f"|{ox >> 7}|{hz >> 7}"
-    wait(lambda: any(k.endswith(region) for k in p.g.js(keys)), f"the diamond's region stored: {p.g.js(keys)} {hud(p).get('worldmap')}")
+    command(p, "worldmap off")
+    wait(lambda: not hud(p)["mapscreen"]["open"] and hud(p)["worldmap"]["dirty"] == 0,
+         f"the map closed and saved: {hud(p).get('mapscreen')} {hud(p).get('worldmap')}")
+    wait(lambda: stored(p, ox, hz) == DIAMOND, f"the diamond stored: {stored(p, ox, hz)} {hud(p).get('worldmap')}")
     # and it comes back from there after a reload (review TEST-8): far away, so these chunks are never loaded again
     seen = mapprobe(p, ox, hz)
     qol.scene.tp(p.name, X + 600.5, GROUND, Z + 0.5)
@@ -275,9 +302,118 @@ def test_the_world_map_remembers_what_you_saw_and_isnt_esp(qol, player):
     try:
         wait(lambda: mapprobe(p, ox, hz) == seen, "the remembered diamond after a reload, from IndexedDB", 30)
     except AssertionError:
-        raise AssertionError(f"probe {mapprobe(p, ox, hz)} != {seen}; hud {hud(p).get('worldmap')}; idb {p.g.js(keys)}; "
+        raise AssertionError(f"probe {mapprobe(p, ox, hz)} != {seen}; hud {hud(p).get('worldmap')}; stored {stored(p, ox, hz)}; "
                              f"regions {hud(p).get('regions')}")
     qol.scene.tp(p.name, X + 0.5, GROUND, Z + 0.5)
+
+
+def test_an_f5_right_after_a_change_keeps_it_on_the_map(qol, player):
+    """The page's last save (pagehide) has to be finished by the browser with the page already gone. Asked of what is stored,
+    right after the reload: the game coming back would read the block again."""
+    p = player
+    x, z = X + 8, Z - 6
+    # the same blocks beside it: "the map has the new one" means it looks like that one (not merely different from before)
+    refs = {"diamond_block": (X + 8, Z + 2), "gold_block": (X + 8, Z + 5)}
+    for b, (rx, rz) in refs.items():
+        qol.scene.set(rx, GROUND, rz, b)
+    looks = lambda b: mapprobe(p, *refs[b])
+    wait(lambda: len({looks("diamond_block"), looks("gold_block"), mapprobe(p, X + 3, Z + 3)}) == 3, "both on the map", 30)
+    lost = []
+    unsaved = 0
+    for n in range(6):
+        block, colour = (("diamond_block", DIAMOND), ("gold_block", GOLD))[n % 2]
+        qol.scene.set(x, GROUND, z, block)
+        wait(lambda: mapprobe(p, x, z) == looks(block), f"{block} on the map")
+        unsaved += hud(p)["worldmap"]["dirty"] > 0                         # else it was stored before the F5
+        p.page.reload(wait_until="commit")
+        got = stored(p, x, z)
+        if got != colour:
+            lost.append((n, got, colour))
+        elsewhere(p)                                    # a fresh process: reloads in one pile up memory
+        p.g.open()
+        p.g.wait_until(lambda: hud(p).get("worldmap", {}).get("scanned", 0) >= 25 and not hud(p)["worldmap"]["loading"],
+                       "back in the world", 90000)
+    assert unsaved, "every change was stored before its F5: this run says nothing about the save at the F5"
+    assert not lost, f"(round, stored, expected): {lost}"
+
+
+def test_what_you_build_is_saved_soon_after_you_stop(qol, player):
+    """Not only every 15 s: a crash (no pagehide) costs a few seconds of map."""
+    p = player
+    x, z = X + 8, Z - 6
+    wait(lambda: hud(p).get("worldmap", {}).get("scanned", 0) >= 25 and hud(p)["worldmap"]["dirty"] == 0, "all saved", 30)
+    for block, colour in (("gold_block", GOLD), ("diamond_block", DIAMOND)):   # the second comes right after a save
+        qol.scene.set(x, GROUND, z, block)
+        t0 = time.time()
+        wait(lambda: stored(p, x, z) == colour, f"{block} stored: {stored(p, x, z)}", 9)
+        print(f"{block} stored after {time.time() - t0:.1f} s; {hud(p)['worldmap']}")
+
+
+def test_a_browser_without_commit_still_saves(qol, player):
+    """IDBTransaction.commit() is missing in older browsers: the save works as it did before, and comes soon after a change."""
+    p = player
+    x, z = X + 8, Z - 6
+    colour, block = (GOLD, "gold_block") if stored(p, x, z) == DIAMOND else (DIAMOND, "diamond_block")
+    p.g.js("() => { window.__commit = IDBTransaction.prototype.commit; delete IDBTransaction.prototype.commit; }")
+    try:
+        qol.scene.set(x, GROUND, z, block)
+        wait(lambda: stored(p, x, z) == colour, f"{block} stored: {stored(p, x, z)} {hud(p).get('worldmap')}", 20)
+    finally:
+        p.g.js("() => { IDBTransaction.prototype.commit = window.__commit; }")
+
+
+def test_full_storage_loses_nothing_that_fits_again_later(qol, player):
+    """The browser refuses the write (no room left: it aborts the transaction at its commit): the game goes on, and the region
+    is written once there is room. The refusal is made here: Chromium's own test switch for the quota doesn't reach IndexedDB."""
+    p = player
+    x, z = X + 8, Z - 6
+    old = stored(p, x, z)
+    colour, block = (GOLD, "gold_block") if old == DIAMOND else (DIAMOND, "diamond_block")
+    p.g.js("""() => { window.__commit = IDBTransaction.prototype.commit; window.__refused = 0;
+        IDBTransaction.prototype.commit = function () { if (this.objectStoreNames.contains('r')) { window.__refused++; this.abort(); }
+            else window.__commit.call(this); }; }""")
+    try:
+        qol.scene.set(x, GROUND, z, block)
+        wait(lambda: p.g.js("() => window.__refused") > 0, "a save tried and refused", 20)
+        time.sleep(1)
+        assert stored(p, x, z) == old, "nothing was written"
+        scanned = hud(p)["worldmap"]["scanned"]
+        wait(lambda: hud(p)["worldmap"]["scanned"] > scanned, "the game goes on")
+    finally:
+        p.g.js("() => { IDBTransaction.prototype.commit = window.__commit; }")
+    # closing the map saves, the refused region with it, though nothing changed since
+    command(p, "worldmap")
+    command(p, "worldmap off")
+    wait(lambda: stored(p, x, z) == colour, f"written once there was room: {stored(p, x, z)} {hud(p).get('worldmap')}", 20)
+
+
+def test_blocked_storage_leaves_the_map_working_for_the_session(qol, player):
+    """Some privacy settings refuse IndexedDB: the map then remembers for as long as the page is open."""
+    p = player
+    x, z = X + 8, Z - 6
+    p.page.add_init_script("""if (localStorage.getItem('test.blockMapDb')) { const open = IDBFactory.prototype.open;
+        IDBFactory.prototype.open = function (name) {
+            if (name === 'smp-worldmap') { window.__blocked = (window.__blocked || 0) + 1; throw new DOMException('blocked', 'SecurityError'); }
+            return open.apply(this, arguments); }; }""")
+    p.g.js("() => localStorage.setItem('test.blockMapDb', '1')")
+    try:
+        elsewhere(p)
+        p.g.open()
+        p.g.wait_until(lambda: hud(p).get("worldmap", {}).get("scanned", 0) >= 25 and not hud(p)["worldmap"]["loading"],
+                       "the map reading with storage blocked", 90000)
+        old = mapprobe(p, x, z)
+        qol.scene.set(x, GROUND, z, "lapis_block")                         # (no other test here puts that one down)
+        wait(lambda: mapprobe(p, x, z) != old, "changes still show")
+        saves = hud(p)["worldmap"]["saves"]
+        wait(lambda: hud(p)["worldmap"]["saves"] > saves or hud(p)["worldmap"]["dirty"] == 0, "a save came and went", 20)
+        assert p.g.js("() => window.__blocked") >= 2, "the load and a save were both refused"
+        scanned = hud(p)["worldmap"]["scanned"]
+        wait(lambda: hud(p)["worldmap"]["scanned"] > scanned, "the game goes on")
+    finally:
+        p.g.js("() => localStorage.removeItem('test.blockMapDb')")
+        elsewhere(p)
+        p.g.open()
+        p.g.wait_until(lambda: hud(p).get("worldmap", {}).get("scanned", 0) >= 25, "back with storage", 90000)
 
 
 def test_j_opens_the_world_map_with_your_waypoints(qol, player):
@@ -331,7 +467,7 @@ def test_waypoints_range_share_and_the_world_map_can_be_forgotten(qol, player):
     """Review CMAP-20: a waypoint can show only within a range; Share posts it in chat and other players' clients offer
     it in U (same dimension); the U screen forgets the world map around you or all of it and shows its size."""
     p = player
-    cmd = lambda c: (p.g.js(f"() => {{ window.__smpHudCmd = {json.dumps(c)}; }}"), time.sleep(0.4))
+    cmd = lambda c: command(p, c)
     names = lambda: [w["name"] for w in hud(p).get("waypoints", [])]
     while names():
         cmd("delete 0")
