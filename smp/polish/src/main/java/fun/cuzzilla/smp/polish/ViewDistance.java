@@ -91,7 +91,7 @@ final class ViewDistance implements Listener {
         String mode = String.valueOf(plugin.settings().merged().get("view-distance.enabled", "auto")).strip().toLowerCase();
         if (mode.equals("true") || mode.equals("on")) return true;
         if (!mode.equals("auto")) return false;
-        return !plugin.kitpvp().active() && !plugin.deathmatch().active() && !plugin.season0().active();
+        return !plugin.kitpvp().active() && !plugin.deathmatch().active() && !plugin.season0().active() && !plugin.plots().active();
     }
 
     private ViewCap.Limits limits() {

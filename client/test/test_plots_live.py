@@ -95,6 +95,7 @@ def edits(s, since, name) -> list[dict]:
 def tp(s, c: McClient, x, y, z, yaw=0.0, pitch=0.0):
     c.pos = None
     s.console.run(f"tp {c.name} {x} {y} {z} {yaw} {pitch}")
+    assert not c.closed, f"{c.name} is gone: {c.kicked}"
     wait(lambda: c.pos and abs(c.pos[0] - x) < 1 and abs(c.pos[2] - z) < 1, 10, "the teleport")
     time.sleep(0.15)
 
@@ -164,6 +165,7 @@ def test_everyone_gets_a_plot_on_arrival(s, who):
     keys = [m["key"] for m in s.console.logs("SMPMSG") if m["to"] == ANN]
     assert "plot-welcome" in keys
     assert s.console.player(ANN)["gamemode"].lower() == "creative"
+    assert "view distance" not in "".join(s.procs["plots"].lines[-2000:]).split("Done (")[-1], "the smp's rising view distance stays off"
     # the ground: grass on plots, paved roads with a kerb, one chunk wide
     assert at(s, 0, G, 0).startswith("grass_block") and at(s, 127, G, 127).startswith("grass_block")
     assert at(s, 128, G, 64) == at(s, 143, G, 64) == "polished_deepslate" and at(s, 135, G, 64).startswith("deepslate_tiles")
@@ -344,6 +346,17 @@ def test_half_a_million_blocks_a_minute(s, who):
         s.console.clock(61)
         assert typed(s, a, "//undo") == "plot-we-undone"
     assert digest(s, *A) == before
+
+
+def test_nobody_is_kicked_for_undoing_quickly(s, who):
+    """Vanilla kicks after ten commands in a few seconds."""
+    a = who[ANN]
+    for _ in range(40):
+        a.command("//undo")
+        a.command("//size")
+        time.sleep(0.02)
+    time.sleep(1)
+    assert not a.closed and a.kicked is None
 
 
 def test_one_edit_at_a_time(s, who):

@@ -53,7 +53,7 @@ def write_plots(folder: Path, port: int, forwarding: str, fresh: bool = True) ->
     conf = SMP / "plots" / "config"
     (folder / "config" / "paper-global.yml").write_text(
         (conf / "config" / "paper-global.yml").read_text().replace("${CFG_FORWARDING_SECRET}", forwarding))
-    for f in ("help.yml", "bukkit.yml"):
+    for f in ("help.yml", "bukkit.yml", "spigot.yml"):
         (folder / f).write_text((conf / f).read_text())
     private = yaml.safe_load((SMP / "plots" / "polish.yml").read_text())
     # the bots type faster than anyone could (12 commands in 4 s is the limit for people: season-guard, its own tests)
