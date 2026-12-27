@@ -527,9 +527,15 @@ services:
       INITIAL_DELAY: 10m
       # the web map's tiles are regenerable PNGs (./ops.sh map-render): never backed up (review OPS-7)
       EXCLUDES: "*.jar,cache,logs,*.tmp,plugins/squaremap/web/tiles"
+      # chest shops (docs/CHEST-SHOPS-PLAN.md § 3.8): shop files and player files are copied at one point in time.
+      # The pre-script freezes the shops (no ack = no backup, fail closed), the post-script always thaws; a freeze
+      # lease thaws on its own if this container dies mid-backup. Tests: client/test/test_backup_hooks.py
+      PRE_BACKUP_SCRIPT_FILE: /hooks/pre-backup.sh
+      POST_BACKUP_SCRIPT_FILE: /hooks/post-backup.sh
     volumes:
       - ${SMP_DATA_DIR:-./data}/smp:/data:ro
       - ${SMP_BACKUP_DIR:-./backups}:/backups
+      - ./tools/backup-hooks:/hooks:ro
     depends_on:
       - smp
 

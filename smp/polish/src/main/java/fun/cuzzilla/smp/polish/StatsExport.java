@@ -113,6 +113,10 @@ final class StatsExport {
             long seen = p.getLastSeen();
             Cached hit = offline.get(p.getUniqueId());
             if (!p.isOnline() && hit != null && hit.seen() == seen && hit.row().get("name").getAsString().equals(name)) {
+                if (plugin.shopUx() != null) {                     // shop sales do change while they're away
+                    hit.row().addProperty("shopSales", plugin.shopUx().notes.sales(p.getUniqueId()));
+                    hit.row().addProperty("shopBuys", plugin.shopUx().notes.buys(p.getUniqueId()));
+                }
                 players.add(hit.row());
                 continue;
             }
@@ -129,6 +133,10 @@ final class StatsExport {
                 o.addProperty("trades", p.getStatistic(Statistic.TRADED_WITH_VILLAGER));
                 o.addProperty("dragon", p.getStatistic(Statistic.KILL_ENTITY, EntityType.ENDER_DRAGON));
                 o.addProperty("drops", plugin.drops() == null ? 0 : plugin.drops().claims(p.getUniqueId()));   // Signal Drops claimed
+                if (plugin.shopUx() != null) {                                 // chest shops (docs/CHEST-SHOPS-PLAN.md)
+                    o.addProperty("shopSales", plugin.shopUx().notes.sales(p.getUniqueId()));
+                    o.addProperty("shopBuys", plugin.shopUx().notes.buys(p.getUniqueId()));
+                }
                 players.add(o);
                 if (p.isOnline()) offline.remove(p.getUniqueId());
                 else offline.put(p.getUniqueId(), new Cached(seen, o));
@@ -146,6 +154,8 @@ final class StatsExport {
         plugin.store().firsts.forEach(firsts::addProperty);
         root.add("firsts", firsts);
         root.add("players", players);
+        // chest shops for Discord /shops: item, price, stock state, a rough area only when the owner shows it; no names
+        if (plugin.shopUx() != null) root.add("shops", plugin.shopUx().directory.export());
         if (plugin.racing().active()) {
             Racing r = plugin.racing();
             root.add("tracks", GSON.toJsonTree(RaceBoards.tracks(r.records(), r.statsTracks(), r.classes())));

@@ -310,10 +310,14 @@ class ConfigTest {
     // grey window. Every window title is dark and fits now.
     @Test void everyOtherWindowTitleFitsAndCanBeRead() throws Exception {
         var m = config().getConfigurationSection("messages");
-        for (String key : new String[] {"vault-title", "grave-title", "trade-title", "kitpvp-menu-title"}) {
+        for (String key : new String[] {"vault-title", "grave-title", "trade-title", "kitpvp-menu-title",
+                // chest shops (worker B): every shop window
+                "shops-ux-browse-title", "shops-ux-owner-title", "shops-ux-dir-title", "shops-ux-dir-mine-title",
+                "shops-ux-pick-sell-title", "shops-ux-pick-want-title", "shops-ux-pick-pay-title", "shops-ux-pick-pay-buy-title"}) {
             assertNotNull(m.getString(key), key);
             Component c = MiniMessage.miniMessage().deserialize(m.getString(key), TagResolver.resolver(Messenger.BRAND,
-                    Placeholder.unparsed("owner", "WWWWWWWWWWWWWWWW"), Placeholder.unparsed("name", "WWWWWWWWWWWWWWWW"))).colorIfAbsent(Brand.TEXT);
+                    Placeholder.unparsed("owner", "WWWWWWWWWWWWWWWW"), Placeholder.unparsed("name", "WWWWWWWWWWWWWWWW"),
+                    Placeholder.unparsed("kind", "sell shop"))).colorIfAbsent(Brand.TEXT);
             String plain = PlainTextComponentSerializer.plainText().serialize(c);
             assertTrue(px(plain) <= 160, key + " is " + px(plain) + " px wide with a 16-letter name: " + plain);
             java.util.ArrayDeque<net.kyori.adventure.text.format.TextColor> colours = new java.util.ArrayDeque<>();
@@ -328,5 +332,23 @@ class ConfigTest {
                 }
             });
         }
+    }
+
+    /** Chest shops (worker B): every message key the shop screens use exists (a missing one shows its raw key). */
+    @Test void everyShopMessageKeyExists() throws Exception {
+        var m = config().getConfigurationSection("messages");
+        java.util.Set<String> used = new java.util.TreeSet<>();
+        for (String f : new String[] {"ShopUx", "ShopNotes", "ShopDirectory", "ShopDisplays"}) {
+            String src = java.nio.file.Files.readString(java.nio.file.Path.of("src/main/java/fun/cuzzilla/smp/polish/" + f + ".java"));
+            var mt = java.util.regex.Pattern.compile("\"((?:shops-ux|hint)-[a-z0-9-]*[a-z0-9])\"").matcher(src);
+            while (mt.find()) used.add(mt.group(1));
+        }
+        for (String k : new String[] {"sell", "buy", "showcase"}) { used.add("shops-ux-kind-" + k); used.add("shops-ux-kind-" + k + "-tip"); }
+        for (String k : new String[] {"soldout", "soldout-buy", "tillfull"}) used.add("shops-ux-note-" + k);
+        for (String k : new String[] {"shops", "shops-crafted", "shops-look", "shops-sold"}) used.add("hint-" + k);
+        for (String k : new String[] {"pick-sell", "pick-want", "pick-pay", "pick-pay-buy"}) { used.add("shops-ux-" + k); used.add("shops-ux-" + k + "-title"); }
+        used.removeIf(k -> k.endsWith("-kind") || k.endsWith("-note"));
+        assertTrue(used.size() > 60, "the scan found the keys: " + used.size());
+        for (String k : used) assertNotNull(m.getString(k), "missing message: " + k);
     }
 }

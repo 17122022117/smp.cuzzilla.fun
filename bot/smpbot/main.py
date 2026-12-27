@@ -156,6 +156,12 @@ class SmpBot(discord.Client):
         async def stats_player(_inter: discord.Interaction, current: str) -> list[app_commands.Choice[str]]:
             return [app_commands.Choice(name=n, value=n) for n in commands.player_choices(await summary_cached(), current)]
 
+        @self.tree.command(name="shops", description="what the chest shops sell and buy right now")
+        @app_commands.describe(item="only shops with this item (leave empty for all)")
+        async def shops(inter: discord.Interaction, item: str | None = None):
+            await inter.response.defer(ephemeral=True)
+            await inter.followup.send(commands.shops_text(await summary(), item), ephemeral=True, allowed_mentions=NONE)
+
         @self.tree.command(name="map", description="links: the map, season 0, stats")
         async def map_(inter: discord.Interaction):
             await inter.response.send_message(commands.map_text(), ephemeral=True, suppress_embeds=True)

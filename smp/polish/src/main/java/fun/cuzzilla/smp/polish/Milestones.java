@@ -74,6 +74,11 @@ final class Milestones implements Listener {
             announce("playtime", h, p, Placeholder.unparsed("n", Long.toString(h)));
     }
 
+    /** Chest shops: the season's first shop / first sale (ids "shop", "sale"), same rules as every first. */
+    void shopFirst(String id, Player p) {
+        first(id, p);
+    }
+
     private void first(String id, Player p) {
         if (!inSeason() || plugin.store().firsts.containsKey(id)) return;
         if (plugin.settings().testPlot(p.getWorld())) return;   // the plot's test nether is no season first (QoL4)

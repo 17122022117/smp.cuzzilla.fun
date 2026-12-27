@@ -70,7 +70,9 @@ environment:
   optimize-explosions: true      # same result, cached exposure maths (TNT/creeper/wither lag)
 hopper:
   cooldown-when-full: true
-  disable-move-event: true       # no plugin of ours listens to InventoryMoveItemEvent; saves work on every hopper move
+  # chest shops (docs/CHEST-SHOPS-PLAN.md § 3.4) listen to InventoryMoveItemEvent: hoppers feed shops, nothing pulls
+  # out. Costs one event per hopper move server-wide (our listener: one map lookup); measured numbers in the plan § 7.3
+  disable-move-event: false
 misc:
   # Alternate Current: same signal strengths, far fewer block updates for redstone dust (a few contraptions that rely
   # on vanilla's random update order can behave differently)

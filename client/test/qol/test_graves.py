@@ -32,6 +32,8 @@ def immediate_respawn(qol):
 def players(qol):
     ps = {n: qol.player(n) for n in (VICTIM, ALT, THIRD)}
     qol.con.test("reset", "graves")                     # every test starts without graves
+    qol.con.test("reset", "vaults")                     # ... and empty vaults: the ledger counts both as "extras" (a
+    #                                                     vault test before this module left 6 gold in one: expiry red)
     qol.scene.clear_area(X, Z + 3, r=12)
     for n, p in ps.items():
         p.sneak(False)

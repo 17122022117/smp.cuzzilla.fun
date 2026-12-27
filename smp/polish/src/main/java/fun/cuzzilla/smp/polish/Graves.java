@@ -108,6 +108,10 @@ final class Graves implements Listener {
     private final Map<UUID, Grave> graves = new ConcurrentHashMap<>();
     private final Map<String, UUID> byBlock = new ConcurrentHashMap<>();
     private final Map<UUID, GraveHolder> open = new HashMap<>();
+    private final java.util.Set<UUID> pendingSave = new java.util.HashSet<>();   // a saveData of theirs still queued
+
+    /** A grave write/save for this player that hasn't landed yet (chest shops wait for it: plan § 5.6 H-29). */
+    boolean pendingFor(UUID u) { return pendingSave.contains(u); }
     private final Map<UUID, Location> lastSafe = new ConcurrentHashMap<>();
     private final Map<UUID, Map.Entry<String, Location>> pendingDeathLine = new ConcurrentHashMap<>();
     private final Map<UUID, List<Map.Entry<String, Location>>> pendingNotes = new ConcurrentHashMap<>();
@@ -210,7 +214,8 @@ final class Graves implements Listener {
         graves.put(g.id, g);
         byBlock.put(g.key(), g.id);
         save(); // before the drops vanish: a crash right after must not lose them
-        Bukkit.getScheduler().runTask(plugin, () -> { if (p.isOnline()) p.saveData(); }); // ... nor dupe them
+        pendingSave.add(p.getUniqueId());
+        Bukkit.getScheduler().runTask(plugin, () -> { pendingSave.remove(p.getUniqueId()); if (p.isOnline()) p.saveData(); }); // ... nor dupe them
         e.getDrops().clear();
         e.setDroppedExp(0);
         pendingDeathLine.put(p.getUniqueId(), deathLine("death-grave", new Location(w, s.x(), s.y(), s.z())));
@@ -393,7 +398,9 @@ final class Graves implements Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     void onClose(InventoryCloseEvent e) {
         if (!(e.getInventory().getHolder(false) instanceof GraveHolder h)) return;
+        if (e.getPlayer() instanceof Player looter) pendingSave.add(looter.getUniqueId());
         Bukkit.getScheduler().runTask(plugin, () -> {
+            if (e.getPlayer() instanceof Player looter) pendingSave.remove(looter.getUniqueId());
             sync(h.id);
             GraveHolder still = open.get(h.id);
             if (still != null && still.inv.getViewers().isEmpty()) {
