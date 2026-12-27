@@ -5,7 +5,7 @@
 #   tools/heavy.sh --build <cmd...>   client builds only (TeaVM eats memory): also takes the single build lock
 # A slot is only used while enough memory is free (SMP_HEAVY_MIN_GB, default 7; 3 more while the swap is full).
 # Two jobs never start within 100 s of each other: a test stack takes about 7 GB, but only after a minute or two (12-27: five
-# started on the same free memory and filled the PC). SMP_HEAVY_SLOTS (default 3). Locks: <work folder>/.locks (outside the repo, survives a reboot).
+# started on the same free memory and filled the PC). SMP_HEAVY_SLOTS (default 4). Locks: <work folder>/.locks (outside the repo, survives a reboot).
 set -uo pipefail
 build=0
 [[ ${1:-} == --build ]] && { build=1; shift; }
@@ -18,7 +18,7 @@ while :; do
   # with the swap nearly full there is nothing left to give: 3 GB more must be free (12-27: the kernel killed a test browser)
   read -r free swap < <(awk '/^MemAvailable/ {m=$2} /^SwapTotal/ {t=$2} /^SwapFree/ {s=$2} END {print int(m / 1048576), (t > 0 && s < 2 * 1048576)}' /proc/meminfo)
   if (( free < ${SMP_HEAVY_MIN_GB:-7} + 3 * swap )); then sleep 5; continue; fi
-  for ((i = 1; i <= ${SMP_HEAVY_SLOTS:-3}; i++)); do
+  for ((i = 1; i <= ${SMP_HEAVY_SLOTS:-4}; i++)); do
     exec 9>"$locks/slot$i"
     # the command doesn't inherit the locks (8, 9): a daemon it leaves behind can't hold a slot
     if flock -n 9; then
