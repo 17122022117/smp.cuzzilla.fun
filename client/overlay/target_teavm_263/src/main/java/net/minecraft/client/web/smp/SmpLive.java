@@ -31,7 +31,6 @@ import net.minecraft.world.entity.Avatar;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.Vec3;
@@ -383,11 +382,7 @@ public final class SmpLive {
 			b.items[slot] = null;
 			return;
 		}
-		Minecraft mc = Minecraft.getInstance();
-		if (b.items[slot] == null) {
-			b.items[slot] = new net.minecraft.client.renderer.item.ItemStackRenderState();
-		}
-		mc.getItemModelResolver().updateForTopItem(b.items[slot], it, ItemDisplayContext.GUI, mc.level, null, slot);
+		b.items[slot] = new SmpLiveItem(it, slot);
 	}
 
 	/** Per connection (SmpQolNet's hello). */

@@ -58,6 +58,7 @@ public final class SmpGamepad {
 	private static Screen lastScreen;
 	private static boolean screenMode;
 	private static double cursorX = -1, cursorY = -1, scrollAcc;
+	private static long holdUntil;            // a screen just opened: the browser still reports where the real mouse was
 	private static boolean dragging, rightDragging, escPending;
 	private static long backAt = -1;              // Back went down here (world): tap = chat, hold = the quick menu
 	private static long upAt = -1;                // D-pad up went down (world): tap = camera view, hold = ping (QoL 4 #14)
@@ -383,6 +384,7 @@ public final class SmpGamepad {
 				snapTo(first, nearest(first, cursorX * f0, cursorY * f0, 1e9), f0);
 			}
 			org.lwjgl.sdl.SDLBrowser.smpInput(2, cursorX, cursorY);
+			holdUntil = System.currentTimeMillis() + 600;
 		}
 		double lx = dz(pad.get(0)), ly = dz(pad.get(1)), ry = dz(pad.get(3));
 		// console-style in inventories and chests: the cursor slows down over a slot, settles on the nearest slot
@@ -400,6 +402,8 @@ public final class SmpGamepad {
 			org.lwjgl.sdl.SDLBrowser.smpInput(2, cursorX, cursorY);
 		} else if (wasMoving && slots != null) {
 			snapTo(slots, nearest(slots, cursorX * f, cursorY * f, SLOT_SNAP), f);
+		} else if (System.currentTimeMillis() < holdUntil) {
+			org.lwjgl.sdl.SDLBrowser.smpInput(2, cursorX, cursorY);          // or A pressed before the stick would click there
 		}
 		wasMoving = moving;
 		if (moving) {

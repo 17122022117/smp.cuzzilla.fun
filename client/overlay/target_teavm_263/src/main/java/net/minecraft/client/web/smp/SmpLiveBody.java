@@ -6,7 +6,6 @@ import java.util.Random;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.player.PlayerModel;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
-import net.minecraft.client.renderer.item.ItemStackRenderState;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.HumanoidArm;
 
@@ -42,7 +41,7 @@ final class SmpLiveBody {
 	boolean readable, asleep, loud;
 	long heard;
 	SmpLiveMenus.Menu menu;
-	final ItemStackRenderState[] items = new ItemStackRenderState[91];     // 90 = on the cursor
+	final SmpLiveItem[] items = new SmpLiveItem[91];     // 90 = on the cursor
 	final net.minecraft.world.item.ItemStack[] stacks = new net.minecraft.world.item.ItemStack[91];
 	int activity;                                                         // SmpActivity's id: chat open, writing
 	private final long[] sampleAt = new long[SAMPLES];

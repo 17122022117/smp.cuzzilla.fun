@@ -185,12 +185,12 @@ final class SmpLivePanel {
 		return m.m20() * m.m30() + m.m21() * m.m31() + m.m22() * m.m32() < 0;
 	}
 
-	private static void item(final PoseStack ps, final SubmitNodeCollector to, final ItemStackRenderState item, final float x, final float y,
+	private static void item(final PoseStack ps, final SubmitNodeCollector to, final SmpLiveItem item, final float x, final float y,
 			final float z, final float size, final int light) {
 		ps.pushPose();
 		ps.translate(x, y, z);
 		ps.scale(size, size, size * 0.3f);                            // nearly flat, a little proud of the glass on both sides
-		item.submit(ps, to, light, OverlayTexture.NO_OVERLAY, 0);
+		item.submit(ps, to, light);
 		ps.popPose();
 	}
 
@@ -202,8 +202,8 @@ final class SmpLivePanel {
 		int w = Minecraft.getInstance().font.width(DIGITS[c]);
 		ps.pushPose();
 		ps.translate(right - w / 2f, y, front ? 3.6f : -3.6f);
-		ps.scale(front ? 1 : -1, -1, 1);
-		to.submitText(ps, -w / 2f, 0, DIGITS[c], false, Font.DisplayMode.POLYGON_OFFSET, light, 0xFFFFFFFF, 0, 0xFF303030);
+		ps.scale(front ? 1 : -1, -1, front ? 1 : -1);
+		to.submitText(ps, -w / 2f, 0, DIGITS[c], true, Font.DisplayMode.NORMAL, light, 0xFFFFFFFF, 0, 0);   // a shadow like in any menu (an outline is nine times the letters)
 		ps.popPose();
 	}
 
