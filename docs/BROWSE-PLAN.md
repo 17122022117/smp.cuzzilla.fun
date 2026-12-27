@@ -1,4 +1,4 @@
-# Browse skins + browse schematics in the game (owner ideas 2026-12-27; proposed, not approved, not started)
+# Browse skins + browse schematics in the game (owner ideas 2026-12-27; approved the same day, not started)
 
 Owner: finding your own PNG / .litematic is inconvenient. Keep "Add PNG..." and "Add file...", add a **Browse** button to both pages:
 cards with a 3D model, search, one click to take it. Schematics also show materials and description BEFORE adding.
@@ -31,5 +31,9 @@ One shared browse screen (search, tabs, cards, preview) for both; mouse, touch a
   a warning when it is over our size limit or uses blocks this version doesn't have.
 - Farms: a note that a farm from another version may not work.
 
-## Open (owner)
-Mix of sources OK? Copying friends' skins with an off switch? Names for the famous list? Friends' builds shared only on request?
+## Decided (owner 2026-12-27)
+- Sources as above for both. Friends may copy each other's skins; the wearer has an off switch.
+- Famous list: Minecraft YouTubers of about 2012-2014. Many accounts changed their skin since: look at each one before it goes in.
+- **Friends' builds are private unless they press share themselves**: a private build that's easy to copy would be lame. Nothing about an unshared
+  build shows anywhere (no name, no count), un-sharing takes it out at once, and only whoever added a schematic can share it.
+- Starts after the small update and bases.

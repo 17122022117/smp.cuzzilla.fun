@@ -27,7 +27,7 @@ why things are the way they are: docs/DECISIONS.md._
   handbrake in normal RACING (branch `race-handbrake`, race cars only), released with the new race tracks (boards restart once).
 - **TVs (branch `tv`, off):** YouTube seeking works in a normal browser (owner checked 12-27; automated browsers only get the first 60 s). Owner accepts that
   blocks and players can cover the player, against YouTube's embed rule. Next: tests without YouTube, a real video in the world, then a try-out with a friend.
-- **Browse skins / schematics in the game:** proposal in `docs/BROWSE-PLAN.md`, waiting for the owner's answers.
+- **Browse skins / schematics in the game:** approved, `docs/BROWSE-PLAN.md`; starts after the small update and bases.
 - **Slipstream (owner yes 12-27):** races only, about +6 % close behind a car; race records and time trial records become separate boards.
 - **Live bug (12-27): "race again" with 3+ players starts after the second one; the others are told it's full.** Hotfix on branch `race-session`.
 - **Being built (branches):** `reel` (CS2 lucky reel, second round after the review), `stacking`, `panorama`, `activity` (menus and
