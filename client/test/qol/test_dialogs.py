@@ -1,7 +1,10 @@
 """Server dialogs (shops, bases, races, letters, cards) and the Server Links page: vanilla's "this is a custom screen"
 button beside the title is gone (owner 2026-12-27), and every way out works without it, also when the answer to a click
-never comes."""
+never comes. And their text can be read: a dark ground lies over the world and the chat."""
+import io
+
 import pytest
+from PIL import Image, ImageStat
 
 from qol_fixtures import GROUND
 
@@ -80,6 +83,55 @@ def test_the_title_row_has_only_the_title(qol, desk):
     links_page(p)
     p.screenshot("dialog-links-desk")
     only_the_title(p, next(w["label"] for w in widgets(p) if w["label"].lower().startswith("server links")))
+
+
+def light(p):
+    """How bright the picture's left and right edges are (0-255): no dialog writes there."""
+    im = Image.open(io.BytesIO(p.page.screenshot())).convert("L")
+    w, h = im.size
+    return min(ImageStat.Stat(im.crop((x, h // 4, x + w // 20, h * 3 // 4))).mean[0] for x in (0, w - w // 20))
+
+
+def on_a_dark_ground(p, world):
+    assert world > 60, f"a bright world to begin with: {world}"
+    assert light(p) < world * 0.3, f"behind the dialog: {light(p)} of the world's {world}"
+
+
+def test_a_dark_ground_lies_under_every_dialog(qol, desk):
+    p = desk
+    qol.con.run("time set noon")
+    qol.con.run(f"tellraw {A} \"a chat line behind the dialog\"")
+    p.page.wait_for_timeout(1500)
+    world = light(p)
+    dialog(qol, p, "lost")
+    p.screenshot("dialog-ground")
+    on_a_dark_ground(p, world)
+    n = len(p.g.screens)
+    p.click(widget_xy(p, "one"))
+    wait_screen(p, "WaitingForResponse", n)
+    p.page.wait_for_timeout(500)
+    on_a_dark_ground(p, world)                                 # no flash of the world between two pages
+    p.page.wait_for_timeout(5500)
+    p.page.keyboard.press("Escape")
+    closed(p, "Esc after 5 s")
+    p.page.wait_for_timeout(500)
+    assert light(p) > world * 0.8, "bright again"
+    links_page(p)
+    on_a_dark_ground(p, world)
+
+
+def test_a_dark_ground_on_a_phone(qol):
+    ctx, g, p, f = phone(qol, B, (667, 375))
+    try:
+        qol.con.run("time set noon")
+        p.page.wait_for_timeout(1500)
+        world = light(p)
+        dialog(qol, p)
+        p.screenshot("dialog-ground-phone")
+        on_a_dark_ground(p, world)
+    finally:
+        ctx.close()
+        qol.forget(B)
 
 
 def test_keys_find_the_buttons_and_nothing_else(qol, desk):

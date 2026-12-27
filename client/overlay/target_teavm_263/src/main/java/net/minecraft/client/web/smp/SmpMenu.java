@@ -7,6 +7,8 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.client.gui.screens.LevelLoadingScreen;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.dialog.DialogScreen;
+import net.minecraft.client.gui.screens.dialog.WaitingForResponseScreen;
 import net.minecraft.client.renderer.texture.CubeMapTexture;
 import org.teavm.jso.JSBody;
 
@@ -53,8 +55,14 @@ public final class SmpMenu {
 		}
 	}
 
-	/** Gui.webScreenUnder: over the panorama, under everything the screen draws. */
+	/** Gui.webScreenUnder: over the panorama or the world, under everything the screen draws. */
 	static void under(final GuiGraphicsExtractor g, final Screen screen) {
+		if (screen instanceof DialogScreen<?> || screen instanceof WaitingForResponseScreen) {
+			// server dialogs (shops, bases, the how-it-works cards, the links page) write straight on the world and the
+			// chat, without a panel: a ground dark enough to read on
+			g.fill(0, 0, g.guiWidth(), g.guiHeight(), 0xD0000000 | DARK);
+			return;
+		}
 		if (Minecraft.getInstance().level != null && !(screen instanceof LevelLoadingScreen)) {
 			return;
 		}
