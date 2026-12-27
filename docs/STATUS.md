@@ -35,6 +35,12 @@ why things are the way they are: docs/DECISIONS.md._
   Night Shift gets 2-3 real braking corners (owner yes 12-27; it's nearly flat out today, so no medal can be hard there); The Cauldron stays flat out.
   Decided 12-27: shift on left/right click or X/Z, RB/LB, phone buttons; one board with an "M" for manual; drag strip manual on phones too; slower approach to
   top speed; SMP handbrake gets a spin catcher HALFWAY between today's and the racing one.
+- **Second drift drive (owner, 12-27 18:20):** "driving of feel 2, but drifting of feel 3" (branch drift-next: 2 = first handling, 3 = LOOSE; feel 1 is out). Feel 3: magnet "way
+  less noticeable", "easy enough to control"; other players judge it live later. Next: a mix that is feel 2 until a real slide starts, no switch one can feel.
+  Drift cars also get the new gears (auto + manual) and the pull that fades toward top speed. Then a third drive.
+- **SMP handbrake:** halfway = strength 2.5 (spins on flat ground 22 % -> 10 %), reviewer agreed; built on top of the gearbox.
+- **Racing HUD: D** (owner): minimap and sidebar hidden while driving, back on the grid, standing still and at the results.
+- **Night Shift draft A** (hairpin, tight street corner, last corner) is being built; the owner has seen the map.
 - **Animal stacking + fewer monsters: DONE on branch `stacking` (71252656), approved by the owner 12-27, ships with release 3 (`wave3`).** 24 per stack, 50 monsters
   per player. Deploy: jar, help.yml, `tools/`, restart smp, and BY HAND `entities.spawning.spawn-limits.monster: 50` in data/smp/config/paper-world-defaults.yml
   (the sync skips it). Rolling back: `animal-stacking.enabled: false` first and keep the jar until every farm was loaded once, or stacked animals are lost.
