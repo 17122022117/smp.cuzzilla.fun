@@ -1389,3 +1389,12 @@ page + map heads (smp:qol 9 in, 8 out, feature 2048); FriendFire = no damage. Ot
 - **The click needs both hands empty**: with a shield in the off hand the same click raises it.
 - **Season end**: `friends.yml` is wiped at launch (tools/launch.py TEST_DATA). It is not in the world download
   (archive_world.py zips world folders only): who was friends with whom is nobody else's business. It stays in the private backups.
+## Menu background: three pictures, one at a time (owner 2026-12-27)
+- **Another one at every load and every time a player is back in a menu after a world**, never the one seen last. No change while
+  somebody sits in a menu: a crossfade needs two sets on the GPU at once and a second panorama pass; not worth it.
+- **Not in the asset bundle.** Everybody downloads that, so it holds only plain dark faces in the splash colour (the game's own were
+  4.1 MB). The chosen set comes from `objects/menu/<set>-<hash>/`: the one folder nginx already lets browsers keep for good, behind
+  the login, so nginx needs no change. A page and files from different builds only mean the dark background.
+- **All six faces or none**, decoded off the main thread, then faded in from exactly the plain faces' colour.
+- **Phones and devices with little memory get 512 px** (6 MB of video memory instead of 14; the game's own took 25 everywhere).
+- **A soft shade behind the text** instead of darker pictures: the text has a contrast of at least 4.5 all the way round.
