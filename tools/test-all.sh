@@ -27,7 +27,7 @@ PY
 gradle_args=(-q); [[ $slow == 1 ]] && gradle_args+=(--rerun-tasks)
 run gateway  gateway      .venv/bin/python -m pytest -q
 run bot      bot          .venv/bin/python -m pytest -q
-run tools    client/test  .venv/bin/python -m pytest -q test_configs.py test_watchdog.py test_launch.py test_launch_rehearsal.py test_gunlab.py test_chunkgen_bench.py test_cars_pack.py test_backup_hooks.py
+run tools    client/test  .venv/bin/python -m pytest -q test_configs.py test_watchdog.py test_launch.py test_launch_rehearsal.py test_gunlab.py test_chunkgen_bench.py test_cars_pack.py test_backup_hooks.py test_panorama.py
 run fingers  client/test  .venv/bin/python -m pytest -q test_touch_fingers.py   # touch controls on a bare page (Chromium, ~30 s)
 run teaser   teaser       npm test --silent
 run heartbeat heartbeat   npm test --silent
