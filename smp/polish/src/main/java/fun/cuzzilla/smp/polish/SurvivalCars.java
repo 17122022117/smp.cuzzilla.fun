@@ -1853,7 +1853,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     void onBlockExplode(BlockExplodeEvent e) {
-        if (on) explosion(e.getBlock().getLocation().add(0.5, 0.5, 0.5), 5, null);
+        if (on && !(e instanceof LuckyBlocks.MayChange)) explosion(e.getBlock().getLocation().add(0.5, 0.5, 0.5), 5, null);
     }
 
     /** Vanilla's explosion damage at the car's nearest point (cover counts as for anyone). */

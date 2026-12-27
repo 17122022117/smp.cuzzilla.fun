@@ -1146,6 +1146,14 @@ final class LuckyBlocks implements Listener {
     }
 
     /**
+     * The question "may a trap change these blocks?", asked as an explosion so that whoever protects blocks takes theirs out, as from a
+     * real one. Nothing explodes: a listener that hurts, pushes or plays something must let this one pass.
+     */
+    static final class MayChange extends BlockExplodeEvent {
+        MayChange(Block origin, List<Block> blocks) { super(origin, origin.getState(), blocks, 0f, ExplosionResult.DESTROY); }
+    }
+
+    /**
      * Sets the shape's cells to {@code to}. Lava and bars only go where nothing stands (air, grass, flowers); the pit
      * also digs (dig = true) but never through bedrock-like blocks or block entities (chests, furnaces, heads), and the
      * blocks other features guard drop out of the list through the explosion event they already watch.
@@ -1164,7 +1172,7 @@ final class LuckyBlocks implements Listener {
             list.add(b);
         }
         if (list.isEmpty()) return 0;
-        BlockExplodeEvent guard = new BlockExplodeEvent(origin, origin.getState(), list, 0f, ExplosionResult.DESTROY);
+        MayChange guard = new MayChange(origin, list);
         Bukkit.getPluginManager().callEvent(guard);                     // graves, loaders, elevators, pods take theirs out
         if (guard.isCancelled()) return 0;
         int n = 0;
