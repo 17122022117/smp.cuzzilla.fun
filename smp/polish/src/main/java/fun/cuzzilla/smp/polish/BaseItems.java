@@ -40,7 +40,12 @@ final class BaseItems implements Listener {
                 Bases.ph("minutes", bases.cfg("raid.total-minutes", 30))}));
         plugin.howTo().add(HowTo.card("jammer", p -> jammer(0)).values(p -> new net.kyori.adventure.text.minimessage.tag.resolver.TagResolver[]{
                 Bases.ph("time", days(days(0)))}));
-        recipe("breach_charge", charge(), plugin.settings().merged().getConfigurationSection("bases.charge").getValues(false));
+        var c = plugin.settings().merged();
+        // (key by key: a section's own list of values leaves out what only the jar's config has)
+        Map<String, Object> charge = new java.util.LinkedHashMap<>();
+        charge.put("shape", c.getList("bases.charge.shape"));
+        for (String row : c.getStringList("bases.charge.shape")) for (char k : row.toCharArray()) charge.put(String.valueOf(k), c.getString("bases.charge." + k));
+        recipe("breach_charge", charge(), charge);
         int i = 0;
         for (Map<?, ?> m : tiers()) {
             Map<String, Object> v = new java.util.LinkedHashMap<>();
@@ -52,18 +57,21 @@ final class BaseItems implements Listener {
 
     private List<Map<?, ?>> tiers() { return plugin.settings().merged().getMapList("bases.jammer.tiers"); }
 
-    /** `shape: [three rows]` and one key per letter in them. */
+    /** `shape: [three rows]` and one key per letter in them. A mistake in the config costs this one recipe, not the plugin. */
     private void recipe(String name, ItemStack result, Map<String, Object> v) {
         NamespacedKey key = new NamespacedKey("smp", name);
         Bukkit.removeRecipe(key);
-        ShapedRecipe r = new ShapedRecipe(key, result);
-        List<?> rows = (List<?>) v.get("shape");
-        r.shape(rows.stream().map(String::valueOf).toArray(String[]::new));
-        v.forEach((k, m) -> {
-            if (k.length() == 1) r.setIngredient(k.charAt(0), java.util.Objects.requireNonNull(Material.matchMaterial(String.valueOf(m)), name + ": " + m));
-        });
-        Bukkit.addRecipe(r);
-        recipes.add(key);
+        try {
+            ShapedRecipe r = new ShapedRecipe(key, result);
+            r.shape(((List<?>) v.get("shape")).stream().map(String::valueOf).toArray(String[]::new));
+            v.forEach((k, m) -> {
+                if (k.length() == 1 && !k.equals(" ")) r.setIngredient(k.charAt(0), java.util.Objects.requireNonNull(Material.matchMaterial(String.valueOf(m)), k + ": " + m));
+            });
+            Bukkit.addRecipe(r);
+            recipes.add(key);
+        } catch (RuntimeException e) {
+            plugin.getLogger().severe("bases: the recipe " + name + " in the config is wrong, nobody can craft it: " + e);
+        }
     }
 
     static Component line(String s, net.kyori.adventure.text.format.TextColor c) {

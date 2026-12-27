@@ -298,7 +298,15 @@ final class BaseWalls implements Listener {
         if (l.was.containsKey(a) && !l.open.contains(a)) forget(f.owner(), b);
     }
 
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true) void onBreak(BlockBreakEvent e) { if (!idle()) changed(e.getBlock()); }
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true) void onBreak(BlockBreakEvent e) {
+        if (idle()) return;
+        changed(e.getBlock());
+        Block o = BaseRaids.half(e.getBlock());                          // (a door goes as a whole)
+        if (o != null) changed(o);
+    }
+    // what falls off or is washed away with it has dropped: not a second time out of the list
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true) void onPopOff(com.destroystokyo.paper.event.block.BlockDestroyEvent e) { if (!idle()) changed(e.getBlock()); }
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true) void onFlow(org.bukkit.event.block.BlockFromToEvent e) { if (!idle()) changed(e.getToBlock()); }
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true) void onPlace(BlockPlaceEvent e) { if (!idle()) changed(e.getBlock()); }
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true) void onBurn(BlockBurnEvent e) { if (!idle()) changed(e.getBlock()); }
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true) void onBoom(EntityExplodeEvent e) { if (!idle()) e.blockList().forEach(this::changed); }

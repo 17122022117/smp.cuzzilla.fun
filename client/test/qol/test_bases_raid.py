@@ -426,6 +426,9 @@ def test_what_its_owner_changed_after_the_raid_stays_changed_after_a_kill(qol, c
     over(qol)
     tp(qol, A, HX + 2, HZ + 4)
     assert breaks(qol, A, HX, G, HZ) == 1               # its owner takes a wall down (and has the block)
+    assert breaks(qol, A, HX + 2, G + 1, HZ) == 1       # the log with the torch on it: that falls off
+    wait(lambda: kind(qol, HX + 2, G + 1, HZ + 1) == "air", "the torch fell off")
+    assert breaks(qol, A, HX + 1, G, HZ) == 1           # half a door is the whole door
     qol.scene.give(A, "chest", 1)
     time.sleep(1.5)
     bricks = held(qol, A, "stone_bricks")
@@ -435,4 +438,5 @@ def test_what_its_owner_changed_after_the_raid_stays_changed_after_a_kill(qol, c
     time.sleep(3)
     assert kind(qol, HX, G, HZ) == "air", "not a second one out of the raid's list"
     assert held(qol, A, "stone_bricks") == bricks
-    assert kind(qol, HX + 1, G, HZ) == "oak_door"
+    assert [kind(qol, HX + 2, G + 1, HZ + 1), kind(qol, HX + 1, G, HZ), kind(qol, HX + 1, G + 1, HZ)] == ["air"] * 3, "what went with it neither"
+    assert kind(qol, HX + 2, G, HZ) == "obsidian"
