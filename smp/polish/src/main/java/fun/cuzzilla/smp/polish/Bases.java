@@ -626,7 +626,16 @@ final class Bases implements Listener {
         if (b.getType() == BLOCK) b.setType(Material.AIR, false);
     }
 
+    private boolean looked;
+
     private void verify() {
+        if (!looked) {                                                   // chunks that were loaded before this plugin was
+            looked = true;
+            for (String k : gone) {
+                String[] p = k.split(":");
+                clear(p[0], Integer.parseInt(p[1]), Integer.parseInt(p[2]), Integer.parseInt(p[3]));
+            }
+        }
         for (Rec r : book.all().values()) if (r.base() != null) stand(r.base());
         book.flush();
     }

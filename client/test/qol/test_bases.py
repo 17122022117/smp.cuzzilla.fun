@@ -2,6 +2,7 @@
 opens shops and puts up mailboxes inside, sending strangers' things back, raids. The players are raw protocol clients (as
 in test_friends.py); the menus, the border and the inputs are test_bases_client.py, kill -9 is test_bases_crash.py.
 """
+import math
 import struct
 import time
 
@@ -63,7 +64,10 @@ def reset(qol):
 
 
 def tp(qol, who, x, z, y=GROUND, facing=None):
-    f = f" facing {facing[0] + 0.5} {facing[1] + 0.5} {facing[2] + 0.5}" if facing else ""
+    f = ""
+    if facing:                                       # (as angles: "facing" is a packet of its own, which these clients skip)
+        dx, dy, dz = facing[0] - x, facing[1] + 0.5 - (y + 1.62), facing[2] - z
+        f = f" {-math.degrees(math.atan2(dx, dz)):.2f} {-math.degrees(math.atan2(dy, math.hypot(dx, dz))):.2f}"
     qol.con.run(f"execute in minecraft:overworld run tp {who} {x}.5 {y} {z}.5{f}")
     time.sleep(0.4)
 
@@ -101,6 +105,11 @@ def held(qol, who, kind):
     return sum(v["amount"] for v in qol.con.inv(who)["slots"].values() if v["type"] == kind)
 
 
+def online(qol):
+    line = qol.con.run("list", expect=r"There are \d+ of a max.*")[0]
+    return {n for n in (A, B, C) if n in line}
+
+
 def said(qol, mark, who):
     return [m["key"] for m in qol.con.logs("SMPMSG", mark) if m["to"] == who]
 
@@ -132,7 +141,7 @@ def far(qol, n, x, z):
 def test_a_base_block_goes_up_and_comes_down_with_its_size(qol, three):
     a, b, c = three
     assert "base-placed" in place(qol, a, X, Z, level=1)
-    assert base(qol, A) == {"world": "world", "x": X, "y": GROUND, "z": Z, "level": 1, "radius": 64}
+    assert base(qol, A) == {"world": "qolworld", "x": X, "y": GROUND, "z": Z, "level": 1, "radius": 64}
     assert qol.con.block(X, GROUND, Z)["type"] == "bedrock" and held(qol, A, "bedrock") == 0
     assert "base-have" in place(qol, a, X + 6, Z), "one per player"
     assert held(qol, A, "bedrock") == 1, "a refused block stays in the hand"
@@ -384,7 +393,7 @@ def test_nobody_home_no_raid_and_friends_cannot(qol, three, nets):
         assert bases(qol)[A]["raid"] == {} and "base-use-menu" in said(qol, mark, B)
         for n in (a, b):
             n.c.close()
-        wait(lambda: C in str(qol.con.run("list", expect=r"There are 1 of a max.*")[0]), "only C is on")
+        wait(lambda: not online(qol) & {A, B}, "only C is on")
         aim(qol, C)
         mark = qol.con.mark
         c.hit(AT, 4)
@@ -425,7 +434,9 @@ def test_two_raiders_are_not_faster(qol, three):
 def test_walking_in_tells_nobody(qol, three):
     a, b, c = three
     place(qol, a, X, Z)
+    mark = qol.con.mark
     tp(qol, C, X + 80, Z)
+    wait(lambda: [e for e in qol.con.logs("SMPBASE", mark) if e["event"] == "walk" and e["player"] == C and not e["to"]], "out")
     mark = qol.con.mark
     tp(qol, C, X + 5, Z)
     ev = wait(lambda: [e for e in qol.con.logs("SMPBASE", mark) if e["event"] == "walk" and e.get("player") == C], "the seam for the alarm hears it")
