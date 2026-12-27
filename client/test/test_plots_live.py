@@ -924,8 +924,28 @@ def test_a_plot_full_of_entities(s, who):
         per[key] = per.get(key, 0) + 1
     t = ticks(s)
     REPORT["full of entities"] = {"entities": sum(per.values()), **t}
-    assert max(per.values()) <= 8 and sum(per.values()) >= 64 * 3 * 6, per
+    REPORT["full of entities"]["most in a chunk"] = max(per.values())
+    # (8 of a kind where they are put; boats that touch push each other over a chunk's edge, so one more here, one less there)
+    each = {k: sum(n for (kind, _, _), n in per.items() if kind == k) for k in kinds}
+    assert all(64 * 6 <= n <= 64 * 8 for n in each.values()), each
     assert t["p95"] < 50, t
+
+
+def test_everything_pushed_into_one_chunk(s, who):
+    """The cap counts where things are put. Somebody can still push them together afterwards."""
+    for k in ("armor_stand", "minecart", "oak_boat"):
+        bulk(s, [f"summon {k} {cx * 16 + 2 + 1.4 * i} {G + 1} {cz * 16 + 8}" for cx in range(8) for cz in range(8) for i in range(8)])
+        n = sum(t["type"] == k for t in things(s))
+        s.console.run(f"execute as @e[type={k}] run tp @s 72 {G + 1} 72")
+        time.sleep(7)
+        left = [t for t in things(s) if t["type"] == k]
+        here = sum(math.floor(t["x"] / 16) == 4 and math.floor(t["z"] / 16) == 4 for t in left)
+        t = ticks(s)
+        REPORT[f"{n} x {k} in one chunk"] = {"still there": len(left), "in that chunk": here, **t}
+        s.console.run(f"kill @e[type={k}]")
+        time.sleep(1)
+    slow = {k: v for k, v in REPORT.items() if "in one chunk" in k and v["p95"] >= 50}
+    assert not slow, {k: v for k, v in REPORT.items() if "in one chunk" in k}
 
 
 def test_redstone_clocks_everywhere_are_held_to_the_budget(s, who):

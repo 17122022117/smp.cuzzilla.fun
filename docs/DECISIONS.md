@@ -1324,6 +1324,14 @@ SmpRecover never saw it.
   queue that the second edit resets in the middle of the first. Seen in our ten-player test (one edit lost 24 chunks of undo,
   another got a foreign one); its plot limit can't be trusted then either. Everybody's edits wait in one line (a full
   100,000 blocks take about 0.2 s). Don't raise that to two threads, and check it again before any FAWE update.
+- **Our own last look at every chunk** (`FaweEngine.Gate`), because FAWE's rules alone don't hold at the end: it writes what a
+  check handed back as "nothing", and an exception thrown in a check stays in one of its threads and spoils somebody's next edit
+  (a refused `//set chest` left 1,024 blocks behind; an innocent `//set stone` later couldn't be undone). The gate empties a
+  chunk outside the plot or over the chest limit in place, throws nothing, and counts what is written against the undo:
+  "plots: undo is missing" or "plots: FAWE wanted to write" in the log means FAWE broke a rule again. After a failed edit all of
+  its threads forget their queues.
+- **What isn't in the command tree doesn't run either.** `/we` and `/worldedit version` answered players although FAWE's
+  commands need permissions nobody has; now everything but ours and vanilla's few is refused before FAWE sees it.
 - **Copying is the owner's.** `//copy`, `//cut` and `/build save` need your own plot; `//move` and `//stack` stay inside the plot
   they start in, otherwise a friend could carry a build home with them.
 - **Two rules guard the borders** (PlotGuard): a player needs the plot they touch; whatever moves by itself stays in the plot it
