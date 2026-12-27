@@ -152,6 +152,10 @@ def test_add_see_place_save_and_delete_a_schematic_without_leaving_the_game(qol,
     time.sleep(1.0)
     turned = (view(p)["yaw"] - a) % 360
     assert 10 < turned < 120, f"slowly turning: {turned} degrees in a second"
+    # a fresh browser's first toasts (hold V, social interactions) lie over the preview for a while (2026-12-27: right
+    # over the water): the picture waits until they are gone
+    toast = lambda px: sum(1 for c in px if all(215 <= v <= 227 for v in c))
+    wait(lambda: toast(pixels(p, shot(p, "showcase"), view(p)["box"])) < 1500, "the toasts leave the preview", 40)
     pic = shot(p, "showcase")
     px = pixels(p, pic, view(p)["box"])
     greens = sum(1 for r, g, b in px if g > r + 25 and g > b + 25)
