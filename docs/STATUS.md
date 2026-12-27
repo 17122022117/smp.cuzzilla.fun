@@ -20,6 +20,8 @@ why things are the way they are: docs/DECISIONS.md._
   then merge `bases` (tests), run the shops + bases files, production client, owner's yes. Needs the bot too (raid DM).
 - **Bases must protect before release 3 (owner 12-27):** outsiders can't break blocks or open chests until the base block falls, and raids must stay
   possible. Rules proposed in docs/FRIENDS-BASES-PLAN.md § 9, waiting for the owner's OK, then built on `bases`.
+- **Menu background, owner 12-27: all three (Harbour, Ruins, Skyline), a random one each time.** Branch `panorama`; only the chosen one is downloaded.
+- **The game explains itself:** audit + fixes on branch `explain` (docs/EXPLAIN-AUDIT.md there): fewer, spaced hints, device texts, a "how it works" card.
 - **Being built (branches):** `reel` (CS2 lucky reel, second round after the review), `stacking`, `panorama`, `activity` (menus and
   AFK shown live), `tv`, `drift`, `engage-design` (docs/ENGAGE-DESIGN.md with the owner's answers § 9a).
 - **Resumed 2026-12-26.** Owner-approved order: **wave 1** race-fix leftovers (cars left outside a
