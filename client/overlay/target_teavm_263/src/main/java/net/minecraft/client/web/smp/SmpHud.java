@@ -72,7 +72,7 @@ public final class SmpHud {
 		Hud.webFoodOverlay = (g, p, y, x) -> food && SmpFood.draw(g, p, y, x);
 		// every frame only while waypoint markers are on screen (they follow the camera); the minimap is fine per tick
 		Hud.webHudAlwaysRebuild = () -> waypoints && SmpWaypoints.anyShown() || SmpSchematics.arrow(Minecraft.getInstance()) != null;
-		Hud.webHudFingerprintExtra = () -> (lookAt ? SmpLookAt.hash() : 0L) ^ SmpGunFx.hash() ^ SmpVoiceHud.hash() ^ SmpSignal.hash()
+		Hud.webHudFingerprintExtra = () -> (lookAt ? SmpLookAt.hash() : 0L) ^ SmpGunFx.hash() ^ SmpVoiceHud.hash() ^ SmpSignal.hash() ^ SmpClick.hash()
 			^ (SmpPickupFeed.version * 0x9E3779B97F4A7C15L) ^ (SmpPings.version * 0xC2B2AE3D27D4EB4FL) ^ (SmpShopMarkers.version * 0x165667B19E3779F9L)
 			^ (SmpFriends.version * 0x27D4EB2F165667C5L);
 		// after the chat: the finale's static over the whole picture, then your own voice badge + radio label (bottom left)
@@ -100,6 +100,7 @@ public final class SmpHud {
 			if (pickups) {
 				moving |= SmpPickupFeed.draw(g);  // QoL batch 4 #11: every frame only while lines show (they fade)
 			}
+			SmpClick.draw(g);                     // "click to play" while the browser holds the mouse back
 			moving |= SmpPings.draw(g);           // QoL batch 4 #14: pinged spots (follow the camera while shown)
 		} catch (Throwable t) {
 			System.out.println("[smp] hud: " + t);
@@ -147,6 +148,7 @@ public final class SmpHud {
 		}
 		hadLevel = true;
 		SmpSignal.frame(mc);
+		SmpClick.frame(mc);
 		if (mc.gui.screen() == null && keyWaypoint != null) {
 			while (keyWaypoint.consumeClick()) {
 				SmpWaypoints.addHere(null);

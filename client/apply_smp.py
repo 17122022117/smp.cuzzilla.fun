@@ -346,6 +346,34 @@ EDITS = [
     ("target_teavm_263/vendor/lwjgl/org/lwjgl/sdl/SDLBrowser.java",
      "\t\t+ \" if (p && p.catch) { p.catch(function (e) { if (e && e.name === 'NotSupportedError') { plain(); } }); } } catch (e) {} }\")\n",
      "\t\t+ \" if (p && p.catch) { p.catch(function (e) { if (document.pointerLockElement !== canvas) { plain(); } }); } } catch (e) { plain(); } }\") // SmpLock\n"),
+    # --- the click that hands the cursor to the game does nothing else (owner 2026-12-27: people broke blocks on the
+    #     creative test plot with it). While the game wants the mouse and the browser hasn't given it, a real mouse press
+    #     only asks for it; its release is dropped too (buttonMask never had it). Touch and controller don't come
+    #     through here. A browser that never gives the lock (3 presses over 3 s) still gets its clicks: playable, not dead.
+    ("target_teavm_263/vendor/lwjgl/org/lwjgl/sdl/SDLBrowser.java",
+     "\t\tif (!pointerLocked) {\n\t\t\tmouseX = event.getOffsetX();\n\t\t\tmouseY = event.getOffsetY();\n\t\t}\n"
+     "\t\tbuttonMask |= 1 << (button - 1);\n\t\tSDLEventQueue.pushButton(true,",
+     "\t\tif (smpTakesCursor()) { // SmpLock\n\t\t\trequestPointerLock(canvas);\n\t\t\treturn;\n\t\t}\n"
+     "\t\tif (!pointerLocked) {\n\t\t\tmouseX = event.getOffsetX();\n\t\t\tmouseY = event.getOffsetY();\n\t\t}\n"
+     "\t\tbuttonMask |= 1 << (button - 1);\n\t\tSDLEventQueue.pushButton(true,"),
+    ("target_teavm_263/vendor/lwjgl/org/lwjgl/sdl/SDLBrowser.java",
+     "\tprivate static void onMouseDown(MouseEvent event) {\n",
+     "\tprivate static int smpTaken; // SmpLock: presses that only asked for the cursor, since it was last given\n"
+     "\tprivate static double smpTakenAt;\n\n"
+     "\t/** The game wants the mouse and doesn't have it: the next click only takes it (SmpClick shows that). */\n"
+     "\tpublic static boolean smpWantsCursor() {\n"
+     "\t\treturn active && relativeMode && !pointerLocked && canvas != null && !smpNoLock()\n"
+     "\t\t\t&& !(smpTaken >= 3 && now() - smpTakenAt > 3000);\n\t}\n\n"
+     "\tprivate static boolean smpTakesCursor() {\n"
+     "\t\tif (!smpWantsCursor()) {\n\t\t\treturn false;\n\t\t}\n"
+     "\t\tif (smpTaken++ == 0) {\n\t\t\tsmpTakenAt = now();\n\t\t}\n\t\treturn true;\n\t}\n\n"
+     "\t// no lock to wait for: the browser has none, or our touch controls are on (smp-touch.js refuses it then)\n"
+     "\t@JSBody(script = \"return !Element.prototype.requestPointerLock || !!document.querySelector('.st-on');\")\n"
+     "\tprivate static native boolean smpNoLock();\n\n"
+     "\tprivate static void onMouseDown(MouseEvent event) {\n"),
+    ("target_teavm_263/vendor/lwjgl/org/lwjgl/sdl/SDLBrowser.java",
+     "\t\t\tsmpLockedAt = now(); // SmpLock\n",
+     "\t\t\tsmpLockedAt = now(); // SmpLock\n\t\t\tsmpTaken = 0;\n"),
     # --- controller (overlay SmpGamepad): one public way in for synthetic input, the same path upstream's touch
     #     buttons use (kinds 0 key, 1 mouse button, 2 absolute move, 3 relative move, 4 text) + 5 = wheel. Vendored
     #     LWJGL can't see our classes, so the overlay calls in.

@@ -1389,6 +1389,7 @@ page + map heads (smp:qol 9 in, 8 out, feature 2048); FriendFire = no damage. Ot
 - **The click needs both hands empty**: with a shield in the off hand the same click raises it.
 - **Season end**: `friends.yml` is wiped at launch (tools/launch.py TEST_DATA). It is not in the world download
   (archive_world.py zips world folders only): who was friends with whom is nobody else's business. It stays in the private backups.
+
 ## Menu background: three pictures, one at a time (owner 2026-12-27)
 - **Another one at every load and every time a player is back in a menu after a world**, never the one seen last. No change while
   somebody sits in a menu: a crossfade needs two sets on the GPU at once and a second panorama pass; not worth it.
@@ -1398,7 +1399,6 @@ page + map heads (smp:qol 9 in, 8 out, feature 2048); FriendFire = no damage. Ot
 - **All six faces or none**, decoded off the main thread, then faded in from exactly the plain faces' colour.
 - **Phones and devices with little memory get 512 px** (6 MB of video memory instead of 14; the game's own took 25 everywhere).
 - **A soft shade behind the text** instead of darker pictures: the text has a contrast of at least 4.5 all the way round.
-
 
 ## Race sessions: nobody left behind (2026-12-27)
 Rules in `core/race/RaceSession` and `RaceVote` (RaceLifeTest plays whole races with 1, 2, 3 and 8 drivers); with real clients: `qol/test_race_session.py`.
@@ -1413,3 +1413,11 @@ Rules in `core/race/RaceSession` and `RaceVote` (RaceLifeTest plays whole races 
 - **A race nobody drives** (no gate reached by anyone for 2 minutes, no winner yet) ends without places; it used to block the track for good.
 - **Reverse grid:** drivers without a time start in the middle. They were on pole, in front of the whole field.
 - **Alone on the server** the time trial is on top of the menu; a race needs a second driver.
+
+## The click that takes the cursor does nothing else (owner 2026-12-27)
+Browsers only hand a page the mouse on a click or key press, and refuse for about a second after Esc. That click also reached the
+game, so on the creative test plot people broke whatever they looked at.
+- While the game wants the mouse and doesn't have it, a mouse press only asks for it (any button, held or not). "click to play"
+  under the crosshair after 0.6 s, so a click without effect explains itself. A key press still takes the mouse too.
+- Menus, touch and controllers are untouched. A browser that never gives the mouse gets its clicks back after 3 tries and 3 s.
+- Price: a hit in the same moment a menu closes can be lost. Rejected: only in creative (a wrong hit on a villager, pet or friend is as bad).
