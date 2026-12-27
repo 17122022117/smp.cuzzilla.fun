@@ -46,6 +46,11 @@ why things are the way they are: docs/DECISIONS.md._
 - **SMP handbrake:** halfway = strength 2.5 (spins on flat ground 22 % -> 10 %), reviewer agreed; built on top of the gearbox.
 - **Racing HUD: D** (owner): minimap and sidebar hidden while driving, back on the grid, standing still and at the results.
 - **Night Shift draft A** (hairpin, tight street corner, last corner) is being built; the owner has seen the map.
+- **Bases with protection, raids and Signal Jammer: DONE on branch `bases` (cf87cfa8).** Owner (12-27): no bases on strongholds, fortresses, bastions, monuments, ancient
+  cities, trial chambers (villages allowed); raiders who die also come back 400-500 blocks away; jammer prices fine. Being merged with reel, stacking, friends and the plot
+  world on `release3`; still to test there: guns, grenades and cars inside a base.
+- **GitHub's Java job is red since release 2:** 4 race tests on Ridgeway and Quarry Dash, only with the stand-in cars (GitHub has no private car shapes); goes with the new tracks.
+- **Small server update waiting: branch `server-fixes`** (corner cut, log line for failed messages). Needs its last tests, then the owner's OK.
 - **Lucky block reel round 2: DONE on branch `reel` (4131ef7f). Owner saw the recordings (12-27): "i love the result".** Length and loudness stay as they are. Ships with release 3; jar and client only together (the START
   message has a new field); check that no live config overrides `reel-ticks`. Details: `docs/LUCKY-PLAN.md`.
 - **Animal stacking + fewer monsters: DONE on branch `stacking` (71252656), approved by the owner 12-27, ships with release 3 (`wave3`).** 24 per stack, 50 monsters
