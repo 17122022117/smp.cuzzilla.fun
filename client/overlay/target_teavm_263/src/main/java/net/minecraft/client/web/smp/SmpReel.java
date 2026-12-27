@@ -281,11 +281,11 @@ public final class SmpReel {
 	private static void strip(final GuiGraphicsExtractor g, final Layout l, final double pos) {
 		int x0 = l.cx - l.half, x1 = l.cx + l.half, y1 = l.y + l.tileH, lens = Math.min(l.pitch(), l.half);
 		double in = Math.min(1, (now() - startedAt) / 180.0);
-		g.fill(x0, l.y - 2, x1, y1 + 2, argb(0.55 * in, SmpHudKit.VOID));
+		g.fill(x0, l.y - 2, x1, y1 + 2, argb(0.94 * in, SmpHudKit.VOID));
 		// outside the lens: a little smaller and dim. Inside: full size and bright, over a darker ground
 		row(g, l, pos, 0.88f, x0, l.cx - lens, true);
 		row(g, l, pos, 0.88f, l.cx + lens, x1, true);
-		g.fill(l.cx - lens, l.y - 3, l.cx + lens, y1 + 3, argb(0.45 * in, SmpHudKit.VOID));
+		g.fill(l.cx - lens, l.y - 3, l.cx + lens, y1 + 3, argb(0.94 * in, SmpHudKit.VOID));
 		row(g, l, pos, 1f, l.cx - lens, l.cx + lens, false);
 		// the ends run out into the dark
 		int fade = Math.max(8, l.half / 4);

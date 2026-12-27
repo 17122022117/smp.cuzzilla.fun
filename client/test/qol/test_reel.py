@@ -100,6 +100,12 @@ def there(qol, nets, name, watch=True):
     return nets[name]
 
 
+def drop(nets):
+    """After a restart: these clients come back through the waiting room, but say hello only once in their life."""
+    for n in nets.values():
+        n.c.close()
+
+
 _site = [0]
 
 
@@ -283,6 +289,7 @@ def test_going_to_another_server_mid_reel(qol, nets, place):
     if getattr(qol.stack, "kitpvp", None) is None:
         pytest.skip("no arena in this run")
     a = there(qol, nets, A)
+    time.sleep(12)                                       # (smp-return refuses a newer tab right after a join)
     place.stand(A)
     before = stock(qol, place)
     mark, t0 = place.open(A, "diamonds")
@@ -330,7 +337,7 @@ def test_a_server_stop_mid_reel(qol, nets, place):
     a.started(t0)
     time.sleep(1)
     qol.restart_server()
-    a.c.close()
+    drop(nets)
     time.sleep(1)
     mark = 0                                             # a new console: everything since the start
     there(qol, nets, A)
@@ -353,7 +360,7 @@ def test_a_crash_mid_reel(qol, nets, place, saved):
         qol.con.run("save-all flush", expect=r"(?i)saved")
     time.sleep(1)
     qol.restart_server(hard=True)
-    a.c.close()
+    drop(nets)
     time.sleep(1)
     there(qol, nets, A)
     time.sleep(5)

@@ -157,6 +157,7 @@ def test_a_server_stop_during_the_spin_still_pays_out(qol, opener):
     got = around(qol, bx, y, bz, r=6, who=p.name)
     diamonds = got["items"].get("diamond", 0) + got["inv"].get("diamond", 0)
     st = lucky(qol)
+    assert qol.con.test("state", "lucky-reel", p.name)["watch"], "the client told the new server that it shows the strip"
     assert 10 <= diamonds <= 16, f"113 iron of lucky block gone for nothing: {got}, {st}"
     assert st["tally"][p.name] == {"opened": 1, "best": "diamonds"}, st["tally"]
     assert got["entities"].get("item_display", 0) == 0, "the spinning block stayed behind"

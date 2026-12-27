@@ -133,9 +133,18 @@ def box_px(p):
 
 def test_every_frame_is_on_the_curve_and_every_item_ticks_once(qol, me):
     p = me
-    mark = roll(qol, p, "diamonds")
+    p.grab()                                             # (a click on the page: browsers allow sound from then on)
+    p.g.js("""() => { if (window.__starts) return; window.__starts = [];
+        const s = AudioBufferSourceNode.prototype.start;
+        AudioBufferSourceNode.prototype.start = function () { window.__starts.push(performance.now()); return s.apply(this, arguments); }; }""")
+    at = spot(qol, p.name)
+    p.page.wait_for_timeout(1000)
+    p.g.js("() => { window.__starts.length = 0; }")
+    mark = roll(qol, p, "diamonds", at)
     pic(p, "desktop-fast")
     l = log(p)
+    heard = p.g.js("() => window.__starts.length")
+    assert heard >= len(l["ticks"]) - 2, f"{heard} sounds for {len(l['ticks'])} ticks"
     opened(qol, p, mark)
     PICS.mkdir(parents=True, exist_ok=True)
     (PICS / "ours-curve.json").write_text(json.dumps(l))
@@ -206,7 +215,7 @@ def test_enter_skips_and_never_reaches_past_the_strip(qol, me):
     p.page.keyboard.press("Enter")
     l = log(p)
     assert l["skipped"] and l["revealed"] < 3000 and time.time() - t < 1.5, l["revealed"]
-    assert st(p)["tier"] == "RARE"
+    wait(p, lambda: st(p)["tier"] == "RARE", "the card says what it was", 2)
     opened(qol, p, mark)
     p.page.keyboard.press("Enter")                       # once more: the card goes too
     wait(p, lambda: st(p)["phase"] == "none", "the card is gone", 1.5)
@@ -266,7 +275,7 @@ def test_the_switch_in_smp_settings(qol, me):
     pic(p, "settings")
     p.close_screen()
     cmd(p, "reel off")
-    assert st(p)["on"] is False
+    wait(p, lambda: st(p)["on"] is False, "off", 3)
     wait(p, lambda: qol.con.test("state", "lucky-reel", p.name)["watch"] is False, "the server knows")
     at = spot(qol, p.name)
     qol.con.test("state", "lucky-next", "metals")
