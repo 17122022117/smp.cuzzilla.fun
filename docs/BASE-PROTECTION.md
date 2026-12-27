@@ -81,7 +81,7 @@ tip is on the action bar the line goes to chat, so nobody is refused without a w
 - **It ends:** block broken → base fallen. No dig or hit for 5 min, or 30 min in total → failed, everything comes back, 24 h wait for each raider.
   Server restart → everything comes back, the starter gets the charge back, no wait for anybody.
 - **Dying:** a defender whose way back is in the base or within 400 blocks, or who died in it, comes back 400-500 blocks from the base block, random
-  direction, safe ground (spots are looked for in the background when the raid starts). **P: the same for raiders**, else a bed next door wins the raid.
+  direction, safe ground (spots are looked for in the background when the raid starts). The same for raiders (owner, 2026-12-27), else a bed next door wins the raid.
 - **Warps** to within 100 blocks of the base are off for everyone while it runs.
 - **After a fall** the land is open to all. For 1 h nobody can put a base there (also no raider), and the owner can't put one up anywhere.
 
@@ -95,7 +95,7 @@ chunk by chunk, chunks loaded in the background. bases.yml itself is written the
 charge is written as "owed to its owner" for as long as the raid runs, so a crash gives it back once.
 
 ## 3. Signal Jammer
-- Three sizes, the proposed prices exactly, each in one 3 x 3 grid (shapes and items in config): 1 day = 8 diamonds around a redstone block; 3 days = 2 diamond
+- Three sizes, prices as the owner agreed on 2026-12-27, each in one 3 x 3 grid (shapes and items in config): 1 day = 8 diamonds around a redstone block; 3 days = 2 diamond
   blocks + 2 diamonds (20) + 5 gold ingots; 5 days = 1 netherite ingot + 1 diamond block + 7 diamonds (16).
 - Right-click your base block with it. Real time. Its end is kept with the owner, so moving the base keeps the rest.
 - Not while one runs, not during a raid, not until 1 day after the last one ended. Starting a raid ends your own (asked first: click again within 10 s).
@@ -109,13 +109,13 @@ of a double chest being theirs. Pets are known by their tamer. Shops and mailbox
 Six or more containers of one player who isn't a friend on the land mean that somebody lives there: no base ("someone who isn't your friend lives here"), like
 with a bed. They count while they stand, so nobody can block land for good that way: until it is a base anybody can break them.
 
-## 4b. Land that can't be anybody's
+## 4b. Land that can't be anybody's (owner's yes, 2026-12-27)
 | Structure | Base on it? | Why |
 |---|---|---|
 | Stronghold (End portal) | no | everybody needs the one way into the End |
 | Nether fortress, bastion | no | blaze rods and wither skulls: no other source |
 | Ocean monument, ancient city, trial chambers | no | one-time loot and spawners for all, and rare |
-| Villages | **yes (P)** | many people want to live in one, and there are enough; `village_*` can be added to the list |
+| Villages | yes | many people want to live in one, and there are enough; `village_*` can be added to the list |
 | Dungeon spawners, mineshafts | yes | under nearly every 97 x 97 square there is one: refusing would leave no land |
 
 List: `bases.land.no-structures`. The refusal is the same for all of them ("a base can't stand on this land · try somewhere else"), only comes when somebody

@@ -1461,6 +1461,12 @@ page + map heads (smp:qol 9 in, 8 out, feature 2048); FriendFire = no damage. Ot
 - One alarm line per raid (a raid costs a charge) and at most one DM every 10 minutes.
 - Walking into someone's base tells nobody anything (owner: hidden bases stay hidden). `Bases.listen(Events)` hears it for wave 4.
 
+### Bases: what the owner settled (2026-12-27)
+- **No base on** strongholds, Nether fortresses, bastions, ocean monuments, ancient cities and trial chambers. Villages are allowed.
+- **Raiders who die** come back 400-500 blocks from the base too, like defenders.
+- **Signal Jammer prices:** 1 day = 8 diamonds + a redstone block; 3 days = 20 diamonds + 5 gold ingots; 5 days = 16 diamonds + 1 netherite ingot.
+- **Still a proposal:** the breach charge's price (4 TNT, 4 iron ingots, 1 ender pearl), and whatever else has a **P** in docs/BASE-PROTECTION.md.
+
 ## The plot server (owner approved docs/PLOTWORLD-PLAN.md, 2026-12-27)
 - **Decided by the owner:** our own plots in smp-polish, no plot plugin; 128 x 128, two each; added friends build and use
   WorldEdit but can't save or `//copy`; 100,000 blocks an edit, 500,000 a minute.
