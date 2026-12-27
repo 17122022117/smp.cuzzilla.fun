@@ -155,6 +155,7 @@ public final class SmpLock {
 		}
 		try {
 			SmpFullscreen.frame();   // the Ctrl-sprint tip
+			SmpToasts.frame();       // our pop-ups, one at a time
 		} catch (Throwable t) {
 			System.out.println("[smp] ctrl tip: " + t);
 		}

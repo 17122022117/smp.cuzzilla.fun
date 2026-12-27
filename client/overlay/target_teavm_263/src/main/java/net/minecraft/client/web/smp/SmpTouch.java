@@ -423,35 +423,6 @@ public final class SmpTouch {
 		ours.clear();
 	}
 
-	/** Touch screens: no "use your mouse / WASD" tutorial toasts (written into options.txt before it loads). */
-	public static void bootOptions(final java.io.File optionsFile) {
-		try {
-			if (!touchDevice()) {
-				return;
-			}
-			String text = net.minecraft.client.OptionsStorage.read(optionsFile);
-			if (text == null || text.contains("\ntutorialStep:none") || text.startsWith("tutorialStep:none")) {
-				return;
-			}
-			StringBuilder out = new StringBuilder();
-			boolean found = false;
-			for (String line : text.split("\n", -1)) {
-				if (line.startsWith("tutorialStep:")) {
-					line = "tutorialStep:none";
-					found = true;
-				}
-				out.append(line).append('\n');
-			}
-			String r = out.substring(0, out.length() - 1);
-			net.minecraft.client.OptionsStorage.write(optionsFile, found ? r : r + (r.endsWith("\n") ? "" : "\n") + "tutorialStep:none\n");
-		} catch (Throwable t) {
-			System.out.println("[smp] touch options: " + t);
-		}
-	}
-
-	@JSBody(script = "return navigator.maxTouchPoints > 0;")
-	private static native boolean touchDevice();
-
 	@JSBody(script = "return !!(window.__smpTouch && window.__smpTouch.state);")
 	private static native boolean present();
 

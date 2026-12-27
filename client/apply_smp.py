@@ -469,7 +469,7 @@ EDITS = [
      "\t\t\t\tnet.minecraft.client.OptionsStorage.write(optionsFile, seedFastOptions());\n\t\t\t}\n",
      "\t\t\t\tnet.minecraft.client.OptionsStorage.write(optionsFile, seedFastOptions());\n\t\t\t}\n"
      "\t\t\tnet.minecraft.client.web.smp.SmpPacks.enableIcons(optionsFile); // SmpLock: input-badge icons\n"
-     "\t\t\tnet.minecraft.client.web.smp.SmpTouch.bootOptions(optionsFile); // SmpLock: no mouse tutorial on touch\n"
+     "\t\t\tnet.minecraft.client.web.smp.SmpToasts.bootOptions(optionsFile); // SmpLock: no beginner pop-ups\n"
      "\t\t\tnet.minecraft.client.web.smp.SmpHud.bootOptions(optionsFile); // SmpLock: our keys + zoom on C\n"),
     # --- touch controls are ours (client/smp-touch.js + overlay SmpTouch): upstream's Java touch grid never installs
     #     (its JS overlay isn't loaded either: INDEX_EDITS)
@@ -902,6 +902,9 @@ PATCH_EDITS = [
     ("net/minecraft/client/multiplayer/ClientPacketListener", [
         ("      if (this.serverData != null && !this.seenInsecureChatWarning && !this.enforcesSecureChat()) {\n",
          "      if (false && this.serverData != null && !this.seenInsecureChatWarning && !this.enforcesSecureChat()) { // SmpLock: no unverified-chat toast\n"),
+        # "New Recipes Unlocked!" with nearly every item of the first hours: the recipe book marks them itself (SmpToasts)
+        ("         if (entry.notification()) {\n            RecipeToast.addOrUpdate(",
+         "         if (false && entry.notification()) { // SmpToasts\n            RecipeToast.addOrUpdate("),
         ("   @Override\n   public void handleSoundEvent(final ClientboundSoundPacket packet) {\n      PacketUtils.ensureRunningOnSameThread(packet, this, this.minecraft.packetProcessor());\n",
          "   public static java.util.function.Predicate<Object[]> webEffectFilter; // SmpLock: SmpCombat.drop\n\n"
          "   @Override\n   public void handleSoundEvent(final ClientboundSoundPacket packet) {\n      PacketUtils.ensureRunningOnSameThread(packet, this, this.minecraft.packetProcessor());\n"
