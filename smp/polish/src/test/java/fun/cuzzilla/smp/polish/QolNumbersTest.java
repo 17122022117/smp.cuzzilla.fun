@@ -62,6 +62,8 @@ class QolNumbersTest {
         }
         assertTrue(types.contains(0) && types.contains(9) && types.contains(11), "found " + types);
         assertEquals(types.size(), new HashSet<>(types).size(), "the same number twice: " + types);
-        for (int t : types) assertTrue(t < 16, "QolNet has 16 places: " + t);
+        Matcher size = Pattern.compile("new Handler\\[(\\d+)]").matcher(files().get("QolNet.java"));
+        assertTrue(size.find());
+        for (int t : types) assertTrue(t < Integer.parseInt(size.group(1)), "no place in QolNet for " + t);
     }
 }

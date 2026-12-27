@@ -18,10 +18,12 @@ why things are the way they are: docs/DECISIONS.md._
 - **LIVE 2026-12-27 ~04:00: main 07220af5: CHEST SHOPS** (plugin, gateway, bot, client and the backup container's shop
   pause). Hoppers feed shops (`disable-move-event: false`). The plugin before `fd00e536` doesn't know shops: empty them first
   if you ever roll back that far.
-- **Next release: branch `wave3`** (bases + plotworld, the plots switched off with `PLOTS_LIVE=0`): full browser gate running;
-  then merge `bases` (tests), run the shops + bases files, production client, owner's yes. Needs the bot too (raid DM).
-- **Bases must protect before release 3 (owner 12-27):** outsiders can't break blocks or open chests until the base block falls, and raids must stay
-  possible. Rules proposed in docs/FRIENDS-BASES-PLAN.md § 9, waiting for the owner's OK, then built on `bases`.
+- **Next release: branch `release3`** = bases that protect + raids + Signal Jammer, the lucky block reel, animal stacking + 50 monsters, the
+  corner-cut and log fixes, and the plot server switched off (`PLOTS_LIVE=0`). Merged and tested together; needs the owner's yes, then:
+  jar on every Paper server, velocity-return, gateway, bot, nginx, a production client (jar and client only together), and BY HAND
+  `entities.spawning.spawn-limits.monster: 50`. Order, checks and rollback: the coordinator's deploy note (wave1-notes/release3.md).
+- **In a base, new in `release3`:** an outsider's lucky trap waits until they are out; stacks don't come apart; an empty car there can't be hurt,
+  entered or opened by outsiders (**P**, the owner hasn't been asked). Tests: qol/test_bases_pairs.py.
 - **Menu background, owner 12-27: all three (Harbour, Ruins, Skyline), a random one each time.** Branch `panorama`; only the chosen one is downloaded.
 - **The game explains itself:** audit + fixes on branch `explain` (docs/EXPLAIN-AUDIT.md there): fewer, spaced hints, device texts, a "how it works" card.
 - **Drift mode (branch `drift`, docs/DRIFT-PLAN.md there), owner 12-27:** handling holds a slide in the headless physics; the owner drives it before points
@@ -53,20 +55,20 @@ why things are the way they are: docs/DECISIONS.md._
 - **Small server update waiting: branch `server-fixes`** (corner cut, log line for failed messages). Needs its last tests, then the owner's OK.
 - **Lucky block reel round 2: DONE on branch `reel` (4131ef7f). Owner saw the recordings (12-27): "i love the result".** Length and loudness stay as they are. Ships with release 3; jar and client only together (the START
   message has a new field); check that no live config overrides `reel-ticks`. Details: `docs/LUCKY-PLAN.md`.
-- **Animal stacking + fewer monsters: DONE on branch `stacking` (71252656), approved by the owner 12-27, ships with release 3 (`wave3`).** 24 per stack, 50 monsters
+- **Animal stacking + fewer monsters: DONE on branch `stacking` (71252656), approved by the owner 12-27, in `release3`.** 24 per stack, 50 monsters
   per player. Deploy: jar, help.yml, `tools/`, restart smp, and BY HAND `entities.spawning.spawn-limits.monster: 50` in data/smp/config/paper-world-defaults.yml
   (the sync skips it). Rolling back: `animal-stacking.enabled: false` first and keep the jar until every farm was loaded once, or stacked animals are lost.
 - **Browse skins / schematics in the game:** approved, `docs/BROWSE-PLAN.md`; starts after the small update and bases.
 - **Slipstream (owner yes 12-27):** races only, about +6 % close behind a car; race records and time trial records become separate boards.
 - **Being built (branches):** `reel` (CS2 lucky reel, second round after the review), `stacking`, `panorama`, `activity` (menus and
   AFK shown live), `tv`, `drift`, `engage-design` (docs/ENGAGE-DESIGN.md with the owner's answers § 9a).
-- **Bases: built on branch `bases` (on top of shops + friends), not deployed** (FRIENDS-BASES-PLAN §§ 3-6; DECISIONS § Bases):
+- **Bases: in `release3`, not deployed** (FRIENDS-BASES-PLAN §§ 3-6; DECISIONS § Bases):
   base block, 97 / 129 / 193 blocks, border, only you + friends put up shops and mailboxes, strangers' go back to them with everything,
   8-minute raids. A deploy needs the polish jar, `help.yml`, the client (the block's model) and the bot (the raid DM). Wave 4's
   alarm and turrets plug into `Bases.listen(Events)`, `baseAt`, `allowed`.
   Same branch, second part: a base protects (outsiders can't break, place or open), raids need a breach charge and put every wall back
   when they fail, the Signal Jammer stops raids for days: docs/BASE-PROTECTION.md. Needs a client build (two icons).
-- **Plot server: built on branch `plotworld`, in `wave3`, off until `PLOTS_LIVE=1`** (docs/PLOTWORLD-PLAN.md; how to open it: plots/README.md
+- **Plot server: in `release3`, off until `PLOTS_LIVE=1`** (docs/PLOTWORLD-PLAN.md; how to open it: plots/README.md
   "Order:"). Before that: a real client build and `./ops.sh plots-measure` on the homelab (owner's yes first).
 - **Resumed 2026-12-26.** Owner-approved order: **wave 1** race-fix leftovers (cars left outside a
   shrinking border, border + creative-copy e2e, full gate), chest shops (gate, owner review, deploy), 4-car pile cost (done),

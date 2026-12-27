@@ -1652,8 +1652,10 @@ final class SurvivalCars implements Listener, CarNet.Rules {
 
     /** {@code other}: who drove the car that hit this one (null: a wall, a parked car). A friend's crash hurts nobody in it. */
     private void crash(Live l, double dv, Player other) {
-        // (an empty car in a base doesn't drive into anything: somebody shoved it)
-        if (guard() == null || !empty(l) || plugin.bases().baseAt(l.at()) == null) hurt(l, CarRules.crashDamage(dv), "crash", null);
+        // (an empty car in a base drives into nothing by itself: an outsider ran into it, or it was shoved against a wall)
+        boolean spared = guard() != null && empty(l) && plugin.bases().baseAt(l.at()) != null
+                && (other == null || guard().car(other, l.e.owner, l.at(), l.b.riders));
+        if (!spared) hurt(l, CarRules.crashDamage(dv), "crash", null);
         for (Player r : l.b.riders) {
             if (r == null || r.isDead() || r.getGameMode() == GameMode.CREATIVE) continue;
             double d = CarRules.occupantDamage(dv, r.getHealth());

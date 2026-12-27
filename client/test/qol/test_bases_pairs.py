@@ -59,6 +59,9 @@ def test_an_outsider_does_nothing_to_an_animal(qol, three, garage, war):
             qol.con.food(who, 20)
         qol.con.run(f"execute in minecraft:overworld run tp {cow} {PX + 0.5} {G} {PZ + 0.5}")
         tp(qol, by, PX + 3, PZ)
+        for n in three:                                # (their own blasts throw them about; a client that never lands is kicked)
+            p = qol.con.player(n.name)
+            n.c.move(p["x"], p["y"], p["z"], 0.0, 0.0, ground=True)
         qol.con.test("state", "friend-took", cow)
         qol.con.test("state", "friend-hit", how, by, cow, *((car,) if how == "ram" else ()))
         time.sleep(3 if how == "wolf" else 1.2)
@@ -194,7 +197,7 @@ def test_an_empty_car_in_a_base(qol, three, garage, war):
             else:
                 qol.con.run(f"effect give {who} resistance 30 4 true")
                 qol.con.test("state", "car-hit", how, who, car, *((theirs,) if how == "crash" else ()))
-            time.sleep(0.8)
+            time.sleep(1.5)
             out[how] = was - the_car(qol, car)["health"]
             qol.con.test("state", "garage-set", car, "health", full)
         return out

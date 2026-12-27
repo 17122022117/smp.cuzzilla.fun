@@ -90,7 +90,7 @@ final class FriendBot implements Listener {
             switch (v[0]) {
                 case "punch" -> {
                     by.getInventory().setItemInMainHand(new ItemStack(Material.IRON_SWORD));
-                    plugin.cars().punched(c, by);
+                    Bukkit.getScheduler().runTaskLater(plugin, () -> plugin.cars().punched(c, by), 15);     // (the swing charged, the sword counted)
                 }
                 case "frag" -> plugin.grenades().blast(by, at, 5, 6, 0.5);
                 case "tnt" -> c.world.spawn(at, TNTPrimed.class, t -> {
