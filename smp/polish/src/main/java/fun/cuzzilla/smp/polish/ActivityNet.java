@@ -16,7 +16,8 @@ import org.bukkit.event.player.PlayerQuitEvent;
  * <pre>
  * client → server: 7 ACTIVITY(byte id)            server → client: 5 ACTS(int entity id, byte id)
  * ids: 0 none · 1 typing · 2 a container (chest, furnace, anvil, villager...) · 3 crafting · 4 a book · 5 the map
- *      · 6 the inventory · 7 away (the server's own AFK tracking, never the client's word)
+ *      · 6 the inventory · 7 away (the server's own AFK tracking, never the client's word) · 8 another menu (a dialog, Esc)
+ *      · 9 writing a sign or a book
  * </pre>
  * Only the id, never what's in the chat or the chest. The client sends on a change (at most 4/s: QolNet's gap); the
  * server relays to players within 32 blocks who can see the player, and repeats the non-zero ones every second so
@@ -24,10 +25,12 @@ import org.bukkit.event.player.PlayerQuitEvent;
  * who is invisible, vanished from them or spectating.
  */
 final class ActivityNet implements Listener {
-    static final int ACTIVITY = 7, ACTS = 5, AWAY = 7, MAX_ID = 6;
+    static final int ACTIVITY = 7, ACTS = 5, AWAY = 7, MAX_ID = 9;
+    static final int CHAT = 1, CONTAINER = 2, CRAFTS = 3, OWN = 6, SCREEN = 8, WRITING = 9;
     static final double RANGE = 32;
 
     private final SmpPolish plugin;
+    private LiveNet live;
     private final Map<UUID, Integer> now = new HashMap<>();
     private final Map<String, Integer> relayed = new LinkedHashMap<>();   // test probe: "<player>:<id>" → viewers
 
@@ -62,15 +65,29 @@ final class ActivityNet implements Listener {
     }
 
     private void set(Player p, int id) {
-        if (id < 0 || id > MAX_ID) return;                       // 7 (away) is the server's own
+        if (id < 0 || id > MAX_ID || id == AWAY) return;         // 7 (away) is the server's own
         Integer old = now.put(p.getUniqueId(), id);
         if (old == null || old != id) relay(p);
     }
 
+    /** What their own client last said it has open (LiveNet asks: the server can't see chat, or a player's own inventory). */
+    int client(Player p) {
+        return now.getOrDefault(p.getUniqueId(), 0);
+    }
+
+    /** Something else about them changed (AFK, their switch): tell the others now, not at the next repeat. */
+    void changed(Player p) {
+        if (on(p)) relay(p);
+    }
+
+    void live(LiveNet l) {
+        live = l;
+    }
+
     /** What others see: away wins over the client's id. */
     int shown(Player p) {
-        if (!on(p) || hidden(p)) return 0;
-        if (plugin.afk() != null && plugin.afk().isAfk(p)) return AWAY;
+        if (!on(p) || hidden(p) || live != null && live.silent(p)) return 0;
+        if (plugin.afk() != null && plugin.afk().isAfk(p) && (live == null || !live.typedJustNow(p))) return AWAY;
         return now.getOrDefault(p.getUniqueId(), 0);
     }
 

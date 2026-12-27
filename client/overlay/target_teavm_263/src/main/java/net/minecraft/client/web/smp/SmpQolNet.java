@@ -25,11 +25,11 @@ import net.minecraft.world.item.ItemStack;
  *
  * client → server: 0 HELLO(int version) · 1 SORT(int window, byte area: 0 the open container, 1 own main inventory)
  *                  2 QUICK_STACK(int window) · 3 CRAFT(byte op: 0 rotate 1 spread 2 clear, int window, int state)
- *                  4 TRASH(int window, int state, int seq) · 8 TYPING (SmpTyping) · 9 FRIENDS (SmpFriends) · 10 PICTURES (SmpPictures)
+ *                  4 TRASH(int window, int state, int seq) · 8 TYPING (SmpTyping) · 9 FRIENDS (SmpFriends) · 10 PICTURES (SmpPictures) · 12 LIVE (SmpLive)
  * server → client: 0 FEATURES(int bits: 1 sort, 2 quick-stack, 4 crafting buttons, 8 trash) · 1 VIEW(int window,
  *                  byte flags: 1 = the open container can be sorted) · 2 TRASHED(int seq, byte result: 1 = the trash slot
  *                  holds what that request deleted, 0 = empty, 2 = nothing changed; seq -1 = emptied by a death) · 6 SHOPS (SmpShopMarkers) · 7 TYPED (SmpTyping)
- *                  · 8 FRIENDS (SmpFriends) · 9 PICTURE (SmpPictures)
+ *                  · 8 FRIENDS (SmpFriends) · 9 PICTURE (SmpPictures) · 12 LIVE (SmpLive)
  *
  * UX only: the server checks every request again (window id, state id, rules) and moves the items itself.
  */
@@ -38,6 +38,8 @@ public final class SmpQolNet {
 	static final Identifier CHANNEL = Identifier.fromNamespaceAndPath("smp", "qol");
 	private static final Identifier REGISTER = Identifier.fromNamespaceAndPath("minecraft", "register");
 	public static final int F_SORT = 1, F_QUICK = 2, F_CRAFT = 4, F_TRASH = 8, F_LADDER = 16, F_MOUSE = 32, F_PEEK = 64, F_FEED = 128, F_PING = 256, F_ACT = 512, F_TYPING = 1024, F_FRIENDS = 2048, F_PICTURES = 4096;
+	/** (8192 is the lucky block reel's) */
+	public static final int F_LIVE = 16384, F_SLEEP = 32768;
 	public static final int AREA_TOP = 0, AREA_MAIN = 1;
 	public static final int ROTATE = 0, SPREAD = 1, CLEAR = 2;
 
@@ -229,6 +231,7 @@ public final class SmpQolNet {
 		SmpFriends.reset();
 		SmpTyping.reset();
 		SmpPictures.reset();
+		SmpLive.reset();
 		c.send(new ServerboundCustomPayloadPacket(new DiscardedPayload(REGISTER, CHANNEL.toString().getBytes(StandardCharsets.UTF_8))));
 		try {
 			ByteArrayOutputStream b = new ByteArrayOutputStream();
@@ -287,6 +290,7 @@ public final class SmpQolNet {
 					case 7 -> SmpTyping.received(in.readInt(), in.readUTF());
 					case 8 -> SmpFriends.received(in);
 					case 9 -> SmpPictures.received(in);
+					case 12 -> SmpLive.received(in);
 					default -> {
 					}
 				}

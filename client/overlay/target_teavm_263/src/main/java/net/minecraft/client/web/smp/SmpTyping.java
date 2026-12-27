@@ -118,6 +118,11 @@ public final class SmpTyping {
 		}
 	}
 
+	/** The open chat line is a command, or what is left of one. */
+	static boolean commandLine() {
+		return quiet;
+	}
+
 	/** TYPED from the server (SmpQolNet.drain). */
 	static void received(final int entityId, final String text) {
 		if (text.isEmpty() || mode == 2) {

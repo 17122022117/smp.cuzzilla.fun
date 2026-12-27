@@ -2,6 +2,12 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-27: live activity built (branch activity, not deployed)
+- Open menus float in front of players, items fly, arms type, AFK players sleep, "name is typing" over the chat line. The why and the
+  privacy rules: DECISIONS.md § Live activity. Server `LiveNet` + core `LiveLook`, `ItemFlow`, `LiveMenus`; client `SmpLive*`.
+  smp:qol type 12 both ways, feature bits 16384, 32768.
+- Tests: LiveActivityTest, qol/test_live_net.py (raw clients: what each player is sent), qol/test_live.py (two browsers).
+
 ## 2026-12-27: bases built (branch bases, not deployed)
 - docs/FRIENDS-BASES-PLAN.md § 3-6: the base block (craft, place, grow, take down), its border, the menus, who may open shops and put up
   mailboxes inside, sending strangers' shops and mailboxes back, raids with the alarm line and the owner's DM, `/help base`.

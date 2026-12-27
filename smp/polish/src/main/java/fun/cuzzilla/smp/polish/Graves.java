@@ -89,7 +89,7 @@ final class Graves implements Listener {
     }
 
     /** The GUI of one grave; shared by everyone who has it open. */
-    static final class GraveHolder implements InventoryHolder {
+    static final class GraveHolder implements InventoryHolder, LiveNet.Shown {
         final UUID id;
         Inventory inv;
         GraveHolder(UUID id) { this.id = id; }

@@ -70,7 +70,7 @@ final class ContainerAccess {
     }
 
     /** A block one of our features owns, even if it looks like a chest or a barrel. */
-    private boolean special(Block b) {
+    boolean special(Block b) {
         return (plugin.drops() != null && plugin.drops().isPodBlock(b))
                 || (plugin.mailboxes() != null && plugin.mailboxes().isMailbox(b))
                 || (plugin.graves() != null && plugin.graves().isGrave(b))

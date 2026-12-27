@@ -87,6 +87,14 @@ public final class SmpHudScreen extends Screen {
 				case 1 -> "You see what others type. Yours stays with you until you send it.";
 				default -> "No bubbles: you don't see them, and yours stays with you until you send it.";
 			}))).bounds(sx(158), y, sw(158, 152), 20).build());
+		y += 22;
+		this.addRenderableWidget(Button.builder(Component.literal("Live activity: " + new String[] {"ON", "READ", "OFF"}[SmpLive.mode]),
+				b -> { SmpLive.setMode((SmpLive.mode + 1) % 3); done(); })
+			.tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(switch (SmpLive.mode) {
+				case 0 -> "Players nearby see the menu you have open and your hands on it. What's in it: only friends.";
+				case 1 -> "You see what others are doing. Nothing of yours is shown.";
+				default -> "You don't see what others are doing, and nothing of yours is shown.";
+			}))).bounds(sx(158), y, sw(158, 152), 20).build());
 		y += 30;
 		this.listTop = y;
 		// nearest first (review CMAP-20); the order is taken when the screen is built, so rows don't jump while you type
@@ -202,7 +210,7 @@ public final class SmpHudScreen extends Screen {
 			g.centeredText(this.font, Component.literal(hints()), this.width / 2, 19, GREY);
 		}
 		if (SmpWaypoints.list().isEmpty()) {
-			g.centeredText(this.font, Component.literal("no waypoints here yet: press B where you want one"), this.width / 2, 92, GREY);
+			g.centeredText(this.font, Component.literal("no waypoints here yet: press B where you want one"), this.width / 2, this.listTop + 6, GREY);
 		}
 		for (int i = 0; i < this.rows.size(); i++) {               // each row's distance, between the name and the buttons
 			String d = dist(SmpWaypoints.distance(this.minecraft, this.rows.get(i)));

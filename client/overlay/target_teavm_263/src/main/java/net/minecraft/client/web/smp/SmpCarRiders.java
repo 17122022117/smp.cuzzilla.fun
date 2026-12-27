@@ -74,6 +74,12 @@ public final class SmpCarRiders {
 		return r != null && r.seat == SmpCars.TRUNK && !r.car.trunkOpen && e != Minecraft.getInstance().player;
 	}
 
+	/** Drives (hands on the wheel) or lies in a trunk: the car has the last word on that body. */
+	static boolean busy(final int entity) {
+		Ride r = RIDES.isEmpty() ? null : RIDES.get(entity);
+		return r != null && (r.seat == SmpCars.TRUNK || r.car.def != null && r.seat >= 0 && r.car.def.seats[r.seat].driver);
+	}
+
 	/** This client's player lies in a trunk: the car, or null. */
 	static SmpCars.Car inTrunk() {
 		Minecraft mc = Minecraft.getInstance();

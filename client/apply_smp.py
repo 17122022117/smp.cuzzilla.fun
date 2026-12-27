@@ -1247,6 +1247,18 @@ PATCH_EDITS = [
          "   public interface WebRide { // SmpCarRiders\n      void extract(Avatar who, AvatarRenderState state, float partialTicks);\n\n"
          "      boolean turn(AvatarRenderState state, PoseStack poseStack);\n   }\n\n   public static WebRide webRide;\n\n"
          "   protected boolean shouldRenderLayers(final AvatarRenderState state) {\n"),
+        # live activity: a layer of ours round every player's body (SmpLivePanel: the menu they have open)
+        ("      this.addLayer(new BeeStingerLayer<>(this, context));\n",
+         "      this.addLayer(new BeeStingerLayer<>(this, context));\n      this.addLayer(new WebBodyLayer(this)); // SmpLivePanel\n"),
+        ("   protected boolean shouldRenderLayers(final AvatarRenderState state) {\n",
+         "   public interface WebBody { // SmpLivePanel\n"
+         "      void draw(PoseStack poseStack, SubmitNodeCollector collector, int lightCoords, AvatarRenderState state);\n   }\n\n"
+         "   public static WebBody webBody;\n\n"
+         "   private static final class WebBodyLayer extends net.minecraft.client.renderer.entity.layers.RenderLayer<AvatarRenderState, PlayerModel> {\n"
+         "      WebBodyLayer(final net.minecraft.client.renderer.entity.RenderLayerParent<AvatarRenderState, PlayerModel> parent) {\n         super(parent);\n      }\n\n"
+         "      public void submit(final PoseStack poseStack, final SubmitNodeCollector collector, final int lightCoords, final AvatarRenderState state, final float yRot, final float xRot) {\n"
+         "         if (webBody != null) {\n            webBody.draw(poseStack, collector, lightCoords, state);\n         }\n      }\n   }\n\n"
+         "   protected boolean shouldRenderLayers(final AvatarRenderState state) {\n"),
         ("            this.itemModelResolver.updateForLiving(state.heldOnHead, useItem, ItemDisplayContext.HEAD, entity);\n         }\n      }\n",
          "            this.itemModelResolver.updateForLiving(state.heldOnHead, useItem, ItemDisplayContext.HEAD, entity);\n         }\n      }\n\n"
          "      if (webRide != null) { // SmpCarRiders\n         webRide.extract(entity, state, partialTicks);\n      }\n"),

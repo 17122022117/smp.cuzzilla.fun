@@ -27,14 +27,17 @@ import java.util.UUID;
  *                  2 QUICK_STACK(int window) · 3 CRAFT(byte op: 0 rotate 1 spread 2 clear, int window, int state)
  *                  4 TRASH(int window, int state, int seq) · 5 LOOK (LookNet) · 6 PING (PingNet) · 7 ACTIVITY (ActivityNet)
  *                  8 TYPING (TypingNet) · 9 FRIENDS (FriendNet) · 10 PICTURES (PictureNet)
+ *                  12 LIVE (LiveNet: menu cursor, keystrokes, the player's switch; its own budget)
  * server → client: 0 FEATURES(int bits: 1 sort, 2 quick-stack, 4 crafting buttons, 8 trash, 16 faster ladders,
  *                  32 mouse tweaks, 64 chest peek, 128 pickup feed, 256 ping, 512 activity,
- *                  1024 typing bubble, 2048 friends, 4096 moving pictures) · 1 VIEW(int window,
+ *                  1024 typing bubble, 2048 friends, 4096 moving pictures, 16384 live activity,
+ *                  32768 AFK pose) · 1 VIEW(int window,
  *                  byte flags: 1 = the open container can be sorted, 2 = a button menu: no inventory buttons) · 2 TRASHED(int seq, byte result: 1 = the trash
  *                  slot now holds what that request deleted, 0 = it is empty, 2 = nothing changed; seq -1 = emptied by
  *                  a death) · 3 LINES (LookNet) · 4 PINGED (PingNet) · 5 ACTS (ActivityNet)
  *                  · 6 SHOPS (ShopDirectory: short n, n × (int x, int z, byte 1 = has stock, UTF label))
  *                  · 7 TYPED (TypingNet) · 8 FRIENDS (FriendNet) · 9 PICTURE (PictureNet)
+ *                  · 12 LIVE (LiveNet)
  * </pre>
  * The client is UX only: every request is checked again here. Each player has a budget (burst {@link #BURST}, refilled
  * {@link #PER_SECOND}/s) plus a minimum gap per type, and a size cap. A message that is too big, too fast, unknown, short
@@ -50,6 +53,7 @@ final class QolNet implements PluginMessageListener, Listener {
     static final int HELLO = 0, SORT = 1, QUICK_STACK = 2, CRAFT = 3, TRASH = 4;
     static final int F_SORT = 1, F_QUICK = 2, F_CRAFT = 4, F_TRASH = 8, F_LADDER = 16, F_MOUSE = 32, F_PEEK = 64, F_FEED = 128, F_PING = 256, F_ACT = 512;
     static final int F_TYPING = 1024, F_PICTURES = 4096;
+    static final int F_LIVE = 16384, F_SLEEP = 32768;
     /** Minimum gap per message type (ms). The sort's own 250 ms gap (Sorting) applies on top. */
     private static final long[] GAP_MS = {500, 0, 400, 60, 60, 150, 0, 250};
 
@@ -65,6 +69,9 @@ final class QolNet implements PluginMessageListener, Listener {
     /** Size cap per type (type byte included) where {@link #MAX_BYTES} is too small. */
     private final int[] maxBytes = new int[16];
     private final Map<UUID, double[]> budget = new HashMap<>();          // {tokens, last refill ms}
+    /** Types with a budget of their own ({burst, per second}): a steady stream (the menu cursor) must not eat the buttons'. */
+    private final double[][] ownBudget = new double[16][];
+    private final Map<UUID, double[][]> own = new HashMap<>();
     private final Map<UUID, long[]> lastOf = new HashMap<>();            // per type: last accepted ms
     private final Map<UUID, Integer> hello = new HashMap<>();            // players whose client said hello: version
     private final Map<String, Integer> dropped = new LinkedHashMap<>();
@@ -114,6 +121,7 @@ final class QolNet implements PluginMessageListener, Listener {
         });
         th.state("qol-reset", a -> {
             budget.clear();
+            own.clear();
             lastOf.clear();
             dropped.clear();
             received = 0;
@@ -130,6 +138,11 @@ final class QolNet implements PluginMessageListener, Listener {
     void on(int type, int length, int max, Handler h) {
         on(type, length, h);
         maxBytes[type] = max;
+    }
+
+    /** Gives a type its own budget instead of a share of everybody's. */
+    void budget(int type, double burst, double perSecond) {
+        ownBudget[type] = new double[]{burst, perSecond};
     }
 
     void addFeatures(java.util.function.Function<Player, Integer> f) {
@@ -158,7 +171,10 @@ final class QolNet implements PluginMessageListener, Listener {
         if (type >= handlers.length || handlers[type] == null) { drop("type", p); return; }
         if (lengths[type] >= 0 && data.length - 1 != lengths[type]) { drop("length", p); return; }
         long now = plugin.clock().millis();
-        if (!spend(p.getUniqueId(), now)) { drop("rate", p); return; }
+        double[] mine = ownBudget[type];
+        boolean paid = mine == null ? spend(p.getUniqueId(), now)
+                : spend(own.computeIfAbsent(p.getUniqueId(), u -> new double[ownBudget.length][]), type, mine, now);
+        if (!paid) { drop("rate", p); return; }
         long[] last = lastOf.computeIfAbsent(p.getUniqueId(), u -> new long[handlers.length]);
         long gap = type < GAP_MS.length ? GAP_MS[type] : 0;
         if (gap > 0 && last[type] != 0 && now - last[type] < gap) { drop("gap", p); return; }
@@ -179,6 +195,15 @@ final class QolNet implements PluginMessageListener, Listener {
     private boolean spend(UUID u, long now) {
         double[] b = budget.computeIfAbsent(u, k -> new double[]{BURST, now});
         b[0] = Math.min(BURST, b[0] + (now - b[1]) / 1000.0 * PER_SECOND);
+        b[1] = now;
+        if (b[0] < 1) return false;
+        b[0] -= 1;
+        return true;
+    }
+
+    private static boolean spend(double[][] of, int type, double[] rule, long now) {
+        double[] b = of[type] == null ? of[type] = new double[]{rule[0], now} : of[type];
+        b[0] = Math.min(rule[0], b[0] + Math.max(0, now - b[1]) / 1000.0 * rule[1]);
         b[1] = now;
         if (b[0] < 1) return false;
         b[0] -= 1;
@@ -224,6 +249,7 @@ final class QolNet implements PluginMessageListener, Listener {
     void onQuit(PlayerQuitEvent e) {
         UUID u = e.getPlayer().getUniqueId();
         budget.remove(u);
+        own.remove(u);
         lastOf.remove(u);
         hello.remove(u);
     }
