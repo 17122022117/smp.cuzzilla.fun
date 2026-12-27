@@ -20,6 +20,7 @@ import json
 import re
 import shutil
 import struct
+import subprocess
 import sys
 import zlib
 from pathlib import Path
@@ -62,6 +63,15 @@ def rewrite(f: Path, data: bytes) -> None:
     f.write_bytes(data)
 
 
+def gz(data: bytes) -> bytes:
+    """What players download (nginx gzip_static): packed as tightly as webcraft's own stage_site does, when 7z is there."""
+    if tool := shutil.which("7z"):
+        out = subprocess.run([tool, "a", "-tgzip", "-mx=9", "-mfb=258", "-mpass=15", "-si", "-so", "x"], input=data, capture_output=True, check=True).stdout
+        if gzip.decompress(out) == data:
+            return out
+    return gzip.compress(data, 9, mtime=0)
+
+
 def bundle_faces(site: Path, face: bytes) -> None:
     """The bundle is one file plus an index of lengths plus a checksum file; nothing else in the site refers to it."""
     meta = json.loads((site / "shard_meta.json").read_text())
@@ -87,14 +97,14 @@ def bundle_faces(site: Path, face: bytes) -> None:
     if b"".join(parts) == assets:
         return
     import brotli                                      # build machine only
-    before = (site / "assets.bin.br").stat().st_size
+    before = (site / "assets.bin.gz").stat().st_size
     assets, index_raw = b"".join(parts), json.dumps(index, separators=(",", ":")).encode()
     for name, data in (("assets.bin", assets), ("assets_index.json", index_raw)):
-        rewrite(site / f"{name}.gz", gzip.compress(data, 9, mtime=0))
+        rewrite(site / f"{name}.gz", gz(data))
         rewrite(site / f"{name}.br", brotli.compress(data, quality=11, lgwin=24))
     meta["assetsSha256"], meta["indexSha256"] = hashlib.sha256(assets).hexdigest(), hashlib.sha256(index_raw).hexdigest()
     rewrite(site / "shard_meta.json", (json.dumps(meta, separators=(",", ":")) + "\n").encode())
-    print(f"menu background: assets.bin.br {before / 1000:.0f} -> {(site / 'assets.bin.br').stat().st_size / 1000:.0f} KB")
+    print(f"menu background: assets.bin.gz {before / 1000:.0f} -> {(site / 'assets.bin.gz').stat().st_size / 1000:.0f} KB")
 
 
 def stage(site: Path, folder: Path) -> list[str]:
