@@ -72,6 +72,8 @@ why things are the way they are: docs/DECISIONS.md._
   Decided 12-27: craftable TV sizes in tiers, proposed 3x2, 5x3, 7x4, 9x5 (2x1 was "a monitor"; bigger = prestige, same videos), plus a last one that needs its own
   cinema: 16x9, working name "The Colossus" (nether star, 4 netherite ingots, 8 diamond blocks proposed), fullscreen while watching without
   a restart, sound that fades with distance and is cut by walls and doors.
+- **Race restart bug (found 12-27, maybe live on Quarry Dash):** a restart from far away can leave the car stuck before the chunks load; separate
+  fix coming from branch `race-maps`. Owner yes 12-27: widen Ridgeway's S to 12 and Quarry Dash to 11, with the new tracks.
 - **New bigger race tracks (owner 12-27):** branch `race-maps`, for the x1.2 cars; drift maps and the card race menu are on `drift`.
 - **Game console for the TV (owner's idea 12-27):** docs/CONSOLE-PLAN.md; brainstorm with the owner, built after the TV's blocks.
 - **TV:** spike works without shader packs (docs/TV-PLAN.md § Steps); step 2a (shader packs, leaks, edge cases)
