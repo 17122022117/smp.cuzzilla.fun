@@ -1453,3 +1453,37 @@ page + map heads (smp:qol 9 in, 8 out, feature 2048); FriendFire = no damage. Ot
 - **A damaged plots.json stops all building** and is never overwritten: better nobody builds for an evening than everybody's
   plot counted as free.
 - **Saving a build copies one chunk a tick at most** (it was "as many as fit in 2 ms"): no tick can carry more than one copy.
+
+## Animals that stand together (owner-approved plan, 2026-12-27)
+Cows, pigs, sheep and chickens of one kind in a pen are one entity with "×12" over it (`Herds`, config `animal-stacking`).
+Why: every animal costs a tick and every viewer's client a model; a farm is the one place where dozens stand still.
+- **The others are inside the front animal.** One stays a real animal, the rest are kept whole in its own data: the bytes a
+  chunk save would write (health, variant, uuid, how it once spawned, everything). No list beside the world, so nothing can
+  disagree with it: they are saved, unloaded and backed up in the same write as the front. Nothing about an animal is
+  averaged or guessed; one that can't be read stays in the data and the log says so.
+- **One uuid always stands for the same animals.** Chunks are saved at different moments, so after a kill -9 an animal that
+  walked can be on disk twice. Paper deletes the second one with the same uuid, and a stack would take everybody inside with
+  it. So a front goes on under a new uuid whenever somebody joins or steps out (it remembers who it was), both copies come in,
+  and they are compared animal by animal: each stays once ("is in the world twice" in the log).
+- **What is a pen:** a flood fill from the animal finds no way out: steps up one block, any drop, swimming, open gates; at most
+  400 spots. An unloaded chunk counts as a way out. **Together:** at least 5 of the exact same kind (species, variant, wool colour,
+  shorn or not), in one chunk, each a minute in the pen without anybody touching, hitting or luring it, within 4 blocks. So a
+  wild herd never stacks, nor do two animals somebody just led home. Later ones join the stack one by one after their minute.
+- **Never in a stack:** a name, a lead, a saddle or anything else worn, a rider, a boat, babies, love, the 5 minutes after breeding, fire,
+  potion effects, a team or tag, any plugin's data on it (pets, the lucky block's sheep).
+- **At most 24 in one.** Vanilla crushes the 25th animal on one spot (`max_entity_cramming`), so a bigger stack could die of coming apart.
+- **What one would do, one does.** Killing brings out the next one. Shears, dye, a name, a lead, food, a saddle: the clicked one
+  stays itself and steps aside, the others are their own stack beside it. Eggs: everyone keeps their own timer.
+  Wool: each shorn sheep rolls vanilla's 1 in 1000 a tick and needs grass on a spot of the pen, which it eats.
+- **What would hit everyone hits everyone** (lava, fire, falls, TNT, drowning, suffocation, a car, splash potions, a sweeping
+  blade, a piercing arrow): they come apart first, and each takes its own damage. They stack again after a calm minute.
+- **The 32 animals per chunk count everyone** (`SeasonGuard`, `TestGuard`).
+- **Off = apart.** `animal-stacking.enabled: false`: stacks in loaded chunks come out, up to 8 every 5 s and only where there is
+  room; the rest when their chunk loads. **Taking the plugin away is not the off switch:** the front lives on as one animal with the
+  others asleep in its data (they wake up when the plugin is back), but if it dies meanwhile they are gone. So switch it off
+  first and keep the jar until the farms were loaded once.
+- **The world download** (`tools/archive_world.py`) lets them out in the copy (`tools/unstack_herds.py`): vanilla would show one cow.
+- **Not like vanilla:** a stack walks, panics, follows food and is pushed as one; no cramming inside it; it goes through
+  a portal whole; when lightning hits, one pig turns and the others step out unhurt; sheep inside a woolly stack don't graze, so the grass
+  stays greener; a shorn one steps out where it ate; eggs drop where the front stands; a baby zombie can't ride a stacked
+  chicken; wild animals in a natural hollow without a way out count as penned; a stack counts as one for natural animal spawns.
