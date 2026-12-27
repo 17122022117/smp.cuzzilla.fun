@@ -73,8 +73,8 @@ def open_menu(qol, p, east=False):
     p.page.wait_for_timeout(400)
 
 
-def press(p, label):
-    p.click(widget_xy(p, label, exact=False))
+def press(p, label, exact=False):
+    p.click(widget_xy(p, label, exact=exact))
 
 
 def test_holding_the_block_shows_the_border_and_a_click_puts_it_up(qol, home):
@@ -84,6 +84,12 @@ def test_holding_the_block_shows_the_border_and_a_click_puts_it_up(qol, home):
     b = wait(lambda: (s := border(qol, A))["shown"] and s, "the border shows by itself")
     assert (b["x"], b["z"], b["radius"], b["bad"], b["parts"]) == (X, Z, 48, False, 12), b
     assert not border(qol, C)["shown"], "only for the one who holds it"
+    if os.environ.get("SMP_BASE_SHOTS"):
+        qol.con.run(f"tp {A} {X - 1.5} {GROUND} {Z + 0.5} 200 8")
+        pa.page.wait_for_timeout(2500)
+        pa.screenshot("base-border-holding")
+        pa.aim(X - 2, GROUND, Z, at=(X, GROUND - 1, Z), dy=0.95)
+        wait(lambda: border(qol, A).get("x") == X, "back where it was")
     pa.key("2")
     wait(lambda: not border(qol, A)["shown"], "another item in hand: gone")
     pa.key("1")
@@ -102,7 +108,8 @@ def test_holding_the_block_shows_the_border_and_a_click_puts_it_up(qol, home):
     b = wait(lambda: (s := border(qol, C))["shown"] and s["bad"] and s, "a red border")
     wait(lambda: "base-overlap" in said(qol, mark, C), "and the reason")
     if os.environ.get("SMP_BASE_SHOTS"):
-        pc.page.wait_for_timeout(1500)
+        qol.con.run(f"tp {C} {X + 8.5} {GROUND} {Z + 8.5} 200 8")
+        pc.page.wait_for_timeout(2500)
         pc.screenshot("base-border-refused")
 
 
@@ -125,7 +132,7 @@ def test_the_menu_by_mouse(qol, home):
     pa.page.wait_for_timeout(400)
     pa.screenshot("base-menu-sendback")
     mark = qol.con.mark
-    press(pa, "send it back")
+    press(pa, "send it back", exact=True)          # (the title starts the same)
     wait(lambda: shop(qol, sid)["evicted"], "the shop went back")
     assert "shops-ux-note-sentback" in said(qol, mark, C) and "base-sentback" in said(qol, mark, A)
     find(pa, lambda s: s == "back")
@@ -148,7 +155,7 @@ def test_the_menu_by_mouse(qol, home):
     press(pa, "take it down")
     find(pa, lambda s: s == "back")
     pa.page.wait_for_timeout(400)
-    press(pa, "take it down")
+    press(pa, "take it down", exact=True)
     wait(lambda: base(qol, A) is None, "down")
     assert held(qol, A, "bedrock") == 1 and held(qol, A, "netherite_ingot") == 4
 
@@ -173,11 +180,10 @@ def test_a_stranger_gets_one_line_a_friend_the_border(qol, home):
 def test_the_menu_on_a_phone(qol, home):
     pa, pc = home
     put_up(qol, pa)
-    qol.scene.clear_inv(A)
-    qol.con.run(f"item replace entity {A} inventory.4 with diamond 20")
     ctx, g, p, f = phone(qol, A, (844, 390))
     try:
-        p.aim = lambda *a, **k: None
+        qol.scene.clear_inv(A)
+        put(qol, A, "inventory.4", "diamond", 20)
         qol.con.run(f"tp {A} {X - 2}.5 {GROUND} {Z}.5 -90 32")
         p.page.wait_for_timeout(800)
         n = len(g.screens)
@@ -286,7 +292,7 @@ def test_pictures_of_the_border(qol, home):
     open_menu(qol, pa)
     press(pa, "show the border")
     pa.page.wait_for_timeout(500)
-    for name, x, y, z, yaw, pitch in (("inside", X, GROUND + 6, Z + 20, 200, 12), ("wall", X + 40, GROUND, Z, -70, 5),
+    for name, x, y, z, yaw, pitch in (("inside", X + 12, GROUND + 6, Z - 22, 205, 8), ("wall", X + 40, GROUND, Z, -70, 5),
                                       ("corner", X + 58, GROUND + 14, Z + 58, 135, 18), ("block", X - 2, GROUND, Z + 2, -135, 30)):
         qol.con.run(f"setblock {x} {y - 1} {z} barrier")
         qol.con.run(f"tp {A} {x}.5 {y} {z}.5 {yaw} {pitch}")

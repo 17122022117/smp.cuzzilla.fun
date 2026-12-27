@@ -477,8 +477,7 @@ final class Bases implements Listener {
         })) return false;
         clear(b);
         for (Events l : listeners) l.ended(owner, b, true);
-        handOver();
-        return true;
+        return true;                                                     // (handOver, within 3 s: after the line that it fell)
     }
 
     // ------------------------------------------------------------------ things on their way back
@@ -494,6 +493,7 @@ final class Bases implements Listener {
                 // the mail remembers which of these it has taken in, in the same write: a crash between the two files
                 // can't send one twice
                 if (plugin.mailboxes().deliver(u, "smp.cuzzilla.fun", letter, List.of(it), o.id())) {
+                    crash("mailed");
                     if (book.change(u, r -> r.minus(o.id()))) plugin.mailboxes().forgetReceipt(o.id());
                     log("mailed", null, Map.of("kind", o.kind().name(), "to", book.get(u).name()));
                     continue;
@@ -776,7 +776,11 @@ final class Bases implements Listener {
             plugin.relay().admin("bases are OFF: bases.yml can't be read");
             return;
         }
-        recs.values().forEach(r -> { if (r.base() != null) written.add(r.base().key()); });
+        recs.values().forEach(r -> {
+            if (r.base() != null) written.add(r.base().key());
+            // (a change that was open when the server died: the place it left is empty once it is settled)
+            if (r.journal() != null && r.journal().before().base() != null) written.add(r.journal().before().base().key());
+        });
         int[] n = book.load(recs, u -> ShopFiles.savedPseq(playerDir, u, PSEQ.toString()));
         // a mailbox that was being sent back when the server died: gone = it's owed, still there = it isn't
         for (var e : Map.copyOf(book.all()).entrySet())
@@ -957,6 +961,7 @@ final class Bases implements Listener {
             return Map.of("ok", upgrade(p, baseOf(p.getUniqueId()).level()));
         });
         t.state("base-down", a -> Map.of("ok", takeDown(Bukkit.getPlayerExact(a.trim()))));
+        t.state("base-fall", a -> Map.of("ok", fall(Bukkit.getPlayerExact(a.trim()).getUniqueId())));   // a raid is through
         t.state("base-strangers", a -> Map.of("list", strangers(Bukkit.getPlayerExact(a.trim()))));
         t.state("base-back", a -> {                                     // `<owner> shop|mailbox <id>`
             String[] v = a.trim().split("\\s+");

@@ -22,9 +22,12 @@ def crew(qol):
     qol.park_all()
     n = {}
 
-    def back():
+    def back(again=False):
+        """`again`: after a restart. Their connections still live then, in the limbo."""
         for who in (A, C):
-            if who not in n or n[who].c.closed:
+            if who in n and again:
+                n[who].c.close()
+            if who not in n or again:
                 n[who] = Hands(qol, who)
             tp(qol, who, X + (2 if who == A else 5), Z + 2)
         return n
@@ -40,11 +43,14 @@ def crew(qol):
     time.sleep(1)
 
 
-def kill_at(qol, point, *hook):
-    """The hook's change stops at that point; the server dies there."""
+def kill_at(qol, point, *hook, start=None):
+    """The change stops at that point; the server dies there. The change: a test hook, or whatever `start` does."""
     qol.con.test("state", "base-crash", point)
     mark = qol.con.mark
-    qol.con.run(f"smppolish test state {uuid.uuid4().hex[:10]} " + " ".join(map(str, hook)))
+    if start:
+        start()
+    else:
+        qol.con.run(f"smppolish test state {uuid.uuid4().hex[:10]} " + " ".join(map(str, hook)))
     wait(lambda: [e for e in qol.con.logs("SMPBASE", mark) if e["event"] == "crash-point"], f"{point} was never reached", 20)
     qol.restart_server(hard=True)
 
@@ -61,10 +67,48 @@ def test_kill_9_while_growing(qol, crew, point):
     put(qol, A, "hotbar.3", "diamond", 20)
     qol.con.run("save-all flush", expect="Saved the game")
     kill_at(qol, point, "base-upgrade", A)
-    crew()
+    crew(again=True)
     paid = point in ("SAVED", "DONE")
     assert (base(qol, A)["level"], held(qol, A, "diamond")) == ((1, 4) if paid else (0, 20)), point
     assert qol.con.block(*AT)["type"] == "bedrock", "a base whose block wasn't saved with the world is put back"
+
+
+@pytest.mark.parametrize("point", ["WRITTEN", "SAVED"])
+def test_kill_9_while_putting_it_up(qol, crew, point):
+    n = crew()
+    qol.con.test("state", "base-item", A, 2)
+    qol.con.run("save-all flush", expect="Saved the game")
+    kill_at(qol, point, start=lambda: n[A].click_block(X, GROUND - 1, Z))
+    crew(again=True)
+    assert blocks(qol) == 1
+    up = point == "SAVED"
+    assert (base(qol, A) is not None) is up
+    wait(lambda: qol.con.block(*AT)["type"] == ("bedrock" if up else "air"), "the world follows the file")
+
+
+@pytest.mark.parametrize("point", ["WRITTEN", "SAVED"])
+def test_kill_9_while_a_fallen_block_is_handed_over(qol, crew, point):
+    place(qol, crew()[A], X, Z, level=1)
+    qol.con.run("save-all flush", expect="Saved the game")
+    kill_at(qol, point, "base-fall", A)
+    crew(again=True)
+    wait(lambda: held(qol, A, "bedrock") == 1, "in A's hands")
+    time.sleep(4)
+    assert blocks(qol) == 1 and base(qol, A) is None
+    assert bases(qol)[A]["wait"] > 0, "still no new one for an hour"
+
+
+def test_kill_9_right_after_a_fallen_block_was_mailed(qol, crew):
+    n = crew()
+    qol.con.test("state", "mail-item", A)
+    n[A].click_block(X + 2, GROUND - 1, Z + 4)
+    wait(lambda: qol.con.block(X + 2, GROUND, Z + 4)["type"] == "smooth_stone", "A's mailbox")
+    place(qol, n[A], X, Z)
+    qol.con.run("save-all flush", expect="Saved the game")
+    kill_at(qol, "mailed", "base-fall", A)
+    crew(again=True)
+    time.sleep(7)                                    # (two rounds of handing over)
+    assert str(qol.con.test("state", "mail", A)).lower().count("bedrock") == 1 and blocks(qol) == 0
 
 
 @pytest.mark.parametrize("point", ["WRITTEN", "SAVED"])
@@ -72,7 +116,7 @@ def test_kill_9_while_taking_it_down(qol, crew, point):
     place(qol, crew()[A], X, Z)
     qol.con.run("save-all flush", expect="Saved the game")
     kill_at(qol, point, "base-down", A)
-    crew()
+    crew(again=True)
     assert blocks(qol) == 1
     down = point == "SAVED"
     assert (base(qol, A) is None) is down
@@ -89,7 +133,7 @@ def test_kill_9_while_a_mailbox_goes_back(qol, crew, point, gone):
     qol.con.run("save-all flush", expect="Saved the game")
     key = qol.con.test("state", "base-strangers", A)["list"][0]["id"]
     kill_at(qol, point, "base-back", A, "mailbox", key)
-    crew()
+    crew(again=True)
     time.sleep(4)                                    # (what is owed is handed over every 3 s)
     boxes = [b for b in qol.con.test("state", "mailboxes")["boxes"] if C in str(b)]
     assert len(boxes) == (0 if gone else 1)
@@ -107,14 +151,14 @@ def test_kill_9_right_after_a_shop_was_sent_back(qol, crew):
     qol.restart_server(hard=True)
     s = shop(qol, sid)
     assert s["lost"] and s["evicted"] and sum(i["amount"] for i in s["stock"]) == 20
-    crew()
+    crew(again=True)
     assert qol.con.test("state", "base-strangers", A)["list"] == []
 
 
 def test_a_restart_keeps_the_base_and_its_look(qol, crew):
     place(qol, crew()[A], X, Z)
     qol.restart_server()
-    crew()
+    crew(again=True)
     assert base(qol, A)["x"] == X
-    out = qol.con.run(f"execute positioned {X}.5 {GROUND}.5 {Z}.5 if entity @e[type=item_display,distance=..0.6]", expect=r"Test passed.*")
+    out = qol.con.run(f"execute positioned {X + 0.5} {GROUND + 0.5} {Z + 0.5} if entity @e[type=item_display,distance=..0.6]", expect=r"Test passed.*")
     assert "1" in out[0] or "Count" not in out[0], out[0]

@@ -68,7 +68,7 @@ def tp(qol, who, x, z, y=GROUND, facing=None):
     if facing:                                       # (as angles: "facing" is a packet of its own, which these clients skip)
         dx, dy, dz = facing[0] - x, facing[1] + 0.5 - (y + 1.62), facing[2] - z
         f = f" {-math.degrees(math.atan2(dx, dz)):.2f} {-math.degrees(math.atan2(dy, math.hypot(dx, dz))):.2f}"
-    qol.con.run(f"execute in minecraft:overworld run tp {who} {x}.5 {y} {z}.5{f}")
+    qol.con.run(f"execute in minecraft:overworld run tp {who} {x + 0.5} {y} {z + 0.5}{f}")
     time.sleep(0.4)
 
 
@@ -147,7 +147,7 @@ def test_a_base_block_goes_up_and_comes_down_with_its_size(qol, three):
     assert held(qol, A, "bedrock") == 1, "a refused block stays in the hand"
     qol.scene.clear_inv(A)
     # nothing in the world moves or breaks it
-    qol.con.run(f"summon tnt {X}.5 {GROUND + 1} {Z}.5 {{fuse:1}}")
+    qol.con.run(f"summon tnt {X + 0.5} {GROUND + 1} {Z + 0.5} {{fuse:1}}")
     qol.scene.fill(X + 1, GROUND, Z, X + 1, GROUND, Z, "air")
     time.sleep(1.5)
     assert qol.con.block(X, GROUND, Z)["type"] == "bedrock"
@@ -213,6 +213,17 @@ def test_growing_costs_what_it_says_once(qol, three):
     assert qol.con.test("state", "base-upgrade", A)["ok"]
     assert held(qol, A, "netherite_ingot") == 1 and held(qol, A, "diamond") == 4 and base(qol, A)["radius"] == 96
     assert not qol.con.test("state", "base-upgrade", A)["ok"], "as big as it gets"
+
+
+def test_paying_and_leaving_at_once(qol, three, nets):
+    a, *_ = three
+    place(qol, a, X, Z)
+    put(qol, A, "hotbar.3", "diamond", 20)
+    assert qol.con.test("state", "base-upgrade", A)["ok"]
+    a.c.close()
+    wait(lambda: A not in online(qol), "gone")
+    nets[A] = Hands(qol, A)
+    assert held(qol, A, "diamond") == 4 and base(qol, A)["radius"] == 64
 
 
 def test_a_full_disk_or_a_lost_save_takes_nothing(qol, three):
@@ -358,7 +369,7 @@ def test_a_raid_from_the_first_hit_to_the_block_coming_back(qol, three):
     assert len([k for k in said(qol, mark, A) if k == "base-alarm"]) == 1
     wait(lambda: held(qol, A, "bedrock") == 1, "no mailbox: straight into the owner's hands")
     assert held(qol, C, "bedrock") == 0 and qol.con.block(*AT)["type"] == "air"
-    qol.con.run(f"execute in minecraft:overworld run tp {A} {X + 2}.5 {GROUND} {Z}.5")
+    qol.con.run(f"execute in minecraft:overworld run tp {A} {X + 2.5} {GROUND} {Z + 0.5}")
     time.sleep(0.4)
     mark = qol.con.mark
     a.click_block(X, GROUND - 1, Z)
@@ -433,11 +444,14 @@ def test_two_raiders_are_not_faster(qol, three):
 
 def test_walking_in_tells_nobody(qol, three):
     a, b, c = three
-    place(qol, a, X, Z)
+    def walked(m, into):
+        return [e for e in qol.con.logs("SMPBASE", m) if e["event"] == "walk" and e["player"] == C and bool(e["to"]) is into]
     mark = qol.con.mark
+    place(qol, a, X, Z)
+    wait(lambda: walked(mark, True), "C stands in it")
     tp(qol, C, X + 80, Z)
-    wait(lambda: [e for e in qol.con.logs("SMPBASE", mark) if e["event"] == "walk" and e["player"] == C and not e["to"]], "out")
+    wait(lambda: walked(mark, False), "out")
     mark = qol.con.mark
     tp(qol, C, X + 5, Z)
-    ev = wait(lambda: [e for e in qol.con.logs("SMPBASE", mark) if e["event"] == "walk" and e.get("player") == C], "the seam for the alarm hears it")
-    assert ev[0]["to"] and said(qol, mark, C) == [] and said(qol, mark, A) == []
+    wait(lambda: walked(mark, True), "the seam for the alarm hears it")
+    assert said(qol, mark, C) == [] and said(qol, mark, A) == []
