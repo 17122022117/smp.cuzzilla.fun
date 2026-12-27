@@ -47,7 +47,7 @@ KITPVP_PLAYERS = [("555555555555555555", "smpfighter"), ("666666666666666666", "
 FPS_PLAYERS = [("777777777777777777", "smpgunner"), ("888888888888888888", "smpsniper")]
 # The racing server (docs/RACING-PLAN.md): started only when a test asks (start_race); a void world, the plugin builds
 # the lobby and the tracks. Two drivers of its own.
-RACE_PLAYERS = [("121212121212121212", "smpdriver"), ("343434343434343434", "smprivalcar")]
+RACE_PLAYERS = [("121212121212121212", "smpdriver"), ("343434343434343434", "smprivalcar"), ("565656565656565656", "smpthirdcar")]
 KITPVP_BOX = "-1026 -176 -854 -4"
 # flat world: bedrock y=-64, dirt -63..-62, grass -61, so players stand at y=-60
 GROUND = -60

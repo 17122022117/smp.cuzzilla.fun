@@ -34,6 +34,12 @@ class RaceMenuPlanTest {
         assertEquals(List.of(TRACK), RaceMenuPlan.lobby(false, false, false, 1));
     }
 
+    @Test void aloneTheTimeTrialComesFirst() {
+        assertTrue(RaceMenuPlan.trialFirst(1, false), "a race needs somebody else");
+        assertFalse(RaceMenuPlan.trialFirst(2, false));
+        assertFalse(RaceMenuPlan.trialFirst(1, true), "a race is waiting for a driver");
+    }
+
     @Test void aTrackOffersTheTimeTrialThenItsRace() {
         assertEquals(List.of(TRIAL, RACE_ONE_MAKE, RACE_CLASS, RACE_CLASS), RaceMenuPlan.track(false, false, 2));
         assertEquals(List.of(TRIAL, JOIN), RaceMenuPlan.track(true, false, 2), "a race forming there: join it");

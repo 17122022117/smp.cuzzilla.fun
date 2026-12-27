@@ -42,6 +42,7 @@ import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Sound;
+import org.bukkit.World;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Player;
 
@@ -73,7 +74,6 @@ final class RaceGame {
         final RaceSession s;
         final Gaps gaps = new Gaps();
         final Map<String, RaceRun> runs = new LinkedHashMap<>();
-        RaceVote vote;
         String fastestId;
         double fastest = Double.NaN;
         final List<String> group = new ArrayList<>();
@@ -131,7 +131,7 @@ final class RaceGame {
             Race race = r == null ? null : race(r);
             if (race == null || !race.running()) return false;
             RaceSession.Driver d = race.s.driver(r.id.toString());
-            return d != null && !d.finished && !d.dnf;
+            return d != null && !d.done();
         };
         Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 1, 1);
         plugin.testHooks().state("race-game", this::testState);
@@ -319,7 +319,7 @@ final class RaceGame {
 
     // ------------------------------------------------------------------ starting a run
 
-    private boolean raceCopyFree(RaceWorld.Track t) {
+    boolean raceCopyFree(RaceWorld.Track t) {
         for (Race r : races) if (r.track == t && r.s.phase() != RaceSession.Phase.CLOSED) return false;
         return true;
     }
@@ -395,11 +395,18 @@ final class RaceGame {
         Location loc = new Location(world.world(), at.x(), at.y() + 0.1, at.z(), (float) at.yaw(), 0);
         RaceRun r = new RaceRun(p, t, copy, car, mode);
         runs.put(p.getUniqueId(), r);
-        world.world().getChunkAtAsync(loc).thenAccept(c -> {
+        withGround(at, () -> {
             if (runs.get(p.getUniqueId()) != r || r.ending || !p.isOnline()) return;
             p.teleportAsync(loc).thenAccept(ok -> arrive(r, loc, at, ready, 0));
         });
         return r;
+    }
+
+    /** Their place on the race's grid once it is drawn (world coordinates); null before that. */
+    private BuiltTrack.Pose gridSlot(RaceRun r) {
+        Race race = race(r);
+        RaceSession.Driver d = race == null ? null : race.s.driver(r.id.toString());
+        return d == null || d.slot < 0 ? null : race.track.world(0, race.track.built.grid.get(Math.min(d.slot, race.track.built.grid.size() - 1)));
     }
 
     /**
@@ -410,8 +417,15 @@ final class RaceGame {
     private void arrive(RaceRun r, Location loc, BuiltTrack.Pose at, java.util.function.Consumer<RaceRun> ready, int ticks) {
         Player p = r.player;
         if (runs.get(p.getUniqueId()) != r || r.ending || !p.isOnline()) return;
+        BuiltTrack.Pose slot = r.mode == RaceRun.Mode.RACE ? gridSlot(r) : null;
+        if (slot != null && !slot.equals(at)) {                   // the grid was drawn while they were on their way: straight to their place
+            at = slot;
+            loc = new Location(loc.getWorld(), at.x(), at.y() + 0.1, at.z(), (float) at.yaw(), 0);
+        }
+        BuiltTrack.Pose to = at;
+        Location dest = loc;
         boolean there = p.getWorld() == loc.getWorld() && p.getLocation().distanceSquared(loc) < 1
-                && loc.getWorld().isChunkLoaded(loc.getBlockX() >> 4, loc.getBlockZ() >> 4);
+                && groundLoaded(at);
         if (!there) {
             if (ticks == 0 || ticks == 20) p.teleport(loc);
             if (ticks >= 60) {
@@ -420,7 +434,7 @@ final class RaceGame {
                 end(r, true);
                 return;
             }
-            Bukkit.getScheduler().runTaskLater(plugin, () -> arrive(r, loc, at, ready, ticks + 1), 1L);
+            Bukkit.getScheduler().runTaskLater(plugin, () -> arrive(r, dest, to, ready, ticks + 1), 1L);
             return;
         }
         CarNet.Body b = cars.spawn(p, r.car, world.world(), at.x(), at.y(), at.z(), (float) at.yaw());
@@ -483,6 +497,7 @@ final class RaceGame {
         if (p != null) {
             RaceHud.hideBar(r);
             RaceHud.clearSidebar(p);
+            if (p.isOnline()) racing.menus().closeRun(p);
             p.sendActionBar(Component.empty());                 // the client keeps the last lap clock up ~3 s otherwise
             if (p.isOnline() && p.isInsideVehicle()) net.eject(p);
         }
@@ -513,7 +528,8 @@ final class RaceGame {
         cars.remove(b);
         if (p != null && p.isOnline()) {
             racing.onFoot(p);
-            plugin.hints().offer(p, "race-finished-off");
+            Race race = race(r);
+            if (race != null && race.running()) plugin.hints().offer(p, "race-finished-off");
         }
         log("finished-off", p, Map.of("car", b.id));
     }
@@ -717,7 +733,8 @@ final class RaceGame {
                 }
         }
         if (Double.isNaN(p.y())) p = startPose(r.track);
-        place(r, r.track.world(r.copy, p), false);
+        BuiltTrack.Pose to = r.track.world(r.copy, p);
+        jump(r, to, far -> place(r, to, far));
     }
 
     // ------------------------------------------------------------------ hints on the road
@@ -741,12 +758,12 @@ final class RaceGame {
 
     /** Reset to the last checkpoint (the car menu, a stuck or wrong-way car, below the world). */
     void requestReset(RaceRun r, String why) {
-        if (r.ending || !Double.isNaN(r.resetAsked)) return;
+        if (r.ending || r.jumping || !Double.isNaN(r.resetAsked)) return;
         Race race = race(r);
         if (r.mode == RaceRun.Mode.RACE) {
             if (race == null || race.s.phase() != RaceSession.Phase.RACING) return;   // held on the grid: nothing to reset
             RaceSession.Driver d = race.s.driver(r.id.toString());
-            if (d == null || d.finished || d.dnf) return;
+            if (d == null || d.done()) return;
         }
         r.resetAsked = now();
         r.resetWhy = why;
@@ -787,10 +804,12 @@ final class RaceGame {
         String why = r.resetWhy;
         r.resetAsked = Double.NaN;
         r.resetWhy = null;
-        place(r, pose, true);
-        r.resetLoop.placed(pose.x(), pose.z(), now(), "stuck".equals(why));
-        plugin.hints().offer(r.player, "race-reset");
-        log("reset", r.player, Map.of("why", String.valueOf(why), "x", pose.x(), "z", pose.z(), "at", now()));
+        jump(r, pose, far -> {
+            place(r, pose, true);
+            r.resetLoop.placed(pose.x(), pose.z(), now(), "stuck".equals(why));
+            plugin.hints().offer(r.player, "race-reset");
+            log("reset", r.player, Map.of("why", String.valueOf(why), "x", pose.x(), "z", pose.z(), "at", now()));
+        });
     }
 
     /** Where this run's reset goes (world coordinates): after the last gate passed; races: at the edge off the line. */
@@ -862,14 +881,76 @@ final class RaceGame {
         BuiltTrack.Pose p = standing || !r.track.circuit() ? startPose(r.track)
                 : ResetPoses.flying(r.track.built, cfg().getDouble("trial.flying-back"));
         if (p == null) p = startPose(r.track);
-        r.resetAsked = Double.NaN;
-        place(r, r.track.world(r.copy, p), false);
-        mods.release(r.body);
-        r.holdUntil = Double.NaN;
-        freshTrial(r, r.timing());
-        r.standing = standing || !r.track.circuit();
-        r.flashUntil = Double.NaN;
-        log("restart", r.player, Map.of("standing", r.standing));
+        BuiltTrack.Pose to = r.track.world(r.copy, p);
+        jump(r, to, far -> {
+            r.resetAsked = Double.NaN;
+            place(r, to, far);
+            if (!far) {
+                mods.release(r.body);
+                r.holdUntil = Double.NaN;
+            }
+            freshTrial(r, r.timing());
+            r.standing = standing || !r.track.circuit();
+            r.flashUntil = Double.NaN;
+            log("restart", r.player, Map.of("standing", r.standing, "far", far));
+        });
+    }
+
+    /** Ticks a jump's chunks stay loaded (the player's own view takes over), and the longest hold for the client's. */
+    private static final int JUMP_TICKS = 100;
+
+    /**
+     * A car's jump to a place its driver may be far away from (a sprint's start from its finish). To the physics a chunk
+     * that isn't loaded is a wall, on the server and on the client: a car put there at once is squeezed up out of it and
+     * stays in the air (e2e 2026-12-27). So the ground comes first: {@code then} runs once the chunks around the place
+     * are loaded, with {@code far} = the client doesn't have them yet; such a car is held until it does (tick()).
+     * With everything there already it runs at once, as before. A later jump replaces a waiting one.
+     */
+    private void jump(RaceRun r, BuiltTrack.Pose to, java.util.function.Consumer<Boolean> then) {
+        int id = ++r.jump;
+        r.jumping = false;
+        if (groundLoaded(to) && groundSent(r, to)) {
+            r.ground = null;
+            then.accept(false);
+            return;
+        }
+        r.jumping = true;
+        withGround(to, () -> {
+            if (r.jump != id) return;
+            r.jumping = false;
+            if (runs.get(r.id) != r || r.ending || r.body == null || !r.player.isOnline()) return;
+            then.accept(true);
+            r.ground = to;
+            r.groundBy = ticks + JUMP_TICKS;
+        });
+    }
+
+    /** Loads the chunks a car at this place can touch (its own and the eight around it), keeps them a while, then runs. */
+    private void withGround(BuiltTrack.Pose at, Runnable then) {
+        World w = world.world();
+        int cx = (int) Math.floor(at.x()) >> 4, cz = (int) Math.floor(at.z()) >> 4;
+        w.getChunksAtAsync(cx - 1, cz - 1, cx + 1, cz + 1, true, () -> {
+            for (int x = cx - 1; x <= cx + 1; x++) for (int z = cz - 1; z <= cz + 1; z++) {
+                int tx = x, tz = z;
+                if (w.addPluginChunkTicket(tx, tz, plugin))      // (false: another car's jump holds it already)
+                    Bukkit.getScheduler().runTaskLater(plugin, () -> w.removePluginChunkTicket(tx, tz, plugin), JUMP_TICKS);
+            }
+            then.run();
+        });
+    }
+
+    private boolean groundLoaded(BuiltTrack.Pose at) {
+        int cx = (int) Math.floor(at.x()) >> 4, cz = (int) Math.floor(at.z()) >> 4;
+        for (int x = cx - 1; x <= cx + 1; x++) for (int z = cz - 1; z <= cz + 1; z++) if (!world.world().isChunkLoaded(x, z)) return false;
+        return true;
+    }
+
+    /** Whether the player's client was sent the chunks around a place. */
+    private static boolean groundSent(RaceRun r, BuiltTrack.Pose at) {
+        int cx = (int) Math.floor(at.x()) >> 4, cz = (int) Math.floor(at.z()) >> 4;
+        for (int x = cx - 1; x <= cx + 1; x++) for (int z = cz - 1; z <= cz + 1; z++)
+            if (!r.player.isChunkSent(org.bukkit.Chunk.getChunkKey(x, z))) return false;
+        return true;
     }
 
     // ------------------------------------------------------------------ the clock
@@ -885,7 +966,8 @@ final class RaceGame {
             }
             if (r.body == null) continue;                         // still on its way to the track (spawn → arrive)
             if (!Double.isNaN(r.resetAsked)) tryPlace(r);
-            if (!Double.isNaN(r.holdUntil) && now >= r.holdUntil) {
+            if (r.ground != null && (ticks >= r.groundBy || groundSent(r, r.ground))) r.ground = null;
+            if (!Double.isNaN(r.holdUntil) && now >= r.holdUntil && r.ground == null) {
                 r.holdUntil = Double.NaN;
                 Race race = race(r);
                 if (race == null || !race.s.held()) {
@@ -898,7 +980,6 @@ final class RaceGame {
         for (Race race : List.copyOf(races)) {
             announce(race, now);
             handle(race, race.s.tick(now));
-            if (race.vote != null && race.vote.closed(now) && race.s.phase() == RaceSession.Phase.RESULTS) again(race);
         }
         races.removeIf(x -> x.s.phase() == RaceSession.Phase.CLOSED && x.runs.isEmpty());
         if (ticks % 2 == 0) for (RaceRun r : List.copyOf(runs.values())) if (!r.ending) hud(r, now);
@@ -949,7 +1030,7 @@ final class RaceGame {
             race = race(r);
             if (race == null || race.s.phase() != RaceSession.Phase.RACING) return;
             RaceSession.Driver d = race.s.driver(r.id.toString());
-            if (d == null || d.finished || d.dnf) return;
+            if (d == null || d.done()) return;
         }
         CarInput in = CarInput.unpack(r.input);
         boolean trying = in.throttle > 0 || in.brake > 0;
@@ -1077,6 +1158,10 @@ final class RaceGame {
                             ph("t", LapTime.format(d.total(race.s.start())))), 1f, BossBar.Color.GREEN);
                     return;
                 }
+                if (d.timedOut) {
+                    RaceHud.bar(r, msg("race-bar-time-up"), 1f, BossBar.Color.WHITE);
+                    return;
+                }
                 if (d.dnf) {
                     RaceHud.bar(r, msg("race-bar-out"), 1f, BossBar.Color.WHITE);
                     return;
@@ -1181,7 +1266,9 @@ final class RaceGame {
         instances.raceCopyHolder(t.id).ifPresent(holder -> {           // a trialist on copy 0 moves to another copy
             Player h = Bukkit.getPlayer(UUID.fromString(holder));
             RaceRun hr = h == null ? null : run(h);
-            if (hr != null) {
+            if (hr != null && h == p) {
+                end(hr, false);                                   // the opener's own time trial: they join the race next
+            } else if (hr != null) {
                 end(hr, false);
                 plugin.messenger().send(h, "race-copy-moved", Messenger.Channel.CHAT, ph("track", t.name));
                 trial(h, t, hr.car);
@@ -1195,12 +1282,20 @@ final class RaceGame {
         return race;
     }
 
-    /** Joins a forming race in {@code car} (a one-make race: its car, whatever was asked). */
-    void join(Player p, Race race, String car) {
+    /**
+     * Joins a forming race in {@code car} (a one-make race: its car, a class race: one of its class, whatever was asked).
+     * False: not in it (full, already started), and told so.
+     */
+    boolean join(Player p, Race race, String car) {
         if (race.car != null) car = race.car;
+        else if (!classCars(race.cls).contains(car)) car = classCars(race.cls).stream().findFirst().orElse(null);
+        if (race.s.phase() == RaceSession.Phase.FORMING && race.s.driver(p.getUniqueId().toString()) != null) {
+            plugin.messenger().send(p, "race-already-in", Messenger.Channel.CHAT);
+            return true;
+        }
         if (car == null || !race.s.canJoin(p.getUniqueId().toString())) {
             plugin.messenger().send(p, "race-full", Messenger.Channel.CHAT);
-            return;
+            return false;
         }
         RaceRun old = run(p);
         if (old != null) end(old, false);
@@ -1208,8 +1303,9 @@ final class RaceGame {
         if (in != null && in != race) leaveRace(p, in);
         String id = p.getUniqueId().toString();
         Records.Best pb = racing.records().personal(race.track.id, car, id);
-        handle(race, race.s.join(id, p.getName(), pb == null ? Double.NaN : pb.lap()));
-        int slot = race.s.drivers().size() - 1;
+        var ref = race.track.ref.car(race.track.built, car);
+        handle(race, race.s.join(id, p.getName(), pb == null ? Double.NaN : pb.lap(), ref == null ? Double.NaN : ref.lap()));
+        int slot = race.s.driver(id).box;
         BuiltTrack.Pose pose = race.track.world(0, race.track.built.grid.get(Math.min(slot, race.track.built.grid.size() - 1)));
         RaceRun r = spawn(p, race.track, 0, car, RaceRun.Mode.RACE, pose, x -> {
             if (race.s.held() || race.s.phase() == RaceSession.Phase.FORMING) mods.hold(x.body);
@@ -1217,7 +1313,7 @@ final class RaceGame {
         if (r == null) {
             handle(race, race.s.leave(id, now()));
             racing.toLobby(p);
-            return;
+            return false;
         }
         r.timing = new Timing(race.track.courses.get(0), false);
         r.limits = new Limits(race.track.courses.get(0), race.track.ref.reference(race.track.built, car), race.track.built.spec.limits.cutSecondsRace());
@@ -1231,6 +1327,7 @@ final class RaceGame {
                     ph("n", Integer.toString(race.s.drivers().size())), ph("max", Integer.toString(race.s.rules().maxPlayers())));
         plugin.hints().offer(p, "race-forming");
         log("join", p, Map.of("track", race.track.id, "car", car, "slot", slot));
+        return true;
     }
 
     void ready(Player p) {
@@ -1276,8 +1373,8 @@ final class RaceGame {
                     for (int i = 0; i < o.order().size(); i++) {
                         RaceRun r = runOf(race, o.order().get(i));
                         if (r == null) continue;
-                        BuiltTrack.Pose pose = race.track.world(0, race.track.built.grid.get(Math.min(i, race.track.built.grid.size() - 1)));
-                        place(r, pose, false);
+                        if (r.player != null && r.player.isOnline()) racing.menus().closeRun(r.player);
+                        place(r, gridSlot(r), false);             // (no car yet: arrive puts it there)
                         if (r.body != null) mods.hold(r.body);
                         r.holdUntil = Double.NaN;
                         // the grid and the lights keep the screen clean (supervisor 12-23): no chat from racing from here
@@ -1346,14 +1443,20 @@ final class RaceGame {
                         Bukkit.getScheduler().runTask(plugin, () -> finishedOff(done));
                     }
                 }
+                case TIMED_OUT -> {
+                    if (who != null) {
+                        RaceHud.title(who.player, msg("race-time-up-title"), msg("race-time-up-sub"), 60);
+                        log("timed-out", who.player, Map.of("place", (int) o.value()));
+                        Bukkit.getScheduler().runTask(plugin, () -> finishedOff(who));
+                    }
+                }
                 case DNF -> {
                     RaceSession.Driver d = race.s.driver(o.who());
                     if (d != null) all(race, r -> plugin.messenger().send(r.player, "race-dnf", Messenger.Channel.CHAT, ph("who", d.name)));
                 }
                 case RESULTS -> results(race, o.order(), now);
-                case CLOSED -> {
-                    if (race.vote == null) all(race, r -> end(r, true));
-                }
+                case AGAIN -> again(race, o.value() > 0 ? RaceVote.Choice.NEXT : RaceVote.Choice.SAME, o.order());
+                case CLOSED -> all(race, r -> end(r, true));      // whoever isn't in the next race: the lobby
             }
         }
     }
@@ -1362,7 +1465,7 @@ final class RaceGame {
         Race race = race(r);
         if (race == null || race.s.phase() != RaceSession.Phase.RACING) return;
         RaceSession.Driver d = race.s.driver(r.id.toString());
-        if (d == null || d.finished || d.dnf) return;
+        if (d == null || d.done()) return;
         double now = now();
         List<Timing.Event> ev = r.timing.move(t, r.x, r.y, r.z);
         double lastAt = Double.NaN;
@@ -1404,7 +1507,10 @@ final class RaceGame {
         lines.add(msg("race-results-head", ph("track", race.track.name)));
         for (int i = 0; i < order.size(); i++) {
             RaceSession.Driver d = race.s.driver(order.get(i));
-            if (d.dnf || !d.finished) {
+            if (d.timedOut) {
+                lines.add(msg("race-results-time-up", ph("p", Integer.toString(i + 1)), ph("who", d.name),
+                        ph("pct", Integer.toString((int) (100 * d.share(race.s.rules().laps(), race.track.built.length))))));
+            } else if (d.dnf || !d.finished) {
                 lines.add(msg("race-results-dnf", ph("p", Integer.toString(i + 1)), ph("who", d.name)));
             } else {
                 Component pen = d.penalty > 0 ? msg("race-results-pen", ph("p", Integer.toString((int) Math.round(d.penalty)))) : Component.empty();
@@ -1418,7 +1524,6 @@ final class RaceGame {
         }
         racing.save();
         race.resultLines = List.copyOf(lines);
-        List<String> group = new ArrayList<>();
         // results first (car-nerd review G4 item 2): your place and time as a title, the table in chat, and only then,
         // a few seconds later, the race-again dialog with the table as its body
         all(race, r -> {
@@ -1427,19 +1532,18 @@ final class RaceGame {
             int place = race.s.finalPlace(id);
             RaceSession.Driver d = race.s.driver(id);
             boolean out = d == null || d.dnf || !d.finished;
-            Component title = out ? msg("race-results-title-out") : msg("race-results-title", ph("place", RaceText.place(place)), ph("t", LapTime.format(d.total(start))));
+            Component title = d != null && d.timedOut ? msg("race-results-title-time-up", ph("place", RaceText.place(place))) : out ? msg("race-results-title-out") : msg("race-results-title", ph("place", RaceText.place(place)), ph("t", LapTime.format(d.total(start))));
             RaceHud.title(r.player, title, msg("race-podium-sub", ph("track", race.track.name)), 120);
-            group.add(id);
+            Bukkit.getScheduler().runTask(plugin, () -> finishedOff(r));       // nobody stays on a finished track
         });
-        double voteAfter = cfg().getDouble("races.vote-after-seconds", 7);
-        race.vote = new RaceVote(group, now, race.s.rules().resultsSeconds());   // (results-seconds includes vote-after)
+        double voteAfter = cfg().getDouble("races.vote-after-seconds", 7);       // (results-seconds, the vote's time, includes it)
         Map<String, String> names = new HashMap<>();
         for (var d : race.s.drivers()) names.put(d.id, d.name);
         log("results", null, Map.of("order", order.stream().map(id -> names.getOrDefault(id, id)).toList(),
                 "fastest", Double.isNaN(race.fastest) ? -1 : race.fastest));
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
-            if (race.vote == null) return;
-            all(race, r -> racing.menus().vote(r.player, race.resultLines));
+            if (race.s.phase() != RaceSession.Phase.RESULTS) return;
+            all(race, r -> { if (!race.s.voted(r.id.toString())) racing.menus().vote(r.player, race.resultLines); });
             log("vote-open", null, Map.of());
         }, Math.round(voteAfter * 20));
     }
@@ -1453,7 +1557,7 @@ final class RaceGame {
 
     void vote(Player p, RaceVote.Choice c) {
         for (Race race : races) {
-            if (race.vote != null && race.vote.vote(p.getUniqueId().toString(), c)) {
+            if (race.s.vote(p.getUniqueId().toString(), c)) {
                 all(race, r -> plugin.messenger().send(r.player, "race-voted", Messenger.Channel.CHAT, ph("who", p.getName()),
                         ph("choice", c == RaceVote.Choice.SAME ? "same track" : "next track")));
                 return;
@@ -1461,48 +1565,33 @@ final class RaceGame {
         }
     }
 
-    /** The vote closed: the group races again (same or next track), everyone straight onto the new grid, ready. */
-    private void again(Race race) {
-        RaceVote v = race.vote;
-        race.vote = null;
-        RaceWorld.Track next = race.track;
-        if (v.result() == RaceVote.Choice.NEXT) {
-            List<RaceWorld.Track> list = world.tracks().values().stream().filter(t -> t.ready && !t.proving()).toList();
-            int i = list.indexOf(race.track);
-            if (!list.isEmpty()) next = list.get((i + 1) % list.size());
-        }
-        List<Player> group = new ArrayList<>();
-        for (String id : v.group()) {
+    /**
+     * The vote is over: {@code coming} race again (same or next track), everyone straight onto the new grid. First all of
+     * them join, then all are ready: the grid is drawn as soon as everyone in the race is ready (12-27: joined and readied
+     * one by one, the first two started it and the third was told it had started). Whoever isn't coming goes to the lobby
+     * (CLOSED follows).
+     */
+    private void again(Race race, RaceVote.Choice choice, List<String> coming) {
+        Map<Player, String> group = new LinkedHashMap<>();        // who, and the car they drove
+        for (String id : coming) {
             RaceRun r = race.runs.get(id);
-            if (r != null && !r.ending && r.player.isOnline()) group.add(r.player);
+            if (r == null || r.ending || !r.player.isOnline()) continue;
+            group.put(r.player, r.car);
+            end(r, false);
         }
-        Map<UUID, String> carOf = new HashMap<>();
-        for (Player p : group) {
-            RaceRun r = run(p);
-            if (r != null) carOf.put(p.getUniqueId(), r.car);
-            if (r != null) end(r, false);
-        }
-        handle(race, race.s.tick(now() + race.s.rules().resultsSeconds()));   // closes it now
         if (group.isEmpty()) return;
-        String car = race.car != null ? (next == race.track ? race.car : oneMake(next)) : null;
-        String cls = race.car == null ? race.cls : null;
-        if (cls != null && !classesFor(next).contains(cls)) {
-            cls = null;
-            car = oneMake(next);
-        }
-        Player opener = group.get(0);
-        Race nr = open(opener, next, car, cls);
-        if (nr == null) {
-            for (Player p : group) racing.toLobby(p);
-            return;
-        }
-        for (Player p : group) {
+        List<RaceVote.Track> tracks = world.tracks().values().stream().filter(t -> !t.proving())
+                .map(t -> new RaceVote.Track(t.id, rules(t).maxPlayers(), t.ready && oneMake(t) != null && raceCopyFree(t))).toList();
+        RaceWorld.Track next = world.track(RaceVote.track(tracks, race.track.id, choice, group.size()));
+        String cls = race.cls != null && classesFor(next).contains(race.cls) ? race.cls : null;
+        String car = cls != null ? null : race.car != null && next == race.track ? race.car : oneMake(next);
+        Race nr = open(group.keySet().iterator().next(), next, car, cls);
+        group.forEach((p, drove) -> {
             plugin.messenger().send(p, "race-vote-result", Messenger.Channel.CHAT, ph("track", next.name));
-            String mine = carOf.get(p.getUniqueId());
-            String c = car != null ? car : (mine != null && classCars(cls).contains(mine) ? mine : classCars(cls).stream().findFirst().orElse(null));
-            join(p, nr, c);
-            if (v.group().contains(p.getUniqueId().toString())) handle(nr, nr.s.ready(p.getUniqueId().toString(), true, now()));
-        }
+            if (nr == null || !join(p, nr, drove)) racing.toLobby(p);
+        });
+        if (nr == null) return;
+        for (Player p : group.keySet()) handle(nr, nr.s.ready(p.getUniqueId().toString(), true, now()));
     }
 
     List<String> classCars(String cls) {
