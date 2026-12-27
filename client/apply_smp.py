@@ -49,7 +49,7 @@ EDITS = [
     #     F2 itself was broken upstream (always black: the main target is invalidated after present), so the save is
     #     redirected to SmpGallery.capture and presentTexture hands the next finished frame over before invalidating.
     # upstream's auth vault (7852f0e) blocks every same-origin window.open (a fresh realm of the game would slip past its
-    # guards). Our server links are same-origin pages (map, season 0, stats, gallery, schematics, arenas): only a popup
+    # guards). Our server links are same-origin pages (map, season 0, stats, gallery, arenas): only a popup
     # of the game itself (/game/) stays blocked.
     ("target_teavm_263/wasm-gc/minecraft-web-auth-vault.js",
      '\t\t\t\t\t\tif (root.location && root.location.origin && root.location.origin !== "null" && parsedOrigin === root.location.origin) {\n',
@@ -1285,6 +1285,10 @@ PATCH_EDITS = [
          "            || this.isEntityVisible(\n", TWIN),
     ]),
     ("net/minecraft/client/renderer/GameRenderer", [
+        # the Schematics screen's 3D preview draws its own mesh into a picture-in-picture (SmpSchemView)
+        ("            new GuiProfilerChartRenderer()\n",
+         "            new GuiProfilerChartRenderer(),\n"
+         "            net.minecraft.client.web.smp.SmpSchematics.previewRenderer()\n", TWIN),
         # TV spike: after a shader pack's post passes, before the hand (SmpTv punches the screen's hole again)
         ("public class GameRenderer implements AutoCloseable, Projector, ResourceManagerReloadListener {\n",
          "public class GameRenderer implements AutoCloseable, Projector, ResourceManagerReloadListener {\n"

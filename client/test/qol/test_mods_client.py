@@ -1,20 +1,17 @@
 """Mod-style pack, client parts (owner 2026-12-10): shulker box previews in the tooltip (SmpTooltips) and the schematics
-building guide (gateway schematics.py + SmpSchematics): upload a .litematic on the site, load and place it in the game,
-ghost blocks for what's left to build, red for wrong blocks, layers, the material list.
+building guide (gateway schematics.py + SmpSchematics): a stored .litematic, loaded and placed in the game,
+ghost blocks for what's left to build, red for wrong blocks, layers, the material list. (The screen itself, its file picker and its 3D
+preview: test_schematics_screen.py.)
 """
-import importlib.util
 import json
 import time
-from pathlib import Path
 
 import pytest
 
 from qol_fixtures import GROUND
+from schem_files import litematic
 
 X, Z = 3500, 260
-_spec = importlib.util.spec_from_file_location("smpnbt", Path(__file__).resolve().parents[3] / "gateway/smpgate/nbt.py")
-nbt = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(nbt)
 
 
 def wait(cond, what, timeout=15):
@@ -42,38 +39,6 @@ def test_hovering_a_shulker_box_shows_its_contents_as_a_grid(qol):
 
 
 # ------------------------------------------------------------------ schematics
-def pack(values, bits):
-    words = [0] * ((len(values) * bits + 63) // 64)
-    for i, v in enumerate(values):
-        start = i * bits
-        w, off = start >> 6, start & 63
-        words[w] |= (v << off) & 0xFFFFFFFFFFFFFFFF
-        if off + bits > 64:
-            words[w + 1] |= v >> (64 - off)
-    return [w - (1 << 64) if w >= 1 << 63 else w for w in words]
-
-
-def litematic(name, blocks: dict) -> bytes:
-    """{(x, y, z): ("minecraft:stone", {props})} -> a one-region .litematic (what Litematica writes, minus extras)."""
-    sx, sy, sz = (max(k[a] for k in blocks) + 1 for a in range(3))
-    palette = [("minecraft:air", {})]
-    values = [0] * (sx * sy * sz)
-    for (x, y, z), st in blocks.items():
-        if st not in palette:
-            palette.append(st)
-        values[(y * sz + z) * sx + x] = palette.index(st)
-    bits = max(2, (len(palette) - 1).bit_length())
-    pal = [{"Name": (nbt.STRING, n), **({"Properties": (nbt.COMPOUND, {k: (nbt.STRING, v) for k, v in pr.items()})} if pr else {})}
-           for n, pr in palette]
-    return nbt.write_gzip({"Version": (nbt.INT, 6), "MinecraftDataVersion": (nbt.INT, 4556),
-                           "Metadata": (nbt.COMPOUND, {"Name": (nbt.STRING, name)}),
-                           "Regions": (nbt.COMPOUND, {name: (nbt.COMPOUND, {
-                               "Position": (nbt.COMPOUND, {k: (nbt.INT, 0) for k in "xyz"}),
-                               "Size": (nbt.COMPOUND, {k: (nbt.INT, v) for k, v in zip("xyz", (sx, sy, sz))}),
-                               "BlockStatePalette": (nbt.LIST, (nbt.COMPOUND, pal)),
-                               "BlockStates": (nbt.LONG_ARRAY, pack(values, bits))})})})
-
-
 def state(p):
     s = p.g.js("() => window.__smpSchematic || null")
     return json.loads(s) if s else {}
@@ -95,9 +60,9 @@ def test_upload_a_schematic_place_it_and_build_along(qol):
     blocks[(1, 1, 1)] = ("minecraft:oak_stairs", {"facing": "north", "half": "bottom", "shape": "straight", "waterlogged": "false"})
     blocks[(0, 1, 0)] = ("minecraft:glass", {})
     data = litematic("Tiny Hut", blocks)
-    r = p.page.request.post(qol.stack.base + "/schematics/upload", headers={"Origin": qol.stack.base}, max_redirects=0,
-                            multipart={"file": {"name": "tiny_hut.litematic", "mimeType": "application/octet-stream", "buffer": data}})
-    assert r.status == 303 and "ok=1" in r.headers["location"], (r.status, r.headers)
+    r = p.page.request.post(qol.stack.base + "/schematics/upload", data=data, max_redirects=0,
+                            headers={"Origin": qol.stack.base, "X-Schem-Name": "tiny_hut.litematic", "Content-Type": "application/octet-stream"})
+    assert r.status == 200 and r.json()["ok"], (r.status, r.text())
     cmd(p, "list")
     wait(lambda: any("Tiny Hut" in e for e in state(p).get("list", [])), f"the upload in the list: {state(p)}")
     sid = next(e for e in state(p)["list"] if "Tiny Hut" in e).split("|")[0]

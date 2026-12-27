@@ -209,6 +209,8 @@ glint upstream.
 (an item may bring a ready ClientTooltipComponent: SmpTooltips' slot grid) and `webHoveredStack` (container screens pass
 lines + image, not the stack). New overlay classes: SmpTooltips, SmpSchematics, SmpSchematicScreen; SmpSlots.hovered().
 SmpLock.frame() drives SmpSchematics (commands from the Schematics screen or window.__smpSchemCmd in tests).
+2026-12-27: the screen's 3D preview (SmpSchemView) is a PictureInPictureRenderer of our own, added to GameRenderer's list (twin-only
+edit in apply_smp.py); it draws its own vertex buffers with the game's moving-block render types. No upstream class changed.
 
 ## Client mods round (2026-12-10)
 `Hud` (webcraft-patched, with its HUD rebuild cache) gets `webHudExtra` (minimap, waypoint markers, look-at panel;

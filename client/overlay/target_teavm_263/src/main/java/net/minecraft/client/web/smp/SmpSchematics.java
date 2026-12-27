@@ -7,6 +7,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.io.ByteArrayInputStream;
+import java.io.DataInputStream;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -42,16 +43,18 @@ import net.minecraft.world.level.block.state.properties.Property;
 import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.level.storage.TagValueInput;
 import org.teavm.jso.JSBody;
+import org.teavm.jso.JSObject;
 import org.teavm.jso.typedarrays.Int8Array;
 
 /**
- * Upload a .litematic on the site (/schematics, gateway schematics.py), then Options › SMP Settings › Schematics…:
- * pick one, "Place here" anchors it at the block you stand in; nudge, rotate, mirror, all layers or one at a time. The
+ * Options › SMP Settings › Schematics… ({@link SmpSchematicScreen}): your .litematic files (kept by the gateway,
+ * schematics.py), added with the browser's file picker and shown in 3D ({@link SmpSchemView}).
+ * "Place here" anchors one at the block you look at; nudge, rotate, mirror, all layers or one at a time. The
  * blocks still to build show as small ghost blocks (client-only block displays: never sent to the server); a wrong block
  * in a spot gets a red glass shell (depth-tested, never through walls); a right one makes its ghost disappear. The screen lists the materials: needed, carried, missing.
  * The owner allowed exactly this (guide + layers + materials), so nothing here places, breaks or pastes anything.
  * <p>
- * Tests (and the screen) drive it with commands: window.__smpSchemCmd = "load <id>" | "place" | "nudge dx dy dz" |
+ * Tests (and the screen) drive it with commands: window.__smpSchemCmd = "load <id>" | "select <id>" | "place" | "nudge dx dy dz" |
  * "rotate" | "mirror" | "layer <n|all>" | "hide" | "show" | "remove" | "list"; the state is window.__smpSchematic (JSON).
  */
 public final class SmpSchematics {
@@ -74,17 +77,20 @@ public final class SmpSchematics {
 		final String name;
 		final int sx, sy, sz;
 		final List<BlockState> palette = new ArrayList<>();
-		final int[] cells;      // palette index per (y * sz + z) * sx + x, 0 = nothing
+		final short[] cells;    // palette index per (y * sz + z) * sx + x, 0 = nothing (at most 4 regions of 4096 states: fits)
 
 		Schem(final String name, final int sx, final int sy, final int sz) {
 			this.name = name;
 			this.sx = sx;
 			this.sy = sy;
 			this.sz = sz;
-			this.cells = new int[sx * sy * sz];
+			this.cells = new short[sx * sy * sz];
 			this.palette.add(null);
 		}
 	}
+
+	/** GameRenderer's list of picture renderers takes this one along (apply_smp.py). */
+	public static net.minecraft.client.gui.render.pip.PictureInPictureRenderer<?> previewRenderer() { return new SmpSchemView.Pip(); }
 
 	static List<Entry> list = List.of();
 	/** Bumps on every list answer: the screen redraws even when the count didn't change (review COVL-10). */
@@ -107,9 +113,21 @@ public final class SmpSchematics {
 	private static final List<Display.BlockDisplay> outline = new ArrayList<>();
 	private static String outlineKey;
 	private static final float EDGE = 0.06F;
-	private static String pendingList, pendingFile, pendingName, pendingId;
+	private static String pendingList;
 	/** The loaded schematic's upload id (for remembering its placement). */
-	private static String loadedId;
+	static String loadedId;
+	/** The guide on its way (a command, or the remembered placement). */
+	private static Load guideLoad;
+	/** What the screen shows: the picked entry, its file on the way, and the schematic itself once it's here. */
+	static String selected;
+	private static Load viewLoad;
+	static Schem viewed;
+	static String viewError = "";
+	/** An entry to pick when the next list arrives (a new upload). */
+	private static String pickNext;
+	static boolean statusBad;
+	private static JSObject upJob, delJob, saveJob, shareJob, shareFile;
+	private static String delId;
 	/** A remembered placement waiting for its file to download (review COVL-15). */
 	private static JsonObject restoring;
 	/** The world key the remembered placement was last looked up for. */
@@ -134,19 +152,93 @@ public final class SmpSchematics {
 	}
 
 	// ------------------------------------------------------------------ network
+	static void say(final String text, final boolean bad) {
+		status = text;
+		statusBad = bad;
+	}
+
 	static void refreshList() {
+		if (pendingList != null) {
+			return;
+		}
 		pendingList = "list";
-		status = "loading your schematics…";
 		startFetch(pendingList, "/schematics/mine.json", true);
 	}
 
+	/** The list hasn't answered yet (the screen says so instead of "none yet"). */
+	static boolean listing() { return pendingList != null; }
+
+	static Entry entry(final String id) {
+		for (Entry e : list) {
+			if (e.id().equals(id)) {
+				return e;
+			}
+		}
+		return null;
+	}
+
+	/** Load as the building guide. */
 	static void load(final Entry e) {
 		restoring = null;
-		pendingFile = "file-" + e.id();
-		pendingName = e.name();
-		pendingId = e.id();
-		status = "loading " + e.name() + "…";
-		startFetch(pendingFile, "/schematics/file/" + e.id() + ".nbt", false);
+		guideLoad = new Load(e.id(), e.name());
+		say("loading " + e.name() + "…", false);
+	}
+
+	/** Pick a list entry: its blocks come for the preview; the placed guide stays as it is. Null = none. */
+	static void select(final String id) {
+		if (java.util.Objects.equals(id, selected) && (viewed != null || viewLoad != null)) {
+			return;
+		}
+		selected = id;
+		dropLoad();
+		viewed = null;
+		viewError = "";
+		Entry e = id == null ? null : entry(id);
+		if (e == null) {
+			selected = null;
+		} else if (id.equals(loadedId) && schem != null) {
+			viewed = schem;                                // the guide itself: the same object, nothing twice in memory
+		} else {
+			viewLoad = new Load(e.id(), e.name());
+		}
+	}
+
+	/** The screen closed: the shown schematic's memory goes (the guide's own stays); the pick is remembered. */
+	static void unview() {
+		dropLoad();
+		viewed = null;
+	}
+
+	private static void dropLoad() {
+		if (viewLoad != null) {
+			forget(viewLoad.key);
+			viewLoad = null;
+		}
+	}
+
+	/** How far the picked file is, for the preview: 0..1. */
+	static float viewPart() { return viewLoad == null ? 1 : viewLoad.part(); }
+
+	/** "Place here" on the picked one: it becomes the guide, its corner at the block you look at. */
+	static void placeSelected() {
+		if (viewed == null || selected == null) {
+			return;
+		}
+		if (viewed != schem) {
+			adopt(viewed, selected);
+		}
+		command("place-look");
+	}
+
+	private static void adopt(final Schem s, final String id) {
+		clearGhosts();
+		schem = s;
+		loadedId = id;
+		origin = null;
+		rot = 0;
+		mirror = false;
+		layer = -1;
+		hidden = false;
 	}
 
 	private static void poll() {
@@ -154,7 +246,8 @@ public final class SmpSchematics {
 			String text = fetchState(pendingList) == 1 ? takeText(pendingList) : null;
 			pendingList = null;
 			if (text == null) {
-				status = "couldn't load the list (log in on the site?)";
+				listGen++;
+				say("couldn't load your schematics · try again in a moment", true);
 			} else {
 				try {                                    // a list we can't read says so (review COVL-11), never just a log line
 					List<Entry> out = new ArrayList<>();
@@ -166,127 +259,343 @@ public final class SmpSchematics {
 					}
 					list = out;
 					listGen++;
-					status = out.isEmpty() ? "no schematics yet: upload one on the site (/schematics)" : "";
+					if (pickNext != null && entry(pickNext) != null) {
+						select(pickNext);
+					} else if (selected != null && entry(selected) == null) {
+						select(null);
+					}
+					pickNext = null;
 				} catch (RuntimeException ex) {
-					status = "couldn't read the list, try Refresh";
+					listGen++;
+					say("couldn't read the list of your schematics", true);
 				}
 			}
 		}
-		if (pendingFile != null && fetchState(pendingFile) != 0) {
-			Int8Array b = fetchState(pendingFile) == 1 ? takeBytes(pendingFile) : null;
-			pendingFile = null;
-			if (b == null) {
-				restoring = null;
-				status = "couldn't download it";
-			} else {
+		long until = System.nanoTime() + SLICE_NS;
+		if (viewLoad != null && viewLoad.step(until)) {
+			Load l = viewLoad;
+			viewLoad = null;
+			viewed = l.out;
+			viewError = l.error;
+		}
+		if (guideLoad != null && guideLoad.step(until)) {
+			Load l = guideLoad;
+			JsonObject back = restoring;
+			guideLoad = null;
+			restoring = null;
+			if (l.out == null) {
+				say(back != null ? "couldn't bring back " + l.name + ": " + l.error : l.error, true);
+				return;
+			}
+			adopt(l.out, l.id);
+			say(schem.name + " loaded: look at (or stand on) where its corner goes and press Place here", false);
+			if (back != null) {                          // back where it was before the reload / server hop
 				try {
-					clearGhosts();
-					schem = parse(pendingName, b.copyToJavaArray());
-					loadedId = pendingId;
+					JsonArray o = back.getAsJsonArray("o");
+					origin = new BlockPos(o.get(0).getAsInt(), o.get(1).getAsInt(), o.get(2).getAsInt());
+					originDim = Minecraft.getInstance().level != null ? Minecraft.getInstance().level.dimension() : null;
+					rot = Math.floorMod(back.get("r").getAsInt(), 4);
+					mirror = back.get("m").getAsBoolean();
+					layer = Math.max(-1, Math.min(schem.sy - 1, back.get("l").getAsInt()));
+					say(schem.name + " is back where you left it", false);
+				} catch (RuntimeException ex) {
 					origin = null;
-					rot = 0;
-					mirror = false;
-					layer = -1;
-					status = schem.name + " loaded: look at (or stand on) where its corner goes and press Place here";
-					if (restoring != null) {                 // back where it was before the reload / server hop
-						JsonArray o = restoring.getAsJsonArray("o");
-						origin = new BlockPos(o.get(0).getAsInt(), o.get(1).getAsInt(), o.get(2).getAsInt());
-						originDim = Minecraft.getInstance().level != null ? Minecraft.getInstance().level.dimension() : null;
-						rot = Math.floorMod(restoring.get("r").getAsInt(), 4);
-						mirror = restoring.get("m").getAsBoolean();
-						layer = Math.max(-1, Math.min(schem.sy - 1, restoring.get("l").getAsInt()));
-						status = schem.name + " is back where you left it";
-						restoring = null;
-						restart();
-					}
-				} catch (Exception ex) {
-					schem = null;
-					restoring = null;
-					status = "couldn't read it: " + ex.getMessage();
 				}
+				restart();
+			}
+		}
+		pollJobs();
+	}
+
+	// ------------------------------------------------------------------ upload, delete, save as file
+	/** "Add file...": the browser's picker; the upload runs on if the screen closes. */
+	static void addFile() {
+		if (!uploading()) {
+			upJob = pickFile(SmpGallery.ios() || SmpHeavy.lowMemory());
+		}
+	}
+
+	/** A file is on its way (not: the picker is open). */
+	static boolean uploading() { return upJob != null && "send".equals(jobPhase(upJob)); }
+
+	static boolean busy() { return uploading() || delJob != null || saveJob != null; }
+
+	static void delete(final Entry e) {
+		if (delJob == null) {
+			delId = e.id();
+			delJob = startDelete(e.id());
+			say("deleting " + e.name() + "…", false);
+		}
+	}
+
+	/** The picked one as a .litematic for Litematica in normal Minecraft (a download; the share sheet on iPhone / iPad). */
+	static void save(final Entry e) {
+		if (saveJob == null) {
+			shareFile = null;
+			shareJob = null;
+			saveJob = startSave(e.id(), e.name(), SmpGallery.ios());
+			say("getting " + e.name() + "…", false);
+		}
+	}
+
+	private static void pollJobs() {
+		if (upJob != null) {
+			String phase = jobPhase(upJob), name = jobName(upJob);
+			if (phase.equals("send")) {
+				int pct = jobPct(upJob);
+				say(pct < 100 ? "uploading " + name + "… " + pct + "%" : "checking " + name + "…", false);
+			} else if (phase.equals("refused")) {        // never sent: the reason is ours
+				say(SmpGallery.text(upJob), true);
+				upJob = null;
+			} else if (phase.equals("done")) {
+				int code = SmpGallery.status(upJob);
+				JsonObject answer = json(SmpGallery.text(upJob));
+				upJob = null;
+				if (code == 200 && answer != null && answer.has("id")) {      // (an old gateway answers with a page: not a success)
+					pickNext = answer.get("id").getAsString();
+					say("added " + name, false);
+					pendingList = null;
+					refreshList();
+				} else {
+					say("can't add " + name + ": " + reason(code, answer), true);
+				}
+			}
+		}
+		if (delJob != null && SmpGallery.finished(delJob)) {
+			int code = SmpGallery.status(delJob);
+			JsonObject answer = json(SmpGallery.text(delJob));
+			delJob = null;
+			if (code == 200 || code == 404) {              // (404: another tab was faster)
+				say("deleted", false);
+				if (delId.equals(loadedId)) {
+					run("remove");
+					restart();
+					remember(Minecraft.getInstance());
+					say("deleted, and its guide is gone too", false);
+				}
+				if (delId.equals(selected)) {
+					select(null);
+				}
+				pendingList = null;
+				refreshList();
+			} else {
+				say("couldn't delete it: " + reason(code, answer), true);
+			}
+		}
+		if (saveJob != null && SmpGallery.finished(saveJob)) {
+			int code = SmpGallery.status(saveJob);
+			if (code != 200) {
+				say("couldn't save it: " + reason(code, json(SmpGallery.text(saveJob))), true);
+			} else if (SmpGallery.ios()) {                 // a download would leave the page there and drop the connection
+				shareFile = saveJob;
+				shareJob = SmpGallery.share(shareFile);
+			} else {
+				say("saved " + SmpGallery.text(saveJob) + " · put it in Litematica's schematics folder", false);
+			}
+			saveJob = null;
+		}
+		if (shareFile != null) {
+			String r = SmpGallery.lateShare(shareFile);
+			if (r.isEmpty() && shareJob != null && SmpGallery.finished(shareJob)) {
+				r = SmpGallery.result(shareJob);
+				shareJob = null;
+			}
+			switch (r) {
+				case "", "busy" -> {
+				}
+				case "denied" -> say("tap once more to open the share sheet", false);
+				case "saved" -> say("done", false);
+				case "cancel" -> say("", false);
+				default -> say("this browser can't save files here · do it on a computer", true);
+			}
+			if (!r.isEmpty() && !r.equals("denied") && !r.equals("busy")) {
+				shareFile = null;
 			}
 		}
 	}
 
-	// ------------------------------------------------------------------ parsing (Litematica)
-	static Schem parse(final String name, final byte[] data) throws Exception {
-		CompoundTag root = NbtIo.readCompressed(new ByteArrayInputStream(data), NbtAccounter.create(64L * 1024 * 1024));
-		CompoundTag regions = root.getCompoundOrEmpty("Regions");
-		int[] lo = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE}, hi = {Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
-		for (String k : regions.keySet()) {
-			CompoundTag r = regions.getCompoundOrEmpty(k);
-			int[] p = xyz(r.getCompoundOrEmpty("Position")), s = xyz(r.getCompoundOrEmpty("Size"));
+	private static JsonObject json(final String text) {
+		try {
+			return JsonParser.parseString(text).getAsJsonObject();
+		} catch (RuntimeException ex) {
+			return null;
+		}
+	}
+
+	private static String reason(final int code, final JsonObject answer) {
+		if (answer != null && answer.has("error")) {
+			return answer.get("error").getAsString();
+		}
+		return code == 0 ? "no answer from smp.cuzzilla.fun (offline?)" : code == 413 ? "the file is too big (at most 4 MB)"
+			: "smp.cuzzilla.fun can't do that right now (" + code + ")";
+	}
+
+	// ------------------------------------------------------------------ loading (Litematica), a slice per frame
+	private static final long SLICE_NS = 4_000_000;
+
+	/** One file: fetched, then read into a {@link Schem} a few ms per frame (128³ in one go was a visible freeze). */
+	static final class Load {
+		final String id, name;
+		private final String key;
+		private static int serial;
+		Schem out;
+		String error = "";
+		private Schem building;
+		private CompoundTag regions;
+		private List<String> names;
+		private final int[] lo = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE}, hi = {Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
+		private final Map<BlockState, Integer> index = new HashMap<>();
+		private int region = -1, at, vol, bits, sx, sz, ox, oy, oz;
+		private int[] map;
+		private long[] words;
+		private long cellsDone, cellsAll = 1;
+
+		Load(final String id, final String name) {
+			this.id = id;
+			this.name = name;
+			this.key = "file-" + id + "-" + ++serial;
+			startFetch(this.key, "/schematics/file/" + id + ".nbt", false);
+		}
+
+		float part() { return this.building == null ? 0 : (float) this.cellsDone / this.cellsAll; }
+
+		/** Works until the deadline; true when finished: out, or error. */
+		boolean step(final long until) {
+			try {
+				if (this.building == null) {
+					int state = fetchState(this.key);
+					if (state == 0) {
+						return false;
+					}
+					Int8Array b = state == 1 ? takeBytes(this.key) : null;
+					if (b == null) {
+						this.error = "couldn't download it";
+						return true;
+					}
+					this.open(b.copyToJavaArray());
+					return false;
+				}
+				while (true) {
+					if (this.at >= this.vol) {
+						if (!this.next()) {
+							this.out = this.building;
+							return true;
+						}
+					}
+					this.cells(Math.min(this.vol, this.at + 8192));
+					if (System.nanoTime() > until) {
+						return false;
+					}
+				}
+			} catch (Exception ex) {
+				this.error = "couldn't read it: " + ex.getMessage();
+				return true;
+			}
+		}
+
+		private void open(final byte[] data) throws Exception {
+			NbtAccounter limit = NbtAccounter.create(64L * 1024 * 1024);
+			boolean packed = data.length > 2 && data[0] == 0x1f && (data[1] & 0xFF) == 0x8b;
+			CompoundTag root = packed ? NbtIo.readCompressed(new ByteArrayInputStream(data), limit)
+				: NbtIo.read(new DataInputStream(new ByteArrayInputStream(data)), limit);
+			this.regions = root.getCompoundOrEmpty("Regions");
+			for (String k : this.regions.keySet()) {
+				CompoundTag r = this.regions.getCompoundOrEmpty(k);
+				int[] p = xyz(r.getCompoundOrEmpty("Position")), s = xyz(r.getCompoundOrEmpty("Size"));
+				for (int a = 0; a < 3; a++) {
+					// long math: positions near ±2^31 must not wrap (the gateway caps them too; this is the client's own guard)
+					if (Math.abs((long) p[a]) > MAX_POS || Math.abs((long) s[a]) > MAX_SIDE) {
+						throw new IllegalArgumentException("too big");
+					}
+					int a0 = s[a] > 0 ? p[a] : p[a] + s[a] + 1, a1 = s[a] > 0 ? p[a] + s[a] - 1 : p[a];
+					this.lo[a] = Math.min(this.lo[a], a0);
+					this.hi[a] = Math.max(this.hi[a], a1);
+				}
+			}
+			if (this.lo[0] == Integer.MAX_VALUE) {
+				throw new IllegalArgumentException("no regions");
+			}
+			long boxCells = 1;                      // the merged box is what gets allocated: check it before
 			for (int a = 0; a < 3; a++) {
-				// long math: positions near ±2^31 must not wrap (the gateway caps them too; this is the client's own guard)
-				if (Math.abs((long) p[a]) > MAX_POS || Math.abs((long) s[a]) > MAX_SIDE) {
+				long side = (long) this.hi[a] - this.lo[a] + 1;
+				if (side > MAX_SIDE) {
 					throw new IllegalArgumentException("too big");
 				}
-				int a0 = s[a] > 0 ? p[a] : p[a] + s[a] + 1, a1 = s[a] > 0 ? p[a] + s[a] - 1 : p[a];
-				lo[a] = Math.min(lo[a], a0);
-				hi[a] = Math.max(hi[a], a1);
+				boxCells *= side;
 			}
-		}
-		if (lo[0] == Integer.MAX_VALUE) {
-			throw new IllegalArgumentException("no regions");
-		}
-		long boxCells = 1;                      // the merged box is what gets allocated: check it before
-		for (int a = 0; a < 3; a++) {
-			long side = (long) hi[a] - lo[a] + 1;
-			if (side > MAX_SIDE) {
+			if (boxCells > MAX_CELLS) {
 				throw new IllegalArgumentException("too big");
 			}
-			boxCells *= side;
+			this.names = new ArrayList<>(this.regions.keySet());
+			this.cellsAll = 0;
+			for (String k : this.names) {
+				int[] s = xyz(this.regions.getCompoundOrEmpty(k).getCompoundOrEmpty("Size"));
+				this.cellsAll += Math.abs((long) s[0] * s[1] * s[2]);
+			}
+			this.cellsAll = Math.max(1, this.cellsAll);
+			this.building = new Schem(this.name, this.hi[0] - this.lo[0] + 1, this.hi[1] - this.lo[1] + 1, this.hi[2] - this.lo[2] + 1);
 		}
-		if (boxCells > MAX_CELLS) {
-			throw new IllegalArgumentException("too big");
-		}
-		Schem out = new Schem(name, hi[0] - lo[0] + 1, hi[1] - lo[1] + 1, hi[2] - lo[2] + 1);
-		Map<BlockState, Integer> index = new HashMap<>();
-		for (String k : regions.keySet()) {
-			CompoundTag r = regions.getCompoundOrEmpty(k);
+
+		/** The next region's palette and words; false after the last one. */
+		private boolean next() {
+			if (++this.region >= this.names.size()) {
+				return false;
+			}
+			CompoundTag r = this.regions.getCompoundOrEmpty(this.names.get(this.region));
 			int[] p = xyz(r.getCompoundOrEmpty("Position")), s = xyz(r.getCompoundOrEmpty("Size"));
-			int sx = Math.abs(s[0]), sy = Math.abs(s[1]), sz = Math.abs(s[2]);
-			int ox = (s[0] > 0 ? p[0] : p[0] + s[0] + 1) - lo[0], oy = (s[1] > 0 ? p[1] : p[1] + s[1] + 1) - lo[1],
-				oz = (s[2] > 0 ? p[2] : p[2] + s[2] + 1) - lo[2];
+			this.sx = Math.abs(s[0]);
+			this.sz = Math.abs(s[2]);
+			this.ox = (s[0] > 0 ? p[0] : p[0] + s[0] + 1) - this.lo[0];
+			this.oy = (s[1] > 0 ? p[1] : p[1] + s[1] + 1) - this.lo[1];
+			this.oz = (s[2] > 0 ? p[2] : p[2] + s[2] + 1) - this.lo[2];
 			ListTag pal = r.getListOrEmpty("BlockStatePalette");
-			int[] map = new int[pal.size()];
+			this.map = new int[pal.size()];
 			for (int i = 0; i < pal.size(); i++) {
 				BlockState st = state(pal.getCompoundOrEmpty(i));
 				if (st == null || st.isAir()) {
-					map[i] = 0;
 					continue;
 				}
-				Integer have = index.get(st);
+				Integer have = this.index.get(st);
 				if (have == null) {
-					have = out.palette.size();
-					out.palette.add(st);
-					index.put(st, have);
+					have = this.building.palette.size();
+					if (have > Short.MAX_VALUE) {
+						throw new IllegalArgumentException("too many different blocks");
+					}
+					this.building.palette.add(st);
+					this.index.put(st, have);
 				}
-				map[i] = have;
+				this.map[i] = have;
 			}
-			long[] words = r.getLongArray("BlockStates").orElse(new long[0]);
-			int bits = Math.max(2, 32 - Integer.numberOfLeadingZeros(Math.max(1, pal.size() - 1)));
-			long mask = (1L << bits) - 1;
-			int vol = sx * sy * sz;
-			for (int i = 0; i < vol; i++) {
-				long start = (long) i * bits;
+			this.words = r.getLongArray("BlockStates").orElse(new long[0]);
+			this.bits = Math.max(2, 32 - Integer.numberOfLeadingZeros(Math.max(1, pal.size() - 1)));
+			this.vol = this.sx * Math.abs(s[1]) * this.sz;
+			this.at = 0;
+			return true;
+		}
+
+		private void cells(final int end) {
+			long mask = (1L << this.bits) - 1;
+			Schem to = this.building;
+			this.cellsDone += end - this.at;
+			for (int i = this.at; i < end; i++) {
+				long start = (long) i * this.bits;
 				int w = (int) (start >>> 6), off = (int) (start & 63);
-				if (w >= words.length) {
+				if (w >= this.words.length) {
 					break;
 				}
-				long v = words[w] >>> off;
-				if (off + bits > 64 && w + 1 < words.length) {
-					v |= words[w + 1] << (64 - off);
+				long v = this.words[w] >>> off;
+				if (off + this.bits > 64 && w + 1 < this.words.length) {
+					v |= this.words[w + 1] << (64 - off);
 				}
 				int pi = (int) (v & mask);
-				if (pi >= map.length || map[pi] == 0) {
+				if (pi >= this.map.length || this.map[pi] == 0) {
 					continue;
 				}
-				int x = i % sx, z = (i / sx) % sz, y = i / (sx * sz);
-				out.cells[((y + oy) * out.sz + (z + oz)) * out.sx + (x + ox)] = map[pi];
+				int x = i % this.sx, z = (i / this.sx) % this.sz, y = i / (this.sx * this.sz);
+				to.cells[((y + this.oy) * to.sz + (z + this.oz)) * to.sx + (x + this.ox)] = (short) this.map[pi];
 			}
+			this.at = end;
 		}
-		return out;
 	}
 
 	private static int[] xyz(final CompoundTag c) {
@@ -364,7 +673,7 @@ public final class SmpSchematics {
 		try {
 			run(cmd);
 		} catch (RuntimeException ex) {              // a bad argument (tests, a stale screen): a message, not a crash (COVL-11)
-			status = "couldn't do that: " + cmd.trim().split("\\s+")[0];
+			say("couldn't do that: " + cmd.trim().split("\\s+")[0], true);
 		}
 		restart();
 		remember(Minecraft.getInstance());
@@ -376,6 +685,7 @@ public final class SmpSchematics {
 		switch (a[0]) {
 			case "list" -> refreshList();
 			case "load" -> list.stream().filter(e -> e.id().equals(a[1])).findFirst().ifPresent(SmpSchematics::load);
+			case "select" -> select(a[1]);
 			case "place", "place-look" -> {
 				if (schem != null && mc.player != null) {
 					origin = mc.player.blockPosition();
@@ -386,7 +696,7 @@ public final class SmpSchematics {
 					}
 					originDim = mc.level.dimension();
 					hidden = false;
-					status = schem.name + " placed at " + origin.getX() + " " + origin.getY() + " " + origin.getZ();
+					say(schem.name + " placed at " + origin.getX() + " " + origin.getY() + " " + origin.getZ(), false);
 					ticks = 0;
 				}
 			}
@@ -404,7 +714,7 @@ public final class SmpSchematics {
 				origin = null;
 				schem = null;
 				loadedId = null;
-				status = "";
+				say("", false);
 			}
 			case "layer-materials" -> layerMaterials = !layerMaterials;
 			case "materials-missing" -> missingOnly = !missingOnly;
@@ -462,7 +772,7 @@ public final class SmpSchematics {
 			return;
 		}
 		restoredFor = k;
-		if (schem != null || pendingFile != null) {
+		if (schem != null || guideLoad != null) {
 			return;
 		}
 		try {
@@ -473,11 +783,8 @@ public final class SmpSchematics {
 			}
 			JsonObject o = all.getAsJsonObject(k);
 			restoring = o;
-			pendingFile = "file-" + o.get("id").getAsString();
-			pendingName = o.get("n").getAsString();
-			pendingId = o.get("id").getAsString();
-			status = "bringing back " + pendingName + "…";
-			startFetch(pendingFile, "/schematics/file/" + pendingId + ".nbt", false);
+			guideLoad = new Load(o.get("id").getAsString(), o.get("n").getAsString());
+			say("bringing back " + guideLoad.name + "…", false);
 		} catch (Throwable ignored) {
 			restoring = null;
 		}
@@ -886,7 +1193,9 @@ public final class SmpSchematics {
 			+ ",\"arrow\":" + (arrow(Minecraft.getInstance()) == null ? "null" : "\"" + SmpVoice.json(arrow(Minecraft.getInstance())) + "\"")
 			+ ",\"nearest\":" + (nearest == null ? "null" : "[" + nearest.getX() + "," + nearest.getY() + "," + nearest.getZ() + "]")
 			+ ",\"materials\":" + m + ",\"list\":" + (list.isEmpty() ? "[]" : "[\"" + names + "\"]")
-			+ ",\"status\":\"" + SmpVoice.json(status) + "\"}";
+			+ ",\"selected\":" + (selected == null ? "null" : "\"" + SmpVoice.json(selected) + "\"")
+			+ ",\"viewed\":" + (viewed == null ? "null" : "\"" + SmpVoice.json(viewed.name) + "\"")
+			+ ",\"bad\":" + statusBad + ",\"status\":\"" + SmpVoice.json(status) + "\"}";
 		if (!out.equals(lastPublished)) {                  // the JS call only when something changed
 			lastPublished = out;
 			publishState(out);
@@ -898,11 +1207,19 @@ public final class SmpSchematics {
 	// ------------------------------------------------------------------ JS glue
 	@JSBody(params = {"key", "url", "text"}, script = "var m = window.__smpSchemDl || (window.__smpSchemDl = {});"
 		+ " m[key] = { s: 0 };"
+		+ " var put = function (v) { if (m[key]) { m[key] = v; } };"      // (dropped meanwhile: nothing stays behind)
 		+ " fetch(url, { credentials: 'same-origin', cache: 'no-store' }).then(function (r) {"
-		+ "   if (!r.ok) { throw new Error('HTTP ' + r.status); } return text ? r.text() : r.arrayBuffer(); })"
-		+ " .then(function (v) { m[key] = text ? { s: 1, t: v } : { s: 1, b: new Int8Array(v) }; })"
-		+ " .catch(function () { m[key] = { s: -1 }; });")
+		+ "   if (!r.ok) { throw new Error('HTTP ' + r.status); } if (text) { return r.text(); }"
+		// unpacked by the browser, off the game's thread, where it can (Java does it otherwise)
+		+ "   return r.arrayBuffer().then(function (b) { var h = new Uint8Array(b, 0, Math.min(2, b.byteLength));"
+		+ "     if (typeof DecompressionStream === 'undefined' || h[0] !== 31 || h[1] !== 139) { return b; }"
+		+ "     return new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); }); })"
+		+ " .then(function (v) { put(text ? { s: 1, t: v } : { s: 1, b: new Int8Array(v) }); })"
+		+ " .catch(function () { put({ s: -1 }); });")
 	private static native void startFetch(String key, String url, boolean text);
+
+	@JSBody(params = "key", script = "var m = window.__smpSchemDl; if (m) { delete m[key]; }")
+	private static native void forget(String key);
 
 	@JSBody(params = "key", script = "var m = window.__smpSchemDl; return m && m[key] ? m[key].s : -1;")
 	private static native int fetchState(String key);
@@ -912,6 +1229,67 @@ public final class SmpSchematics {
 
 	@JSBody(params = "key", script = "var m = window.__smpSchemDl; var e = m && m[key]; if (m) { delete m[key]; } return e ? e.b : null;")
 	private static native Int8Array takeBytes(String key);
+
+	/**
+	 * The browser's picker for one .litematic (marked so smp-guard.js leaves it alone), then its upload, as a job to poll:
+	 * p = pick, send (pct), refused (never sent: text says why), done (status, text). Touch devices get a wider filter:
+	 * their pickers grey out a file whose extension they don't know.
+	 */
+	@JSBody(params = "touch", script = ""
+		+ "var job = { p: 'pick', pct: 0, status: 0, text: '', name: '' };"
+		+ "var no = function (t) { job.text = t; job.p = 'refused'; };"
+		+ "var i = document.createElement('input'); i.type = 'file';"
+		+ "i.accept = touch ? '.litematic,application/octet-stream' : '.litematic';"
+		+ "i.setAttribute('data-smp-schem', '1'); i.style.display = 'none';"
+		+ "i.onchange = function () {"
+		+ "  var f = i.files && i.files[0]; i.remove(); if (!f) { return; }"
+		+ "  job.name = String(f.name).replace(/\\.litematic$/i, '').slice(0, 40);"
+		+ "  if (!/\\.litematic$/i.test(f.name)) { no(\"that isn't a .litematic file (Litematica saves them)\"); return; }"
+		+ "  if (f.size > 4194304) { no(\"can't add \" + job.name + ': the file is too big (at most 4 MB)'); return; }"
+		+ "  f.arrayBuffer().then(function (b) {"
+		+ "    var h = new Uint8Array(b, 0, Math.min(2, b.byteLength));"
+		+ "    if (h[0] !== 31 || h[1] !== 139) { no(\"can't add \" + job.name + \": that isn't a real .litematic file\"); return; }"
+		+ "    var x = new XMLHttpRequest(); x.open('POST', '/schematics/upload'); x.timeout = 180000;"
+		+ "    x.setRequestHeader('Content-Type', 'application/octet-stream');"
+		+ "    x.setRequestHeader('X-Schem-Name', encodeURIComponent(f.name));"
+		+ "    x.upload.onprogress = function (e) { if (e.lengthComputable) { job.pct = Math.floor(e.loaded * 100 / e.total); } };"
+		+ "    x.upload.onload = function () { job.pct = 100; };"
+		+ "    x.onloadend = function () { job.status = x.status; job.text = x.status ? String(x.responseText || '') : ''; job.p = 'done'; };"
+		+ "    job.p = 'send'; x.send(b);"
+		+ "  }, function () { no(\"couldn't read that file\"); });"
+		+ "};"
+		+ "document.body.appendChild(i); i.click(); return job;")
+	private static native JSObject pickFile(boolean touch);
+
+	@JSBody(params = "job", script = "return job.p;")
+	private static native String jobPhase(JSObject job);
+
+	@JSBody(params = "job", script = "return job.name;")
+	private static native String jobName(JSObject job);
+
+	@JSBody(params = "job", script = "return job.pct | 0;")
+	private static native int jobPct(JSObject job);
+
+	@JSBody(params = "id", script = "var job = { done: false, status: 0, text: '' };"
+		+ "fetch('/schematics/' + id, { method: 'DELETE', credentials: 'same-origin' }).then(function (r) {"
+		+ "  return r.text().then(function (t) { job.status = r.status; job.text = t; job.done = true; }); })"
+		+ ".catch(function () { job.done = true; }); return job;")
+	private static native JSObject startDelete(String id);
+
+	/** Text = the file name when it worked. With share set the file is only prepared (job.file), for SmpGallery.share. */
+	@JSBody(params = {"id", "name", "share"}, script = ""
+		+ "var job = { done: false, status: 0, text: '', file: null, failed: false, sharing: false, armed: false, late: '' };"
+		+ "var file = (name.replace(/[\\\\\\/:*?\"<>|\\x00-\\x1f]/g, '_').trim() || 'schematic') + '.litematic';"
+		+ "fetch('/schematics/file/' + id + '.litematic', { credentials: 'same-origin', cache: 'no-store' }).then(function (r) {"
+		+ "  if (!r.ok) { return r.text().then(function (t) { job.status = r.status; job.text = t; job.done = true; }); }"
+		+ "  return r.blob().then(function (b) {"
+		+ "    if (share) { job.file = new File([b], file, { type: 'application/octet-stream' }); }"
+		+ "    else { var url = URL.createObjectURL(b), a = document.createElement('a');"
+		+ "      a.href = url; a.download = file; a.style.display = 'none'; document.body.appendChild(a); a.click();"
+		+ "      setTimeout(function () { a.remove(); URL.revokeObjectURL(url); }, 10000); }"
+		+ "    job.text = file; job.status = 200; job.done = true; }); })"
+		+ ".catch(function () { job.done = true; }); return job;")
+	private static native JSObject startSave(String id, String name, boolean share);
 
 	@JSBody(script = "var c = window.__smpSchemCmd; window.__smpSchemCmd = null; return typeof c === 'string' ? c : null;")
 	private static native String takeCommand();
