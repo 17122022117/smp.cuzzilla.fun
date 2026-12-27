@@ -140,7 +140,8 @@ def test_all_three_race_again_on_the_next_track(race, three, driver):
 
 
 def test_silence_doesnt_stop_the_next_race_and_a_slow_driver_isnt_out(race, three, third):
-    """One votes, two say nothing: the time runs out and the vote decides. The third parks half way round: still racing when
+    """One votes, two say nothing: the time runs out and the vote decides. The third stops half way round with the brake held
+    (which reverses: the resets take them back to the start), so they never finish: still racing when
     the time after the winner is up (60 s here: 1.3 reference laps are less), so placed by distance, not "out", and
     their car leaves the finished track."""
     since = to_results(race, ALL, parked=T)
@@ -207,6 +208,5 @@ def test_leaving_and_dropping_out_during_the_vote(race, three, third):
     act(race, R, "quick")
     seated(race, R)
     wait_for(lambda: (run_of(race, D) or {}).get("carId", -1) >= 0, f"{D}'s car", 15)
-    for w in (D, R):
-        act(race, w, "ready")
+    act(race, R, "ready")                                         # (whoever voted for another race is ready already)
     the_next_race(race, (D, R), 10)

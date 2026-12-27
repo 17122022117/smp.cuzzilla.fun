@@ -137,6 +137,19 @@ class RaceLifeTest {
         assertEquals(List.of("d1", "d2"), q.run(0.1).again());
     }
 
+    /** Found with real clients 12-27: whoever was put back to the start again and again had driven, and was left behind. */
+    @Test void whoeverDroveAndWasPutBackToTheStartStillComesAlong() {
+        Play p = new Play(3).ready().until(Phase.RACING);
+        for (int g = 1; g < 5; g++) for (String d : p.run(5).all) p.gate(d, g);
+        p.gate("d2", 0);                                          // reset after reset, backwards over the gates
+        p.run(20).finish("d0");
+        p.finish("d1");
+        p.until(Phase.RESULTS);
+        assertTrue(p.s.driver("d2").timedOut);
+        p.s.vote("d0", RaceVote.Choice.SAME);
+        assertEquals(List.of("d0", "d1", "d2"), p.run(26).again().stream().sorted().toList());
+    }
+
     @Test void oneLeftAfterTheRace() {
         Play asked = new Play(2).race();
         asked.leave("d0");

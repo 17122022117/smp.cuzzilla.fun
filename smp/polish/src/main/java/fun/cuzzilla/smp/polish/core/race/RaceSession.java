@@ -72,6 +72,8 @@ public final class RaceSession {
         public boolean ready, finished, dnf;
         /** Still driving when the time after the winner was up: placed by distance. */
         public boolean timedOut;
+        /** Drove off the start (stays true for a car put back there: reset after reset, over the gates backwards). */
+        public boolean drove;
         /** Left the race (the lobby, the server), before or after the finish. */
         public boolean gone;
         public int laps, passed, warnings, slot = -1;
@@ -321,7 +323,7 @@ public final class RaceSession {
      * off the start (away from the keyboard: the lobby). Too few for a race: only those who asked for one.
      */
     private List<String> coming() {
-        List<String> all = vote.group().stream().filter(id -> vote.voted(id) || drivers.get(id).laps > 0 || drivers.get(id).passed > 1).toList();
+        List<String> all = vote.group().stream().filter(id -> vote.voted(id) || drivers.get(id).drove).toList();
         return all.size() >= rules.minPlayers() ? all : all.stream().filter(vote::voted).toList();
     }
 
@@ -359,6 +361,7 @@ public final class RaceSession {
         }
         d.laps = laps;
         d.passed = passed;
+        d.drove |= laps > 0 || passed > 1;
         d.dist = dist;
         List<String> pos = positions();
         if (!pos.equals(lastPositions)) {
@@ -374,6 +377,7 @@ public final class RaceSession {
         Driver d = drivers.get(id);
         if (d == null || phase != Phase.RACING || d.done()) return out;
         d.laps = lapNumber;
+        d.drove = true;
         d.passed = 1;
         d.progressAt = at;
         lastGate = Math.max(lastGate, at);
