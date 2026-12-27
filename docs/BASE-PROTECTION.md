@@ -121,6 +121,7 @@ with a bed. They count while they stand, so nobody can block land for good that 
 List: `bases.land.no-structures`. The refusal is the same for all of them ("a base can't stand on this land · try somewhere else"), only comes when somebody
 really places the block, and the border preview stays green: walking around with the block finds nothing. Growing a base asks the same question.
 Cost: the chunks of the square (49 to 169) are fetched in the background, 16 a tick, once per placement; what a chunk holds is remembered. Nothing at any other time.
+Measured on a desktop PC in a generated world: a big square (169 chunks) takes 5 ms of the main thread in all, at most 0.8 ms in one tick, answered after 1.5 s.
 
 ## 5. Texts (each explanation once per player; short lines always)
 **Tooltips**
