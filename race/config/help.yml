@@ -48,7 +48,7 @@ general-topics:
       grid: reverse order of best laps, no time yet: the middle
       sprint: from A to B, one run
       races: one-make or a class (Sport, Road, Off-road, Heavy)
-      after a race: vote for the same track or the next (no answer: you come along)
+      after a race: same track or next, no answer: you come along
       proving ground: drag strip, braking, slalom; numbers in chat
   Driving:
     shortText: the keys
