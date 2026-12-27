@@ -247,7 +247,7 @@ def test_death_world_change_and_leaving_end_it(qol, three, nets):
         if con.player(A).get("dead"):
             con.test("state", "respawn", A)
         con.run(f"execute in minecraft:overworld run tp {A} {X}.5 {GROUND} {Z}.5")
-        time.sleep(1.2)
+        time.sleep(3.5)                                        # the server ignores a client's clicks until it has loaded the world (3 s)
     t = time.time()
     open_chest(a)
     wait(lambda: menu(b, t) and menu(b, t)[0] == CHEST, "open")
@@ -319,13 +319,14 @@ def test_whatever_a_modified_client_sends(qol, three):
     t = time.time()
     open_chest(a)
     wait(lambda: menu(b, t), "open")
+    before = con.test("state", "live", A)["cursor"]
     for hexes in ("0c", "0c00", "0c0003", "0c00ff", "0c0000ff", "0c01", "0c01000100", "0c01" + "7fff" * 3 + "0000", "0c01" + "8000" * 3 + "0000",
                   "0c01" + "0010" * 3 + "ff00", "0c01" + "0010" * 3 + "0002", "0c01" + "0010" * 3 + "000000", "0c02", "0c0229", "0c02ff", "0c020101",
                   "0c03", "0cff", "0c" + "00" * 40, "0c04" + "00" * 14):
         r = con.test("state", "qol-raw", A, hexes)
         assert r["thrown"] == "" and r["online"], hexes
     st = con.test("state", "live", A)
-    assert st["mode"] == 0 and st["cursor"] == [88, 83], st
+    assert st["mode"] == 0 and st["cursor"] == before, st
     con.test("state", "qol-reset")
     m = time.time()
     r = con.test("state", "qol-raw", A, "0c01" + "0010" * 3 + "0100", 3000)                 # a flood

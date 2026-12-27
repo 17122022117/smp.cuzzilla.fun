@@ -9,7 +9,7 @@ import time
 import pytest
 
 from mcclient import offline_uuid
-from qol.test_typing import hud, open_chat
+from qol.test_typing import _pump, hud, open_chat
 from qol_fixtures import GROUND
 
 X, Z = 6800, 1300
@@ -52,6 +52,7 @@ def unfriend(qol, a, b):
 @pytest.fixture
 def two(qol):
     a, b = qol.player(A), qol.player(B)
+    _pump[:] = [b.page]                                             # (test_typing's helpers wait on it)
     for p in (a, b):
         p.close_any_screen()
         qol.con.run(f"gamemode survival {p.name}")

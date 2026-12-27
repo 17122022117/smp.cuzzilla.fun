@@ -59,7 +59,7 @@ final class SmpLiveBody {
 	private final Spring wild = new Spring();
 	private final Spring[] keyYaw = {new Spring(), new Spring()};
 	private float bodyYaw = Float.NaN;
-	private long last;
+	private long last = System.nanoTime();                                // (a new one eases in from nothing, too)
 	float reach = 1;                                                      // how far the panel may be (1 = nothing in the way)
 	long reachAt;
 	boolean strong, sitting, crouching, drawn;
@@ -133,7 +133,8 @@ final class SmpLiveBody {
 
 	/** Nothing said and nothing left to ease out: forget this one. */
 	boolean done() {
-		return kind == 0 && !asleep && !typed() && open.at < 0.01f && type.at < 0.01f && sleep.at < 0.01f;
+		return kind == 0 && !asleep && !typed()
+			&& (open.at < 0.01f && type.at < 0.01f && sleep.at < 0.01f || System.nanoTime() - last > 1_000_000_000L);   // (or left: nobody draws them)
 	}
 
 	private boolean typed() {
@@ -144,7 +145,7 @@ final class SmpLiveBody {
 
 	void step(final AvatarRenderState s, final boolean strongPose) {
 		long now = System.nanoTime();
-		float dt = last == 0 ? 9 : (now - last) / 1e9f;
+		float dt = (now - last) / 1e9f;
 		if (dt <= 0) {
 			return;                                                   // drawn twice in one frame
 		}
