@@ -7,7 +7,7 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
   main thread, on every server without a test nether loaded. Every command tree sent to a player (a join) parsed it too.
 - Now `SmpPolish.publicConfig()` hands out the copy the last reload read; `/smppolish reload` reads the file again as before.
 - Third PC, nobody online, busy with another job, 3 runs of 3 minutes each: 36 parses before, 0 after; longest tick per minute (first minute
-  left out) 34-64 ms before, 8-33 ms after; 41-48 % of the main thread's samples before, 0 after. One parse there: 17-37 ms.
+  left out) 34-64 ms before, 8-33 ms after; 39-48 % of the main thread's samples before, 0 after. One parse there: 17-37 ms.
 - No other repeating task reads a config or yml. `/help` parses help.yml per use and per key typed after it (about 4 ms there): left alone.
 - Tests: qol/test_config_reads.py (counts the parses).
 
