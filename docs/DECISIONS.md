@@ -1443,6 +1443,10 @@ page + map heads (smp:qol 9 in, 8 out, feature 2048); FriendFire = no damage. Ot
 
 ## Bases (owner-approved plan 2026-12-26; docs/FRIENDS-BASES-PLAN.md § 3-6, § 8)
 - One `bases.yml` holds every base, blocks and mailboxes still owed to someone, and running times. It is wiped at launch (`TEST_DATA`).
+- **What a newer version wrote there is carried along** (a jar that was rolled back, 12-28): sections and details this version doesn't know, and owed items of a kind it doesn't know, stay as they are through
+  every change and are written back; one warning at the start says how many. They are never handed out and do nothing. Details inside `base:` belong to that base block and go with it, so anything worth an
+  item belongs beside it (like `alarm:`) or into `owed`. A new kind of block that stands in the world must cope with its base having gone meanwhile (hand itself back at the start). A file that is really
+  damaged (no YAML, an owed item without id or kind, a base in no world) still switches the bases off and is never written over.
   A change that moves items (place, grow, take down, hand over) goes the shops' way: memory, file with a journal line, the player's
   save, reading it back. After a crash the stamp in the player's save says which side counts: paid and done, or neither. A save that
   can't be read back undoes the change; base changes are refused while a backup has saving switched off.
