@@ -29,15 +29,16 @@ import org.bukkit.event.player.PlayerQuitEvent;
  *     1 ASK(UTF name)               2 ACCEPT(long long)   3 DENY(long long)   4 WITHDRAW(long long)   5 END(long long)
  *     6 SWITCH(byte which: 0 hide me, 1 friendly fire, 2 no join pings, byte on)
  * server → client: 8 FRIENDS(byte what, ...)
- *     0 HEADS(short n, n x (long long id, UTF name, int x, int y, int z, byte flags: 1 = afk))      once a second
+ *     0 HEADS(short n, n x (long long id, UTF name, int x, int y, int z, byte flags: 1 = afk, 2 = no friend but an
+ *            intruder a base alarm shows: a made-up id and no real name))      once a second
  *     1 LIST(byte switches: 1 hide me, 2 friendly fire, 4 no join pings,
  *            short n, n x (long long id, UTF name, byte flags: 1 = on the smp, 2 = afk, 4 = both have friendly fire on, UTF where),
  *            short n, n x (long long id, UTF name, int minutes left): requests to you, then the same for yours)
  *     2 REPLY(UTF text)             what the last action did, for the page
  * </pre>
  * The one exception to "no players on the map" (DECISIONS § Client mods round), so it is decided here and nowhere else:
- * {@link #sees} is asked for every pair every second, and a position that fails it is never written to anyone's
- * connection. A modified client gets nothing it could ask for.
+ * {@link #sees} (friends) and {@link BaseAlarm#marks} (intruders) are asked for every pair every second, and a position that
+ * fails them is never written to anyone's connection. A modified client gets nothing it could ask for.
  */
 final class FriendNet implements Listener {
     static final int TYPE_IN = 9, TYPE_OUT = 8, FEATURE = 2048;
@@ -66,7 +67,7 @@ final class FriendNet implements Listener {
                 o.writeUTF(text.length() > 200 ? text.substring(0, 200) : text);
             });
         };
-        Bukkit.getScheduler().runTaskTimer(plugin, this::heads, 20, 20);
+        Bukkit.getScheduler().runTaskTimer(plugin, this::allHeads, 20, 20);
         Bukkit.getScheduler().runTaskTimer(plugin, this::lists, 4, 4);
         plugin.testHooks().state("friend-heads", a -> {               // who each player is shown right now
             Map<String, Object> m = new LinkedHashMap<>();
@@ -137,25 +138,31 @@ final class FriendNet implements Listener {
         return out;
     }
 
-    private void heads() {
-        for (Player p : Bukkit.getOnlinePlayers()) {
-            List<Player> l = headsFor(p);
-            if (l.isEmpty() ? !shown.remove(p.getUniqueId()) : !plugin.qolNet().helloed(p)) continue;
-            if (!l.isEmpty()) shown.add(p.getUniqueId());
-            send(p, o -> {
-                o.writeByte(HEADS);
-                o.writeShort(Math.min(MAX_ROWS, l.size()));
-                for (Player f : l.subList(0, Math.min(MAX_ROWS, l.size()))) {
-                    Location at = f.getLocation();
-                    id(o, f.getUniqueId());
-                    o.writeUTF(f.getName());
-                    o.writeInt(at.getBlockX());
-                    o.writeInt(at.getBlockY());
-                    o.writeInt(at.getBlockZ());
-                    o.writeByte(plugin.afk().isAfk(f) ? 1 : 0);
-                }
-            });
-        }
+    private void allHeads() { for (Player p : Bukkit.getOnlinePlayers()) heads(p); }
+
+    /** Everything this player's maps show, new. (Also right away when somebody must not be on them any more.) */
+    void heads(Player p) {
+        List<Player> l = headsFor(p);
+        Map<UUID, Player> marks = plugin.bases() == null ? Map.of() : plugin.bases().alarm().marks(p);
+        boolean none = l.isEmpty() && marks.isEmpty();
+        if (none ? !shown.remove(p.getUniqueId()) : !plugin.qolNet().helloed(p)) return;
+        if (!none) shown.add(p.getUniqueId());
+        send(p, o -> {
+            o.writeByte(HEADS);
+            o.writeShort(Math.min(MAX_ROWS, l.size()) + marks.size());
+            for (Player f : l.subList(0, Math.min(MAX_ROWS, l.size()))) head(o, f.getUniqueId(), f.getName(), f, plugin.afk().isAfk(f) ? 1 : 0);
+            for (var m : marks.entrySet()) head(o, m.getKey(), "intruder", m.getValue(), 2);
+        });
+    }
+
+    private static void head(DataOutputStream o, UUID as, String name, Player f, int flags) throws IOException {
+        Location at = f.getLocation();
+        id(o, as);
+        o.writeUTF(name);
+        o.writeInt(at.getBlockX());
+        o.writeInt(at.getBlockY());
+        o.writeInt(at.getBlockZ());
+        o.writeByte(flags);
     }
 
     // ------------------------------------------------------------------ the page

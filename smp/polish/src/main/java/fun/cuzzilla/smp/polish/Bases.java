@@ -120,7 +120,7 @@ final class Bases implements Listener {
     private final BaseJammer jammer;
     private final BaseSpots spots;
     private final BaseGuard guard;
-    private final BaseAlarm alarm;
+    private BaseAlarm alarm;                                 // (null while the file is read)
     private boolean broken, diskFails;
 
     Bases(SmpPolish plugin) {
@@ -754,12 +754,12 @@ final class Bases implements Listener {
     }
 
     /** The base block and the alarm of this record, as far as they stand. */
-    private static List<Spot> spotsOf(Rec r) {
+    private List<Spot> spotsOf(Rec r) {
         List<Spot> l = new ArrayList<>();
         Base b = r.base();
         Alarm a = r.alarm();
         if (b != null) l.add(new Spot(b.world(), b.x(), b.y(), b.z(), MODEL, "Base Block"));
-        if (a.up()) l.add(new Spot(a.world(), a.x(), a.y(), a.z(), a.on() ? BaseItems.ALARM : BaseItems.ALARM_OFF, "Base Alarm"));
+        if (a.up()) l.add(new Spot(a.world(), a.x(), a.y(), a.z(), alarm != null && alarm.broken(a) ? BaseItems.ALARM_BROKEN : a.on() ? BaseItems.ALARM : BaseItems.ALARM_OFF, "Base Alarm"));
         return l;
     }
 

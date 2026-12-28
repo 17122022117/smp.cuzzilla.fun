@@ -45,6 +45,28 @@ class AlarmWatchTest {
         assertEquals(1, alerts.size(), "once per visit");
     }
 
+    /** Shown through walls: exactly who is reported, only while they are there, and no customer. */
+    @Test void whoIsShown() {
+        assertFalse(w.shows(BASE, ANN));
+        walks(ANN, 2 * S);
+        assertFalse(w.shows(BASE, ANN), "not at the first step either");
+        walks(ANN, 2 * S);
+        assertTrue(w.shows(BASE, ANN));
+        out(ANN, 500);
+        assertFalse(w.shows(BASE, ANN), "off the land");
+        walks(ANN, 500);
+        assertTrue(w.shows(BASE, ANN), "back within the same visit: known");
+        on(BOB, 5 * MIN, true, true, false);
+        on(BOB, 50 * S, false, true, false);
+        assertFalse(w.shows(BASE, BOB), "a customer");
+        on(BOB, 20 * S, false, true, false);
+        assertTrue(w.shows(BASE, BOB), "looking around");
+        on(BOB, S, true, true, false);
+        assertFalse(w.shows(BASE, BOB), "back at the shop");
+        w.raid(BASE, BOB, now, C);
+        assertTrue(w.shows(BASE, BOB), "a raider next to a shop is a raider");
+    }
+
     @Test void hoppingOverTheBorderIsOneVisit() {
         for (int i = 0; i < 200; i++) { walks(ANN, 1 * S); out(ANN, 1 * S); }
         assertEquals(1, alerts.size());

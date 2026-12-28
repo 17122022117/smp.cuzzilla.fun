@@ -25,7 +25,8 @@ import org.bukkit.persistence.PersistentDataType;
  */
 final class BaseItems implements Listener {
     static final NamespacedKey CHARGE = new NamespacedKey("smp", "breach_charge"), JAMMER = new NamespacedKey("smp", "signal_jammer"),
-            ALARM = new NamespacedKey("smp", "base_alarm"), ALARM_OFF = new NamespacedKey("smp", "base_alarm_off");
+            ALARM = new NamespacedKey("smp", "base_alarm"), ALARM_OFF = new NamespacedKey("smp", "base_alarm_off"),
+            ALARM_BROKEN = new NamespacedKey("smp", "base_alarm_broken");
     /** (No use of its own; SpecialItems keeps it out of the vanilla recipe.) */
     private static final Material SHARD = Material.ECHO_SHARD;
 
@@ -104,9 +105,9 @@ final class BaseItems implements Listener {
         ItemStack s = new ItemStack(Bases.BLOCK);
         s.editMeta(m -> {
             m.displayName(line("Base Alarm", Brand.GLOW));
-            m.lore(List.of(line("tells you when a stranger is in your base", Brand.TEXT),
-                    line("on Discord too, while you're offline", Brand.IRON),
-                    line("place it anywhere in your own base", Brand.IRON)));
+            m.lore(List.of(line("strangers in your base glow for you + friends", Brand.TEXT),
+                    line("away? it sends you a message on Discord", Brand.IRON),
+                    line("place it in your base, with one side open", Brand.IRON)));
             m.setItemModel(ALARM);
             m.setMaxStackSize(1);
             m.getPersistentDataContainer().set(ALARM, PersistentDataType.BOOLEAN, true);

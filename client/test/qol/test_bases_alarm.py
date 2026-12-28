@@ -1,13 +1,17 @@
-"""The base alarm (docs/BASE-PROTECTION.md § 3b): when a private Discord message goes out and when not, what the game says instead,
+"""The base alarm (docs/BASE-PROTECTION.md § 3b): who glows through walls and for whom, breaking it in a raid, when a private Discord message goes out and when not, what the game says instead,
 that whoever sets it off notices nothing, where the block and its item go, and its menus by mouse, touch and controller.
 The bot is the fake one (stack.py; `bot_answers` makes it say that a message can't be delivered); the real one's half is
 bot/tests, the rules on their own are AlarmWatchTest. SMP_BASE_SHOTS=1 also takes the pictures of the block.
 """
+import json
 import os
 import time
+import uuid
 
 import pytest
+from PIL import Image
 
+from mcclient import Reader, offline_uuid
 from qol_fixtures import GROUND
 
 from . import test_bases_client as ui
@@ -274,16 +278,189 @@ def test_a_friend_who_asked_is_told_too_while_they_are_one(qol, watched, nets):
 
 def test_a_raid_has_its_own_alarm(qol, watched):
     a, b, c = watched
-    n = len(qol.stack.bot_events)
-    qol.con.test("state", "alarm-set", A, "off")
+    n, mark = len(qol.stack.bot_events), qol.con.mark
     aim(qol, C)
     raid(qol, c)
-    qol.con.test("state", "alarm-set", A, "on")
-    mark = qol.con.mark
     quiet(qol, n, 5)
     assert len(dms(qol, n, "base-raid")) == 1, "the raid's message comes, once"
     assert "alarm-line" not in said(qol, mark, A)
     assert not qol.con.test("state", "alarm-down", A)["ok"], "and it stays up until it is over"
+    qol.con.test("state", "alarm-set", A, "off")
+    assert alarm(qol)["on"], "nor can it be switched off to hide it from who listens for it"
+
+
+# ------------------------------------------------------------------ showing them
+def shows(qol):
+    return alarm(qol).get("shows", {})
+
+
+def last(n, who, since=0.0):
+    """Does `n` see `who` glow right now, as far as the packets they got say?"""
+    g = n.c.glows(who.c.entity_id, since)
+    return bool(g) and g[-1][1]
+
+
+def heads(n, since):
+    """The last map message `n` got: {name: (x, z, flags)}, or None."""
+    got = n.got(0, since)
+    if not got:
+        return None
+    r, out = Reader(got[-1][1]), {}
+    for _ in range(r.unpack(">h")[0]):
+        uid = r.take(16)
+        name = r.take(r.unpack(">H")[0]).decode()
+        x, y, z, f = r.unpack(">iiib")
+        out[name] = (x, z, f, uid)
+    return out
+
+
+def test_only_the_owners_side_sees_them_glow(qol, watched, request):
+    a, b, c = watched
+    d = Hands(qol, "base_d")                                   # another stranger, who sees C from outside the border
+    request.addfinalizer(d.c.close)
+    qol.con.run("gamemode survival base_d")
+    tp(qol, "base_d", X + 52, Z)
+    tp(qol, B, X + 53, Z + 3)
+    t = time.time()
+    come_in(qol, x=X + 40)
+    wait(lambda: shows(qol) == {A: [C], B: [C]}, "for A and for A's friend, wherever they stand", 10)
+    wait(lambda: last(a, c, t) and last(b, c, t), "the glow")
+    # flags change on their own (sneaking, burning): the glow is back in the same moment, and never on anybody else's screen
+    for on in ["on", "off"] * 5:
+        qol.con.test("state", "friends-sneak", C, on)
+        time.sleep(0.2)
+    time.sleep(1.5)
+    g = a.c.glows(c.c.entity_id, t)
+    first = next(i for i, x in enumerate(g) if x[1])
+    gaps = [g[i + 1][0] - g[i][0] for i in range(first, len(g) - 1) if not g[i][1]]
+    assert len(gaps) >= 5 and max(gaps) < 0.045, f"dark for less than a tick: {gaps}"
+    assert g[-1][1]
+    for other in (c, d):
+        assert not any(x[1] for x in other.c.glows(c.c.entity_id)), other.name
+    assert d.c.glows(c.c.entity_id, t), "D was told about the sneaking, so D's packets were really looked at"
+    # out: dark at once
+    go(qol)
+    wait(lambda: not last(a, c) and not last(b, c), "dark again", 3)
+    assert shows(qol) == {}
+
+
+def test_the_mark_on_the_maps_comes_and_goes(qol, watched):
+    a, b, c = watched
+    qol.con.run(f"gamemode survival {A}")
+    t = time.time()
+    come_in(qol)
+    h = wait(lambda: (heads(a, t) or {}).get("intruder"), "a mark on A's maps", 10)
+    assert (h[0], h[1], h[2]) == (X + 20, Z, 2)
+    assert C not in heads(a, t) and h[3] != uuid.UUID(bytes=offline_uuid(C)).bytes, "it doesn't say who"
+    assert "intruder" in heads(b, t) and not c.got(0, t)
+    t = time.time()
+    go(qol)
+    wait(lambda: (g := heads(a, t)) is not None and "intruder" not in g, "gone with them", 2)
+    assert all(x != OUT for x, *_ in (heads(a, t) or {}).values())
+    # a friendship that ends, ends it
+    come_in(qol)
+    wait(lambda: "intruder" in (heads(b, t) or {}), "B again", 5)
+    t = time.time()
+    qol.con.test("reset", "friends")
+    wait(lambda: B not in shows(qol) and not last(b, c), "B isn't a friend any more", 3)
+    g = heads(b, t)
+    assert g is not None and "intruder" not in g
+
+
+@pytest.mark.parametrize("how", ["invisible", "customer", "spectator", "off", "relog", "nether"])
+def test_who_glows_and_who_does_not(qol, watched, nets, how):
+    a, b, c = watched
+    if how == "customer":
+        tp(qol, A, X + 10, Z - 6)
+        sell_shop(qol, A, (X + 8, G, Z - 8), stock=8)
+        tp(qol, C, X + 10, Z - 8)
+        time.sleep(6)
+        assert shows(qol) == {}, "a customer"
+        with qol.override({"bases.alarm.shop-seconds": 5}):
+            tp(qol, C, X - 30, Z + 30)
+            wait(lambda: shows(qol).get(A) == [C], "looking around in there", 10)
+            tp(qol, C, X + 10, Z - 8)
+            wait(lambda: shows(qol) == {}, "a customer again", 3)
+        return
+    if how == "invisible":
+        qol.con.run(f"effect give {C} invisibility 60")
+    if how == "off":
+        qol.con.test("state", "alarm-set", A, "off")
+    if how == "spectator":
+        qol.con.run(f"gamemode spectator {C}")
+    come_in(qol)
+    if how in ("off", "spectator"):
+        time.sleep(5)
+        assert shows(qol) == {} and not last(a, c)
+        return
+    wait(lambda: last(a, c), "shown, potion or not", 10)
+    if how == "relog":
+        nets[A].c.close()
+        time.sleep(1.5)
+        a = nets[A] = Hands(qol, A)
+        tp(qol, A, X + 5, Z)
+        wait(lambda: last(a, c), "and after a relog of who looks", 10)
+        c.c.close()
+        wait(lambda: C not in str(shows(qol)), "gone with who is looked at", 5)
+        c = nets[C] = Hands(qol, C)
+        come_in(qol)
+        wait(lambda: last(a, c), "back: the same visit", 10)
+    if how == "nether":
+        qol.con.run(f"execute in minecraft:the_nether run tp {A} 0.5 100 0.5")
+        wait(lambda: A not in shows(qol), "another world: nothing", 5)
+        t = time.time()
+        time.sleep(1.5)
+        assert "intruder" not in (heads(a, t) or {})
+        tp(qol, A, X + 5, Z)
+        wait(lambda: last(a, c, t), "and back", 10)
+
+
+def test_raiders_find_it_break_it_and_are_hidden_until_it_is_over(qol, watched, nets):
+    a, b, c = watched
+    tp(qol, C, X + 3, Z + 3)
+    mark, t = qol.con.mark, time.time()
+    raid(qol, c)
+    wait(lambda: last(a, c, t) and "alarm-seen" in said(qol, mark, C), "a raider is seen at once, and told", 5)
+    wait(lambda: "alarm-near" in said(qol, mark, C), "how far it is", 6)
+    assert said(qol, mark, C).count("alarm-seen") == 1
+    tp(qol, C, BELL[0], BELL[2] + 2, facing=BELL)
+    c.hit(BELL, 4)
+    c.let_go(BELL)
+    assert not alarm(qol)["broken"], "not that fast"
+    c.hit(BELL, 11.5)
+    assert alarm(qol)["broken"] and "alarm-broken-raider" in said(qol, mark, C)
+    assert "alarm-broken" in said(qol, mark, A) and "alarm-broken-friend" in said(qol, mark, B)
+    wait(lambda: shows(qol) == {} and not last(a, c), "hidden", 3)
+    t = time.time()
+    time.sleep(2)
+    assert "intruder" not in (heads(a, t) or {})
+    assert held(qol, C, "bedrock") == 0 and qol.con.block(*BELL)["type"] == "bedrock", "nothing to pick up, nothing to give back twice"
+    qol.con.clock(301)                                         # nobody does anything for five minutes: it failed
+    wait(lambda: not bases(qol)[A]["raid"] and not bases(qol)[A]["restoring"], "over", 20)
+    st = alarm(qol)
+    assert st["up"] and st["on"] and not st["broken"], "whole again"
+    assert held(qol, A, "bedrock") == 0 and not bases(qol)[A]["owed"]
+
+
+def test_walled_in_it_shows_nobody(qol, watched):
+    a, b, c = watched
+    x, y, z = BELL
+    around = [(x + 1, y, z), (x - 1, y, z), (x, y, z + 1), (x, y, z - 1), (x, y + 1, z)]
+    try:
+        for q in around:
+            qol.scene.set(*q, "stone")
+        come_in(qol)
+        n = wait(lambda: dms(qol), "the message still comes", 10)
+        assert n and not alarm(qol)["open"] and shows(qol) == {}
+        qol.scene.set(*around[0], "air")
+        qol.scene.set(around[0][0], y + 1, z, "air")
+        wait(lambda: shows(qol).get(A) == [C], "a side open again", 3)
+        # and nobody puts one up without
+        assert qol.con.test("state", "alarm-down", A)["ok"]
+        qol.scene.set(*around[0], "stone")
+    finally:
+        for q in around:
+            qol.scene.set(*q, "air")
 
 
 def test_the_base_falls_and_the_alarm_comes_back_with_the_block(qol, watched):
@@ -360,15 +537,23 @@ def test_kill_9(qol, crew, what, point):
 def test_a_restart_keeps_it_and_who_was_not_told_yet(qol, crew):
     n = crew()
     place(qol, n[A], X, Z)
+    go(qol)
     put_alarm(qol, n[A])
     qol.con.test("state", "alarm-set", A, "AWAY")
+    n[A].c.close()
+    wait(lambda: A not in qol.con.run("list", expect=r"There are \d+ of a max.*")[0], "A is gone")
+    qol.stack.bot_answers["base-alarm"] = 409
+    come_in(qol)
+    wait(lambda: alarm(qol)["missed"] == 1, "nobody could be told", 10)
     qol.restart_server()
-    crew(again=True)
     st = alarm(qol)
-    assert st["up"] and st["on"] and st["dm"] == "AWAY" and qol.con.block(*BELL)["type"] == "bedrock"
-    # somebody who logs in inside: the same rules
-    events_before = qol.con.mark
-    wait(lambda: events(qol, events_before, "alarm-seen") or events(qol, 0, "alarm-seen"), "C stands in there", 15)
+    assert st["up"] and st["on"] and st["dm"] == "AWAY" and st["missed"] == 1 and st["closed"]
+    mark = qol.con.mark
+    crew(again=True)
+    assert qol.con.block(*BELL)["type"] == "bedrock"
+    wait(lambda: "alarm-missed" in said(qol, mark, A), "told now", 15)
+    # C logged in inside: the same rules as walking in
+    wait(lambda: [e for e in events(qol, mark, "alarm-seen") if e["player"] == C], "C stands in there", 15)
 
 
 # ------------------------------------------------------------------ as players meet it (browsers)
@@ -436,6 +621,49 @@ def test_the_whole_way_by_mouse(qol, home):
     ui.press(pa, "take it down")
     wait(lambda: not bases(qol)[UA]["alarm"]["up"], "down")
     assert held(qol, UA, "bedrock") == 1
+
+
+@pytest.mark.parametrize("pack", ["", "ComplementaryReimagined_r5.10.zip"])
+def test_the_glow_through_a_wall_and_the_mark_on_the_map(qol, home, pack):
+    """Real clients: the owner sees the stranger's outline through stone; the stranger sees nothing on themselves."""
+    pa, pc = home
+    if pack:
+        manifest = json.loads((qol.stack.site / "smp-packs" / "manifest.json").read_text())
+        if pack not in [e["file"] for e in manifest["shaderpacks"]]:
+            if os.environ.get("SMP_REQUIRE_REAL_PACKS"):
+                pytest.fail("this site has the test packs only")
+            pytest.skip("site built with test packs only (PACKS_DIR); needs the curated packs")
+    ui.put_up(qol, pa)
+    click_up(qol, pa)
+    qol.con.test("state", "alarm-set", UA, "off")
+    qol.scene.clear_inv(UA)
+    qol.scene.fill(UX + 6, G, UZ - 12, UX + 6, G + 5, UZ + 12, "stone")
+    try:
+        qol.con.run(f"tp {UC} {UX + 11}.5 {G} {UZ}.5 90 0")
+        qol.con.run(f"tp {UA} {UX + 1}.5 {G} {UZ}.5 -90 0")
+        if pack:
+            pa.g.js("(n) => window.__shaderPack(n)", pack)
+            pa.g.wait_until(lambda: (pa.g.js("() => window.__shaderPackStatus()") or "\n").split("\n")[1].strip() == "Active", "the shader pack", 60000)
+        pa.page.wait_for_timeout(4000)
+        name = "shaders" if pack else "vanilla"
+        dark = Image.open(pa.screenshot(f"alarm-glow-{name}-before")).convert("RGB")
+        qol.con.test("state", "alarm-set", UA, "on")
+        wait(lambda: alarm(qol, UA)["shows"] == {UA: [UC]}, "shown", 10)
+        pa.page.wait_for_timeout(2500)
+        lit = Image.open(pa.screenshot(f"alarm-glow-{name}")).convert("RGB")
+        w, h = lit.size
+        box = (w * 2 // 5, h // 4, w * 3 // 5, h * 3 // 4)      # the middle: plain wall before, the outline now
+        white = lambda im: sum(1 for q in im.crop(box).getdata() if min(q) > 215)
+        assert white(lit) > white(dark) + 60, (white(dark), white(lit))
+        pc.screenshot(f"alarm-glow-{name}-intruder")
+        qol.con.run(f"tp {UC} {UX + 80}.5 {G} {UZ}.5")
+        pa.page.wait_for_timeout(2500)
+        gone = Image.open(pa.screenshot(f"alarm-glow-{name}-gone")).convert("RGB")
+        assert white(gone) < white(dark) + 30, "and gone with them"
+    finally:
+        if pack:
+            pa.g.js("(n) => window.__shaderPack(n)", "")
+        qol.scene.fill(UX + 6, G, UZ - 12, UX + 6, G + 5, UZ + 12, "air")
 
 
 def test_a_strangers_click_says_nothing_about_an_alarm_a_friend_can_ask_in(qol, home):

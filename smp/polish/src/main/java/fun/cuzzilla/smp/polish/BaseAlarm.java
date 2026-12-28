@@ -5,6 +5,8 @@ import fun.cuzzilla.smp.polish.core.AlarmWatch;
 import fun.cuzzilla.smp.polish.core.BaseBook;
 import fun.cuzzilla.smp.polish.core.BaseBook.Base;
 import fun.cuzzilla.smp.polish.core.ShopItems.Stack;
+import com.destroystokyo.paper.event.server.ServerTickEndEvent;
+import io.papermc.paper.event.player.PlayerTrackEntityEvent;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -18,7 +20,10 @@ import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Sound;
 import org.bukkit.SoundCategory;
+import org.bukkit.Particle;
+import org.bukkit.World;
 import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -38,8 +43,13 @@ import org.bukkit.inventory.ItemStack;
  * on that land, most of all to an owner who is offline. When it goes off is core/AlarmWatch's; where it stands and how its
  * owner wants to hear of it is core/Alarm's, kept in bases.yml; the item moves through core/BaseBook like the base block.
  * <p>
+ * While somebody of the owner's side is online it also shows them who it is about: an outline through walls ({@link PrivateGlow}) and a mark
+ * on the maps ({@link FriendNet}), for the owner and their friends only.
+ * <p>
  * The other side never learns of it: no word, no sound, no light, nothing at the block changes when it goes off (hidden
- * bases stay hidden). It doesn't say who it was either, only that somebody is there.
+ * bases stay hidden). Only in a raid, when there is nothing left to hide: raiders are told that they are seen, the alarm rings, and
+ * who finds it can break it for the rest of that raid. That is kept in memory like the raid itself: the block and its item never
+ * leave the owner's record, so there is nothing to give back twice.
  */
 final class BaseAlarm implements Listener, Bases.Events {
     private static final int EVERY = 10;                      // ticks
@@ -54,6 +64,21 @@ final class BaseAlarm implements Listener, Bases.Events {
     private final Map<UUID, Long> placedAt = new HashMap<>(), testedAt = new HashMap<>(), told = new HashMap<>();
     /** Told in this session that their Discord messages are closed. */
     private final Set<UUID> toldClosed = new HashSet<>();
+    /** Broken by raiders (Alarm.key), until the raid is over. */
+    private final Map<UUID, String> broken = new HashMap<>();
+    /** Raiders who were told that they are seen, per base, in this raid. */
+    private final Map<UUID, Set<UUID>> warned = new HashMap<>();
+
+    /** Somebody sees somebody: {@code as} is who they are on the maps (no real id: the maps don't say who it is). */
+    private static final class Sight {
+        final UUID owner, as = UUID.randomUUID();
+        int flags = -1, entity;
+        Sight(UUID owner) { this.owner = owner; }
+    }
+    /** Viewer -> who they are shown. */
+    private final Map<UUID, Map<UUID, Sight>> sights = new HashMap<>();
+    private final PrivateGlow glow;
+    private int ticks;
     /** Every open shop's place, per world; null = look again. */
     private Map<String, List<int[]>> shops;
     private long shopsAt;
@@ -61,6 +86,7 @@ final class BaseAlarm implements Listener, Bases.Events {
     BaseAlarm(SmpPolish plugin, Bases bases) {
         this.plugin = plugin;
         this.bases = bases;
+        glow = new PrivateGlow(plugin);
         bases.listen(this);
         plugin.howTo().add(HowTo.card("alarm", p -> bases.items().alarm()));
         plugin.shops().onChange(c -> {
@@ -108,7 +134,7 @@ final class BaseAlarm implements Listener, Bases.Events {
             if (owner == null || !of(owner).watches()) continue;
             Base b = bases.baseOf(owner);
             if (b == null || !counts(p, owner)) continue;
-            if (bases.raids().running(owner)) { watch.raid(owner, p.getUniqueId(), now, c); continue; }
+            if (bases.raids().raider(owner, p.getUniqueId())) { watch.raid(owner, p.getUniqueId(), now, c); continue; }
             Location at = p.getLocation();
             List<int[]> near = shopsOn(b);
             int r = bases.cfg("alarm.shop-near", 12);
@@ -122,10 +148,183 @@ final class BaseAlarm implements Listener, Bases.Events {
         List<UUID> lands = new ArrayList<>();
         bases.book().all().forEach((u, r) -> { if (r.alarm().watches() && watch.waiting(u) > 0) lands.add(u); });
         for (UUID u : lands) {
-            if (bases.raids().running(u)) { watch.hush(u); continue; }
+            if (bases.raids().running(u)) { watch.hush(u); continue; }      // (raids have an alarm of their own)
             AlarmWatch.Alert a = watch.due(u, now, c);
             if (a != null) alert(u, a, now);
         }
+        look();
+        ring();
+    }
+
+    // ------------------------------------------------------------------ showing them
+    /** One side somebody could stand at is open: a bell needs room, and raiders a way to it. */
+    boolean open(Alarm a) {
+        World w = Bukkit.getWorld(a.world());
+        if (w == null || !w.isChunkLoaded(a.x() >> 4, a.z() >> 4)) return true;
+        Block b = w.getBlockAt(a.x(), a.y(), a.z());
+        return open(b);
+    }
+
+    private static boolean open(Block b) {
+        for (BlockFace f : new BlockFace[]{BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST, BlockFace.UP, BlockFace.DOWN}) {
+            Block n = b.getRelative(f);
+            if (!n.isPassable() || n.isLiquid()) continue;
+            Block up = n.getRelative(0, 1, 0), down = n.getRelative(0, -1, 0);
+            if (f != BlockFace.DOWN && up.isPassable() || f != BlockFace.UP && down.isPassable()) return true;
+        }
+        return false;
+    }
+
+    boolean broken(Alarm a) { return broken.containsValue(a.key()); }
+
+    /** It shows people right now: up, on, whole, not walled in. */
+    private boolean works(UUID owner) {
+        Alarm a = of(owner);
+        return bases.alarmsOn() && a.watches() && !broken.containsKey(owner) && open(a);
+    }
+
+    /** This block is that base's alarm, and it works: raiders can break it. */
+    boolean ringing(UUID owner, Block b) {
+        Alarm a = of(owner);
+        return a.watches() && a.key().equals(Bases.key(b)) && works(owner);
+    }
+
+    /** May this viewer be shown this stranger, on this land? Asked again every tick for everybody who is shown. */
+    private boolean sees(Player v, Player p, UUID owner) {
+        Base b = bases.baseOf(owner);
+        return b != null && bases.ours(v.getUniqueId(), owner) && v.getWorld().equals(p.getWorld()) && !v.isDead() && counts(p, owner) && v.canSee(p)
+                && of(owner).watches() && !broken.containsKey(owner)
+                && bases.area(b).contains(p.getWorld().getName(), p.getLocation().getBlockX(), p.getLocation().getBlockZ());
+    }
+
+    /** Who is shown to whom, twice a second. Nobody in anybody's base: nothing to do. */
+    private void look() {
+        Map<UUID, Boolean> works = new HashMap<>();
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            UUID owner = in.get(p.getUniqueId());
+            if (owner == null || !watch.shows(owner, p.getUniqueId()) || !works.computeIfAbsent(owner, this::works)) { hide(p.getUniqueId()); continue; }
+            boolean any = false;
+            for (Player v : Bukkit.getOnlinePlayers()) {
+                if (!sees(v, p, owner)) continue;                      // (whoever was shown and isn't any more: atTickEnd)
+                any = true;
+                Map<UUID, Sight> s = sights.computeIfAbsent(v.getUniqueId(), k -> new HashMap<>());
+                Sight was = s.get(p.getUniqueId());
+                if (was == null || !was.owner.equals(owner)) {
+                    s.put(p.getUniqueId(), new Sight(owner));
+                    bases.log("alarm-shows", p, Map.of("to", v.getName()));
+                }
+            }
+            if (any && bases.raids().raider(owner, p.getUniqueId()) && warned.computeIfAbsent(owner, k -> new HashSet<>()).add(p.getUniqueId()))
+                bases.chat(p, "alarm-seen", Bases.ph("seconds", bases.cfg("alarm.break-seconds", 10)));
+        }
+    }
+
+    /** Nobody is shown this player any more. */
+    private void hide(UUID who) {
+        for (var e : sights.entrySet()) if (e.getValue().containsKey(who)) end(e.getKey(), who);
+        sights.values().removeIf(Map::isEmpty);
+    }
+
+    private void end(UUID viewer, UUID who) {
+        Map<UUID, Sight> s = sights.get(viewer);
+        if (s == null || s.remove(who) == null) return;
+        Player v = Bukkit.getPlayer(viewer), p = Bukkit.getPlayer(who);
+        if (v == null) return;
+        if (p != null) glow.show(v, p, glow.flags(p), false);
+        plugin.friendNet().heads(v);                                     // (the mark goes now, not with the next second)
+    }
+
+    /**
+     * After the server's own packets of this tick: whoever may not be shown any more goes dark at once, and where the server just sent
+     * the real flags (they sneaked, caught fire, came into view) the glow goes out again right behind them.
+     */
+    @EventHandler
+    void atTickEnd(ServerTickEndEvent e) {
+        if (sights.isEmpty()) return;
+        ticks++;
+        for (UUID viewer : List.copyOf(sights.keySet())) {
+            Player v = Bukkit.getPlayer(viewer);
+            if (v == null) { sights.remove(viewer); continue; }
+            for (var x : List.copyOf(sights.get(viewer).entrySet())) {
+                Player p = Bukkit.getPlayer(x.getKey());
+                Sight s = x.getValue();
+                if (p == null || !sees(v, p, s.owner)) { end(viewer, x.getKey()); continue; }
+                int f = glow.flags(p);
+                if (f == s.flags && p.getEntityId() == s.entity && ticks % 20 != 0) continue;
+                s.flags = f;
+                s.entity = p.getEntityId();
+                glow.show(v, p, f, true);
+            }
+        }
+        sights.values().removeIf(Map::isEmpty);
+    }
+
+    /** They came into this viewer's sight just now, with the flags everybody gets. */
+    @EventHandler
+    void onTrack(PlayerTrackEntityEvent e) {
+        Map<UUID, Sight> s = sights.get(e.getPlayer().getUniqueId());
+        Sight x = s == null ? null : s.get(e.getEntity().getUniqueId());
+        if (x != null) x.flags = -1;
+    }
+
+    /** For the maps: made-up id -> where. */
+    Map<UUID, Player> marks(Player viewer) {
+        Map<UUID, Sight> s = sights.get(viewer.getUniqueId());
+        if (s == null) return Map.of();
+        Map<UUID, Player> m = new LinkedHashMap<>();
+        s.forEach((u, x) -> {
+            Player p = Bukkit.getPlayer(u);
+            if (p != null && sees(viewer, p, x.owner)) m.put(x.as, p);
+        });
+        return m;
+    }
+
+    // ------------------------------------------------------------------ in a raid
+    /** It rings while it works: heard through walls, with a note over it that shows where it stands. */
+    private void ring() {
+        if (Bukkit.getCurrentTick() / EVERY % 4 != 0) return;
+        for (var e : bases.book().all().entrySet()) {
+            if (!e.getValue().alarm().watches() || !bases.raids().running(e.getKey()) || !works(e.getKey())) continue;
+            Alarm a = e.getValue().alarm();
+            World w = Bukkit.getWorld(a.world());
+            if (w == null || !w.isChunkLoaded(a.x() >> 4, a.z() >> 4)) continue;
+            Location at = new Location(w, a.x() + 0.5, a.y() + 0.5, a.z() + 0.5);
+            w.playSound(at, Sound.BLOCK_BELL_USE, SoundCategory.BLOCKS, bases.cfg("alarm.ring-blocks", 24) / 16f, 1.4f);
+            w.spawnParticle(Particle.NOTE, at.add(0, 0.9, 0), 1);
+        }
+    }
+
+    /** For a raider close to it: how far it is (never the direction: that is for their ears), or null. */
+    String near(Player p, UUID owner) {
+        if (!works(owner)) return null;
+        Alarm a = of(owner);
+        if (!p.getWorld().getName().equals(a.world())) return null;
+        double d = p.getLocation().distance(new Location(p.getWorld(), a.x() + 0.5, a.y(), a.z() + 0.5));
+        return d > bases.cfg("alarm.ring-blocks", 24) ? null : String.valueOf(Math.max(1, Math.round(d)));
+    }
+
+    /** A raider broke it: everybody is hidden again until the raid is over. */
+    void smash(UUID owner, Player by) {
+        Alarm a = of(owner);
+        broken.put(owner, a.key());
+        bases.stand(owner);
+        World w = Bukkit.getWorld(a.world());
+        Location at = new Location(w, a.x() + 0.5, a.y() + 0.5, a.z() + 0.5);
+        w.playSound(at, Sound.BLOCK_ANVIL_LAND, SoundCategory.BLOCKS, 0.8f, 0.6f);
+        w.spawnParticle(Particle.BLOCK, at, 40, 0.4, 0.4, 0.4, Bases.BLOCK.createBlockData());
+        bases.log("alarm-broken", by, Map.of("owner", bases.book().get(owner).name()));
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            UUID u = p.getUniqueId();
+            if (u.equals(owner)) bases.chat(p, "alarm-broken");
+            else if (bases.ours(u, owner)) bases.chat(p, "alarm-broken-friend", Bases.ph("name", bases.book().get(owner).name()));
+            else if (bases.raids().raider(owner, u)) bases.chat(p, "alarm-broken-raider");
+        }
+    }
+
+    /** The raid is over: it is whole again, with the walls. */
+    void mend(UUID owner) {
+        warned.remove(owner);
+        if (broken.remove(owner) != null) bases.stand(owner);
     }
 
     /** The open shops on this land, whoever's they are: that is where strangers have business. */
@@ -224,6 +423,8 @@ final class BaseAlarm implements Listener, Bases.Events {
         placedAt.remove(u);
         testedAt.remove(u);
         told.remove(u);
+        sights.remove(u);
+        hide(u);
         toldClosed.remove(u);
     }
 
@@ -239,6 +440,7 @@ final class BaseAlarm implements Listener, Bases.Events {
         if (r.base() == null) return "alarm-no-base";
         if (f == null) return "alarm-outside";
         if (r.alarm().up()) return "alarm-have";
+        if (!open(b)) return "alarm-walled";
         if (bases.raids().running(me)) return "base-jam-raid";
         return bases.walls().restoring(me) || bases.busy(p) ? "base-busy" : null;
     }
@@ -336,6 +538,7 @@ final class BaseAlarm implements Listener, Bases.Events {
     // ------------------------------------------------------------------ its menu's buttons
     void turn(Player p, boolean on) {
         UUID me = p.getUniqueId();
+        if (bases.raids().running(me)) { bases.bar(p, "base-jam-raid"); return; }     // (off and on again would hide it from whoever listens for it)
         if (!of(me).up() || !bases.book().change(me, r -> r.withAlarm(r.alarm().withOn(on)))) return;
         watch.hush(me);
         bases.stand(me);
@@ -370,6 +573,7 @@ final class BaseAlarm implements Listener, Bases.Events {
     }
 
     // ------------------------------------------------------------------ test hooks
+    @SuppressWarnings("unchecked")
     Map<String, Object> state(UUID owner, Alarm a) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("up", a.up());
@@ -380,10 +584,21 @@ final class BaseAlarm implements Listener, Bases.Events {
         m.put("missed", a.missed());
         m.put("closed", a.closed());
         m.put("waiting", watch.waiting(owner));
+        m.put("broken", broken.containsKey(owner));
+        m.put("open", !a.up() || open(a));
+        Map<String, Object> shown = new java.util.TreeMap<>();
+        sights.forEach((v, s) -> s.forEach((p, x) -> {
+            if (x.owner.equals(owner)) ((java.util.Set<Object>) shown.computeIfAbsent(String.valueOf(Bukkit.getOfflinePlayer(v).getName()), k -> new java.util.TreeSet<>())).add(String.valueOf(Bukkit.getOfflinePlayer(p).getName()));
+        }));
+        m.put("shows", shown);
         return m;
     }
 
     void reset() {
+        for (UUID v : List.copyOf(sights.keySet())) for (UUID p : List.copyOf(sights.get(v).keySet())) end(v, p);
+        sights.clear();
+        broken.clear();
+        warned.clear();
         watch.clear();
         where.clear();
         placedAt.clear();

@@ -31,7 +31,7 @@ public final class AlarmWatch {
     private static final long HOUR = 3_600_000;
 
     private static final class Visit {
-        boolean inside, told;
+        boolean inside, told, atShop;
         long seen, loose;
     }
 
@@ -67,6 +67,7 @@ public final class AlarmWatch {
         Visit v = visit(l, who, now, c.away());
         if (v.inside && !atShop) v.loose += Math.min(STEP, Math.max(0, now - v.seen));
         v.inside = true;
+        v.atShop = atShop;
         v.seen = now;
         if (v.told || atShop || v.loose < (shops ? Math.max(c.shop(), c.foot()) : rides ? c.ride() : c.foot())) return false;
         v.told = true;
@@ -83,13 +84,22 @@ public final class AlarmWatch {
         v.seen = now;
     }
 
-    /** A raid is on, and that has an alarm of its own: whoever is there now is known, and nothing is left to say. */
+    /** A raid is on, and that has an alarm of its own: this raider is known, and nothing is left to say. */
     public void raid(UUID owner, UUID who, long now, Config c) {
         Land l = land(owner);
         Visit v = visit(l, who, now, c.away());
         v.inside = v.told = true;
+        v.atShop = false;
         v.seen = now;
         l.waiting = 0;
+    }
+
+    /** Does the alarm show this stranger to the owner's side? The same people it reports, while they are there, and never next to a shop:
+     *  a customer is left alone in both ways. */
+    public boolean shows(UUID owner, UUID who) {
+        Land l = lands.get(owner);
+        Visit v = l == null ? null : l.visits.get(who);
+        return v != null && v.inside && v.told && !v.atShop;
     }
 
     /** What there is to tell about this base now, or null. */

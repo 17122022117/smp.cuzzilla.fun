@@ -306,7 +306,7 @@ class ConfigTest {
         for (String k : new String[]{"border", "grow", "strangers", "how", "down", "alarm"})
             assertTrue(px.applyAsInt("base-menu-" + k) <= BaseMenu.HALF - 8, k + " doesn't fit its button");
         // the alarm's page, reached from there
-        for (String k : new String[]{"title", "title-off", "title-none", "what", "what-off", "says-always", "says-away", "says-off", "none", "none-next", "friend", "friend-in"})
+        for (String k : new String[]{"title", "title-off", "title-none", "what", "what-off", "what-walled", "says-always", "says-away", "says-off", "none", "none-next", "friend", "friend-in"})
             assertTrue(px.applyAsInt("alarm-menu-" + k) <= 290, "alarm " + k + " takes two lines");
         for (String k : new String[]{"turn-on", "turn-off", "dm-always", "dm-away", "dm-off", "test", "me-on", "me-off"})
             assertTrue(px.applyAsInt("alarm-menu-" + k) <= BaseMenu.HALF - 8, "alarm " + k + " doesn't fit its button");
@@ -323,7 +323,7 @@ class ConfigTest {
                 "base-raid-build", "base-raid-full", "base-wall-wait", "base-wall-block", "base-past", "base-past-no", "base-out",
                 "base-out-done", "base-way", "base-jam-running", "base-jam-break", "base-jam-raid", "base-jam-friend",
                 "alarm-down", "alarm-main-hand", "alarm-no-base", "alarm-outside", "alarm-friends-base", "alarm-have", "alarm-closed", "alarm-use-menu",
-                "alarm-test-sending", "alarm-test-wait"}) {
+                "alarm-test-sending", "alarm-test-wait", "alarm-walled", "alarm-near", "alarm-breaking"}) {
             String s = c.getString("messages." + k);
             assertNotNull(s, k);
             for (String[] v : new String[][]{{"x", "-12345"}, {"y", "-64"}, {"z", "-12345"}, {"spawn", "150"}, {"time", "59 min"}, {"side", "193"},

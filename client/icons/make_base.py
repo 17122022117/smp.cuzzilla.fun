@@ -121,10 +121,23 @@ BELL_TOP = [
 KEY["E"] = (240, 205, 120)
 DARK = {"E": (104, 110, 112), "e": (78, 84, 87), "g": (50, 58, 54)}
 lit = dict(KEY)
-for name, colours in {"base_alarm": lit, "base_alarm_off": {**lit, **DARK}}.items():
+CRACKS = [(3, 2), (4, 3), (4, 4), (5, 5), (6, 5), (7, 6), (7, 7), (8, 8), (9, 8), (10, 9), (10, 10), (11, 11), (12, 12), (12, 13), (9, 7), (10, 6), (11, 5), (12, 4),
+          (6, 9), (5, 10), (4, 11), (7, 10), (7, 11), (6, 12)]
+
+
+def cracked(rows):
+    """Broken in a raid: the dark one, split open."""
+    out = [list(r) for r in rows]
+    for x, y in CRACKS:
+        out[y][x] = "#"
+    return ["".join(r) for r in out]
+
+
+for name, colours in {"base_alarm": lit, "base_alarm_off": {**lit, **DARK}, "base_alarm_broken": {**lit, **DARK}}.items():
     KEY.update(colours)
-    draw(BELL, f"{name}_side")
-    draw(BELL_TOP, f"{name}_top")
+    broken = name.endswith("broken")
+    draw(cracked(BELL) if broken else BELL, f"{name}_side")
+    draw(cracked(BELL_TOP) if broken else BELL_TOP, f"{name}_top")
     (ROOT / f"models/item/{name}.json").write_text(json.dumps({
         "parent": "minecraft:block/cube_bottom_top",
         "textures": {"side": f"smp:block/{name}_side", "top": f"smp:block/{name}_top",

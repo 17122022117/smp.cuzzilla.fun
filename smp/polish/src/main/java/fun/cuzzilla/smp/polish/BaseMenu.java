@@ -133,7 +133,7 @@ final class BaseMenu implements Listener {
         l.add(button("alarm-menu-test", HALF, act(p, t, x -> { dismiss(x); bases.alarm().test(x, x.getUniqueId()); })));
         l.add(how);
         l.add(button("base-menu-down", HALF, act(p, t, x -> { dismiss(x); bases.alarm().takeDown(x); })));
-        send(p, t, a.on() ? "alarm-menu-title" : "alarm-menu-title-off", List.of(text(a.on() ? "alarm-menu-what" : "alarm-menu-what-off"),
+        send(p, t, a.on() ? "alarm-menu-title" : "alarm-menu-title-off", List.of(text(!a.on() ? "alarm-menu-what-off" : bases.alarm().open(a) ? "alarm-menu-what" : "alarm-menu-what-walled"),
                 text("alarm-menu-says-" + a.dm().name().toLowerCase(java.util.Locale.ROOT))), l, 2, "base-menu-back", this::main, "alarm");
     }
 
