@@ -128,6 +128,7 @@ cause a message.
 | Spectators, creative, hidden admins | never shown | |
 | In a car | shown like on foot, once they count | |
 | Who it is | the mark on the maps says "intruder", with no name and no face of theirs; up close the name tag is there as always | |
+| The mark | a red diamond with a white "!" and a red "intruder" beside it on the world map (owner's yes, 2026-12-28); friends stay a face in a green square. Drawn over friends | told apart by shape and sign too, for whoever doesn't see red against green |
 | Do they know | outside a raid nothing tells them (hidden bases stay hidden). In a raid every raider is told once: "an alarm shows you to everyone who defends this base", and how to stop it | |
 | Finding it | in a raid it rings every 2 s, heard for 24 blocks and through walls, with a note over it; within those 24 blocks the raider's bar says how far it is, not where | sound gives the direction, the number helps who plays without sound |
 | Walls around it | one side must be open, wide enough to stand at. Walled in it shows nobody (messages still come); its menu says so, its owner gets a line when somebody would have been shown, and it can't be placed that way | nobody can wall it into chests where no raider ever gets to it |
@@ -141,7 +142,7 @@ raider loses against four with or without it.
 
 **How the glow works:** the server sends the entity's flags with the glowing bit to those players only (PrivateGlow, by reflection, no client change); nobody else's connection ever gets it.
 The server repeats the real flags to everybody when one changes, so the glow is sent again at the end of every tick, to whoever has them in sight. Whether somebody may be shown is asked again every tick, only for who is
-shown right now. The mark is the friends' heads channel (FriendNet), with a made-up id. If a Minecraft update breaks the glow, it switches itself off with a line in the log; the maps go on.
+shown right now. The mark is the friends' heads channel (FriendNet), with a made-up id. Bit 2 of its flags makes the client draw the diamond (SmpFriends); a client from before draws it like a friend, with a default face. If a Minecraft update breaks the glow, it switches itself off with a line in the log; the maps go on.
 
 **Messages and the block**
 

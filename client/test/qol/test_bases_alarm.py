@@ -295,6 +295,10 @@ def shows(qol):
     return alarm(qol).get("shows", {})
 
 
+def sits(qol, car):
+    return next(x for x in qol.con.test("state", "garage")["cars"] if x["id"] == car)["riders"]
+
+
 def last(n, who, since=0.0):
     """Does `n` see `who` glow right now, as far as the packets they got say?"""
     g = n.c.glows(who.c.entity_id, since)
@@ -414,6 +418,25 @@ def test_who_glows_and_who_does_not(qol, watched, nets, how):
         assert "intruder" not in (heads(a, t) or {})
         tp(qol, A, X + 5, Z)
         wait(lambda: last(a, c, t), "and back", 10)
+
+
+def test_an_intruder_in_a_car_glows_like_on_foot(qol, watched, request):
+    """In a real car on the land: after the 15 s of somebody driving through, not before; and it ends with them."""
+    a, b, c = watched
+    request.addfinalizer(lambda: qol.con.test("reset", "garage"))
+    car = qol.con.test("state", "garage-spawn", C, "cagouille", OUT + 10, G, Z)["id"]
+    qol.con.test("state", "garage-seat", C, car, 1)           # (the passenger: these clients can't drive)
+    time.sleep(1)
+    t = time.time()
+    qol.con.test("state", "garage-jump", car, X + 20, G, Z)
+    time.sleep(1)
+    assert C in sits(qol, car) and abs(qol.con.player(C)["x"] - X - 20) < 4
+    time.sleep(7)
+    assert shows(qol) == {} and not last(a, c, t), "driving through"
+    wait(lambda: shows(qol) == {A: [C], B: [C]}, "they stayed", 15)
+    wait(lambda: last(a, c, t) and last(b, c, t), "the glow, in the car", 3)
+    assert not any(x[1] for x in c.c.glows(c.c.entity_id))
+    assert "intruder" in (heads(a, t) or {}) and C in sits(qol, car)
 
 
 def test_raiders_find_it_break_it_and_are_hidden_until_it_is_over(qol, watched, nets):
@@ -664,6 +687,61 @@ def test_the_whole_way_by_mouse(qol, home):
     assert held(qol, UA, "bedrock") == 1
 
 
+def red(im):
+    """Pixels in the mark's red (BLOOD, C0504D)."""
+    return sum(1 for q in im.getdata() if abs(q[0] - 0xC0) < 6 and abs(q[1] - 0x50) < 6 and abs(q[2] - 0x4D) < 6)
+
+
+def test_friend_and_intruder_side_by_side_on_the_maps(qol, home):
+    """A friend keeps their face in a square; an intruder is a red diamond with a "!", drawn over a friend beside them, pinned to the edge when far."""
+    pa, pc = home
+    ui.put_up(qol, pa)
+    click_up(qol, pa)
+    qol.scene.clear_inv(UA)
+    pc.g.page.wait_for_timeout(300)
+    b = Hands(qol, "base_b")
+    try:
+        qol.con.test("state", "friends-make", UA, "base_b")
+        qol.con.run(f"tp base_b {UX + 8}.5 {G} {UZ}.5")
+        qol.con.run(f"tp {UC} {UX + 14}.5 {G} {UZ + 2}.5 90 0")
+        qol.con.run(f"tp {UA} {UX}.5 {G} {UZ}.5 -90 0")
+        wait(lambda: sorted((x["name"], x["intruder"]) for x in fr(pa)["heads"]) == [("base_b", False), ("intruder", True)], "both", 15)
+        pa.page.wait_for_timeout(1500)
+        pa.screenshot("alarm-maps-friend-and-intruder")
+        cmd(pa, "worldmap")
+        pa.page.wait_for_timeout(1500)
+        pa.screenshot("alarm-worldmap-friend-and-intruder")
+        cmd(pa, "worldmap off")
+        qol.con.run(f"tp {UA} {UX - 200}.5 {G} {UZ}.5 -90 0")          # (the map's edge)
+        pa.page.wait_for_timeout(3000)
+        im = Image.open(pa.screenshot("alarm-maps-far")).convert("RGB")
+        assert red(im.crop((im.width * 3 // 4, 0, im.width, im.height // 3))) > 40, "pinned to the edge"
+    finally:
+        b.c.close()
+
+
+def test_an_intruder_in_a_car_glows_in_the_real_client(qol, home):
+    pa, pc = home
+    ui.put_up(qol, pa)
+    click_up(qol, pa)
+    qol.scene.clear_inv(UA)
+    qol.scene.fill(UX + 6, G, UZ - 12, UX + 6, G + 5, UZ + 12, "stone")
+    try:
+        car = qol.con.test("state", "garage-spawn", UC, "cagouille", UX + 12, G, UZ)["id"]
+        qol.con.test("state", "garage-seat", UC, car, 0)
+        qol.con.run(f"tp {UA} {UX + 1}.5 {G} {UZ}.5 -90 0")
+        wait(lambda: alarm(qol, UA)["shows"] == {UA: [UC]}, "shown", 25)
+        pa.page.wait_for_timeout(2500)
+        lit = pa.screenshot("alarm-glow-car")
+        assert UC in sits(qol, car)
+        im = Image.open(lit).convert("RGB")
+        w, h = im.size
+        assert sum(1 for q in im.crop((w * 7 // 20, h * 35 // 100, w * 13 // 20, h * 65 // 100)).getdata() if min(q) > 215) > 150, "the outline"
+    finally:
+        qol.con.test("reset", "garage")
+        qol.scene.fill(UX + 6, G, UZ - 12, UX + 6, G + 5, UZ + 12, "air")
+
+
 @pytest.mark.parametrize("pack", ["", "ComplementaryReimagined_r5.10.zip"])
 def test_the_glow_through_a_wall_and_the_mark_on_the_map(qol, home, pack):
     """Real clients: the owner sees the stranger's outline through stone; the stranger sees nothing on themselves."""
@@ -698,10 +776,12 @@ def test_the_glow_through_a_wall_and_the_mark_on_the_map(qol, home, pack):
         assert white(lit) > white(dark) + 60, (white(dark), white(lit))
         pc.screenshot(f"alarm-glow-{name}-intruder")
         if not pack:
-            assert [(h["name"], h["x"], h["z"]) for h in fr(pa)["heads"]] == [("intruder", UX + 11.5, UZ + 0.5)] and fr(pc)["heads"] == []
+            assert [(h["name"], h["x"], h["z"], h["intruder"]) for h in fr(pa)["heads"]] == [("intruder", UX + 11.5, UZ + 0.5, True)] and fr(pc)["heads"] == []
+            assert red(lit.crop((w * 3 // 4, 0, w, h // 3))) > 60 and red(dark.crop((w * 3 // 4, 0, w, h // 3))) == 0, "the red mark on the minimap"
             cmd(pa, "worldmap")
             pa.page.wait_for_timeout(1500)
-            pa.screenshot("alarm-worldmap")
+            big = Image.open(pa.screenshot("alarm-worldmap")).convert("RGB")
+            assert red(big) > 100, "and on the world map"
             cmd(pa, "worldmap off")
             pa.page.wait_for_timeout(500)
         qol.con.run(f"tp {UC} {UX + 80}.5 {G} {UZ}.5")
