@@ -1062,6 +1062,11 @@ A member can join with a modified client (CLIENT-1), so every new feature was re
   round and two sniper shots could land in one millisecond (from one rifle or two). Now: at most one shot plus
   `guns.burst-ms` (300) of the gun's own rate. Guns at 200 rpm and up are judged exactly as before; an honest shot may
   still arrive 300 ms early on any gun (GunMathTest proves both).
+- **An option, not built (2026-12-28): forgive a short hitch.** Shots held up by a hitch arrive together and the third is
+  refused. An early shot could be let through as a debt that the next shots pay back: the average rate stays the same.
+  Worked out for the M249: 200 ms of debt lets nearly every burst through a 250 ms hitch, and a modified client could
+  then land 4 rounds at once instead of 2 (pumps and bolt-actions: still 1). Only if real lag spikes refuse honest shots;
+  the one hitch we know of is gone (docs/HISTORY.md, block state table).
 - **Where a bullet starts.** The client's eye is used when it is within `guns.eye-tolerance` AND no block stands
   between the server's eye and it; else the server's eye. Not refused: a shot that was honest after all still fires.
   An honest client's eye is where the server has it (same packet stream, in order), or a pose change / a ride away.

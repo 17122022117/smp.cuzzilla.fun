@@ -227,6 +227,27 @@ def test_ammo_picked_up_in_the_middle_of_a_reload(duo, gun):
     assert done["mag"] == cap and spare(qol) == 42 - 2 - cap, (done, spare(qol))
 
 
+def test_the_block_state_table_is_ready_before_anyone_joins(duo):
+    """Paper builds a table of every block state at the first use of one, on the main thread: ours happens at the start."""
+    qol, _ = duo
+    assert [l for l in qol.con.proc.lines if "block state table ready in" in l], "nothing built the table at the start"
+
+
+def test_the_first_burst_into_the_ground_is_not_refused(duo):
+    """The first bullet that hit a block after a server start built that table: 250-335 ms on a server some minutes old.
+    The shots of that time arrived in the same moment and the fire-rate check refused them (2026-12-28). Needs the tests
+    above it: they fire at the sky for about 9 minutes (on a fresh server the table takes under 0.1 s and nothing shows)."""
+    qol, a = duo
+    arm(qol, a, "m249", 60, 0)
+    a.aim(X, GROUND, Z, at=(X, GROUND + 1, Z + 8), stand_y=GROUND, dy=0.5)
+    a.page.wait_for_timeout(500)
+    mark = qol.con.mark
+    a.attack_hold(500)
+    a.page.wait_for_timeout(700)
+    assert not refused(qol, mark), f"an honest burst was refused: {refused(qol, mark)}"
+    assert len(fired(qol, mark)) >= 4, ev(qol, mark)
+
+
 def test_a_gun_dropped_while_reloading_and_picked_up_fires_at_once(duo):
     """Q in the middle of a long reload, then walk over the gun: it comes back into the same slot. The reload ended when
     it left the hand, so the gun fires as soon as it is up; it isn't silently loaded or locked for the rest of the time."""
