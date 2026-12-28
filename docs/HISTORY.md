@@ -2,6 +2,11 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-28: the dark band at the horizon (branch `horizon-fix`, not live)
+- Since the TV spike (7a2317ad) the canvas is transparent. Vanilla clears the world with the fog colour at alpha 0, so whatever only that
+  clear paints let the page show through: the strip between the sky's edge and the end of the ground, most of the End's sky, blindness,
+  the view down from above the clouds. The copy to the canvas writes alpha 1 now; in a frame with a TV everything outside its screen (before, the translucent HUD parts let the page through there).
+
 ## 2026-12-28 (morning): small server update LIVE
 - Deployed main 2ac26e47 ~06:40 with the owner's yes, nobody online: backup, pull, `gradlew jar`, smp, race, fps, kitpvp and museum restarted.
   All healthy, plugin md5 37188e6e on all five, watchdog ok, site 200. No client push.

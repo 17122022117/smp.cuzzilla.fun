@@ -120,7 +120,7 @@ public final class SmpTv {
 			reversedZ = isReversed(m);
 			revKnown = true;
 		}
-		SmpTvHole.active = true;
+		SmpTvHole.open(POLY, polyN);
 	}
 
 	private static boolean isReversed(final Matrix4f m) {
@@ -185,20 +185,15 @@ public final class SmpTv {
 	}
 
 	/**
-	 * GameRenderer, after the world (and a pack's post passes), before the hand: the canvas alpha to 1 except the hole.
-	 * Vanilla: outside the screen's outline (inside it the hole and what covers it are right). A pack: everywhere, then
-	 * the hole again where the screen was the nearest thing (the depth kept before the passes).
+	 * GameRenderer, after a pack's post passes, before the hand: they wrote the whole frame again, so the alpha goes to 1
+	 * everywhere, then the hole again where the screen was the nearest thing (the depth kept before the passes). Without a
+	 * pack the hole is still there. What is around it goes to 1 at the very end (SmpTvHole.take).
 	 */
 	private static void afterPostPasses() {
-		if (!SmpTvHole.active) {
-			return;
-		}
-		var main = net.minecraft.client.Minecraft.getInstance().gameRenderer.mainRenderTarget();
-		if (net.minecraft.client.web.shaderpack.ShaderPacks.isActive()) {
+		if (SmpTvHole.active && net.minecraft.client.web.shaderpack.ShaderPacks.isActive()) {
+			var main = net.minecraft.client.Minecraft.getInstance().gameRenderer.mainRenderTarget();
 			SmpTvHole.fill(main.getColorTexture(), POLY, 0);
 			SmpTvHole.punch(main.getColorTexture(), CLIP);
-		} else {
-			SmpTvHole.fill(main.getColorTexture(), POLY, polyN);
 		}
 	}
 
