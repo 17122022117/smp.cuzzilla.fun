@@ -776,7 +776,7 @@ bases:
     enabled: true
     shape: ["GEG", "DRD", "GEG"]
     G: GOLD_BLOCK
-    E: ENDER_EYE
+    E: ENDER_PEARL
     D: DIAMOND_BLOCK
     R: REDSTONE_BLOCK
     foot-seconds: 3           # a stranger on foot counts after this long on the land ...
