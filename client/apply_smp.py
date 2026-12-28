@@ -1059,6 +1059,26 @@ PATCH_EDITS = [
     # 1.8 block-hit (SmpCombat, review COMBAT-11): vanilla drops attack clicks while an item is in use; with a blocking
     # sword the click lets go of the block, hits, and the held use key blocks again in the same tick
     ("net/minecraft/client/Minecraft", [
+        # Forced packs (SmpPacks): a resource load that failed drops the player's packs and keeps ours. When it fails again
+        # with only ours on, one of them is the broken one: this session goes on without them (vanilla would throw the
+        # player out to the title screen).
+        ("         if (this.resourcePackRepository.getSelectedIds().size() <= 1) {\n"
+         "            LOGGER.error(LogUtils.FATAL_MARKER, \"Failed to recover from resource pack error\", (Throwable)exception);\n",
+         "         if (webDropPacks != null && webDropPacks.getAsBoolean()) {\n"
+         "            this.clearResourcePacksOnError(exception, Component.translatable(\"resourcePack.runtime_failure\"), null);\n"
+         "         } else if (this.resourcePackRepository.getSelectedIds().size() <= 1) {\n"
+         "            LOGGER.error(LogUtils.FATAL_MARKER, \"Failed to recover from resource pack error\", (Throwable)exception);\n"),
+        ("                        if (isRecovery) {\n                           this.downloadedPackSource.onRecoveryFailure();\n",
+         "                        if (isRecovery && webDropPacks != null && webDropPacks.getAsBoolean()) {\n"
+         "                           this.clearResourcePacksOnError(t, null, loadCookie);\n"
+         "                        } else if (isRecovery) {\n                           this.downloadedPackSource.onRecoveryFailure();\n"),
+        ("      this.options.resourcePacks.clear();\n      this.options.incompatibleResourcePacks.clear();\n",
+         "      this.options.resourcePacks.clear();\n"
+         "      this.options.resourcePacks.addAll(this.resourcePackRepository.getSelectedIds()); // what is on now: the next Done in the pack menu changes nothing\n"
+         "      this.options.incompatibleResourcePacks.clear();\n"),
+        ("   private void rollbackResourcePacks(final Throwable t, final @Nullable GameLoadCookie loadCookie) {\n",
+         "   public static java.util.function.@Nullable BooleanSupplier webDropPacks; // SmpPacks: true = ours are off now, try once more\n\n"
+         "   private void rollbackResourcePacks(final Throwable t, final @Nullable GameLoadCookie loadCookie) {\n"),
         # Cars (docs/CARS-PLAN.md § Driving client, "Clicking a car that drives past"): a passing car is picked as it is
         # DRAWN (SmpCarPick, after vanilla's pick), not by its click boxes (vanilla moves those every third tick, no
         # interpolation); a use or attack click on such a car goes to the server as C_PICK instead of an entity click,
@@ -1154,6 +1174,12 @@ PATCH_EDITS = [
          '      boolean canHurt = this.minecraft.gameMode.canHurtPlayer();\n'),
     ]),
     ("net/minecraft/client/Options", [
+        # Forced packs (SmpPacks): vanilla leaves fixed packs out of options.txt. SmpPacks writes ours in before every
+        # start, so without this the list differed at every Done in the pack menu: all resources loaded again for nothing.
+        ("      for (Pack entry : packRepository.getSelectedPacks()) {\n         if (!entry.isFixedPosition()) {\n",
+         "      for (Pack entry : packRepository.getSelectedPacks()) {\n         if (!entry.isFixedPosition() || PackRepository.webForced(entry)) {\n"),  # Done in the menu
+        ("      for (Pack entry : repository.getSelectedPacks()) {\n         if (!entry.isFixedPosition()) {\n",
+         "      for (Pack entry : repository.getSelectedPacks()) {\n         if (!entry.isFixedPosition() || PackRepository.webForced(entry)) {\n"),  # the start
         # the Fullscreen button names its key: "Fullscreen: OFF (F11)" (owner 12-26)
         ('   private final OptionInstance<Boolean> fullscreen = OptionInstance.createBoolean("options.fullscreen", false, value -> {\n',
          '   private final OptionInstance<Boolean> fullscreen = OptionInstance.createBoolean("options.fullscreen", OptionInstance.noTooltip(),\n'
@@ -1527,6 +1553,41 @@ PATCH_EDITS = [
          "      ItemStack carried = this.menu.getCarried();\n"
          "      if (slot != null && this.shouldAddSlotToQuickCraft(slot, carried)"),
     ]),
+    # Our own two packs (icons, guns and cars) are forced on, above the player's packs (SmpPacks, "forced packs"). Not in EDITS:
+    # this file is generated again from its patch after them, plain edits to it are lost without a word.
+    ("net/minecraft/server/packs/repository/FolderRepositorySource", [
+        ("\t\t\t\tPackLocationInfo location = new PackLocationInfo(\"file/\" + name,",
+         "\t\t\t\tif (net.minecraft.client.web.smp.SmpPacks.leftOut(name)) {\n\t\t\t\t\treturn;\n\t\t\t\t}\n"
+         "\t\t\t\tPackLocationInfo location = new PackLocationInfo(\"file/\" + name,"),
+        ("resources, this.packType, DISCOVERED_PACK_SELECTION_CONFIG);",
+         "resources, this.packType,\n\t\t\t\t\tnet.minecraft.client.web.smp.SmpPacks.isForced(name) ? FORCED : DISCOVERED_PACK_SELECTION_CONFIG);"),
+        ("\tprivate final Path folder;\n",
+         "\tprivate static final PackSelectionConfig FORCED = new PackSelectionConfig(true, Pack.Position.TOP, true); // SmpPacks\n\n"
+         "\tprivate final Path folder;\n"),
+    ]),
+    # Forced packs (SmpPacks): a pack from the folder that is required AND fixed is one of ours. Vanilla adds a missing
+    # required pack back by itself; here they also stay on top (icons above guns), whatever order options.txt or a
+    # screen asks for.
+    ("net/minecraft/server/packs/repository/PackRepository", [
+        ("      return ImmutableList.copyOf(selectedAndPresent);\n   }\n",
+         "      return ImmutableList.copyOf(webForcedOnTop(selectedAndPresent));\n   }\n\n"
+         "   public static boolean webForced(final Pack pack) { // SmpPacks\n"
+         "      return pack.isRequired() && pack.isFixedPosition() && pack.getId().startsWith(\"file/\");\n   }\n\n"
+         "   private static List<Pack> webForcedOnTop(final List<Pack> packs) {\n"
+         "      List<Pack> out = Lists.newArrayList();\n      List<Pack> forced = Lists.newArrayList();\n\n"
+         "      for (Pack pack : packs) {\n         (webForced(pack) ? forced : out).add(pack);\n      }\n\n"
+         "      forced.sort(java.util.Comparator.comparing(Pack::getId)); // smp-guns, smp-icons\n"
+         "      out.addAll(forced);\n      return out;\n   }\n"),
+        ("         selectedCopy.add(pack);\n         this.selected = selectedCopy;\n",
+         "         selectedCopy.add(pack);\n         this.selected = webForcedOnTop(selectedCopy);\n"),
+    ]),
+    # ... and not in the menu's two lists (nothing a player can do with them)
+    ("net/minecraft/client/gui/screens/packs/PackSelectionScreen", [
+        ("      if (id.startsWith(\"file/__mcweb_mod_\")) {\n         return true;\n      }\n",
+         "      if (id.startsWith(\"file/__mcweb_mod_\")) {\n         return true;\n      }\n"
+         "      if (id.startsWith(\"file/\") && packEntry.isRequired() && packEntry.isFixedPosition()) { // SmpPacks: forced\n"
+         "         return true;\n      }\n"),
+    ]),
     # server dialogs (menus, cards, Server Links): no "this is a custom screen" button beside the title (owner 12-27: "just
     # there for no reason"). It was also vanilla's way out of a dialog that can't be closed: every one of ours closes with
     # Esc (test_configs), and the wait for an answer has its own Back after 5 s. It used to take the keyboard's first
@@ -1562,6 +1623,7 @@ NEW_FAMILIES = [
     "net/minecraft/client/renderer/entity/EntityRenderer",             # thermal sights: heat sources marked ...
     "net/minecraft/client/renderer/SubmitNodeCollection",              # ... and drawn into their own phase
     "net/minecraft/client/gui/screens/inventory/AbstractContainerScreen",  # QoL batch 4: the inventory button bar
+    "net/minecraft/server/packs/repository/PackRepository",            # our own packs stay on, and on top
     "net/minecraft/client/gui/screens/dialog/DialogScreen",            # server dialogs without vanilla's warning button
 ]
 
