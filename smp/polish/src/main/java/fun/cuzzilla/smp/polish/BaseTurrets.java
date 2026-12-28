@@ -352,12 +352,17 @@ final class BaseTurrets implements Listener, Bases.Events {
         Target<LivingEntity> t = null;
         for (Target<LivingEntity> x : all) if (x.it() == l.target) t = x;
         if (t == null || l.tries > 0 || all.get(0).who().compareTo(t.who()) > 0) t = all.get(l.tries % all.size());
-        if (rays >= maxRays) return;                                     // (its turn comes again)
         Vector from = eye(l, w).toVector(), d = chest(t.it()).subtract(from);
-        if (!clear(l, w, from, d, t.it())) {
+        for (int i = 1; ; i++) {
+            if (rays >= maxRays) return;                                 // (its turn comes again)
+            if (clear(l, w, from, d, t.it(), all)) break;
             l.tries++;
-            if (l.target != null && now - l.seen > 1500) rest(l);
-            return;
+            if (i >= Math.min(3, all.size())) {                          // (three of a crowd at each look)
+                if (l.target != null && now - l.seen > 1500) rest(l);
+                return;
+            }
+            t = all.get(l.tries % all.size());
+            d = chest(t.it()).subtract(from);
         }
         l.tries = 0;
         l.seen = now;
@@ -416,8 +421,8 @@ final class BaseTurrets implements Listener, Bases.Events {
         return new TurretRules.Creature(e instanceof org.bukkit.entity.Enemy, neutral, boss, kept, land, !e.isDead());
     }
 
-    /** Nothing in between: no block, no car, nobody else. */
-    private boolean clear(Live l, World w, Vector from, Vector to, LivingEntity target) {
+    /** Nothing in between: no block, no car, nobody it wouldn't shoot at. (Whoever stands behind the target isn't in between: a round never goes on.) */
+    private boolean clear(Live l, World w, Vector from, Vector to, LivingEntity target, List<Target<LivingEntity>> all) {
         double far = to.length();
         if (far < 1e-3) return false;
         Vector dir = to.clone().multiply(1 / far);
@@ -426,11 +431,13 @@ final class BaseTurrets implements Listener, Bases.Events {
         rays++;
         if (far > out && w.rayTraceBlocks(start, dir, far - out, FluidCollisionMode.NEVER, true) != null) return false;
         if (plugin.cars() != null && plugin.cars().bullet(null, start, dir, Math.max(0, far - out)) != null) return false;
+        double near = Math.max(0.1, far - target.getWidth() / 2);
         BoundingBox line = BoundingBox.of(from, from.clone().add(to)).expand(0.6);
         for (Entity e : w.getNearbyEntities(line)) {
             if (e == target || !(e instanceof LivingEntity v) || v.isDead() || v instanceof org.bukkit.entity.ArmorStand) continue;
+            if (all.stream().anyMatch(x -> x.it() == v)) continue;       // (a crowd of zombies isn't each other's cover)
             if (v instanceof Player p && (p.getGameMode() == GameMode.SPECTATOR || !p.isVisibleByDefault())) continue;
-            RayTraceResult hit = v.getBoundingBox().expand(0.35).rayTrace(from, dir, far);     // (wider than they are: a stray round mustn't look like a hit)
+            RayTraceResult hit = v.getBoundingBox().expand(0.35).rayTrace(from, dir, near);     // (wider than they are: a stray round mustn't look like a hit)
             if (hit != null) return false;
         }
         return true;

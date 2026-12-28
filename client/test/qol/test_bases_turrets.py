@@ -107,7 +107,12 @@ def test_where_it_goes_and_who_may(qol, three):
     WORLD[0] = base(qol, A)["world"]
     assert put_gun(qol, a, (X + 80, G, Z)) == ["turret-outside"]
     assert put_gun(qol, b) == ["turret-friends-base"], "a friend can't put one up"
-    assert "turret-placed" not in put_gun(qol, c), "nor a stranger"
+    qol.scene.clear_inv(C)
+    qol.con.test("state", "turret-item", C, 64)
+    tp(qol, C, GUN[0] + 2, GUN[2])
+    mark = qol.con.mark
+    c.click_block(GUN[0], G - 1, GUN[2])
+    wait(lambda: "base-not-yours" in said(qol, mark, C), "nor a stranger")
     assert guns(qol) == [] and held(qol, B, "barrier") == held(qol, C, "barrier") == 1, "and nobody lost it"
     for i in range(4):
         got = put_gun(qol, a, (X - 6 + 3 * i, G, Z + 6), rounds=i)
@@ -126,9 +131,9 @@ def test_monsters_and_nothing_else(qol, guarded):
     wait(lambda: gun(qol)["awake"], "awake", 5)
     kinds = ["cow", "villager", "iron_golem", "wandering_trader", "enderman", "piglin", "zombified_piglin", "trader_llama"]
     for i, k in enumerate(kinds):
-        summon(qol, k, X + 6 + i % 4 * 2, Z + 8 + i // 4 * 2, "NoAI:0b" + (",IsImmuneToZombification:1b" if k == "piglin" else ""))
+        summon(qol, k, X + 6 + i % 4 * 2, Z + 8 + i // 4 * 2, ("NoAI:1b" if k == "iron_golem" else "NoAI:0b") + (",IsImmuneToZombification:1b" if k == "piglin" else ""))
     summon(qol, "wolf", X, Z + 6, "Tame:1b")
-    summon(qol, "zombie", X + 2, Z + 8, 'CustomName:"Bob"')
+    summon(qol, "zombie", X + 2, Z + 8, 'CustomName:"Bob",equipment:{head:{id:"stone_button",count:1}}')
     got = watch(qol, 5)
     assert got == [] and alive(qol) == len(kinds) + 2, got
     qol.con.run(W + "kill @e[tag=t]")
@@ -145,6 +150,7 @@ def test_its_kills_leave_nothing_but_what_was_somebodys(qol, guarded):
     items = f"@e[type=item,x={X},y={G},z={Z},distance=..30]"
     orbs = f"@e[type=experience_orb,x={X},y={G},z={Z},distance=..30]"
     n = lambda sel: int(qol.con.run(W + f"execute if entity {sel}", expect=r"Test (?:passed\D*(\d+)|failed)")[1] or 0)
+    qol.con.run(f"effect give {A} resistance 60 4")    # (they all go for A, and the turret has to hit them in that crowd)
     for i in range(5):
         summon(qol, "skeleton", X + 7 + i, Z + 9, 'equipment:{head:{id:"stone_button",count:1}}')
     wait(lambda: alive(qol) == 0, "five skeletons", 40)
@@ -209,7 +215,7 @@ def test_whoever_only_watches_is_no_target(qol, guarded, mode):
 def test_shop_customers_are_safe(qol, guarded):
     do(qol, A, "strangers")
     tp(qol, A, X + 14, Z + 10)
-    sell_shop(qol, A, X + 12, G, Z + 12)
+    sell_shop(qol, A, (X + 12, G, Z + 12))
     tp(qol, C, X + 11, Z + 9)
     assert watch(qol, 9) == []
 
@@ -289,7 +295,9 @@ def test_raiders_shoot_it_and_throw_grenades(qol, guarded):
     tp(qol, C, GUN[0], GUN[2] + 6)
     qol.con.test("state", "turret-hurt", C, *GUN, 500)
     assert not gun(qol)["broken"], "no raid: nobody hurts it"
+    tp(qol, C, X + 3, Z + 3)
     raid(qol, c)
+    tp(qol, C, GUN[0], GUN[2] + 6)
     qol.con.test("state", "turret-hurt", B, *GUN, 500)
     assert not gun(qol)["broken"], "a friend's bullets don't"
     qol.con.test("state", "turret-hurt", C, *GUN, 30)
