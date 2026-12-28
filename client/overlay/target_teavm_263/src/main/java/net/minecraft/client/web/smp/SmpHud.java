@@ -63,6 +63,7 @@ public final class SmpHud {
 
 	public static void install() {
 		Hud.webHudExtra = SmpHud::draw;
+		Hud.webBossBars = SmpLookAt::bossBar;
 		// right of other players' name tags: first what they're busy with (it stays for a while), then the voice mic (it
 		// comes and goes with every word: last, so it never pushes the icon sideways); above the tag: what they're typing
 		SmpNameMarks.register(SmpActivity::mark);

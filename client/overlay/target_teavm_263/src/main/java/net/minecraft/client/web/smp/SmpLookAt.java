@@ -126,7 +126,68 @@ public final class SmpLookAt {
 
 	/** The panel's content, for webcraft's HUD cache fingerprint. */
 	static long hash() {
-		return covered(Minecraft.getInstance()) ? 0 : hash;
+		Minecraft mc = Minecraft.getInstance();
+		return covered(mc) || title.isEmpty() ? 0 : hash * 31 + top(mc, mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight());
+	}
+
+	// ------------------------------------------------------------------ boss bars
+	/** The names over the boss bars that show, in the order they are drawn. */
+	private static final java.util.Map<java.util.UUID, net.minecraft.network.chat.Component> bars = new java.util.LinkedHashMap<>();
+	private static boolean below;
+
+	/** Every boss bar packet, after the game took it; null = left the server. */
+	static void bossBar(final net.minecraft.network.protocol.game.ClientboundBossEventPacket packet) {
+		if (packet == null) {
+			bars.clear();
+			return;
+		}
+		packet.dispatch(new net.minecraft.network.protocol.game.ClientboundBossEventPacket.Handler() {
+			@Override
+			public void add(final java.util.UUID id, final net.minecraft.network.chat.Component name, final float progress,
+				final net.minecraft.world.BossEvent.BossBarColor color, final net.minecraft.world.BossEvent.BossBarOverlay overlay,
+				final boolean dark, final boolean music, final boolean fog) {
+				bars.put(id, name);
+			}
+
+			@Override
+			public void remove(final java.util.UUID id) {
+				bars.remove(id);
+			}
+
+			@Override
+			public void updateName(final java.util.UUID id, final net.minecraft.network.chat.Component name) {
+				bars.replace(id, name);
+			}
+		});
+	}
+
+	/**
+	 * The panel's top edge. In the corner; below the boss bars when it would lie on one or on its name (a raid's countdown was cut, owner's
+	 * pictures 12-29). Once below, it stays there until there is clearly room: a countdown's width changes every second.
+	 */
+	private static int top(final Minecraft mc, final int width, final int height) {
+		if (bars.isEmpty()) {
+			below = false;
+			return 4;
+		}
+		int right = 4 + panelWidth(mc), left = width, y = 12;
+		for (net.minecraft.network.chat.Component name : bars.values()) {
+			left = Math.min(left, width / 2 - Math.max(91, (mc.font.width(name) + 1) / 2));
+			y += 19;                                              // (vanilla: name, bar, next; none below a third of the screen)
+			if (y >= height / 3) {
+				break;
+			}
+		}
+		below = right + (below ? 14 : 3) > left;
+		return below ? y - 19 + 5 + 4 : 4;
+	}
+
+	private static int panelWidth(final Minecraft mc) {
+		int w = mc.font.width(title);
+		for (String l : lines) {
+			w = Math.max(w, mc.font.width(l));
+		}
+		return (icon.isEmpty() ? 0 : 20) + w + 8;
 	}
 
 	/** A menu is open: the HUD still draws behind it, and the panel lay over a dialog's title and the phone's back
@@ -293,17 +354,13 @@ public final class SmpLookAt {
 		if (title.isEmpty() || covered(mc)) {
 			return false;
 		}
-		int w = mc.font.width(title);
-		for (String l : lines) {
-			w = Math.max(w, mc.font.width(l));
-		}
-		int x = 4, y = 4, iconW = icon.isEmpty() ? 0 : 20;
+		int x = 4, y = top(mc, g.guiWidth(), g.guiHeight()), iconW = icon.isEmpty() ? 0 : 20, w = panelWidth(mc) - iconW - 8;
 		int h = 6 + 10 + lines.size() * 10;
 		// a phone's top buttons (pause, chat, ...) are page elements over the game: a panel long enough to reach them
 		// goes below them
 		int bar = SmpTouch.topBar(g.guiWidth());
 		if (bar >= 0 && x + iconW + w + 8 > bar / 10000 - 2) {
-			y = bar % 10000 + 4;
+			y = Math.max(y, bar % 10000 + 4);
 		}
 		int bh = Math.max(h, iconW > 0 ? 24 : 0);
 		SmpHudKit.panel(g, x, y, x + iconW + w + 8, y + bh);   // the HUD kit's frame

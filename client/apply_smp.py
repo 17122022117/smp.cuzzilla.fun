@@ -1148,6 +1148,16 @@ PATCH_EDITS = [
          "   public static java.util.function.@Nullable Predicate<GuiGraphicsExtractor> webCrosshair; // SmpGunFx\n\n"
          "   private void extractCrosshair(final GuiGraphicsExtractor graphics, final DeltaTracker deltaTracker) {\n"
          "      if (webCrosshair != null && webCrosshair.test(graphics)) {\n         return;\n      }\n"),
+        # the boss bars' names, for whatever must not lie on them (SmpLookAt): the overlay's own list is private
+        ('      this.bossOverlay = new BossHealthOverlay(minecraft);\n',
+         '      this.bossOverlay = new BossHealthOverlay(minecraft) { // SmpLookAt\n'
+         '         @Override\n         public void update(final net.minecraft.network.protocol.game.ClientboundBossEventPacket packet) {\n'
+         '            super.update(packet);\n            if (webBossBars != null) {\n               webBossBars.accept(packet);\n            }\n         }\n\n'
+         '         @Override\n         public void reset() {\n            super.reset();\n            if (webBossBars != null) {\n               webBossBars.accept(null);\n            }\n         }\n'
+         '      };\n'),
+        ('   public BossHealthOverlay getBossOverlay() {\n',
+         '   public static java.util.function.@Nullable Consumer<net.minecraft.network.protocol.game.ClientboundBossEventPacket> webBossBars; // SmpLookAt (null = all gone)\n\n'
+         '   public BossHealthOverlay getBossOverlay() {\n'),
         # review CMAP-11: the look-at panel changes what's drawn, not every tick: its hash joins the fingerprint
         ('      boolean canHurt = this.minecraft.gameMode.canHurtPlayer();\n',
          '      if (webHudFingerprintExtra != null) { // SmpLock\n         h = mix64(h, webHudFingerprintExtra.getAsLong());\n      }\n'

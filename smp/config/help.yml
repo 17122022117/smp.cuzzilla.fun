@@ -257,11 +257,11 @@ general-topics:
     fullText: |
       craft a base block, place it, right-click it for its menu
       only you + friends can break, build and open chests there
-      base alarm: strangers glow. turret: shoots raiders, + back
+      base turret: shoots raiders near it, and any who shoot at it
       raid others: use a breach charge there while they're online
       dig in (soon it goes faster), hit the base block 8 min
       too slow? walls come back. defend: fill any hole they dug
-      Signal Jammer on your block: no raids for 1, 3 or 5 days
+      base alarm: strangers glow. Signal Jammer: no raids for days
       locked in someone's base? hold the mine button: you get out
   Mailbox:
     shortText: items + letters while you're away

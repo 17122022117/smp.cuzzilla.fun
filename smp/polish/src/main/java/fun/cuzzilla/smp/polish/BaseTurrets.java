@@ -652,12 +652,13 @@ final class BaseTurrets implements Listener, Bases.Events {
         w.spawnParticle(Particle.EXPLOSION, eye(l, w), 1);
         String name = bases.book().get(l.owner).name();
         int whole = (int) live.values().stream().filter(x -> x.owner.equals(l.owner) && !x.broken).count();
+        String rest = whole == 0 ? "that was the last one" : whole + " left";
         bases.log("turret-broken", by, Map.of("owner", name, "whole", whole));
         for (Player p : Bukkit.getOnlinePlayers()) {
             UUID u = p.getUniqueId();
-            if (u.equals(l.owner)) bases.chat(p, "turret-broken", Bases.ph("count", whole));
-            else if (bases.ours(u, l.owner)) bases.chat(p, "turret-broken-friend", Bases.ph("name", name), Bases.ph("count", whole));
-            else if (bases.raids().raider(l.owner, u)) bases.chat(p, "turret-broken-raider", Bases.ph("count", whole));
+            if (u.equals(l.owner)) bases.chat(p, "turret-broken", Bases.ph("left", rest));
+            else if (bases.ours(u, l.owner)) bases.chat(p, "turret-broken-friend", Bases.ph("name", name), Bases.ph("left", rest));
+            else if (bases.raids().raider(l.owner, u)) bases.chat(p, "turret-broken-raider", Bases.ph("left", rest));
         }
     }
 

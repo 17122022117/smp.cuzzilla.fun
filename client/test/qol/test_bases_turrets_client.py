@@ -14,6 +14,7 @@ from qol_fixtures import GROUND
 from . import test_bases_client as ui
 from . import test_bases_turrets as srv
 from .test_bases import base, bases, held, said
+from .test_client_mods import hud
 from .test_bases_client import home                    # noqa: F401
 from .test_gamepad import A as PAD_A, STUB, Pad
 from .test_mailbox_inputs import wake_cursor
@@ -187,6 +188,21 @@ def test_it_shoots_back_at_a_raider_far_away(qol, home):
     assert gun(qol)["broken"]
     pc.page.wait_for_timeout(1500)
     pc.screenshot("turret-broken-close")
+    # the look-at box and the raid's bar: at this size (427 wide) they would lie on each other, so the box is below the bar
+    box = lambda: [int(v) for v in hud(pc)["lookat"]["box"].split(",")]
+    assert hud(pc)["lookat"]["title"] == "Base Turret" and box()[:2] == [4, 21], hud(pc)["lookat"]
+    for size in ((1920, 1080), (1920, 950), (2560, 1440)):      # (for looking at: the line above the hotbar and the chat)
+        pc.page.set_viewport_size({"width": size[0], "height": size[1]})
+        pc.page.wait_for_timeout(1500)
+        qol.con.run(f"tellraw {C} \"a line of chat\"")
+        pc.page.wait_for_timeout(1200)
+        pc.screenshot(f"turret-size-{size[0]}x{size[1]}")
+    pc.page.set_viewport_size({"width": 1280, "height": 720})
+    qol.con.clock(1900)                                         # the raid is over, and its bar gone
+    wait(lambda: not bases(qol)[A]["raid"], "the raid is over", 10)
+    qol.con.run(f"tp {C} {x + 3}.5 {G} {z + 2}.5 125 25")
+    pc.page.wait_for_timeout(1500)
+    assert not hud(pc)["lookat"]["title"] or box()[:2] == [4, 4], hud(pc)["lookat"]
 
 
 def test_on_a_phone(qol, home):
