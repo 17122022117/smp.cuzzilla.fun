@@ -2,6 +2,14 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-28: client edits that never reached the game (branch client-edits-check, not deployed)
+- `client/apply_smp.py` changed three files as plain text (EDITS) that webcraft's build generates again from its patches right afterwards. The build
+  stayed green and four edits were missing: a new sound taking the slot of a less important one (since 12-20) and a settings page's last single option
+  (Video Settings: "Chunk Fade", since 12-23). They are PATCH_EDITS now.
+- Two checks stop the build: a plain edit to a generated file (before anything is built), and `apply_smp.py --verify` after `build.py all`: every file we
+  wrote or edited must be compiled as we left it (test_configs `lost_client_edit`).
+- Sounds: with all 30 slots taken a gunshot or horn plays and the least important sound ends. Never cut: repeating sounds (the engine wouldn't start them
+  again), and a long sound no longer loses rank just for being long. qol/test_sound_slots.py.
 ## 2026-12-28 ~13:35: release 3 live (main 02a4fd29)
 - Owner's yes, 0 players on all five servers, backup world-20261228-093049. Jar, velocity-return, nginx (/plots/), gateway, bot, plot server (asleep,
   closed), then the client `release3-prod`. Monster limit 50 set by hand in the live paper-world-defaults.yml.

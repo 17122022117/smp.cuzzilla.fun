@@ -1467,3 +1467,31 @@ def test_pinned_vanilla_keys_match_the_port():
         if cat != "DEBUG" and typ in ("", "KEYBOARD"):
             found[name] = _SDL.get(int(code), code)
     assert found == VANILLA_KEYS
+
+
+def test_a_lost_client_edit_stops_the_build(tmp_path, monkeypatch, capsys):
+    """Until 2026-12-28 three generated files were edited as plain text: the build wrote them again afterwards, green, and
+    the edits weren't in the game (a settings page's last option, the sounds that matter most)."""
+    import json
+    import sys
+    sys.path.insert(0, str(SMP / "client"))
+    import apply_smp
+    import pytest
+    made = {"port263/java/A.java"}
+    apply_smp.check_plain_edits([("web/B.java", "a", "b")], made)
+    with pytest.raises(SystemExit, match="port263/java/A.java"):
+        apply_smp.check_plain_edits([("web/B.java", "a", "b"), ("port263/java/A.java", "a", "b")], made)
+    # after the build: every file as we left it, or it stops and names the file
+    (tmp_path / "build").mkdir()
+    for name in ("one", "two"):
+        (tmp_path / name).write_text("ours")
+    (tmp_path / apply_smp.EXPECTED).write_text(json.dumps({n: apply_smp.file_sha(tmp_path / n) for n in ("one", "two")}))
+    apply_smp.verify(tmp_path)
+    (tmp_path / "two").write_text("theirs")
+    with pytest.raises(SystemExit, match=r"two \(changed\)"):
+        apply_smp.verify(tmp_path)
+    (tmp_path / "one").unlink()
+    with pytest.raises(SystemExit, match=r"one \(missing\)"):
+        apply_smp.verify(tmp_path)
+    build = (SMP / "client" / "build.sh").read_text()
+    assert build.index("build.py all") < build.index("apply_smp.py\" --verify"), "and the build asks"

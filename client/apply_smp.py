@@ -71,30 +71,6 @@ EDITS = [
      "\tvoid depthFunc(int func);\n\tvoid stencilFunc(int func, int ref, int mask);\n\tvoid stencilOp(int sfail, int dpfail, int dppass);\n"
      "\tvoid stencilMask(int mask);\n\tvoid clearStencil(int s);\n"
      "\tvoid blendColor(float red, float green, float blue, float alpha);\n"),
-    # --- sounds: when every slot is taken, a new sound that matters more takes the least important one (SmpSounds)
-    ("target_teavm_263/src/main/java/com/mojang/blaze3d/audio/Library.java",
-     "		if (this.used(pool) >= limit(pool)) {\n			return null;\n		}\n		Channel channel = Channel.create();\n",
-     "		net.minecraft.client.web.smp.SmpSounds.Rank rank = net.minecraft.client.web.smp.SmpSounds.take();\n"
-     "		if (this.used(pool) >= limit(pool) && !(pool == Library.Pool.STATIC && this.webSteal(rank))) {\n			return null;\n		}\n"
-     "		Channel channel = Channel.create();\n		channel.webRank = rank;\n"),
-    ("target_teavm_263/src/main/java/com/mojang/blaze3d/audio/Library.java",
-     "	private int used(final Library.Pool pool) {\n		int count = 0;\n		for (Library.Pool value : this.liveChannels.values()) {\n			if (value == pool) {\n",
-     "	private boolean webSteal(final net.minecraft.client.web.smp.SmpSounds.Rank rank) {\n"
-     "		Channel worst = null;\n"
-     "		for (Map.Entry<Channel, Library.Pool> e : this.liveChannels.entrySet()) {\n"
-     "			if (e.getValue() == Library.Pool.STATIC && !e.getKey().stopped()\n"
-     "					&& (worst == null || e.getKey().webRank.now() < worst.webRank.now())) {\n"
-     "				worst = e.getKey();\n			}\n		}\n"
-     "		if (worst == null || worst.webRank.now() >= rank.now()) {\n			return false;\n		}\n"
-     "		worst.webStolen = true;   // the sound engine lets go of it on its next tick\n		worst.stop();\n"
-     "		net.minecraft.client.web.smp.SmpSounds.stolen++;\n		return true;\n	}\n\n"
-     "	private int used(final Library.Pool pool) {\n		int count = 0;\n		for (Map.Entry<Channel, Library.Pool> e : this.liveChannels.entrySet()) {\n"
-     "			if (e.getValue() == pool && !e.getKey().webStolen) {\n"),
-    ("target_teavm_263/src/main/java/com/mojang/blaze3d/audio/Channel.java",
-     "	public void play() {\n",
-     "	net.minecraft.client.web.smp.SmpSounds.Rank webRank = net.minecraft.client.web.smp.SmpSounds.PLAIN;\n"
-     "	boolean webStolen;   // its slot went to a more important sound (Library.webSteal)\n\n"
-     "	public void play() {\n		if (this.webStolen) {\n			return;\n		}\n"),
     # --- clouds on WebGL: the texture-buffer emulation's one explicit `(ArrayBufferView) null` cast compiles to a JS
     #     instanceof check against a global `ArrayBufferView`, which browsers don't have ("ArrayBufferView is not
     #     defined"). Clouds are the only texture-buffer user: turning them on threw mid-frame, the render pass stayed
@@ -564,10 +540,6 @@ EDITS += [
      "@Nullable AbstractWidget secondOption) {\n\t\tsmpFlush(); // SmpOptions\n\t\tflushHeader();\n"),
     (WEB_OPTIONS, "\t\tif (!hidden(firstOptionInstance)) {\n\t\t\tflushHeader();\n",
      "\t\tif (!hidden(firstOptionInstance)) {\n\t\t\tsmpFlush(); // SmpOptions\n\t\t\tflushHeader();\n"),
-    # the end of the list: whatever still waits
-    ("target_teavm_263/src/main/java/net/minecraft/client/gui/screens/options/OptionsSubScreen.java",
-     "      this.addOptions();\n",
-     "      this.addOptions();\n      if (this.list instanceof WebOptionsList smpList) {\n         smpList.smpFlush(); // SmpOptions\n      }\n"),
     # the chunk-mesh budget per frame followed Max Framerate, which is pinned to Unlimited now: the measured display rate
     ("target_teavm_263/src/main/java/net/minecraft/client/web/WebMain.java",
      "\t\tint limit = minecraft.options.framerateLimit().get();\n",
@@ -1527,6 +1499,37 @@ PATCH_EDITS = [
          "      ItemStack carried = this.menu.getCarried();\n"
          "      if (slot != null && this.shouldAddSlotToQuickCraft(slot, carried)"),
     ]),
+    # The next three are generated files: as EDITS they were overwritten by the build without a word, until 2026-12-28.
+    # Sounds: when every slot is taken, a new sound that matters more takes the least important one (SmpSounds).
+    ("com/mojang/blaze3d/audio/Library", [
+        ("		if (this.used(pool) >= limit(pool)) {\n			return null;\n		}\n		Channel channel = Channel.create();\n",
+         "		net.minecraft.client.web.smp.SmpSounds.Rank rank = net.minecraft.client.web.smp.SmpSounds.take();\n"
+         "		if (this.used(pool) >= limit(pool) && !(pool == Library.Pool.STATIC && this.webSteal(rank))) {\n			return null;\n		}\n"
+         "		Channel channel = Channel.create();\n		channel.webRank = rank;\n"),
+        ("	private int used(final Library.Pool pool) {\n		int count = 0;\n		for (Library.Pool value : this.liveChannels.values()) {\n			if (value == pool) {\n",
+         "	private boolean webSteal(final net.minecraft.client.web.smp.SmpSounds.Rank rank) {\n"
+         "		Channel worst = null;\n"
+         "		for (Map.Entry<Channel, Library.Pool> e : this.liveChannels.entrySet()) {\n"
+         "			if (e.getValue() == Library.Pool.STATIC && !e.getKey().stopped() && !e.getKey().webRank.loop()\n"
+         "					&& (worst == null || e.getKey().webRank.now() < worst.webRank.now())) {\n"
+         "				worst = e.getKey();\n			}\n		}\n"
+         "		if (worst == null || worst.webRank.now() >= rank.now()) {\n			return false;\n		}\n"
+         "		worst.webStolen = true;   // the sound engine lets go of it on its next tick\n		worst.stop();\n"
+         "		net.minecraft.client.web.smp.SmpSounds.stolen++;\n		return true;\n	}\n\n"
+         "	private int used(final Library.Pool pool) {\n		int count = 0;\n		for (Map.Entry<Channel, Library.Pool> e : this.liveChannels.entrySet()) {\n"
+         "			if (e.getValue() == pool && !e.getKey().webStolen) {\n"),
+    ]),
+    ("com/mojang/blaze3d/audio/Channel", [
+        ("	public void play() {\n",
+         "	net.minecraft.client.web.smp.SmpSounds.Rank webRank = net.minecraft.client.web.smp.SmpSounds.PLAIN;\n"
+         "	boolean webStolen;   // its slot went to a more important sound (Library.webSteal)\n\n"
+         "	public void play() {\n		if (this.webStolen) {\n			return;\n		}\n"),
+    ]),
+    # Settings pages: whatever still waits for a partner at the end of the list goes in (SmpOptions, WebOptionsList.smpFlush)
+    ("net/minecraft/client/gui/screens/options/OptionsSubScreen", [
+        ("      this.addOptions();\n",
+         "      this.addOptions();\n      if (this.list instanceof WebOptionsList smpList) {\n         smpList.smpFlush(); // SmpOptions\n      }\n"),
+    ]),
     # server dialogs (menus, cards, Server Links): no "this is a custom screen" button beside the title (owner 12-27: "just
     # there for no reason"). It was also vanilla's way out of a dialog that can't be closed: every one of ours closes with
     # Esc (test_configs), and the wait for an answer has its own Back after 5 s. It used to take the keyboard's first
@@ -1652,6 +1655,45 @@ def copy_overlay(root: Path) -> None:
             shutil.copyfile(f, dest)
             count += 1
     print(f"apply_smp: cars sources copied ({count} files)")
+
+
+EXPECTED = Path("build") / "smp-expected.json"      # path -> sha256 of every file we wrote or edited, as it must be compiled
+
+
+def generated(root: Path) -> set[str]:
+    """What webcraft's build writes itself, from its patches: it does so again after us."""
+    manifest = json.loads((root / "patches" / "manifest.json").read_text(encoding="utf-8"))
+    return {o["path"] for c in manifest["classes"].values() for o in c["outputs"]}
+
+
+def check_plain_edits(edits, made: set[str]) -> None:
+    lost = sorted({rel for rel, _, _ in edits} & made)
+    if lost:
+        fail("the build generates these files again, so plain EDITS to them would be lost. Use PATCH_EDITS:\n  " + "\n  ".join(lost))
+
+
+def file_sha(p: Path) -> str:
+    return hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else "missing"
+
+
+def remember(root: Path) -> None:
+    """For `apply_smp.py --verify` after the build: overlay, plain edits, index.html, and what the patches must produce."""
+    ours = {str(f.relative_to(HERE / "overlay")) for f in (HERE / "overlay").rglob("*") if f.is_file()}
+    want = {rel: file_sha(root / rel) for rel in sorted(ours | {rel for rel, _, _ in EDITS} | {INDEX})}
+    manifest = json.loads((root / "patches" / "manifest.json").read_text(encoding="utf-8"))
+    for family in [f for f, _ in PATCH_EDITS]:
+        want.update({o["path"]: o["sha256"] for o in manifest["classes"][family]["outputs"]})
+    (root / EXPECTED).parent.mkdir(exist_ok=True)
+    (root / EXPECTED).write_text(json.dumps(want, indent=1) + "\n", encoding="utf-8")
+
+
+def verify(root: Path) -> None:
+    """Are our edits in the sources that were compiled? Something after us may have written a file again."""
+    want = json.loads((root / EXPECTED).read_text(encoding="utf-8"))
+    bad = [f"{rel} ({'missing' if not (root / rel).is_file() else 'changed'})" for rel, sha in want.items() if file_sha(root / rel) != sha]
+    if bad:
+        fail(f"{len(bad)} file(s) aren't as we left them, so edits of ours may be missing from this client:\n  " + "\n  ".join(bad))
+    print(f"apply_smp: all {len(want)} edited files were compiled as we left them")
 
 
 def apply_text_edits(root: Path) -> None:
@@ -1840,7 +1882,10 @@ RERUN_MARKER = "SmpGallery.capture("
 
 
 def main() -> None:
+    if sys.argv[1] == "--verify":
+        return verify(Path(sys.argv[2]).resolve())
     root = Path(sys.argv[1]).resolve()
+    check_plain_edits(EDITS, generated(root))
     if RERUN_MARKER in (root / EDITS[0][0]).read_text(encoding="utf-8"):
         fail("tree already has SMP edits; client/build.sh resets to clean upstream first")
     copy_overlay(root)
@@ -1850,6 +1895,7 @@ def main() -> None:
     sys.path.insert(0, str(root / "scripts"))
     add_families(root, sys.argv[2:])
     apply_patch_edits(root)
+    remember(root)
 
 
 if __name__ == "__main__":
