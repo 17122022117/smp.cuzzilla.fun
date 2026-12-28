@@ -41,6 +41,8 @@ KNOWN_WASM_FILES = {"classes263.wasm", "classes263.wasm-runtime.js"}
 # Every global the engine's page scripts leave on window (ours start with __smp). Upstream adds console surface with
 # nearly every release (7852f0e: __minecraftDirectTcp, __minecraftP2pLan, __webcraftExperiments, the auth vault): a new
 # name fails here until someone has read what it does (and added it to GONE_GLOBALS if it must not be there).
+# (__minecraftWebGpuAdapterInfo and -Limits: the graphics card as navigator.gpu tells every page; only there on a PC whose
+# browser has WebGPU, so a run without a graphics card never saw them)
 KNOWN_GLOBALS = set("""
     MinecraftWeb TeaVM __eaglerBootedModProfile __eaglerModProfiles __eaglerModServerRuntime
     __eaglerModServerWasm __mcSimdEx __mcWebSimd __minecraftAddCacheHint __minecraftAddCacheHints
@@ -56,7 +58,7 @@ KNOWN_GLOBALS = set("""
     __minecraftPendingAssetsCache __minecraftProbeGlRenderer __minecraftPruneStore __minecraftReleaseStructures
     __minecraftRemoveCacheHint __minecraftSetCacheWritesDeferred __minecraftShaderWarm
     __minecraftSoundsIndexText __minecraftStartEarlyWebGpu __minecraftStartShaderWarm __minecraftStructuresReady
-    __minecraftTx __minecraftWebGpuState __minecraftWebPixelRatio __minecraftWebSceneScale __minecraftWebServer
+    __minecraftTx __minecraftWebGpuAdapterInfo __minecraftWebGpuLimits __minecraftWebGpuState __minecraftWebPixelRatio __minecraftWebSceneScale __minecraftWebServer
     __minecraftWebSharedModule __minecraftWebStore __minecraftWebWeakGpu __minecraftWebWeakGpuReady
     __minecraftWorkerAssetsIndex __minecraftWorkerAssetsRaw __sdlDprWatch __shaderPack __shaderPackDebug
     __shaderPackDump __shaderPackStatus __teavmMemory __twitMesh __twitSimd __webcraftAuthGuard
