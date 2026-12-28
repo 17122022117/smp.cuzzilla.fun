@@ -2,6 +2,15 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-28: block state table at the start (branch `block-table-warmup`, plugin only, not live)
+- The first bullet that hit a block after a server start made Paper build its table of every block state on the main
+  thread (`CraftBlockData`'s static block: any first use builds all of it). On a test server some 9 minutes old the server
+  stood still 250-335 ms, and the shots of that time were refused as too fast. Found with a flight recording.
+- Now asked for first thing in `onEnable`, on every Paper server; the log says `block state table ready in N ms`.
+- On the third PC (nearly the homelab's CPU, busy with another job): 349-600 ms, mean 491, 6 boots; the whole boot didn't get
+  measurably longer (21.1 s with, 21.4 s without, 6 each).
+- Tests: qol/test_guns_skeptic.py, the first burst into the ground (it needs the 9 minutes of tests above it) and the log line.
+
 ## 2026-12-28 ~13:35: release 3 live (main 02a4fd29)
 - Owner's yes, 0 players on all five servers, backup world-20261228-093049. Jar, velocity-return, nginx (/plots/), gateway, bot, plot server (asleep,
   closed), then the client `release3-prod`. Monster limit 50 set by hand in the live paper-world-defaults.yml.
