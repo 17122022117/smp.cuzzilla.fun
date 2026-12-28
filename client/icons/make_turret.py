@@ -65,6 +65,38 @@ TEX = {
 }
 
 
+# In a slot, a menu or the look-at box: drawn flat and light, because the model itself is dark steel and 16 pixels of it are a smudge.
+ICON = """
+................
+.....gg.........
+....oggo........
+...osssso.......
+..osmmmmsooooooo
+..osbbmmskkkkkks
+..osbbmmsooooooo
+..osmmmmskkkkkks
+..osssssoooooooo
+...ooooo........
+....ommo........
+...osmmso.......
+..ossmmsso......
+.odsssssssdo....
+.odmmmmmmmdo....
+.ooooooooooo....
+"""
+INK = {"o": (36, 43, 48), "s": (190, 203, 210), "m": (122, 137, 146), "k": (156, 169, 177), "g": (143, 209, 158), "d": (99, 158, 108), "b": (240, 205, 120)}
+
+
+def icon():
+    img = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
+    for y, row in enumerate(ICON.split()):
+        assert len(row) == 16, row
+        for x, c in enumerate(row):
+            if c != ".":
+                img.putpixel((x, y), INK[c] + (255,))
+    return img
+
+
 def box(a, b, tex, glow=False, rot=None, only=None, faces=None):
     """One box; every face shows as much of its texture as it is big, so nothing is stretched."""
     w, h, d = (b[i] - a[i] for i in range(3))
@@ -148,14 +180,19 @@ def write():
     OUT.mkdir(parents=True, exist_ok=True)
     for name, img in TEX.items():
         img.save(OUT / f"turret_{name}.png")
+    (ROOT / "textures/item").mkdir(parents=True, exist_ok=True)
+    icon().save(ROOT / "textures/item/turret_icon.png")
+    (ROOT / "models/item/turret_icon.json").write_text(json.dumps({"parent": "minecraft:item/generated", "textures": {"layer0": "smp:item/turret_icon"}}, indent=1) + "\n")
     for name, elements in MODELS.items():
         used = sorted({f["texture"][1:] for e in elements for f in e["faces"].values()})
         m = {"textures": {**{t: f"smp:block/turret_{t}" for t in used}, "particle": "smp:block/turret_steel"}, "elements": elements}
         if name == "base_turret":
-            m = {"parent": "minecraft:block/block", **m, "display": {
-                "gui": {"rotation": [24, 215, 0], "translation": [0, -0.5, 0], "scale": [0.6, 0.6, 0.6]}}}
+            m = {"parent": "minecraft:block/block", **m}
         (ROOT / f"models/item/{name}.json").write_text(json.dumps(m, indent=1) + "\n")
-        (ROOT / f"items/{name}.json").write_text(json.dumps({"model": {"type": "minecraft:model", "model": f"smp:item/{name}"}}, indent=2) + "\n")
+        (ROOT / f"items/{name}.json").write_text(json.dumps({"model": {
+            "type": "minecraft:select", "property": "minecraft:display_context",
+            "cases": [{"when": "gui", "model": {"type": "minecraft:model", "model": "smp:item/turret_icon"}}],
+            "fallback": {"type": "minecraft:model", "model": f"smp:item/{name}"}}}, indent=2) + "\n")
 
 
 # ---------------------------------------------------------------- a look without a client
