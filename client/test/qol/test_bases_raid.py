@@ -38,7 +38,8 @@ HOUSE = {                                             # what is easy to get wron
 
 
 def house(qol):
-    print("lying here from before:", drops(qol))           # (another file's test at the same spot)
+    lies = drops(qol)
+    assert not lies, f"another test left this lying here: {lies}"
     qol.scene.fill(HX, G - 1, HZ, HX + 5, G - 1, HZ + 3, "stone")
     # the ones that hang on something last
     for (dx, dy, dz), b in sorted(HOUSE.items(), key=lambda e: ("torch" in e[1] or "plate" in e[1] or "rail" in e[1], e[0][1])):
@@ -56,11 +57,16 @@ ITEMS = f"@e[type=item,x={HX},y={G},z={HZ},distance=..30"
 
 
 def drops(qol):
-    """What lies around on the ground, by its item id."""
+    """What lies around on the ground: (item, count, age in ticks, where), nearest first. Nothing is picked up or removed."""
+    n = int(qol.con.run(W + f"execute if entity {ITEMS}]", expect=r"Test (?:passed(?:, count: (\d+))?|failed)")[1] or 0)
     out = []
-    while qol.con.run(W + f"execute if entity {ITEMS}]", expect=r"Test (passed|failed).*")[1] == "passed":
-        out.append(qol.con.run(W + f"data get entity {ITEMS},limit=1,sort=nearest] Item.id", expect=r'entity data: "([a-z_:]+)"')[1])
-        qol.con.run(W + f"kill {ITEMS},limit=1,sort=nearest]")
+    for i in range(n):
+        one = f"{ITEMS},limit=1,sort=nearest,tag=!seen]"
+        get = lambda path, form: qol.con.run(W + f"data get entity {one} {path}", expect="entity data: " + form)
+        what = get("Item.id", r'"([a-z_:]+)"')[1], int(get("Item.count", r"(\d+)")[1]), int(get("Age", r"(-?\d+)s")[1])
+        out.append((*what, get("Pos", r"\[(.*)\]")[1]))
+        qol.con.run(W + f"tag {one} add seen")
+    qol.con.run(W + f"tag {ITEMS}] remove seen")
     return out
 
 
