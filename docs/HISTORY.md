@@ -2,6 +2,12 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-29: release 4 put together (branch release4, not deployed)
+- forced-packs + activity + base-alarm + client-edits-check on main d102e9ab, and the monster limit back to 70 (owner). No text conflicts except two additions at one spot.
+- Found while merging: the new check in apply_smp ran before the "already edited" guard, so a second run said something about a missing file. Order swapped.
+- release 3's check of the monster limit (`/paper mobcaps`) says 0/0 for any limit while nobody is online. `paper playermobcaps <name>` tells it;
+  qol/test_herds.py asks that now.
+
 ## 2026-12-28 ~21:20: small server update live (main 5a8bcaa7)
 - Owner's ok, 0 players on all five servers, backup world-20261228-171011. Plugin only (md5 9c5bfda8): the Signal Jammer's sign, the car card's text, the
   block state table at the start. smp first (healthy after 69 s), then race + fps, then kitpvp + museum. 0 errors; the table takes 418-1090 ms there.

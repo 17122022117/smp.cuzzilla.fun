@@ -7,7 +7,7 @@ why things are the way they are: docs/DECISIONS.md._
   (CLAUDE.md § Work folder; path in CLAUDE.local.md), no longer in `~`. Start Claude Code there.
 - **LIVE 2026-12-28 ~21:20: main 5a8bcaa7: small server update** (owner's ok, nobody online, backup first; plugin only on the five Paper servers, client
   unchanged): the Signal Jammer's sign, the car card's `<n>`, no freeze at the first bullet. Rollback: `smp/polish/build/rollback-02a4fd29.jar`, plain swap.
-  **Next, each with the owner's OK:** (1) client release: `forced-packs` 6b6178dd + `activity` f5baca9c + `base-alarm`; (2) racing update: `race-release`
+  **Next, each with the owner's OK:** (1) client release: branch `release4` (`forced-packs`, `activity`, `base-alarm`, `client-edits-check`, 70 monsters per player); (2) racing update: `race-release`
   (also has `explain`); (3) `base-turrets`. TVs stay off until the owner's check.
 - **LIVE 2026-12-28 ~13:35: main 02a4fd29: RELEASE 3** (owner's yes, nobody online, backup first): bases that protect + raids + breach charge + Signal
   Jammer, the lucky block reel, animal stacking, 50 monsters per player (set by hand in paper-world-defaults.yml), no black band at the horizon, no warning
@@ -65,7 +65,7 @@ why things are the way they are: docs/DECISIONS.md._
 - **GitHub's Java job is red since release 2:** 4 race tests on Ridgeway and Quarry Dash, only with the stand-in cars (GitHub has no private car shapes); goes with the new tracks.
 - **Lucky block reel round 2: DONE on branch `reel` (4131ef7f). Owner saw the recordings (12-27): "i love the result".** Length and loudness stay as they are. Ships with release 3; jar and client only together (the START
   message has a new field); check that no live config overrides `reel-ticks`. Details: `docs/LUCKY-PLAN.md`.
-- **Animal stacking + fewer monsters: DONE on branch `stacking` (71252656), approved by the owner 12-27, in `release3`.** 24 per stack, 50 monsters
+- **Animal stacking + fewer monsters: DONE on branch `stacking` (71252656), approved by the owner 12-27, in `release3`.** 24 per stack. The monster limit is 70 again (owner 12-28, in `release4`); live still: 50 monsters
   per player. Deploy: jar, help.yml, `tools/`, restart smp, and BY HAND `entities.spawning.spawn-limits.monster: 50` in data/smp/config/paper-world-defaults.yml
   (the sync skips it). Rolling back: `animal-stacking.enabled: false` first and keep the jar until every farm was loaded once, or stacked animals are lost.
 - **Browse skins / schematics in the game:** approved, `docs/BROWSE-PLAN.md`; starts after the small update and bases.
