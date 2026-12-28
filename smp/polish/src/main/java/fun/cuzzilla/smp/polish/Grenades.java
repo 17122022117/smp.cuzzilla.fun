@@ -238,6 +238,7 @@ final class Grenades implements Listener {
             if (push.lengthSquared() > 1e-4) v.setVelocity(v.getVelocity().add(push.normalize().multiply(0.5 * dmg / max)));
             hit++;
         }
+        if (plugin.bases() != null) plugin.bases().turrets().blast(thrower, at, r, dist -> GrenadeMath.frag(max, dist, r, full));
         if (plugin.cars() != null) plugin.cars().blast(at, r, thrower, (dist, radius) -> GrenadeMath.frag(max, dist, radius, full));
         return hit;
     }

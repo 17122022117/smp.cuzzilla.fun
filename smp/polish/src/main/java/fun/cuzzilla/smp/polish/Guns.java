@@ -816,7 +816,8 @@ final class Guns implements Listener, PluginMessageListener {
                 continue;
             }
             if (h == null) {
-                impact(eye, dir, s.range());
+                org.bukkit.block.Block on = impact(eye, dir, s.range());
+                if (on != null && plugin.bases() != null) plugin.bases().turrets().hurt(p, on, GunMath.damage(s, armour, Target.BARE, on.getLocation().add(0.5, 0.5, 0.5).distance(eye), false, bossMult), "gun");
                 continue;
             }
             if (plugin.friendFire().stops(h.victim, p.getUniqueId(), "gun")) continue;   // a friend: the bullet stops there, nothing else
@@ -956,9 +957,10 @@ final class Guns implements Listener, PluginMessageListener {
     }
 
     /** Where a bullet that hit no one stopped: a puff of that block's dust + its hit sound (everyone nearby sees it). */
-    private void impact(Location eye, Vector dir, double range) {
+    private org.bukkit.block.Block impact(Location eye, Vector dir, double range) {
         RayTraceResult r = eye.getWorld().rayTraceBlocks(eye, dir, range, FluidCollisionMode.NEVER, true);
-        if (r == null || r.getHitBlock() == null) return;
+        if (r == null || r.getHitBlock() == null) return null;
+        if (plugin.bases() != null && plugin.bases().turrets().at(r.getHitBlock()) != null) return r.getHitBlock();   // (sparks of its own; a hole would hang in the air)
         Location at = r.getHitPosition().toLocation(eye.getWorld());
         if (r.getHitBlockFace() != null) at.add(r.getHitBlockFace().getDirection().multiply(0.05));
         var data = r.getHitBlock().getBlockData();
@@ -979,6 +981,51 @@ final class Guns implements Listener, PluginMessageListener {
             }
         }
         eye.getWorld().playSound(at, data.getSoundGroup().getHitSound(), SoundCategory.BLOCKS, 0.6f, 1.3f);
+        return r.getHitBlock();
+    }
+
+    // ------------------------------------------------------------------ base turrets (BaseTurrets): nobody's shots
+    /** What this one's armour lets through of so much bullet damage. */
+    double soften(LivingEntity v, double dmg, double pen) { return dmg * GunMath.armourFactor(armour, target(v), pen); }
+
+    /** The hit itself, with nobody behind it: no kill credit, no fight, no friend's fire. */
+    void turretHit(LivingEntity v, double dmg) {
+        int before = v.getNoDamageTicks();
+        v.setNoDamageTicks(0);
+        inShot = true;
+        try {
+            v.damage(dmg, DamageSource.builder(DamageType.ARROW).build());
+        } finally {
+            inShot = false;
+        }
+        if (!v.isDead()) v.setNoDamageTicks(Math.min(before, v.getMaximumNoDamageTicks()));
+        blood(v.getLocation().add(0, v.getHeight() * 0.6, 0));
+    }
+
+    /** Sound and tracer of a shot that left this head, for everybody this near. */
+    void turretShot(Entity head, Vector end, double range) {
+        String snd = plugin.settings().merged().getString("bases.turret.sound");
+        for (Player o : head.getWorld().getPlayers()) {
+            if (o.getLocation().distanceSquared(head.getLocation()) > range * range) continue;
+            if (snd != null) o.playSound(head.getLocation(), snd, SoundCategory.BLOCKS, 1.5f, 1.25f);
+            if (head.getTrackedBy().contains(o)) msg(o, w -> {
+                w.writeByte(3);
+                w.writeInt(head.getEntityId());
+                w.writeUTF("turret");
+                w.writeDouble(end.getX());
+                w.writeDouble(end.getY());
+                w.writeDouble(end.getZ());
+            });
+        }
+    }
+
+    /** The red arc on somebody's screen: from over there. */
+    void from(Player v, Location at) {
+        msg(v, w -> {
+            w.writeByte(5);
+            w.writeDouble(at.getX());
+            w.writeDouble(at.getZ());
+        });
     }
 
     /** A hit on someone: a small red burst where the bullet went in. */

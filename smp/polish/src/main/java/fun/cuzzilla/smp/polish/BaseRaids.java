@@ -75,8 +75,8 @@ final class BaseRaids implements Listener {
     private static final NamespacedKey RAIDS = new NamespacedKey("smp", "raids");
     private static final String[] ARROWS = {"↑", "↗", "→", "↘", "↓", "↙", "←", "↖"};
 
-    /** What holding the button does: break the base block, break the alarm, squeeze past a block, get out of a base one is locked in. */
-    private enum What { BLOCK, ALARM, PAST, OUT }
+    /** What holding the button does: break the base block, break the alarm, break a turret, squeeze past a block, get out of a base one is locked in. */
+    private enum What { BLOCK, ALARM, TURRET, PAST, OUT }
 
     private static final class Hold {
         final UUID owner;
@@ -145,6 +145,20 @@ final class BaseRaids implements Listener {
     boolean raider(UUID owner, UUID who) {
         Raid r = raids.get(owner);
         return r != null && r.raiders.contains(who);
+    }
+
+    /** Squeezing past a block, or on the way out of a base they are locked in: they stand still for it. */
+    boolean leaving(Player p) {
+        Hold h = holds.get(p.getUniqueId());
+        return h != null && (h.what == What.PAST || h.what == What.OUT) && bases.now() - h.swung <= SWING_MS;
+    }
+
+    /** A raider did something to this base (shot at a turret): the raid goes on, and they are one of them. */
+    void act(Player p, UUID owner) {
+        Raid r = raids.get(owner);
+        if (r == null) return;
+        r.siege.act(bases.now());
+        raider(r, owner, p);
     }
 
     private double num(String k, double def) { return plugin.settings().merged().getDouble("bases." + k, def); }
@@ -359,6 +373,10 @@ final class BaseRaids implements Listener {
             normal(p);
             hold(h, me, new Hold(f.owner(), What.ALARM, b, e.getBlockFace(), now), now);
             raider(r, f.owner(), p);
+        } else if (r != null && bases.turrets().target(f.owner(), b)) {
+            normal(p);
+            hold(h, me, new Hold(f.owner(), What.TURRET, b, e.getBlockFace(), now), now);
+            raider(r, f.owner(), p);
         } else if (r != null && diggable(b)) {
             normal(p);
             float speed = b.getBreakSpeed(p);
@@ -509,6 +527,7 @@ final class BaseRaids implements Listener {
             switch (h.what) {
                 case BLOCK -> { if (mayRaid(p, h.owner)) at.computeIfAbsent(h.owner, k -> new HashSet<>()).add(p); }
                 case ALARM -> smash(p, h, now);
+                case TURRET -> { if (bases.turrets().target(h.owner, h.block)) bases.turrets().hurt(p, h.block, bases.turrets().byHand(), "hands"); else holds.remove(p.getUniqueId()); }
                 case PAST -> squeeze(p, h, now);
                 case OUT -> out(p, h, now);
             }
@@ -588,6 +607,7 @@ final class BaseRaids implements Listener {
     private void close(UUID owner, Raid r) {
         raids.remove(owner);
         bases.alarm().mend(owner);
+        bases.turrets().mend(owner);
         for (Player p : Set.copyOf(r.shown.keySet())) p.hideBossBar(r.shown.remove(p));
         for (Player p : Set.copyOf(r.cracks)) uncrack(r, p);
         for (UUID u : r.raiders) {

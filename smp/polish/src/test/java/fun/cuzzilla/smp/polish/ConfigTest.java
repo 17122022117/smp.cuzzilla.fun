@@ -303,13 +303,19 @@ class ConfigTest {
                 .replace("<side>", "193").replace("<cost>", "4× netherite ingot").replace("<count>", "99").replace("<state>", "none yet").replace("<time>", "4 d 23 h").replaceAll("<[^>]+>", ""));
         for (String k : new String[]{"what", "raids", "raids-jammed", "raids-now", "raids-rest", "next", "next-break", "next-now", "title", "title-max"})
             assertTrue(px.applyAsInt("base-menu-" + k) <= 290, k + " takes two lines");
-        for (String k : new String[]{"border", "grow", "strangers", "how", "down", "alarm"})
+        for (String k : new String[]{"border", "grow", "strangers", "how", "down", "alarm", "turrets"})
             assertTrue(px.applyAsInt("base-menu-" + k) <= BaseMenu.HALF - 8, k + " doesn't fit its button");
         // the alarm's page, reached from there
         for (String k : new String[]{"title", "title-off", "title-none", "what", "what-off", "what-walled", "says-always", "says-away", "says-off", "none", "none-next", "friend", "friend-in"})
             assertTrue(px.applyAsInt("alarm-menu-" + k) <= 290, "alarm " + k + " takes two lines");
         for (String k : new String[]{"turn-on", "turn-off", "dm-always", "dm-away", "dm-off", "test", "me-on", "me-off"})
             assertTrue(px.applyAsInt("alarm-menu-" + k) <= BaseMenu.HALF - 8, "alarm " + k + " doesn't fit its button");
+        // the turrets' pages
+        for (String k : new String[]{"title", "title-off", "title-none", "title-one", "what", "what-all", "what-off", "raids", "shops", "none", "none-next", "rounds", "empty", "broken", "walled"})
+            assertTrue(px.applyAsInt("turret-menu-" + k) <= 290, "turret " + k + " takes two lines");
+        for (String k : new String[]{"turn-on", "turn-off", "strangers-on", "strangers-off", "load", "unload", "all"})
+            assertTrue(px.applyAsInt("turret-menu-" + k) <= BaseMenu.HALF - 8, "turret " + k + " doesn't fit its button");
+        assertTrue(fun.cuzzilla.smp.polish.core.FontWidth.px("99 blocks north-east · 256 rounds") <= BaseMenu.HALF + 40, "the longest name of one");
     }
 
     /** The base's action-bar lines, with the longest values they get, fit the bar (it never wraps). */
@@ -323,12 +329,16 @@ class ConfigTest {
                 "base-raid-build", "base-raid-full", "base-wall-wait", "base-wall-block", "base-past", "base-past-no", "base-out",
                 "base-out-done", "base-way", "base-jam-running", "base-jam-break", "base-jam-raid", "base-jam-friend",
                 "alarm-down", "alarm-main-hand", "alarm-no-base", "alarm-outside", "alarm-friends-base", "alarm-have", "alarm-closed", "alarm-use-menu",
-                "alarm-test-sending", "alarm-test-wait", "alarm-walled", "alarm-near", "alarm-breaking"}) {
+                "alarm-test-sending", "alarm-test-wait", "alarm-walled", "alarm-near", "alarm-breaking",
+                "turret-loaded", "turret-full", "turret-no-rounds", "turret-none-in", "turret-unloaded", "turret-gone", "turret-down", "turret-main-hand", "turret-no-base", "turret-outside",
+                "turret-friends-base", "turret-most", "turret-walled", "turret-closed", "turret-use-menu", "turret-warning", "turret-shooting", "turret-stopped", "turret-from-outside",
+                "turret-hurt", "base-down-room-more"}) {
             String s = c.getString("messages." + k);
             assertNotNull(s, k);
             for (String[] v : new String[][]{{"x", "-12345"}, {"y", "-64"}, {"z", "-12345"}, {"spawn", "150"}, {"time", "59 min"}, {"side", "193"},
                     {"cost", "4× netherite ingot"}, {"owner", "WWWWWWWWWWWWWWWW"}, {"name", "WWWWWWWWWWWWWWWW"},
-                    {"seconds", "48"}, {"way", "500 blocks ↘ · 380 down"}}) s = s.replace("<" + v[0] + ">", v[1]);
+                    {"seconds", "48"}, {"way", k.startsWith("turret") ? "97 blocks ↘" : "500 blocks ↘ · 380 down"}, {"count", "256"}, {"rounds", "256"},
+                    {"max", "256"}, {"bar", "▮▮▮▮▮▮▮▮▮▮"}, {"percent", "100"}}) s = s.replace("<" + v[0] + ">", v[1]);
             assertTrue(Hints.fits(s.replaceAll("<[^>]+>", "")), k);
         }
     }

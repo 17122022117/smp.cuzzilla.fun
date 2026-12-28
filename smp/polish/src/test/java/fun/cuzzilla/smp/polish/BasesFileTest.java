@@ -3,6 +3,7 @@ package fun.cuzzilla.smp.polish;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import fun.cuzzilla.smp.polish.core.Alarm;
+import fun.cuzzilla.smp.polish.core.Turrets;
 import fun.cuzzilla.smp.polish.core.BaseBook.Base;
 import fun.cuzzilla.smp.polish.core.BaseBook.Journal;
 import fun.cuzzilla.smp.polish.core.BaseBook.Kind;
@@ -28,8 +29,9 @@ class BasesFileTest {
         Rec waiting = new Rec("else", null, List.of(), 1_800_000_000_123L, List.of("base-news-fell"), null);
         Alarm alarm = Alarm.NONE.at("world_nether", -4010, 70, 20).withDm(Alarm.Dm.AWAY).withFriend(new UUID(5, 6), true).withFriend(new UUID(7, 8), true)
                 .miss(3, 1_800_000_000_456L).withClosed(true);
-        Rec watched = before.withAlarm(alarm.withOn(false)), moved = new Rec("moved", null, List.of(new Owed("c", Kind.ALARM, 0, null, true)), 0, List.of(), null)
-                .withAlarm(alarm.down());
+        Turrets guns = Turrets.NONE.withStrangers(true).plus(new Turrets.One("world_nether", -4001, 71, 9, 256)).plus(new Turrets.One("world_nether", -4002, 71, 9, 0));
+        Rec watched = before.withAlarm(alarm.withOn(false)).withTurrets(guns), moved = new Rec("moved", null, List.of(new Owed("c", Kind.ALARM, 0, null, true)), 0, List.of(), null)
+                .withAlarm(alarm.down()).withTurrets(guns.down().withOn(false)).plus(new Owed("t", Kind.TURRET, 77, null, true)).plus(new Owed("r", Kind.ROUNDS, 90, null, true));
         Map<UUID, Rec> all = new LinkedHashMap<>();
         all.put(new UUID(9, 1), watched);
         all.put(new UUID(9, 2), moved);

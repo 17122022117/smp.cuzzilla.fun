@@ -3,6 +3,7 @@ package fun.cuzzilla.smp.polish;
 import fun.cuzzilla.smp.polish.core.Alarm;
 import fun.cuzzilla.smp.polish.core.BaseBook.Base;
 import fun.cuzzilla.smp.polish.core.BaseShield;
+import fun.cuzzilla.smp.polish.core.Turrets;
 import io.papermc.paper.dialog.Dialog;
 import io.papermc.paper.registry.data.dialog.ActionButton;
 import io.papermc.paper.registry.data.dialog.DialogBase;
@@ -74,6 +75,7 @@ final class BaseMenu implements Listener {
         }), Bases.ph("cost", Bases.cost(n))));
         l.add(button("base-menu-strangers", HALF, act(p, t, x -> strangers(x, 0)), Bases.ph("count", strange)));
         if (bases.alarmsOn()) l.add(button("base-menu-alarm", HALF, act(p, t, this::alarm), Bases.ph("state", word(bases.book().get(p.getUniqueId()).alarm()))));
+        if (bases.turretsOn()) l.add(button("base-menu-turrets", HALF, act(p, t, this::turrets), Bases.ph("state", word(bases.book().get(p.getUniqueId()).turrets()))));
         l.add(button("base-menu-how", HALF, act(p, t, x -> plugin.howTo().open(x, "base", this::main))));
         l.add(button("base-menu-down", HALF, act(p, t, this::down)));
         send(p, t, n == null ? "base-menu-title-max" : "base-menu-title", List.of(text("base-menu-what"), raids(p), next(p)), l, 2,
@@ -110,6 +112,9 @@ final class BaseMenu implements Listener {
         l.add(button("base-menu-border", 200, act(p, t, x -> { dismiss(x); border(x, owner); })));
         Alarm a = bases.book().get(owner).alarm();
         if (bases.alarmsOn() && a.up()) l.add(button("base-menu-alarm", 200, act(p, t, x -> alarmFriend(x, owner)), Bases.ph("state", word(a))));
+        Turrets guns = bases.book().get(owner).turrets();
+        if (bases.turretsOn()) for (Turrets.One g : guns.all())
+            l.add(button("turret-menu-one", 200, act(p, t, x -> turret(x, g.key())), Bases.ph("where", bases.turrets().where(g)), Bases.ph("state", bases.turrets().word(g))));
         return l;
     }
 
@@ -151,6 +156,55 @@ final class BaseMenu implements Listener {
                 Bases.ph("name", bases.book().get(owner).name()));
     }
 
+    // ------------------------------------------------------------------ the turrets
+    private static String word(Turrets t) {
+        return t.all().isEmpty() ? "none yet" : !t.on() ? "off" : t.all().size() + (t.empty() > 0 ? " · " + t.empty() + " empty" : "");
+    }
+
+    /** All of the owner's: whom they shoot, and each of them to load or take down. */
+    void turrets(Player p) {
+        UUID me = p.getUniqueId();
+        if (bases.baseOf(me) == null || !bases.turrets().write(me)) { dismiss(p); return; }
+        Turrets g = bases.book().get(me).turrets();
+        Object t = turn(p);
+        ActionButton how = button("base-menu-how", HALF, act(p, t, x -> plugin.howTo().open(x, "turret", this::turrets)));
+        if (g.all().isEmpty()) {
+            send(p, t, "turret-menu-title-none", List.of(text("turret-menu-none"), text("turret-menu-none-next", Bases.ph("count", bases.turrets().most()))), List.of(how), "base-menu-back", this::main, "turrets-none");
+            return;
+        }
+        List<ActionButton> l = new ArrayList<>();
+        l.add(button(g.on() ? "turret-menu-turn-off" : "turret-menu-turn-on", HALF, act(p, t, x -> { bases.turrets().turnOn(x, !g.on()); turrets(x); })));
+        l.add(button(g.strangers() ? "turret-menu-strangers-on" : "turret-menu-strangers-off", HALF, act(p, t, x -> { bases.turrets().strangers(x, !g.strangers()); turrets(x); })));
+        for (Turrets.One o : g.all())
+            l.add(button("turret-menu-one", HALF, act(p, t, x -> turret(x, o.key())), Bases.ph("where", bases.turrets().where(o)), Bases.ph("state", bases.turrets().word(o))));
+        l.add(how);
+        send(p, t, g.on() ? "turret-menu-title" : "turret-menu-title-off", List.of(text(!g.on() ? "turret-menu-what-off" : g.strangers() ? "turret-menu-what-all" : "turret-menu-what"),
+                text(g.strangers() && g.on() ? "turret-menu-shops" : "turret-menu-raids")), l, 2, "base-menu-back", this::main, "turrets");
+    }
+
+    /** One turret: from a click on it, or from the list. A friend can load it, nothing else. */
+    void turret(Player p, String key) {
+        UUID me = p.getUniqueId();
+        UUID owner = bases.turrets().ownerOf(key);
+        Turrets.One o = owner == null ? null : bases.book().get(owner).turrets().at(key);
+        if (o == null || !bases.ours(me, owner)) { dismiss(p); return; }
+        boolean mine = me.equals(owner);
+        Object t = turn(p);
+        List<ActionButton> l = new ArrayList<>();
+        l.add(button("turret-menu-load", mine ? HALF : 200, act(p, t, x -> { bases.turrets().load(x, key); turret(x, key); })));
+        if (mine) {
+            l.add(button("turret-menu-unload", HALF, act(p, t, x -> { bases.turrets().unload(x, key); turret(x, key); })));
+            l.add(button("turret-menu-all", HALF, act(p, t, this::turrets)));
+            l.add(button("base-menu-down", HALF, act(p, t, x -> { dismiss(x); bases.turrets().takeDown(x, key); })));
+        }
+        int n = bases.turrets().roundsAt(key);
+        Turrets g = bases.book().get(owner).turrets();
+        String how = bases.turrets().brokenAt(key) ? "turret-menu-broken" : !bases.turrets().open(o) ? "turret-menu-walled" : n == 0 ? "turret-menu-empty"
+                : !g.on() ? "turret-menu-what-off" : g.strangers() ? "turret-menu-what-all" : "turret-menu-what";
+        send(p, t, "turret-menu-title-one", List.of(text("turret-menu-rounds", Bases.ph("rounds", n), Bases.ph("max", bases.turrets().capacity())), text(how)), l, mine ? 2 : 1,
+                "base-menu-close", BaseMenu::dismiss, mine ? "turret" : "turret-friend");
+    }
+
     private void border(Player p, UUID owner) {
         Base b = bases.baseOf(owner);
         if (b != null && bases.ours(p.getUniqueId(), owner)) bases.border().show(p, bases.area(b), false, 30);
@@ -173,7 +227,7 @@ final class BaseMenu implements Listener {
 
     private void down(Player p) {
         Object t = turn(p);
-        send(p, t, "base-down-title", List.of(text(bases.book().get(p.getUniqueId()).alarm().up() ? "base-down-body-alarm" : "base-down-body")),
+        send(p, t, "base-down-title", List.of(text(!bases.book().get(p.getUniqueId()).turrets().all().isEmpty() ? "base-down-body-all" : bases.book().get(p.getUniqueId()).alarm().up() ? "base-down-body-alarm" : "base-down-body")),
                 List.of(button("base-down-yes", 200, act(p, t, x -> { dismiss(x); bases.takeDown(x); }))), "base-menu-back", this::main, "down");
     }
 

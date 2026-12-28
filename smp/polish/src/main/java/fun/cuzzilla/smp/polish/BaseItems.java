@@ -27,6 +27,10 @@ final class BaseItems implements Listener {
     static final NamespacedKey CHARGE = new NamespacedKey("smp", "breach_charge"), JAMMER = new NamespacedKey("smp", "signal_jammer"),
             ALARM = new NamespacedKey("smp", "base_alarm"), ALARM_OFF = new NamespacedKey("smp", "base_alarm_off"),
             ALARM_BROKEN = new NamespacedKey("smp", "base_alarm_broken");
+    /** The turret: its item, its foot, and its head as it is right now (aiming, shooting, empty, off, broken). */
+    static final NamespacedKey TURRET = new NamespacedKey("smp", "base_turret"), TURRET_FOOT = new NamespacedKey("smp", "turret_foot"), TURRET_HEAD = new NamespacedKey("smp", "turret_head"),
+            TURRET_WARN = new NamespacedKey("smp", "turret_head_warn"), TURRET_FIRE = new NamespacedKey("smp", "turret_head_fire"), TURRET_EMPTY = new NamespacedKey("smp", "turret_head_empty"),
+            TURRET_OFF = new NamespacedKey("smp", "turret_head_off"), TURRET_BROKEN = new NamespacedKey("smp", "turret_head_broken");
     /** (No use of its own; SpecialItems keeps it out of the vanilla recipe.) */
     private static final Material SHARD = Material.ECHO_SHARD;
 
@@ -47,6 +51,7 @@ final class BaseItems implements Listener {
         // (key by key: a section's own list of values leaves out what only the jar's config has)
         recipe("breach_charge", charge(), one("bases.charge"));
         if (bases.alarmsOn()) recipe("base_alarm", alarm(), one("bases.alarm"));
+        if (bases.turretsOn()) recipe("base_turret", turret(0), one("bases.turret"));
         int i = 0;
         for (Map<?, ?> m : tiers()) {
             Map<String, Object> v = new java.util.LinkedHashMap<>();
@@ -121,6 +126,29 @@ final class BaseItems implements Listener {
         return s != null && s.getType() == Bases.BLOCK && s.hasItemMeta() && s.getItemMeta().getPersistentDataContainer().has(ALARM, PersistentDataType.BOOLEAN);
     }
 
+    /** It keeps the rounds that are in it, like a base block its size. */
+    ItemStack turret(int rounds) {
+        ItemStack s = new ItemStack(BaseTurrets.BLOCK);
+        s.editMeta(m -> {
+            m.displayName(line("Base Turret", Brand.GLOW));
+            m.lore(List.of(line("shoots monsters + raiders in your base", Brand.TEXT),
+                    line("place it in your base, then load it with rifle rounds", Brand.IRON),
+                    line("rounds in it: " + rounds, rounds > 0 ? Brand.TEXT : Brand.IRON),
+                    line("if your base falls, it comes back to you", Brand.IRON)));
+            m.setItemModel(TURRET);
+            m.setDamageResistant(org.bukkit.tag.DamageTypeTags.IS_FIRE);
+            m.setMaxStackSize(1);
+            m.getPersistentDataContainer().set(TURRET, PersistentDataType.INTEGER, rounds);
+        });
+        return s;
+    }
+
+    static boolean isTurret(ItemStack s) {
+        return s != null && s.getType() == BaseTurrets.BLOCK && s.hasItemMeta() && s.getItemMeta().getPersistentDataContainer().has(TURRET, PersistentDataType.INTEGER);
+    }
+
+    static int roundsIn(ItemStack s) { return s.getItemMeta().getPersistentDataContainer().getOrDefault(TURRET, PersistentDataType.INTEGER, 0); }
+
     /** How long this one runs, in days. */
     double days(int tier) {
         List<Map<?, ?>> t = tiers();
@@ -157,7 +185,7 @@ final class BaseItems implements Listener {
         return t == null ? -1 : t;
     }
 
-    boolean ours(ItemStack s) { return isCharge(s) || jammerOf(s) >= 0 || isAlarm(s); }
+    boolean ours(ItemStack s) { return isCharge(s) || jammerOf(s) >= 0 || isAlarm(s) || isTurret(s); }
 
     @EventHandler
     void onJoin(PlayerJoinEvent e) { if (bases.enabled()) e.getPlayer().discoverRecipes(recipes); }
@@ -169,5 +197,6 @@ final class BaseItems implements Listener {
         if (isCharge(s)) plugin.howTo().offer(p, "breach-charge");
         else if (jammerOf(s) >= 0) plugin.howTo().offer(p, "jammer");
         else if (isAlarm(s)) plugin.howTo().offer(p, "alarm");
+        else if (isTurret(s)) plugin.howTo().offer(p, "turret");
     }
 }

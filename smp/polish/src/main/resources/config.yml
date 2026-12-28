@@ -789,6 +789,33 @@ bases:
     break-seconds: 10         # raiders hold the mine button on it this long: broken until the raid is over
     ring-blocks: 24           # during a raid it rings, and raiders this close are told how far it is
     hint-after-minutes: 30    # the one-time hint, on their own land without an alarm, once the base is this old
+  turret:                     # base turrets (docs/BASE-TURRETS.md): every number that decides how strong they are
+    enabled: true             # false: all of them stop at once, nobody can craft or place one; those that stand can be taken down
+    count: 4                  # per base, whatever its size
+    shape: ["DND", "DRD", "III"]
+    D: DIAMOND
+    N: NETHERITE_INGOT
+    R: REDSTONE_BLOCK
+    I: IRON_BLOCK
+    rounds: 256               # rifle rounds one holds
+    range: 16                 # blocks; never at anybody or anything outside that base's land
+    damage: 1                 # half-hearts a shot on a player, before armour ...
+    shot-seconds: 0.5         # ... and one player is hit at most once in this time, by all turrets together
+    monster-damage: 5
+    pen: 0.2                  # the part of armour a round goes through (as with guns)
+    spread: 1.2               # degrees
+    warn-seconds: 5           # a stranger is warned this long before the first shot (raiders aren't)
+    again-seconds: 60         # out of sight this long: warned again
+    stop-health: 6            # half-hearts: outside a raid a stranger is never brought below this
+    shop-seconds: 60          # in a base with a shop: this long to walk there (nobody close to a shop is shot at: alarm.shop-near)
+    health: 80                # raiders break it: an AK-47 does 4 a shot; back when the raid is over
+    mine-seconds: 6           # ... or hold the mine button on it this long
+    grenade-times: 2          # a blast hurts it this many times as much as a player
+    awake-blocks: 48          # it sleeps while nobody is this close
+    max-rays: 20              # lines of sight all turrets of the server together check in one tick; over it they shoot slower
+    save-seconds: 10          # fired rounds are written this often (a crash gives back what was fired since)
+    hint-after-minutes: 60    # the one-time hint, on their own land without a turret, once the base is this old
+    sound: "smpguns:hk416d/hk416d_shoot_3p"
   raid:
     minutes: 8                # of hitting the base block, whatever the tool; more raiders aren't faster
     keep-seconds: 30          # stopping keeps the progress this long ...
@@ -1543,6 +1570,66 @@ messages:
   alarm-menu-test: "<text>send a test</text>"
   alarm-menu-me-on: "<glow>tell me too</glow>"
   alarm-menu-me-off: "<text>stop telling me</text>"
+  # base turrets (BaseTurrets)
+  hint-base-turret: "<glow>▚</glow> <text>monsters in your base? a base turret shoots them</text> <iron>· recipe book</iron>"
+  card-turret-title: "<glow>a gun that guards your base</glow>"
+  card-turret-1: "<text>use it with rifle rounds in your hand to load it</text>"
+  card-turret-2: "<text>it shoots monsters + raiders, never your friends</text>"
+  card-turret-3: "<text>strangers too? switch that on in its menu</text>"
+  turret-placed: "<glow>▚ turret on:</glow> <text>it shoots monsters and raiders, <rounds> rounds in it</text> <iron>· use it to open its menu</iron>"
+  turret-placed-empty: "<glow>▚ turret up, but empty:</glow> <text>use it with rifle rounds in your hand</text> <iron>· craft them from copper, gunpowder and iron nuggets</iron>"
+  turret-empty: "<ember>▚ your turret at <x> <y> <z> is empty</ember> <iron>· use it with rifle rounds in your hand</iron>"
+  turret-loaded: "<glow>▚</glow> <text>+<count> rounds</text> <iron>· <rounds> of <max></iron>"
+  turret-full: "<iron>▚ it's full</iron>"
+  turret-no-rounds: "<iron>▚ you have no rifle rounds · recipe book: rifle rounds</iron>"
+  turret-none-in: "<iron>▚ there are no rounds in it</iron>"
+  turret-unloaded: "<iron>▚ <count> rounds are in your inventory</iron>"
+  turret-gone: "<iron>▚ that turret isn't there any more</iron>"
+  turret-down: "<iron>▚ the turret is in your inventory, with its rounds</iron>"
+  turret-main-hand: "<iron>▚ hold the turret in your main hand</iron>"
+  turret-no-base: "<iron>▚ a turret guards a base · craft a base block and place that first</iron>"
+  turret-outside: "<iron>▚ that's outside your base · place the turret inside its border</iron>"
+  turret-friends-base: "<iron>▚ only the owner of a base can put a turret in it · you can load theirs</iron>"
+  turret-most: "<iron>▚ your base has <count> turrets already · that's the most</iron>"
+  turret-walled: "<iron>▚ it couldn't see anything there · leave one side of it open</iron>"
+  turret-closed: "<iron>▚ turrets are switched off on the server right now</iron>"
+  turret-use-menu: "<iron>▚ use it to open its menu · you can take it down there</iron>"
+  turret-warning: "<blood>⚠ a turret aims at you:</blood> <text>leave this base, <way></text> <ember>· <seconds></ember>"
+  turret-shooting: "<blood>⚠ a turret shoots at you:</blood> <text>leave this base, <way></text>"
+  turret-stopped: "<ember>⚠ the turret holds its fire:</ember> <text>leave this base, <way></text>"
+  turret-raider: "<ember>▚ turrets shoot raiders in here</ember> <iron>· stay behind walls, or break them: guns, grenades, or hold the mine button on one</iron>"
+  turret-from-outside: "<iron>▚ from out here you can't hurt it · step inside the base</iron>"
+  turret-hurt: "<glow>▚</glow> <text>turret</text> <ember><bar></ember> <iron><percent> %</iron>"
+  turret-broken-raider: "<glow>▚ a turret is broken</glow> <iron>· until the raid is over · still shooting: <count></iron>"
+  turret-broken: "<ember>▚ they broke one of your turrets</ember> <iron>· it's back when the raid is over · still shooting: <count></iron>"
+  turret-broken-friend: "<ember>▚ they broke one of <name>'s turrets</ember> <iron>· still shooting: <count></iron>"
+  turret-death: "<text><name> was shot by a turret</text>"
+  turret-menu-title: "<glow>base turrets</glow> <text>· on</text>"
+  turret-menu-title-off: "<glow>base turrets</glow> <ember>· off</ember>"
+  turret-menu-title-none: "<glow>base turrets</glow>"
+  turret-menu-title-one: "<glow>base turret</glow>"
+  turret-menu-what: "<text>they shoot monsters + raiders, not your visitors</text>"
+  turret-menu-what-all: "<text>they shoot monsters, raiders and strangers</text>"
+  turret-menu-what-off: "<ember>they're off: they shoot at nobody</ember>"
+  turret-menu-raids: "<iron>friends are always safe · raiders can break them</iron>"
+  turret-menu-shops: "<iron>strangers get a warning first · shop customers are safe</iron>"
+  turret-menu-none: "<text>they shoot monsters and raiders in your base</text>"
+  turret-menu-none-next: "<iron>next: craft one (recipe book) · up to <count> in a base</iron>"
+  turret-menu-rounds: "<text><rounds> of <max> rounds in it</text>"
+  turret-menu-empty: "<ember>empty: load it with rifle rounds (recipe book)</ember>"
+  turret-menu-broken: "<ember>broken by raiders: it's back after the raid</ember>"
+  turret-menu-walled: "<ember>walled in: free one side, or it sees nobody</ember>"
+  turret-menu-turn-off: "<text>switch them off</text>"
+  turret-menu-turn-on: "<glow>switch them on</glow>"
+  turret-menu-strangers-on: "<text>strangers</text> <ember>· shoot</ember>"
+  turret-menu-strangers-off: "<text>strangers</text> <iron>· leave alone</iron>"
+  turret-menu-one: "<text><where></text> <iron>· <state></iron>"
+  turret-menu-load: "<glow>load rounds</glow>"
+  turret-menu-unload: "<text>take rounds out</text>"
+  turret-menu-all: "<text>all turrets</text>"
+  base-menu-turrets: "<text>turrets</text> <iron>· <state></iron>"
+  base-down-body-all: "<text>the block, your turrets with their rounds and your alarm go into your inventory</text> <iron>· put them up anywhere it fits</iron>"
+  base-down-room-more: "<iron>▚ make room in your inventory first: <count> free slots</iron>"
   base-menu-alarm: "<text>alarm</text> <iron>· <state></iron>"
   base-down-body-alarm: "<text>the block and your alarm go into your inventory, the block stays as big as it is</text> <iron>· put it up anywhere it fits</iron>"
   base-land: "<ember>▚</ember> <iron>a base can't stand on this land · try somewhere else</iron>"

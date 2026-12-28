@@ -135,10 +135,7 @@ final class BaseAlarm implements Listener, Bases.Events {
             if (b == null || !counts(p, owner)) continue;
             if (bases.raids().raider(owner, p.getUniqueId())) { watch.raid(owner, p.getUniqueId(), now, c); continue; }
             Location at = p.getLocation();
-            List<int[]> near = shopsOn(b);
-            int r = bases.cfg("alarm.shop-near", 12);
-            boolean atShop = near.stream().anyMatch(s -> Math.abs(s[0] - at.getBlockX()) <= r && Math.abs(s[2] - at.getBlockZ()) <= r && Math.abs(s[1] - at.getBlockY()) <= r);
-            if (watch.seen(owner, p.getUniqueId(), now, atShop, !near.isEmpty(), p.isInsideVehicle() || p.isGliding(), c)) {
+            if (watch.seen(owner, p.getUniqueId(), now, atShop(b, at), hasShop(b), p.isInsideVehicle() || p.isGliding(), c)) {
                 where.put(owner, where(b, at));
                 bases.log("alarm-seen", p, Map.of("owner", bases.book().get(owner).name()));
             }
@@ -164,7 +161,7 @@ final class BaseAlarm implements Listener, Bases.Events {
         return open(b);
     }
 
-    private static boolean open(Block b) {
+    static boolean open(Block b) {
         for (BlockFace f : new BlockFace[]{BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST, BlockFace.UP, BlockFace.DOWN}) {
             Block n = b.getRelative(f);
             if (!n.isPassable() || n.isLiquid()) continue;
@@ -326,6 +323,15 @@ final class BaseAlarm implements Listener, Bases.Events {
     void mend(UUID owner) {
         warned.remove(owner);
         if (broken.remove(owner) != null) bases.stand(owner);
+    }
+
+    boolean hasShop(Base b) { return !shopsOn(b).isEmpty(); }
+
+    /** Close enough to an open shop on this land to be its customer. */
+    boolean atShop(Base b, Location at) {
+        int r = bases.cfg("alarm.shop-near", 12);
+        for (int[] s : shopsOn(b)) if (Math.abs(s[0] - at.getBlockX()) <= r && Math.abs(s[2] - at.getBlockZ()) <= r && Math.abs(s[1] - at.getBlockY()) <= r) return true;
+        return false;
     }
 
     /** The open shops on this land, whoever's they are: that is where strangers have business. */

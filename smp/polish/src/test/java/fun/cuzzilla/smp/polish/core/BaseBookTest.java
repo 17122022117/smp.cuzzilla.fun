@@ -122,6 +122,53 @@ class BaseBookTest {
         }
     }
 
+    static final Stack ROUND = ShopFakes.st("round", 64);
+
+    /** A turret with its rounds goes up, is loaded, and comes down again: one turret and every round, wherever the server dies. */
+    @Test void aTurretAndItsRoundsAreThereOnceWhereverTheServerDies() {
+        for (Point at : Point.values()) for (int step = 0; step < 4; step++) {
+            setUpAgain();
+            Stack gun = ShopFakes.st("turret", 1);
+            p.give(gun, 1).give(ROUND, 100);
+            p.save();
+            assertEquals(Result.OK, place());
+            Turrets.One t = new Turrets.One("world", 1005, 64, 1000, 0);
+            List<java.util.function.Supplier<Result>> all = List.of(
+                    () -> book.commit(p, BaseBook.without(p.storage(), gun, 1, 0), r -> r.withTurrets(r.turrets().plus(t)), "turret-place"),
+                    () -> book.commit(p, BaseBook.without(p.storage(), ROUND, 100, 0), r -> r.withTurrets(r.turrets().rounds(t.key(), n -> n + 100)), "turret-load"),
+                    () -> { Stack[] a = ShopItems.copy(p.storage()); assertEquals(0, ShopItems.put(a, ROUND, 100)); return book.commit(p, a, r -> r.withTurrets(r.turrets().rounds(t.key(), n -> n - 100)), "turret-unload"); },
+                    () -> book.commit(p, BaseBook.with(p.storage(), gun), r -> r.withTurrets(r.turrets().minus(t.key())), "turret-down"));
+            for (int i = 0; i < step; i++) assertEquals(Result.OK, all.get(i).get());
+            book.crashAt(at, () -> { throw new ShopTxn.Crash(at.name()); });
+            assertThrows(ShopTxn.Crash.class, all.get(step)::get);
+            restart();
+            Turrets now = book.get(p.id).turrets();
+            String what = at + ", step " + step;
+            assertEquals(1, ShopItems.count(p.inv, "turret") + now.all().size(), what);
+            assertEquals(100, ShopItems.count(p.inv, "round") + now.all().stream().mapToInt(Turrets.One::rounds).sum(), what);
+        }
+    }
+
+    /** A friend's rounds go by way of what is owed to them: in the turret, owed or in their hands, never two of it. */
+    @Test void aFriendsRoundsAreThereOnceWhereverTheServerDies() {
+        UUID owner = new UUID(3, 3);
+        for (int crash = 0; crash <= Point.values().length; crash++) {
+            setUpAgain();
+            p.give(ROUND, 100);
+            p.save();
+            Turrets.One t = new Turrets.One("world", 1005, 64, 1000, 10);
+            assertTrue(book.change(owner, r -> r.withTurrets(r.turrets().plus(t))));
+            boolean dies = crash < Point.values().length;
+            if (dies) { String at = Point.values()[crash].name(); book.crashAt(Point.values()[crash], () -> { throw new ShopTxn.Crash(at); }); }
+            java.util.function.Supplier<Result> give = () -> book.commit(p, BaseBook.without(p.storage(), ROUND, 100, 0), r -> r.plus(new Owed("x", Kind.ROUNDS, 100, null, true)), "turret-load");
+            if (dies) assertThrows(ShopTxn.Crash.class, give::get); else assertEquals(Result.OK, give.get());
+            if (dies) restart();
+            else assertTrue(book.change(Map.of(p.id, r -> r.minus("x"), owner, r -> r.withTurrets(r.turrets().rounds(t.key(), n -> n + 100)))));
+            if (!dies) restart();
+            assertEquals(110, ShopItems.count(p.inv, "round") + book.get(p.id).owed().stream().mapToInt(Owed::level).sum() + book.get(owner).turrets().at(t.key()).rounds(), "crash " + crash);
+        }
+    }
+
     private void setUpAgain() {
         java.util.Arrays.fill(p.inv, null);
         p.pseq = 0;
