@@ -1464,6 +1464,9 @@ page + map heads (smp:qol 9 in, 8 out, feature 2048); FriendFire = no damage. Ot
   (a glow through walls that is sent to those players only, a mark on their maps) and tells an absent owner that somebody is there, never who. The intruder learns of it in a raid only,
   where they can break it. Broken is a state in memory, like the raid: the block and its item stay in the owner's record. The plugin waits for the bot's answer, because only a message that arrived may replace the note in the game.
   It is a second block of the same record in bases.yml: its item moves in the base's own commits, so a base and its alarm can't come apart in a crash.
+- **Base turrets** (owner, 2026-12-28: build them now; one's own base only, 4 at most, only its owner; never at a player outside the border; docs/BASE-TURRETS.md § 0): nobody outside can hurt them
+  either (**P**, taken by the coordinator), because sniping them safely would undo nearly all they do. 1 heart a second and 80 health instead of the design's 2 hearts: the simulation showed even raids nearly
+  unwinnable with those. The block is a barrier wearing a model, not bedrock: the model is no full cube. A friend's rounds go through what is owed to that friend, since one commit only covers one player's items.
 
 ### Bases: what the owner settled (2026-12-27)
 - **No base on** strongholds, Nether fortresses, bastions, ocean monuments, ancient cities and trial chambers. Villages are allowed.

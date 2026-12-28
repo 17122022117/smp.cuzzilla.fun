@@ -1,9 +1,34 @@
-# Base turrets: design (nothing is built)
+# Base turrets
 
-The owner approved the idea: turrets as a **deterrent**. Gun tracers with their own damage path, ammo, about 16 blocks of range, at most 4, destructible,
-targets monsters / non-friends / all, only inside your own base, no kill credit. This page fits that to bases as they are since release 3
-(docs/BASE-PROTECTION.md) and ends with the questions only the owner can answer. **R** = my recommendation, not decided. Every number is a starting
-point for config, not measured.
+Built on branch `base-turrets` (2026-12-28), on top of the base alarm. The owner decided to build them now, before the first real raids: so every number is in
+config.yml `bases.turret`, and `bases.turret.enabled: false` stops all of them at once. **P** = a proposal of mine that is built like that and can be changed.
+Sections 1-8 are the design it was built from; where the two differ, this first part is right.
+
+## 0. As built
+| What | How it is |
+|---|---|
+| Price (owner) | 1 netherite ingot, 4 diamonds, 3 iron blocks, 1 redstone block; eats the rifle rounds that exist, holds 256 |
+| Where (owner) | only in one's own base, only by its owner, 4 at most, one side open. Friends may load rounds |
+| Never lost | like the alarm: the item keeps its rounds; no room = it stays up; a fallen base sends every turret to its owner's mailbox or it waits for them; it doesn't burn |
+| The border (owner; both ways: P) | **never at anybody or anything outside the base's land**, however close, also in a raid, also monsters. In return nobody hurts a turret from out there: a raider who tries reads why and sees the border for ten seconds |
+| Raiders | at once, can kill. Together at most **1 heart a second** on one player without armour (P, simulated; the design said 2) |
+| Strangers | off until the owner switches them on. 5 s of beeps and a line with the shortest way out, then shots, never below 3 hearts. Nobody within 12 blocks of an open shop, 60 s to walk there, nobody in a car, nobody holding the mine button to get out |
+| Breaking it | raiders only: guns, grenades (twice as much as a player takes) or 6 s with the mine button; 80 health (P). Off until the raid is over, then whole |
+| Line of fire | one line per shot; a block, a car, a friend, a pet or anybody else in it: no shot. A round that misses hits nobody |
+| Its kills | no killer, no drops, no XP, unless a player fought it too. What a monster had picked up from the ground still drops: it was somebody's |
+| Looks | a foot and a head on its own item display that turns; the lamp: green = watching, amber = aiming, red = empty, dark = off, broken = one barrel gone. Empty, off or broken, the barrels hang, so no colour is needed to see it |
+
+**What it does to raids** (`SiegeSim`, `TurretBalanceTest`; 1 to 4 on each side, walls of 0, 3 and 12 obsidian, iron and diamond armour; share of raids the raiders win):
+
+| | nothing | alarm | 4 turrets | both | 4 turrets, broken from outside |
+|---|---|---|---|---|---|
+| average | 77 % | 65 % | 62 % | 45 % | 72 % |
+| lowest row (1 against 1, 12 thick, iron) | 66 % | 47 % | 46 % | **22 %** | 61 % |
+
+How often people hit and how fast they are back is guessed: compare the columns, don't read one as a forecast. With the design's numbers (2 hearts a second, 300 health) iron armour won 0-20 %.
+**The number to watch in the first real raids is the 22 %:** one against one, thick walls, an alarm and four turrets. If such raids are never won, first lower `health`, then `damage`.
+
+Not tried in the simulation: turrets behind corners that raiders never have to pass, and grenades.
 
 ## 1. What changed since the idea
 Bases protect now. An outsider can't break or open anything, so a turret isn't needed against griefers. Two jobs are left:
@@ -23,7 +48,7 @@ And there is a new danger: outsiders can't break a turret outside a raid. A turr
 | Friends | never, in no mode. "All" means monsters and strangers | FriendFire's promise holds everywhere |
 | Strangers, no raid | it turns to them and beeps for 5 s, they get one line ("a turret is aiming at you: leave this base"), then it shoots, and **stops at 3 hearts** | it drives people out and can't kill. The line gives the base away; its owner chose that with the mode |
 | Raiders, raid on | shoots at once, and can kill | that is the deterrent |
-| Damage | about 2 hearts a second per turret against no armour, armour counts as with bullets; **all turrets together never do more than that to one player** | four turrets on one door would otherwise kill in two or three seconds, and nobody would raid at all |
+| Damage | (built with 1, see above) about 2 hearts a second per turret against no armour, armour counts as with bullets; **all turrets together never do more than that to one player** | four turrets on one door would otherwise kill in two or three seconds, and nobody would raid at all |
 | Default mode | monsters only; strangers is a switch in its menu, with a line that says what it does | nobody shoots visitors by accident |
 
 ## 3. How it meets everything else

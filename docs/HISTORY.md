@@ -2,6 +2,10 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-28: base turrets (branch base-turrets, not deployed)
+- Up to four guns in one's own base: monsters and raiders, strangers after a warning if the owner wants it. BaseTurrets, core/Turrets, core/TurretRules; docs/BASE-TURRETS.md § 0.
+  New models (client/icons/make_turret.py): needs a client build. Tests: TurretRulesTest, TurretBalanceTest (raids played out), qol/test_bases_turrets.py.
+
 ## 2026-12-28: base alarm (branch base-alarm, not deployed)
 - A block for your own base: a stranger on the land = one private Discord message to its owner and one line in the game (docs/BASE-PROTECTION.md § 3b).
   The owner and their friends see strangers in there through walls (PrivateGlow) and on their maps, until raiders break the alarm.
