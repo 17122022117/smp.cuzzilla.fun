@@ -108,7 +108,9 @@ charge is written as "owed to its owner" for as long as the raid runs, so a cras
 - Right-click your base block with it. Real time. Its end is kept with the owner, so moving the base keeps the rest.
 - Not while one runs, not during a raid, not until 1 day after the last one ended. Starting a raid ends your own (asked first: click again within 10 s).
 - After a fall the next base starts with 1 free day; the 1-day break doesn't stand in its way.
-- Seen on the block: a small antenna with a blinking lamp and "jammed · 2 d 4 h left" above it, readable from 8 blocks.
+- Seen on the block: a small antenna with a blinking lamp and "jammed · 2 d 4 h left" above it, readable from 8 blocks (test_jammer_sign.py).
+  Both stand in the air above the block at full brightness: inside the block there is no light. With only half a block of air the sign has it to itself;
+  with a full block right on top there is no room, and nothing to see.
 
 ## 4. Things of someone else inside a new base
 From now on a container, stand, boat, cart or frame remembers who placed it (in its own data). Inside a base its placer may still open, use and take it, both halves
