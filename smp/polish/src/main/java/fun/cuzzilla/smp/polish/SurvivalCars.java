@@ -1410,7 +1410,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
     private void getIn(Player p) {
         if (p.isInsideVehicle()) return;
         for (Live l : near(p.getLocation(), 6)) if (l.e.owner.equals(p.getUniqueId())) { net.enter(p, l.b, 0); return; }
-        say(p, "car-none-near");
+        say(p, "car-card-none-near");
     }
 
     /** Cars standing within reach of a spot, the nearest first (the workshop's repair, tyres and paint). */

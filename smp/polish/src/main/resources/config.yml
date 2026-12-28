@@ -1352,7 +1352,7 @@ messages:
   card-car-2-pad: "<iron>X is the car menu: seats, radio, fuel, trunk</iron>"
   card-car-3: "<iron>anyone can drive it. only you can pick it up</iron>"
   card-car-next: "<glow>get in</glow>"
-  car-none-near: "<iron>▚ your car isn't near you</iron>"
+  car-card-none-near: "<iron>▚ your car isn't near you</iron>"
   chunk-loader-title: "<glow>▚</glow> <text><owner>'s chunk loader</text>"
   chunk-loader-title-asleep: "<iron>▚ <owner>'s chunk loader · asleep</iron>"
   chunk-loader-placed: "<glow>▚</glow> <text>chunk loader on: chunk</text> <ember><cx> <cz></ember> <text>stays loaded</text> <iron>· <used>/<n> used · break it to take it back</iron>"
