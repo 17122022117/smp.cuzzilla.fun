@@ -1467,3 +1467,27 @@ def test_pinned_vanilla_keys_match_the_port():
         if cat != "DEBUG" and typ in ("", "KEYBOARD"):
             found[name] = _SDL.get(int(code), code)
     assert found == VANILLA_KEYS
+
+
+def doubled_keys(text):
+    """Keys written twice in the same block of a YAML file. Every reader keeps the last one and says nothing."""
+    found = []
+
+    def walk(n):
+        if isinstance(n, yaml.MappingNode):
+            keys = [k.value for k, _ in n.value]
+            found.extend(sorted({k for k in keys if keys.count(k) > 1}))
+        for c in getattr(n, "value", []) if isinstance(n, yaml.CollectionNode) else []:
+            for x in c if isinstance(c, tuple) else (c,):
+                walk(x)
+    walk(yaml.compose(text, Loader=yaml.SafeLoader))
+    return found
+
+
+def test_no_message_or_setting_is_written_twice():
+    """12-28: two branches each added a message "car-none-near"; the car card showed the workshop's sentence with a raw <n>."""
+    assert doubled_keys("a: 1\nb: {c: 1, c: 2}\n") == ["c"]
+    root = SMP / "smp"
+    files = [root / "polish/src/main/resources/config.yml", *sorted((root / "config").glob("*.yml"))]
+    assert len(files) > 1
+    assert {f.name: d for f in files if (d := doubled_keys(f.read_text()))} == {}
