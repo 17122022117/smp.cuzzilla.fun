@@ -91,6 +91,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
             if (dead) p.spigot().respawn();
             return java.util.Map.of("respawned", dead);
         });
+        testHooks.state("config-reads", a -> a == null || a.isBlank() ? java.util.Map.of("reads", configReads)
+                : java.util.Map.of("public", publicConfig().getBoolean(a.strip()), "on", settings.on(a.strip())));   // "<switch>"
         reload();
         getDataFolder().mkdirs(); // holds data.yml only (config is read from the jar)
         store = new Store(new File(getDataFolder(), "data.yml"), getLogger());
@@ -419,11 +421,14 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         });
     }
 
+    private int configReads;                               // how often config.yml was parsed (test state config-reads)
+
     /**
      * The bundled config.yml, read straight from the jar (never copied to the plugin folder, so updated defaults always
      * arrive with a new jar). Overrides go in the private file only.
      */
     org.bukkit.configuration.file.YamlConfiguration publicConfig() {
+        configReads++;
         try (var in = new java.io.InputStreamReader(getResource("config.yml"), java.nio.charset.StandardCharsets.UTF_8)) {
             return org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(in);
         } catch (java.io.IOException e) {
