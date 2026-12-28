@@ -43,13 +43,13 @@ public final class BaseBook {
     /** The change that isn't known to be in the player's file yet: their counter once it is, and the record before. */
     public record Journal(long pseq, Rec before, String op) {}
 
-    /** {@code news}: message ids the player still has to hear (a raid while they were away...), oldest first. */
-    public record Rec(String name, Base base, List<Owed> owed, long noBaseUntil, List<String> news, BaseShield shield, Alarm alarm, Journal journal) {
+    /** {@code news}: message ids the player still has to hear (a raid while they were away...), oldest first. {@code kept}: what a newer version wrote here. */
+    public record Rec(String name, Base base, List<Owed> owed, long noBaseUntil, List<String> news, BaseShield shield, Alarm alarm, BaseKept kept, Journal journal) {
         public static final int NEWS_KEEP = 10;
         public static final Rec NONE = new Rec("", null, List.of(), 0, List.of(), null);
 
         public Rec(String name, Base base, List<Owed> owed, long noBaseUntil, List<String> news, Journal journal) {
-            this(name, base, owed, noBaseUntil, news, BaseShield.NONE, Alarm.NONE, journal);
+            this(name, base, owed, noBaseUntil, news, BaseShield.NONE, Alarm.NONE, BaseKept.NONE, journal);
         }
 
         public Rec {
@@ -57,14 +57,15 @@ public final class BaseBook {
             news = List.copyOf(news.size() > NEWS_KEEP ? news.subList(news.size() - NEWS_KEEP, news.size()) : news);
         }
 
-        public Rec withName(String n) { return new Rec(n, base, owed, noBaseUntil, news, shield, alarm, journal); }
-        public Rec withBase(Base b) { return new Rec(name, b, owed, noBaseUntil, news, shield, alarm, journal); }
-        public Rec withOwed(List<Owed> o) { return new Rec(name, base, o, noBaseUntil, news, shield, alarm, journal); }
-        public Rec withNoBaseUntil(long t) { return new Rec(name, base, owed, t, news, shield, alarm, journal); }
-        public Rec withNews(List<String> n) { return new Rec(name, base, owed, noBaseUntil, n, shield, alarm, journal); }
-        public Rec withShield(BaseShield s) { return new Rec(name, base, owed, noBaseUntil, news, s, alarm, journal); }
-        public Rec withAlarm(Alarm a) { return new Rec(name, base, owed, noBaseUntil, news, shield, a, journal); }
-        Rec withJournal(Journal j) { return new Rec(name, base, owed, noBaseUntil, news, shield, alarm, j); }
+        public Rec withName(String n) { return new Rec(n, base, owed, noBaseUntil, news, shield, alarm, kept, journal); }
+        public Rec withBase(Base b) { return new Rec(name, b, owed, noBaseUntil, news, shield, alarm, b != null && base != null && b.since() == base.since() ? kept : kept.withoutBase(), journal); }
+        public Rec withOwed(List<Owed> o) { return new Rec(name, base, o, noBaseUntil, news, shield, alarm, kept, journal); }
+        public Rec withNoBaseUntil(long t) { return new Rec(name, base, owed, t, news, shield, alarm, kept, journal); }
+        public Rec withNews(List<String> n) { return new Rec(name, base, owed, noBaseUntil, n, shield, alarm, kept, journal); }
+        public Rec withShield(BaseShield s) { return new Rec(name, base, owed, noBaseUntil, news, s, alarm, kept, journal); }
+        public Rec withAlarm(Alarm a) { return new Rec(name, base, owed, noBaseUntil, news, shield, a, kept, journal); }
+        public Rec withKept(BaseKept k) { return new Rec(name, base, owed, noBaseUntil, news, shield, alarm, k, journal); }
+        Rec withJournal(Journal j) { return new Rec(name, base, owed, noBaseUntil, news, shield, alarm, kept, j); }
 
         public Rec plus(Owed o) {
             List<Owed> l = new ArrayList<>(owed);
@@ -80,7 +81,7 @@ public final class BaseBook {
             return withNews(l);
         }
 
-        boolean empty() { return base == null && owed.isEmpty() && noBaseUntil == 0 && news.isEmpty() && journal == null && shield.equals(BaseShield.NONE) && alarm.equals(Alarm.NONE); }
+        boolean empty() { return base == null && owed.isEmpty() && noBaseUntil == 0 && news.isEmpty() && journal == null && shield.equals(BaseShield.NONE) && alarm.equals(Alarm.NONE) && kept.equals(BaseKept.NONE); }
     }
 
     /** The one file with every record. All or nothing: a write that throws left the old file. */
