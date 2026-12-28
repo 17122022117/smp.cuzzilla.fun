@@ -214,14 +214,19 @@ final class BaseTurrets implements Listener, Bases.Events {
         return l.target != null ? BaseItems.TURRET_WARN : BaseItems.TURRET_HEAD;
     }
 
+    /** One per look, made once: a shot changes the look twice, and making the item was a seventh of a shooting turret's time (measured on the slow test PC). */
+    private final Map<NamespacedKey, ItemStack> looks = new HashMap<>();
+
     private void look(Live l, NamespacedKey model) {
         if (l.head == null || model.equals(l.look)) return;
-        ItemStack s = new ItemStack(BLOCK);
-        s.editMeta(m -> {
-            m.setItemModel(model);
-            m.displayName(net.kyori.adventure.text.Component.text("Base Turret"));       // (the name plate of whoever looks at it takes the first display it finds)
-        });
-        l.head.setItemStack(s);
+        l.head.setItemStack(looks.computeIfAbsent(model, k -> {                               // (the head keeps a copy)
+            ItemStack s = new ItemStack(BLOCK);
+            s.editMeta(m -> {
+                m.setItemModel(k);
+                m.displayName(net.kyori.adventure.text.Component.text("Base Turret"));       // (the name plate of whoever looks at it takes the first display it finds)
+            });
+            return s;
+        }));
         l.look = model;
     }
 
@@ -441,9 +446,10 @@ final class BaseTurrets implements Listener, Bases.Events {
     /** {@code foe}: they shot at it, so an open car or a horse is no excuse. (In a closed car nobody can hurt it: {@link #hurt}.) */
     private Who person(Live l, Player p, Base b, boolean land, boolean foe, long now) {
         UUID u = p.getUniqueId();
-        boolean car = foe ? inside(p) : p.isInsideVehicle();
-        return TurretRules.who(new TurretRules.Person(plays(p), land, bases.ours(u, l.owner), bases.raids().raider(l.owner, u), car,
-                bases.raids().leaving(p), bases.alarm().atShop(b, p.getLocation()), bases.alarm().hasShop(b), now - calm.getOrDefault(u, now)), of(l.owner).strangers(), cfg);
+        boolean car = foe ? inside(p) : p.isInsideVehicle(), ours = bases.ours(u, l.owner), raider = bases.raids().raider(l.owner, u);
+        boolean ask = land && !ours && !raider;                           // (shops only matter for strangers)
+        return TurretRules.who(new TurretRules.Person(plays(p), land, ours, raider, car,
+                bases.raids().leaving(p), ask && bases.alarm().atShop(b, p.getLocation()), ask && bases.alarm().hasShop(b), now - calm.getOrDefault(u, now)), of(l.owner).strangers(), cfg);
     }
 
     /** In a closed car: no round gets to them. */
