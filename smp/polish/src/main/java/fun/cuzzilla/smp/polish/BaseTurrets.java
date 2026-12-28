@@ -209,7 +209,10 @@ final class BaseTurrets implements Listener, Bases.Events {
     private void look(Live l, NamespacedKey model) {
         if (l.head == null || model.equals(l.look)) return;
         ItemStack s = new ItemStack(BLOCK);
-        s.editMeta(m -> m.setItemModel(model));
+        s.editMeta(m -> {
+            m.setItemModel(model);
+            m.displayName(net.kyori.adventure.text.Component.text("Base Turret"));       // (the name plate of whoever looks at it takes the first display it finds)
+        });
         l.head.setItemStack(s);
         l.look = model;
     }
