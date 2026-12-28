@@ -19,6 +19,7 @@ from .test_bases import (A, AT, B, C, FAST, X, Z, Hands, aim, base, bases, held,
 from .test_bases_client import home                    # noqa: F401
 from .test_bases_crash import crew, kill_at           # noqa: F401
 from .test_friends import wait
+from .test_friends_client import cmd, fr
 from .test_gamepad import A as PAD_A, STUB, Pad
 from .test_mailbox_inputs import wake_cursor
 from .test_shops import close_dialog, find
@@ -630,7 +631,9 @@ def test_the_whole_way_by_mouse(qol, home):
     find(pa, lambda s: s.startswith("next: craft one"))
     pa.page.wait_for_timeout(400)
     pa.screenshot("alarm-menu-none")
-    close_dialog(pa)
+    for _ in range(2):                                         # (back to the base menu, and out of that one)
+        close_dialog(pa)
+        pa.page.wait_for_timeout(1500)
     click_up(qol, pa)
     if os.environ.get("SMP_BASE_SHOTS"):
         qol.con.run(f"tp {UA} {SPOT[0] - 2}.5 {G} {SPOT[2] + 2}.5 -130 25")
@@ -638,8 +641,8 @@ def test_the_whole_way_by_mouse(qol, home):
         pa.screenshot("alarm-block-on")
     open_alarm(qol, pa)
     pa.screenshot("alarm-menu")
-    ui.press(pa, "Discord · always")
-    find(pa, lambda s: s == "Discord · when away")
+    ui.press(pa, "discord · always")
+    find(pa, lambda s: s == "discord · when away")
     assert bases(qol)[UA]["alarm"]["dm"] == "AWAY"
     pa.page.wait_for_timeout(400)
     ui.press(pa, "switch it off")
@@ -690,10 +693,17 @@ def test_the_glow_through_a_wall_and_the_mark_on_the_map(qol, home, pack):
         pa.page.wait_for_timeout(2500)
         lit = Image.open(pa.screenshot(f"alarm-glow-{name}")).convert("RGB")
         w, h = lit.size
-        box = (w * 2 // 5, h // 4, w * 3 // 5, h * 3 // 4)      # the middle: plain wall before, the outline now
+        box = (w * 9 // 20, h * 42 // 100, w * 11 // 20, h * 65 // 100)      # the middle, over the chat: plain wall before, the outline now
         white = lambda im: sum(1 for q in im.crop(box).getdata() if min(q) > 215)
         assert white(lit) > white(dark) + 60, (white(dark), white(lit))
         pc.screenshot(f"alarm-glow-{name}-intruder")
+        if not pack:
+            assert [(h["name"], h["x"], h["z"]) for h in fr(pa)["heads"]] == [("intruder", UX + 11.5, UZ + 0.5)] and fr(pc)["heads"] == []
+            cmd(pa, "worldmap")
+            pa.page.wait_for_timeout(1500)
+            pa.screenshot("alarm-worldmap")
+            cmd(pa, "worldmap off")
+            pa.page.wait_for_timeout(500)
         qol.con.run(f"tp {UC} {UX + 80}.5 {G} {UZ}.5")
         pa.page.wait_for_timeout(2500)
         gone = Image.open(pa.screenshot(f"alarm-glow-{name}-gone")).convert("RGB")
@@ -702,6 +712,32 @@ def test_the_glow_through_a_wall_and_the_mark_on_the_map(qol, home, pack):
         if pack:
             pa.g.js("(n) => window.__shaderPack(n)", "")
         qol.scene.fill(UX + 6, G, UZ - 12, UX + 6, G + 5, UZ + 12, "air")
+
+
+def test_a_raider_finds_and_breaks_it_with_the_mouse(qol, home):
+    pa, pc = home
+    ui.put_up(qol, pa)
+    click_up(qol, pa)
+    qol.scene.clear_inv(UA)
+    qol.con.run(f"tp {UA} {UX}.5 {G} {UZ + 12}.5 180 20")
+    mark = qol.con.mark
+    ui.start_raid(qol, pc)
+    wait(lambda: {"alarm-seen", "alarm-near"} <= set(said(qol, mark, UC)), "told, and how far it is", 10)
+    pc.aim(SPOT[0] - 2, G, SPOT[2], at=SPOT)
+    pc.page.wait_for_timeout(1200)
+    pc.screenshot("alarm-raid-near")
+    pc.grab()
+    pc.page.mouse.down(button="left")
+    try:
+        pc.page.wait_for_timeout(4000)
+        pc.screenshot("alarm-raid-breaking")
+        wait(lambda: alarm(qol, UA)["broken"], "ten seconds with the button held", 15)
+    finally:
+        pc.page.mouse.up(button="left")
+    pc.page.wait_for_timeout(1200)
+    pc.screenshot("alarm-raid-broken")
+    pa.screenshot("alarm-raid-broken-owner")
+    assert alarm(qol, UA)["shows"] == {}
 
 
 def test_a_strangers_click_says_nothing_about_an_alarm_a_friend_can_ask_in(qol, home):
@@ -731,7 +767,7 @@ def test_on_a_phone(qol, home):
     ctx, g, p, f = phone(qol, UA, (844, 390))
     try:
         qol.scene.clear_inv(UA)
-        p.aim(SPOT[0] - 2, G, SPOT[2], at=SPOT)
+        qol.con.run(f"tp {UA} {SPOT[0] - 2}.5 {G} {SPOT[2]}.5 -90 32")      # (no mouse to look around with)
         p.page.wait_for_timeout(800)
         n = len(g.screens)
         f.tap(*ui.center(g, ".st-use"))
