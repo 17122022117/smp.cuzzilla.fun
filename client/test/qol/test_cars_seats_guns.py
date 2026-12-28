@@ -639,6 +639,7 @@ def fresh(q, *who):
     """Forget these players' hints (smppolish test hints): the next trigger is their first."""
     for n in who:
         q.con.test("hints", n)
+        q.con.test("state", "card", n, "known")         # (the hints are new again, not the how-it-works cards)
 
 
 def hints(q, mark, who, hint):
