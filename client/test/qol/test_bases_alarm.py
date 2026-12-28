@@ -776,19 +776,23 @@ def test_an_intruder_in_a_car_glows_in_the_real_client(qol, home):
     pa, pc = home
     ui.put_up(qol, pa)
     click_up(qol, pa)
+    qol.con.test("state", "alarm-set", UA, "off")
     qol.scene.clear_inv(UA)
     qol.scene.fill(UX + 6, G, UZ - 12, UX + 6, G + 5, UZ + 12, "stone")
     try:
         car = qol.con.test("state", "garage-spawn", UC, "cagouille", UX + 12, G, UZ)["id"]
         qol.con.test("state", "garage-seat", UC, car, 0)
         qol.con.run(f"tp {UA} {UX + 1}.5 {G} {UZ}.5 -90 0")
+        pa.page.wait_for_timeout(2500)
+        dark = Image.open(pa.screenshot("alarm-glow-car-before")).convert("RGB")
+        qol.con.test("state", "alarm-set", UA, "on")
         wait(lambda: alarm(qol, UA)["shows"] == {UA: [UC]}, "shown", 25)
         pa.page.wait_for_timeout(2500)
-        lit = pa.screenshot("alarm-glow-car")
+        lit = Image.open(pa.screenshot("alarm-glow-car")).convert("RGB")
         assert UC in sits(qol, car)
-        im = Image.open(lit).convert("RGB")
-        w, h = im.size
-        assert sum(1 for q in im.crop((w * 7 // 20, h * 35 // 100, w * 13 // 20, h * 65 // 100)).getdata() if min(q) > 215) > 150, "the outline"
+        w, h = lit.size
+        white = lambda im: sum(1 for q in im.crop((w * 7 // 20, h * 35 // 100, w * 13 // 20, h * 65 // 100)).getdata() if min(q) > 215)
+        assert white(lit) > white(dark) + 60, (white(dark), white(lit))      # (as for somebody on foot)
     finally:
         qol.con.test("reset", "garage")
         qol.scene.fill(UX + 6, G, UZ - 12, UX + 6, G + 5, UZ + 12, "air")
