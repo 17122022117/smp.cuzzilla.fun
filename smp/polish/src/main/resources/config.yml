@@ -801,6 +801,7 @@ bases:
     range: 16                 # blocks; never at anybody or anything outside that base's land
     back-range: 48            # a raider who hits it is shot at from this far, inside the land; nobody further away can hurt it ...
     back-seconds: 10          # ... for this long after their last hit
+    back-lead: 0.15           # seconds it is behind a raider who runs sideways, further away than `range`: running makes it miss
     damage: 1                 # half-hearts a shot on a player, before armour ...
     shot-seconds: 0.5         # ... and one player is hit at most once in this time, by all turrets together
     monster-damage: 5

@@ -89,6 +89,10 @@ final class BaseTurrets implements Listener, Bases.Events {
         LivingEntity target;
         Who who = Who.NOBODY;
         int tries;
+        /** How fast they run across its line, blocks a second, and where they were at which tick to know it. */
+        double across, lastX, lastZ;
+        int lastTick;
+        LivingEntity last;
         long seen, fired, blink;
         /** Raiders who hit it, and until when it shoots back at them. */
         final Map<UUID, Long> foes = new HashMap<>();
@@ -132,7 +136,7 @@ final class BaseTurrets implements Listener, Bases.Events {
 
     private void settings() {
         on = bases.turretsOn() && plugin.guns() != null;
-        cfg = new TurretRules.Config(num("range", 16), num("back-range", 48), (long) (num("back-seconds", 10) * 1000), (long) (num("warn-seconds", 5) * 1000), (long) (num("again-seconds", 60) * 1000), (long) (num("shop-seconds", 60) * 1000),
+        cfg = new TurretRules.Config(num("range", 16), num("back-range", 48), (long) (num("back-seconds", 10) * 1000), num("back-lead", 0.15), (long) (num("warn-seconds", 5) * 1000), (long) (num("again-seconds", 60) * 1000), (long) (num("shop-seconds", 60) * 1000),
                 num("stop-health", 6), num("damage", 1), num("monster-damage", 5), (long) (num("shot-seconds", 0.5) * 1000));
         maxRays = (int) num("max-rays", 20);
         health = num("health", 80);
@@ -334,8 +338,21 @@ final class BaseTurrets implements Listener, Bases.Events {
     private void follow(Live l) {
         if (l.target.isDead() || !l.target.isValid() || l.head == null || !l.target.getWorld().equals(l.head.getWorld())) return;
         Vector d = chest(l.target).subtract(eye(l, l.head.getWorld()).toVector());
+        running(l, d);
         float[] a = TurretRules.aim(d.getX(), d.getY(), d.getZ());
         aim(l, a[0], a[1], 40);
+    }
+
+    /** Measured every other tick, over about half a second: running to and fro counts like running on. */
+    private static void running(Live l, Vector to) {
+        Location at = l.target.getLocation();
+        int tick = Bukkit.getCurrentTick(), n = tick - l.lastTick;
+        if (l.last != l.target) l.across = 0;
+        else if (n > 0) l.across += (TurretRules.across(to.getX(), to.getZ(), at.getX() - l.lastX, at.getZ() - l.lastZ) * 20 / n - l.across) * Math.min(1, n / 8.0);
+        l.last = l.target;
+        l.lastX = at.getX();
+        l.lastZ = at.getZ();
+        l.lastTick = tick;
     }
 
     /** One look, and one shot if there is somebody to shoot at. */
@@ -517,7 +534,7 @@ final class BaseTurrets implements Listener, Bases.Events {
         if (v instanceof Player p && !watch.hit(p.getUniqueId(), now, cfg)) return;           // (another one just did)
         l.spent++;
         float[] a = TurretRules.aim(to.getX(), to.getY(), to.getZ());
-        double[] d = fun.cuzzilla.smp.polish.core.GunMath.direction(a[0], a[1], TurretRules.spread(spread, t.dist(), cfg), ThreadLocalRandom.current().nextLong(), 0);
+        double[] d = fun.cuzzilla.smp.polish.core.GunMath.direction(a[0], a[1], TurretRules.spread(spread, t.dist(), l.last == v ? l.across : 0, cfg), ThreadLocalRandom.current().nextLong(), 0);
         Vector dir = new Vector(d[0], d[1], d[2]);
         double far = to.length();
         boolean hit = v.getBoundingBox().rayTrace(from, dir, far + 2) != null;
@@ -525,7 +542,7 @@ final class BaseTurrets implements Listener, Bases.Events {
         look(l, BaseItems.TURRET_FIRE);
         l.fired = now;
         plugin.guns().turretShot(l.head, end, Math.max(awakeBlocks, far + 8));
-        bases.log("turret-shot", v instanceof Player p ? p : null, Map.of("at", l.at.key(), "who", t.who().name(), "type", v.getType().name(), "hit", hit, "damage", dmg, "dist", t.dist()));
+        bases.log("turret-shot", v instanceof Player p ? p : null, Map.of("at", l.at.key(), "who", t.who().name(), "type", v.getType().name(), "hit", hit, "damage", dmg, "dist", t.dist(), "across", l.across));
         if (!hit) return;
         if (!(v instanceof Player)) v.getPersistentDataContainer().set(SHOT, PersistentDataType.BYTE, (byte) 1);
         List<ItemStack> theirs = v instanceof Player ? List.of() : picked(v);

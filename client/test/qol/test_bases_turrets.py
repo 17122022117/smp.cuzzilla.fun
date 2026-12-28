@@ -266,6 +266,199 @@ def test_never_at_anybody_outside_the_border_and_they_cant_hurt_it_from_there(qo
     assert gun(qol)["broken"]
 
 
+# ------------------------------------------------------------------ shooting back
+def at(qol, who, x, z):
+    """Exactly there (tp() puts them on the middle of a block)."""
+    qol.con.run(W + f"tp {who} {x:.3f} {G} {z:.3f}")
+    time.sleep(0.5)
+
+
+def hurt(qol, who, amount=2.0, at=GUN):
+    qol.con.test("state", "turret-hurt", who, *at, amount)
+
+
+@pytest.fixture
+def raided(qol, guarded):
+    """A raid by C, who is out of the turret's own range and doesn't die of it."""
+    a, b, c = guarded
+    qol.con.run(f"effect give {C} instant_health 1 5")
+    tp(qol, C, X + 3, Z + 3)
+    time.sleep(1.5)                                    # (the land around is loaded with them)
+    for x0 in (GUN[0] - 40, GUN[0] + 1):               # (never over the turret or the base block)
+        qol.scene.fill(x0, G, GUN[2] - 3, x0 + 39, G + 4, GUN[2] + 3, "air")
+    raid(qol, c)
+    tp(qol, C, GUN[0] - 30, GUN[2])
+    qol.con.run(f"effect give {C} resistance 600 4")
+    time.sleep(1.5)
+    yield a, b, c
+    qol.con.run(f"effect clear {C}")
+
+
+def test_a_raider_who_hits_it_from_far_away_is_shot_at(qol, raided):
+    assert watch(qol, 5) == [], "30 blocks away: nobody looks that far by itself"
+    mark = qol.con.mark
+    hurt(qol, C)
+    got = wait(lambda: len(shots(qol, mark)) >= 6 and shots(qol, mark), "it shoots back", 8)
+    assert {(s["player"], s["who"]) for s in got} == {(C, "RAIDER")} and all(29 < s["dist"] < 31 for s in got)
+    assert gun(qol)["look"] in ("turret_head_warn", "turret_head_fire")
+    hurt(qol, C)
+    time.sleep(1)
+    assert said(qol, mark, C).count("turret-back") == 1, "said once in a raid, not at every shot"
+    # ten seconds after their last hit it is over
+    qol.con.clock(11)
+    time.sleep(1.5)
+    assert watch(qol, 4) == []
+    hurt(qol, C)
+    wait(lambda: len(shots(qol, mark)) > len(got) + 2, "again", 5)
+    # a friend at the same place is never one it shoots at
+    mark = qol.con.mark
+    qol.con.clock(11)
+    tp(qol, B, GUN[0] - 28, GUN[2] + 2)
+    hurt(qol, B, 500)
+    time.sleep(1.5)
+    assert watch(qol, 3) == [] and not gun(qol)["broken"]
+
+
+def test_48_blocks_is_the_end_for_both(qol, raided):
+    x, z = GUN[0] + 0.5, GUN[2] + 0.5
+    qol.scene.fill(GUN[0] - 3, G, GUN[2] - 50, GUN[0] + 3, G + 4, GUN[2] - 8, "air")
+    # (from its eye, 0.66 up, to their chest, 1.08 up)
+    side = (48 ** 2 - 0.42 ** 2) ** 0.5
+    at(qol, C, x, z - side - 0.02)
+    mark = qol.con.mark
+    hurt(qol, C, 500)
+    assert not gun(qol)["broken"] and "turret-too-far" in said(qol, mark, C), "a hair too far: nothing, and why"
+    assert watch(qol, 3) == []
+    at(qol, C, x, z - side + 0.02)
+    mark = qol.con.mark
+    hurt(qol, C)
+    s = wait(lambda: shots(qol, mark), "a hair nearer: it can be hurt, and it shoots", 5)
+    assert 47.9 < s[0]["dist"] <= 48
+    at(qol, C, x, z - side - 0.02)
+    time.sleep(1)
+    assert watch(qol, 3) == [], "and a step back is out of it, at once"
+
+
+def test_getting_behind_something_stops_it(qol, raided):
+    x, z = GUN[0], GUN[2]
+    mark = qol.con.mark
+    hurt(qol, C)
+    wait(lambda: shots(qol, mark), "it shoots back", 5)
+    qol.scene.fill(x - 25, G, z - 2, x - 25, G + 3, z + 2, "stone")
+    try:
+        time.sleep(0.5)
+        assert watch(qol, 4) == []
+        qol.scene.fill(x - 25, G, z - 2, x - 25, G + 3, z + 2, "air")
+        mark = qol.con.mark
+        wait(lambda: shots(qol, mark), "out again, within the ten seconds", 3)
+    finally:
+        qol.scene.fill(x - 25, G, z - 2, x - 25, G + 3, z + 2, "air")
+
+
+def test_leaving_the_land_stops_it(qol, edge):
+    at_, a, b, c = edge
+    do(qol, A, "monsters")
+    tp(qol, C, X + 3, Z + 3)
+    raid(qol, c)
+    qol.con.run(f"effect give {C} resistance 600 4")
+    tp(qol, C, EDGE - 25, Z)
+    time.sleep(1)
+    mark = qol.con.mark
+    hurt(qol, C, at=at_)
+    wait(lambda: shots(qol, mark), "it shoots back", 5)
+    tp(qol, C, EDGE + 1, Z)
+    time.sleep(0.6)
+    assert watch(qol, 4) == [], "three blocks from it, but off the land"
+    tp(qol, C, EDGE - 25, Z)
+    qol.con.run(f"effect clear {C}")
+
+
+def test_two_raiders_in_turns(qol, raided):
+    a, b, c = raided
+    qol.con.test("reset", "friends")                   # (B raids too)
+    tp(qol, B, GUN[0] + 30, GUN[2])
+    qol.con.run(f"effect give {B} resistance 600 4")
+    x, z = GUN[0], GUN[2]
+    wall = {C: x - 25, B: x + 25}
+
+    def cover(who, block):
+        qol.scene.fill(wall[who], G, z - 2, wall[who], G + 3, z + 2, block)
+    try:
+        cover(B, "stone")
+        for _ in range(3):
+            for up, down in ((C, B), (B, C)):
+                cover(up, "air")
+                cover(down, "stone")
+                time.sleep(0.6)
+                mark = qol.con.mark
+                hurt(qol, up)
+                wait(lambda: len(shots(qol, mark)) >= 2, f"at {up}, who is the one in the open", 5)
+                assert {s["player"] for s in shots(qol, mark)} == {up}
+        # both in the open: one after the other or not, nobody gets more than the one heart a second
+        cover(B, "air")
+        cover(C, "air")
+        hurt(qol, B)
+        hurt(qol, C)
+        mark, t = qol.con.mark, time.time()
+        time.sleep(8)
+        n, sec = [s["player"] for s in shots(qol, mark)], time.time() - t
+        assert n and max(n.count(B), n.count(C)) <= 2 * sec + 2
+    finally:
+        cover(B, "air")
+        cover(C, "air")
+        qol.con.run(f"effect clear {B}")
+
+
+@pytest.mark.parametrize("model,open_", [("cagouille", False), ("highwayman", True)], ids=["closed", "open"])
+def test_a_raider_in_a_car(qol, raided, request, model, open_):
+    request.addfinalizer(lambda: qol.con.test("reset", "garage"))
+    x, z = GUN[0] - 30, GUN[2]
+    car = qol.con.test("state", "garage-spawn", C, model, x, G, z)["id"]
+    qol.con.test("state", "garage-seat", C, car, 1)
+    time.sleep(1.5)
+    assert C in next(k for k in qol.con.test("state", "garage")["cars"] if k["id"] == car)["riders"]
+    mark = qol.con.mark
+    hurt(qol, C, 30)
+    left = [e for e in events(qol, mark, "turret-hurt")]
+    if open_:
+        assert left
+        wait(lambda: any(s["player"] == C and s["hit"] for s in shots(qol, mark)), "an open car is no cover", 8)
+    else:
+        assert not left and "turret-from-car" in said(qol, mark, C), "nobody can hit them in there: they can't hurt it either"
+        assert watch(qol, 4) == []
+
+
+def test_running_sideways_makes_it_miss(qol, raided):
+    """At 47 blocks: somebody who stands there is hit nearly every time, somebody who runs across much less."""
+    x, z = GUN[0] + 0.5, GUN[2] + 0.5
+    qol.scene.fill(GUN[0] - 8, G, GUN[2] - 48, GUN[0] + 8, G + 4, GUN[2] - 8, "air")
+
+    def play(step, seconds=22):
+        """tp ten times a second, back and forth over ten blocks."""
+        mark, end, where, way = qol.con.mark, time.time() + seconds, 0.0, 1
+        hurt(qol, C, 0.5)
+        nxt = again = time.time()
+        while time.time() < end:
+            if time.time() - again > 5:
+                again = time.time()
+                hurt(qol, C, 0.5)
+            if step:
+                where += way * step
+                if abs(where) > 5:
+                    way = -way
+                qol.con.proc.send(W + f"tp {C} {x + where:.3f} {G} {z - 47:.3f}")
+            nxt += 0.1
+            time.sleep(max(0, nxt - time.time()))
+        got = shots(qol, mark)[4:]                      # (until it knows how fast they are)
+        assert len(got) > 15, len(got)
+        return sum(s["hit"] for s in got) / len(got), got
+    at(qol, C, x, z - 47)
+    still, _ = play(0)
+    runs, got = play(0.56)                              # 5.6 blocks a second: a sprint
+    print(f"hit: standing {still:.2f}, sprinting {runs:.2f}; measured {sum(s['across'] for s in got) / len(got):.1f} blocks/s")
+    assert still > 0.8 and runs < 0.6 * still
+
+
 def test_a_raid_it_kills_it_breaks_it_comes_back(qol, guarded):
     a, b, c = guarded
     tp(qol, A, X + 40, Z + 40)

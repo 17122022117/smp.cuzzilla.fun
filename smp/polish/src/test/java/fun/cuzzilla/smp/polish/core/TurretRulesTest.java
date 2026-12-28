@@ -9,7 +9,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 class TurretRulesTest {
-    static final Config C = new Config(16, 48, 10_000, 5000, 60_000, 60_000, 6, 2, 5, 500);
+    static final Config C = new Config(16, 48, 10_000, 0.15, 5000, 60_000, 60_000, 6, 2, 5, 500);
 
     static Person person(String no) {
         return new Person(!no.contains("dead"), !no.contains("road"), no.contains("friend"), no.contains("raider"), no.contains("car"), no.contains("leaving"),
@@ -52,8 +52,30 @@ class TurretRulesTest {
         }
         assertEquals(0, TurretRules.order(List.of(new Target<>("a foe who left", Who.NOBODY, 20, true)), C).size());
         // the same circle at its target as at the end of its own range
-        assertEquals(1.2, TurretRules.spread(1.2, 10, C));
-        assertEquals(16 * 1.2, 48 * TurretRules.spread(1.2, 48, C), 1e-9);
+        assertEquals(1.2, TurretRules.spread(1.2, 10, 0, C));
+        assertEquals(16 * 1.2, 48 * TurretRules.spread(1.2, 48, 0, C), 1e-9);
+    }
+
+    /** Part of the shots that hit somebody this far away who runs sideways this fast. */
+    private static double hits(double dist, double across) {
+        int n = 0, all = 20_000;
+        double s = TurretRules.spread(1.2, dist, across, C);
+        for (int i = 0; i < all; i++) {
+            double[] d = GunMath.direction(0, 0, s, i, 0);
+            if (GunMath.rayBox(0, 0, 0, d[0], d[1], d[2], -0.3, -1.08, dist - 0.3, 0.3, 0.72, dist + 0.3) >= 0) n++;
+        }
+        return n / (double) all;
+    }
+
+    @Test void runningSidewaysHelpsFarAway() {
+        double near = hits(16, 0), far = hits(48, 0), walk = hits(48, 4.3), sprint = hits(48, 5.6);
+        assertEquals(near, far, 0.05, "standing still it hits as often at 48 blocks as at 16");
+        assertTrue(walk < 0.65 * far && sprint < walk, "standing " + far + ", walking " + walk + ", sprinting " + sprint);
+        assertTrue(sprint < 0.5 * far && sprint > 0.1, "standing " + far + ", sprinting " + sprint);
+        assertEquals(near, hits(16, 5.6), 1e-9, "inside its own range it is as it was");
+        assertTrue(hits(17, 5.6) > 0.85 * near, "and no jump at the edge of it: " + hits(17, 5.6));
+        assertEquals(3, TurretRules.across(10, 0, 5, 3), 1e-9);
+        assertEquals(0, TurretRules.across(3, 4, 6, 8), 1e-9, "straight at it or away from it isn't across");
     }
 
     @Test void whereItStandsFitsOnAButton() {

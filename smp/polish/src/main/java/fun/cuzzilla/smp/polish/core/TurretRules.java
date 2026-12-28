@@ -14,8 +14,9 @@ import java.util.UUID;
 public final class TurretRules {
     /** @param stopHealth a stranger outside a raid is never brought below this
      *  @param shotMs     one player is hit at most once in this time, by whichever turret
-     *  @param back       how far it shoots at a raider who hit it ({@code backMs} ago at most); nobody further away can hurt it */
-    public record Config(double range, double back, long backMs, long warnMs, long againMs, long shopMs, double stopHealth, double damage, double monsterDamage, long shotMs) {}
+     *  @param back       how far it shoots at a raider who hit it ({@code backMs} ago at most); nobody further away can hurt it
+     *  @param lead       seconds it is behind somebody who runs across, further away than its own range */
+    public record Config(double range, double back, long backMs, double lead, long warnMs, long againMs, long shopMs, double stopHealth, double damage, double monsterDamage, long shotMs) {}
 
     public enum Who { NOBODY, MONSTER, STRANGER, RAIDER }
 
@@ -47,8 +48,19 @@ public final class TurretRules {
     /** From here a turret can be hurt, and from here it shoots back: one distance for both, measured the same way. */
     public static boolean inReach(double dist, Config c) { return dist <= Math.max(c.range(), c.back()); }
 
-    /** Further away it aims finer: at 48 blocks it hits as often as at the end of its own range. */
-    public static double spread(double spread, double dist, Config c) { return dist <= c.range() ? spread : spread * c.range() / dist; }
+    /** Further away it aims finer: at 48 blocks it hits somebody who stands there as often as at the end of its own range. {@code across}: how
+     *  fast they run sideways, blocks a second: out there running makes it miss, from twice its range on in full. */
+    public static double spread(double spread, double dist, double across, Config c) {
+        if (dist <= c.range()) return spread;
+        double off = across * c.lead() * Math.min(1, dist / c.range() - 1);
+        return spread * c.range() / dist + Math.toDegrees(Math.atan2(off, dist));
+    }
+
+    /** The part of a step that goes across the line from here to there (on the ground; a jump doesn't count). */
+    public static double across(double toX, double toZ, double stepX, double stepZ) {
+        double far = Math.hypot(toX, toZ);
+        return far < 1e-6 ? 0 : Math.abs(toX * stepZ - toZ * stepX) / far;
+    }
 
     /** The order they are tried in: raiders, strangers, monsters, each nearest first; whoever is out of range isn't in it. A raider who hit it is in range
      *  as far as it shoots back. */
