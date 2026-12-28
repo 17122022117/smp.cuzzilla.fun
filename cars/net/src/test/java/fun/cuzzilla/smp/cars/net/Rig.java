@@ -543,11 +543,21 @@ final class Rig implements CarServer.Host {
         }
     }
 
+    /** The host's own rules on every pose (they may have a bug and throw), and what the server reported as failed. */
+    Runnable onMoved = () -> { };
+    final List<Object[]> failures = new ArrayList<>();
+
+    @Override
+    public void failed(long player, int type, RuntimeException e) {
+        failures.add(new Object[] {player, type, e});
+    }
+
     /** What the server says each car did (its authoritative path), per car. */
     final Map<Integer, List<Frame>> authority = new HashMap<>();
 
     @Override
     public void moved(int car, CarView s) {
+        onMoved.run();
         Frame f = new Frame();
         f.t = net.now;
         f.x = s.px;
