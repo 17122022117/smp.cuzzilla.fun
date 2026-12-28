@@ -1335,6 +1335,9 @@ SmpRecover never saw it.
   The tab list already had its "zzz"; there is no chat line about it.
 - **Smooth by construction:** every state is a spring towards its goal, stepped by time. The mouse is played back 170 ms late by the
   sender's own clock, so ten updates a second glide and up to that much jitter doesn't show.
+- **Confirmed by the owner (2026-12-28), as built:** items for friends only; shops, mailboxes, the vault and trades show an empty panel
+  to everyone; held items and guns are away in a menu and while typing; "name is typing" goes to the whole server; moving only the
+  mouse in a menu isn't activity, a click is. **Wanted later, not built:** the same poses on your own body in third person (F5).
 - **Cost, measured** (ten friends side by side, 27 stacks each, all mice moving; the owner's PC): 1.5 ms of script a frame against 0.8
   with the same ten just standing; 0.26 ms a server round, ten rounds a second; 1.5 KB/s to a player who watches all ten. Drawing the
   items' models whole cost 4.7 ms: a flat item's outline is up to a hundred faces, which on a panel nobody can see (`SmpLiveItem`).
