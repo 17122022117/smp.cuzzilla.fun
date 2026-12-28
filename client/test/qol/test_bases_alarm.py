@@ -423,6 +423,7 @@ def test_who_glows_and_who_does_not(qol, watched, nets, how):
 def test_an_intruder_in_a_car_glows_like_on_foot(qol, watched, request):
     """In a real car on the land: after the 15 s of somebody driving through, not before; and it ends with them."""
     a, b, c = watched
+    tp(qol, B, X + 53, Z + 3)                                  # (from X + 80 the server doesn't send B anybody at X + 20: too far)
     request.addfinalizer(lambda: qol.con.test("reset", "garage"))
     car = qol.con.test("state", "garage-spawn", C, "cagouille", OUT + 10, G, Z)["id"]
     qol.con.test("state", "garage-seat", C, car, 1)           # (the passenger: these clients can't drive)
@@ -434,9 +435,11 @@ def test_an_intruder_in_a_car_glows_like_on_foot(qol, watched, request):
     time.sleep(7)
     assert shows(qol) == {} and not last(a, c, t), "driving through"
     wait(lambda: shows(qol) == {A: [C], B: [C]}, "they stayed", 15)
-    wait(lambda: last(a, c, t) and last(b, c, t), "the glow, in the car", 3)
+    wait(lambda: last(a, c, t), "the glow, in the car, for A", 3)
+    wait(lambda: last(b, c, t), "the glow, in the car, for B", 3)
     assert not any(x[1] for x in c.c.glows(c.c.entity_id))
-    assert "intruder" in (heads(a, t) or {}) and C in sits(qol, car)
+    wait(lambda: "intruder" in (heads(a, t) or {}), "the mark on A's maps (once a second)", 3)
+    assert C in sits(qol, car)
 
 
 def test_raiders_find_it_break_it_and_are_hidden_until_it_is_over(qol, watched, nets):
@@ -773,19 +776,23 @@ def test_an_intruder_in_a_car_glows_in_the_real_client(qol, home):
     pa, pc = home
     ui.put_up(qol, pa)
     click_up(qol, pa)
+    qol.con.test("state", "alarm-set", UA, "off")
     qol.scene.clear_inv(UA)
     qol.scene.fill(UX + 6, G, UZ - 12, UX + 6, G + 5, UZ + 12, "stone")
     try:
         car = qol.con.test("state", "garage-spawn", UC, "cagouille", UX + 12, G, UZ)["id"]
         qol.con.test("state", "garage-seat", UC, car, 0)
         qol.con.run(f"tp {UA} {UX + 1}.5 {G} {UZ}.5 -90 0")
+        pa.page.wait_for_timeout(2500)
+        dark = Image.open(pa.screenshot("alarm-glow-car-before")).convert("RGB")
+        qol.con.test("state", "alarm-set", UA, "on")
         wait(lambda: alarm(qol, UA)["shows"] == {UA: [UC]}, "shown", 25)
         pa.page.wait_for_timeout(2500)
-        lit = pa.screenshot("alarm-glow-car")
+        lit = Image.open(pa.screenshot("alarm-glow-car")).convert("RGB")
         assert UC in sits(qol, car)
-        im = Image.open(lit).convert("RGB")
-        w, h = im.size
-        assert sum(1 for q in im.crop((w * 7 // 20, h * 35 // 100, w * 13 // 20, h * 65 // 100)).getdata() if min(q) > 215) > 150, "the outline"
+        w, h = lit.size
+        white = lambda im: sum(1 for q in im.crop((w * 7 // 20, h * 35 // 100, w * 13 // 20, h * 65 // 100)).getdata() if min(q) > 215)
+        assert white(lit) > white(dark) + 60, (white(dark), white(lit))      # (as for somebody on foot)
     finally:
         qol.con.test("reset", "garage")
         qol.scene.fill(UX + 6, G, UZ - 12, UX + 6, G + 5, UZ + 12, "air")

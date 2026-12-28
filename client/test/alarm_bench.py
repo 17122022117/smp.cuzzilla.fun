@@ -52,6 +52,9 @@ def main():
         s.wait(r"Done \(", timeout=900)
         for line in ("gamerule spawn_mobs false", "gamerule advance_time false", "gamerule advance_weather false", "time set 6000"):
             s.run(line)
+        with open(d / "polish-private.yml", "a") as f:         # (the bench stands at spawn)
+            f.write("bases:\n  spawn-distance: 0\n")
+        s.run("smppolish reload", "reloaded")
         spots = {}
         for i, name in enumerate(OURS + THEIRS):
             spots[name] = (3 + 4 * i, 12) if name in OURS else (90 + 3 * i, 0)
