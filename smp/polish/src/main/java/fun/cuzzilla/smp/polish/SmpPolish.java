@@ -80,8 +80,21 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private Herds herds;                                   // animal stacking
     private Combat combat;                                 // 1.8 combat (its item patch is a per-holder view: shops see through it)                                   // chest shops (docs/CHEST-SHOPS-PLAN.md)
 
+    /**
+     * Paper builds a table of every block state (its text and its BlockData) the first time anything asks for one, on the
+     * main thread: 0.06-0.1 s right after the start, 0.25-0.33 s on a server some minutes old, when the first bullet hit
+     * a block. The whole server stood still and the shots of that time were refused as too fast (2026-12-28). So it is
+     * asked for here, before anyone is on.
+     */
+    private void blockStateTable() {
+        long t = System.nanoTime();
+        org.bukkit.Material.STONE.createBlockData();
+        getLogger().info("block state table ready in " + (System.nanoTime() - t) / 1_000_000 + " ms");
+    }
+
     @Override
     public void onEnable() {
+        blockStateTable();
         testHooks = new TestHooks(this, TestHooks.fromEnv());
         if (testHooks.active()) getServer().getPluginManager().registerEvents(testHooks, this);
         // teardown helper: a test that died leaves the browser on the death screen; `state respawn <player>`
