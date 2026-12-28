@@ -1,0 +1,280 @@
+"""Base turrets as players meet them, in real clients: putting one up, the menus by mouse, touch and controller, loading by hand, the warning, a
+raid, the hint. What the server decides is in test_bases_turrets.py. The pictures (every side, every state, with and without shaders) come out of
+test_how_it_looks.
+"""
+import json
+import math
+import os
+import time
+
+import pytest
+
+from qol_fixtures import GROUND
+
+from . import test_bases_client as ui
+from . import test_bases_turrets as srv
+from .test_bases import base, bases, held, said
+from .test_bases_client import home                    # noqa: F401
+from .test_gamepad import A as PAD_A, STUB, Pad
+from .test_mailbox_inputs import wake_cursor
+from .test_shops import close_dialog, find, wait
+from .test_shops_inputs import phone, widget_xy
+
+G = GROUND
+A, C, X, Z = ui.A, ui.C, ui.X, ui.Z
+SPOT = (X - 2, G, Z + 5)
+
+
+def gun(qol):
+    return srv.guns(qol, A)[0]
+
+
+def click_up(qol, p, rounds=64):
+    srv.WORLD[0] = base(qol, p.name)["world"]
+    qol.scene.clear_inv(p.name)
+    qol.con.test("state", "turret-item", p.name, rounds)
+    time.sleep(0.3)
+    p.aim(SPOT[0] - 2, G, SPOT[2], at=(SPOT[0], G - 1, SPOT[2]), dy=0.95)
+    p.use()
+    wait(lambda: srv.guns(qol, p.name), "the turret")
+    if ui.wait_card(qol, p, "turret", 25):
+        p.screenshot("turret-card")
+        close_dialog(p)
+    time.sleep(1.6)
+    qol.scene.clear_inv(p.name)
+
+
+def open_gun(qol, p):
+    p.aim(SPOT[0] - 2, G, SPOT[2], at=SPOT)
+    n = len(p.g.screens)
+    p.use()
+    ui.wait_screen(p, "Dialog", n, timeout=40)
+    p.page.wait_for_timeout(500)
+
+
+def test_the_whole_way_by_mouse(qol, home):
+    pa, pc = home
+    ui.put_up(qol, pa)
+    click_up(qol, pa)
+    # rounds in the hand: a click loads it, no menu
+    qol.con.test("state", "turret-rounds", A, 64)
+    pa.aim(SPOT[0] - 2, G, SPOT[2], at=SPOT)
+    pa.use()
+    wait(lambda: gun(qol)["rounds"] == 128, "loaded by hand")
+    assert held(qol, A, "iron_nugget") == 0
+    open_gun(qol, pa)
+    pa.screenshot("turret-menu-one")
+    ui.press(pa, "take rounds out")
+    wait(lambda: gun(qol)["rounds"] == 0 and held(qol, A, "iron_nugget") == 128, "out")
+    pa.page.wait_for_timeout(500)
+    pa.screenshot("turret-menu-empty")
+    ui.press(pa, "load rounds")
+    wait(lambda: gun(qol)["rounds"] == 128, "in")
+    pa.page.wait_for_timeout(500)
+    ui.press(pa, "all turrets")
+    pa.page.wait_for_timeout(700)
+    pa.screenshot("turret-menu-all")
+    ui.press(pa, "strangers", exact=False)
+    wait(lambda: bases(qol)[A]["turrets"]["strangers"], "strangers too")
+    pa.page.wait_for_timeout(500)
+    pa.screenshot("turret-menu-strangers")
+    ui.press(pa, "switch them off")
+    wait(lambda: not bases(qol)[A]["turrets"]["on"], "off")
+    pa.page.wait_for_timeout(400)
+    ui.press(pa, "switch them on")
+    wait(lambda: bases(qol)[A]["turrets"]["on"], "on")
+    close_dialog(pa)
+    ui.open_menu(qol, pa)
+    pa.screenshot("turret-base-menu")
+    ui.press(pa, "turrets", exact=False)
+    pa.page.wait_for_timeout(600)
+    close_dialog(pa)
+    qol.scene.clear_inv(A)
+    open_gun(qol, pa)
+    ui.press(pa, "take it down")
+    wait(lambda: not srv.guns(qol, A) and held(qol, A, "barrier") == 1, "back in the hand")
+    pa.page.wait_for_timeout(500)
+    pa.screenshot("turret-item-in-hand")
+
+
+def test_a_stranger_is_warned_and_shot_at(qol, home):
+    pa, pc = home
+    ui.put_up(qol, pa)
+    click_up(qol, pa)
+    qol.con.run(f"tp {A} {X}.5 {G} {Z + 14}.5 180 10")
+    srv.do(qol, A, "strangers")
+    mark = qol.con.mark
+    pc.aim(SPOT[0] - 7, G, SPOT[2], at=SPOT)
+    wait(lambda: "turret-warning" in said(qol, mark, C), "warned", 10)
+    pc.page.wait_for_timeout(700)
+    pc.screenshot("turret-warning")
+    wait(lambda: srv.shots(qol, mark), "a shot", 12)
+    for i in range(6):
+        pc.page.wait_for_timeout(230)
+        pc.screenshot(f"turret-shooting-{i}")
+    pa.screenshot("turret-shooting-seen-by-the-owner")
+    assert srv.health(qol, C) >= 6
+
+
+def test_a_raider_breaks_it_with_the_button_held(qol, home):
+    pa, pc = home
+    ui.put_up(qol, pa)
+    click_up(qol, pa)
+    qol.con.run(f"tp {A} {X}.5 {G} {Z + 14}.5 180 10")
+    qol.con.run(f"effect give {C} resistance 90 4")
+    ui.start_raid(qol, pc)
+    pc.aim(SPOT[0] - 2, G, SPOT[2], at=SPOT)
+    pc.grab()
+    pc.page.mouse.down(button="left")
+    try:
+        pc.page.wait_for_timeout(3000)
+        pc.screenshot("turret-breaking")
+        wait(lambda: gun(qol)["broken"], "six seconds with the button held", 15)
+    finally:
+        pc.page.mouse.up(button="left")
+    pc.page.wait_for_timeout(1000)
+    pc.screenshot("turret-broken")
+
+
+def test_shooting_at_it_from_outside_shows_where_the_edge_is(qol, home):
+    pa, pc = home
+    ui.put_up(qol, pa)
+    srv.WORLD[0] = base(qol, A)["world"]
+    at = (X + 45, G, Z)
+    qol.con.test("state", "turret-many", A, *at)
+    qol.con.run(f"tp {A} {X}.5 {G} {Z + 14}.5 180 10")
+    ui.start_raid(qol, pc)
+    qol.con.run(f"tp {C} {X + 54}.5 {G} {Z + 2}.5 100 5")
+    pc.page.wait_for_timeout(1500)
+    mark = qol.con.mark
+    qol.con.test("state", "turret-hurt", C, *at, 30)
+    wait(lambda: srv.events(qol, mark, "turret-edge"), "the edge")
+    pc.page.wait_for_timeout(900)
+    pc.screenshot("turret-from-outside")
+    assert ui.border(qol, C)["shown"]
+
+
+def test_on_a_phone(qol, home):
+    pa, pc = home
+    ui.put_up(qol, pa)
+    click_up(qol, pa)
+    ctx, g, p, f = phone(qol, A, (844, 390))
+    try:
+        qol.con.run(f"tp {A} {SPOT[0] - 2}.5 {G} {SPOT[2]}.5 -90 32")
+        p.page.wait_for_timeout(800)
+        n = len(g.screens)
+        f.tap(*ui.center(g, ".st-use"))
+        ui.wait_screen(p, "Dialog", n, timeout=40)
+        p.page.wait_for_timeout(600)
+        p.screenshot("turret-phone-one")
+        f.tap(*widget_xy(p, "all turrets", exact=False))
+        p.page.wait_for_timeout(900)
+        p.screenshot("turret-phone-all")
+        f.tap(*widget_xy(p, "switch them off", exact=False))
+        wait(lambda: not bases(qol)[A]["turrets"]["on"], "off with a tap")
+    finally:
+        ctx.close()
+        time.sleep(1.5)
+
+
+def test_with_a_controller(qol, home):
+    p, pc = home
+    ui.put_up(qol, p)
+    click_up(qol, p)
+    p.aim(SPOT[0] - 2, G, SPOT[2], at=SPOT)
+    p.g.js(STUB)
+    pad = Pad(p)
+    pad.neutral()
+    p.page.wait_for_timeout(300)
+    try:
+        n = len(p.g.screens)
+        pad.tap(ui.LT)
+        ui.wait_screen(p, "Dialog", n, timeout=40)
+        p.page.wait_for_timeout(500)
+        assert wake_cursor(pad) is not None, "no controller cursor on the turret's menu"
+        pad.steer_to(list(widget_xy(p, "take rounds out", exact=False)))
+        pad.tap(PAD_A)
+        wait(lambda: gun(qol)["rounds"] == 0, "out with the controller")
+    finally:
+        pad.neutral()
+        p.g.js("() => { if (window.__smpRealPads) navigator.getGamepads = window.__smpRealPads; }")
+        p.page.wait_for_timeout(200)
+
+
+def test_the_hint_comes_once(qol, home):
+    pa, pc = home
+    ui.put_up(qol, pa)
+    qol.con.run(f"tp {A} {X + 80}.5 {G} {Z}.5")
+    time.sleep(1)
+    qol.con.clock(61 * 60)
+    mark = qol.con.mark
+    for _ in range(3):
+        qol.con.run(f"tp {A} {X + 5}.5 {G} {Z}.5")
+        time.sleep(4)
+        qol.con.run(f"tp {A} {X + 80}.5 {G} {Z}.5")
+        time.sleep(1)
+    wait(lambda: "hint-base-turret" in said(qol, mark, A), "that there are some", 15)
+    assert said(qol, mark, A).count("hint-base-turret") == 1
+
+
+@pytest.mark.parametrize("pack", ["", "ComplementaryReimagined_r5.10.zip"])
+def test_how_it_looks(qol, home, pack):
+    """Every side and every state, by day and by night: for looking at. Checked: the head is there and points at whom it shoots."""
+    p, pc = home
+    if pack:
+        manifest = json.loads((qol.stack.site / "smp-packs" / "manifest.json").read_text())
+        if pack not in [e["file"] for e in manifest["shaderpacks"]]:
+            pytest.skip("site built with test packs only (PACKS_DIR); needs the curated packs")
+    name = "shaders" if pack else "vanilla"
+    x, y, z = SPOT
+    ui.put_up(qol, p)
+    click_up(qol, p)
+    try:
+        if pack:
+            p.g.js("(n) => window.__shaderPack(n)", pack)
+            p.g.wait_until(lambda: (p.g.js("() => window.__shaderPackStatus()") or "\n").split("\n")[1].strip() == "Active", "the shader pack", 60000)
+        for i, (dx, dy, dz) in enumerate([(-2, 0, 0), (-1.6, 0, -1.6), (0, 0, -2), (2, 0, 0), (0, 0, 2), (-1, 1.5, 1)]):
+            if dy:
+                qol.con.run(f"gamemode creative {A}")
+                qol.scene.set(int(x + dx), G + 1, int(z + dz), "glass")
+
+            ex, ey, ez = x + 0.5 + dx, G + (2 if dy else 0), z + 0.5 + dz
+            yaw = math.degrees(math.atan2(-(x + 0.5 - ex), z + 0.5 - ez))
+            pitch = math.degrees(math.atan2(ey + 1.62 - (G + 0.5), math.hypot(x + 0.5 - ex, z + 0.5 - ez)))
+            qol.con.run(f"tp {A} {ex} {ey} {ez} {yaw:.1f} {pitch:.1f}")
+            p.page.wait_for_timeout(1500)
+            p.screenshot(f"turret-{name}-side-{i}")
+        qol.scene.set(x - 1, G + 1, z + 1, "air")
+        qol.con.run(f"gamemode survival {A}")
+        qol.con.run(f"tp {A} {x - 1.5} {G} {z - 1.5} -42 38")
+        for state in ("off", "on"):
+            srv.do(qol, A, state)
+            p.page.wait_for_timeout(1200)
+            p.screenshot(f"turret-{name}-{state}")
+        n = gun(qol)["rounds"]
+        srv.do(qol, A, "unload", SPOT)
+        p.page.wait_for_timeout(1200)
+        p.screenshot(f"turret-{name}-empty")
+        assert srv.do(qol, A, "load", SPOT) == n
+        # shooting, seen from the side
+        qol.con.run(f"tp {A} {x + 0.5} {G} {z - 2.5} 20 25")
+        qol.con.run(f"effect give {C} resistance 60 4")
+        qol.con.run(f"tp {C} {x + 8}.5 {G} {z}.5 90 5")
+        mark = qol.con.mark
+        srv.do(qol, A, "strangers")
+        wait(lambda: srv.events(qol, mark, "turret-warns"), "it aims", 8)
+        p.page.wait_for_timeout(1500)
+        p.screenshot(f"turret-{name}-aiming")
+        wait(lambda: srv.shots(qol, mark), "it shoots", 12)
+        for i in range(8):
+            p.screenshot(f"turret-{name}-shooting-{i}")
+        assert gun(qol)["heads"] == 1
+        qol.con.run("time set 18000")
+        p.page.wait_for_timeout(1500)
+        for i in range(4):
+            p.screenshot(f"turret-{name}-night-{i}")
+    finally:
+        qol.con.run("time set 6000")
+        qol.con.run(f"gamemode survival {A}")
+        if pack:
+            p.g.js("(n) => window.__shaderPack(n)", "")

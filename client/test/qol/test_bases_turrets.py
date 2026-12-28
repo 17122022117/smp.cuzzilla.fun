@@ -56,7 +56,7 @@ def put_gun(qol, n, at=GUN, rounds=64):
     n.click_block(x, y - 1, z)
     wait(lambda: events(qol, mark, "turret-place") or events(qol, mark, "turret-refused"), "the click did something")
     time.sleep(0.3)
-    return said(qol, mark, n.name)
+    return [k for k in said(qol, mark, n.name) if not k.startswith("hint-")]      # (those come when they like)
 
 
 @pytest.fixture
@@ -165,8 +165,8 @@ def test_its_kills_leave_nothing_but_what_was_somebodys(qol, guarded):
 def test_visitors_are_left_alone_until_its_owner_says_so(qol, guarded):
     tp(qol, C, X + 8, Z + 8)
     assert watch(qol, 6) == [], "a new turret doesn't shoot visitors"
-    assert do(qol, A, "strangers")
     mark, t = qol.con.mark, time.time()
+    assert do(qol, A, "strangers")
     wait(lambda: "turret-warning" in said(qol, mark, C), "warned", 5)
     first = wait(lambda: shots(qol, mark), "the first shot", 12)
     assert 4.5 <= time.time() - t < 9 and first[0]["who"] == "STRANGER", "after five seconds"
