@@ -162,10 +162,38 @@ def test_shooting_at_it_from_outside_shows_where_the_edge_is(qol, home):
     assert ui.border(qol, C)["shown"]
 
 
+def test_it_shoots_back_at_a_raider_far_away(qol, home):
+    """30 blocks away: it does nothing until they hit it. Then they see in a line what shoots and what to do, and the arc shows from where."""
+    pa, pc = home
+    ui.put_up(qol, pa)
+    click_up(qol, pa, rounds=200)
+    qol.con.run(f"tp {A} {X}.5 {G} {Z + 14}.5 180 10")
+    ui.start_raid(qol, pc)
+    x, y, z = SPOT
+    for x0 in (x + 1, x + 20):
+        qol.scene.fill(x0, G, z - 2, x0 + 18, G + 3, z + 2, "air")
+    qol.con.run(f"effect give {C} resistance 120 4 true")
+    qol.con.run(f"tp {C} {x + 30}.5 {G} {z}.5 90 2")
+    pc.page.wait_for_timeout(3000)
+    mark = qol.con.mark
+    qol.con.test("state", "turret-hurt", C, *SPOT, 3)
+    wait(lambda: srv.shots(qol, mark), "it shoots back", 8)
+    assert "turret-back" in said(qol, mark, C)
+    pc.page.wait_for_timeout(600)
+    for i in range(3):
+        pc.screenshot(f"turret-back-{i}")
+    qol.con.run(f"tp {C} {x + 3}.5 {G} {z + 2}.5 125 25")
+    qol.con.test("state", "turret-hurt", C, *SPOT, 500)
+    assert gun(qol)["broken"]
+    pc.page.wait_for_timeout(1500)
+    pc.screenshot("turret-broken-close")
+
+
 def test_on_a_phone(qol, home):
     pa, pc = home
     ui.put_up(qol, pa)
     click_up(qol, pa)
+    qol.con.test("state", "turret-many", A, X + 40, G, Z - 30, X - 30, G, Z + 1)      # (full and far away: the longest text on a button)
     ctx, g, p, f = phone(qol, A, (844, 390))
     try:
         qol.con.run(f"tp {A} {SPOT[0] - 2}.5 {G} {SPOT[2]}.5 -90 32")
@@ -274,7 +302,7 @@ def test_how_it_looks(qol, home, pack):
         p.page.wait_for_timeout(1500)
         p.screenshot(f"turret-{name}-aiming")
         wait(lambda: srv.shots(qol, mark), "it shoots", 12)
-        for i in range(8):
+        for i in range(20):                                 # (the flash is there for a seventh of a second)
             p.screenshot(f"turret-{name}-shooting-{i}")
         assert gun(qol)["heads"] == 1
         qol.con.run("time set 18000")
