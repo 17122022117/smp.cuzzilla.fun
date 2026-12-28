@@ -38,6 +38,7 @@ HOUSE = {                                             # what is easy to get wron
 
 
 def house(qol):
+    print("lying here from before:", drops(qol))           # (another file's test at the same spot)
     qol.scene.fill(HX, G - 1, HZ, HX + 5, G - 1, HZ + 3, "stone")
     # the ones that hang on something last
     for (dx, dy, dz), b in sorted(HOUSE.items(), key=lambda e: ("torch" in e[1] or "plate" in e[1] or "rail" in e[1], e[0][1])):
@@ -51,8 +52,16 @@ def look(qol):
     return {(dx, dy, dz): qol.con.block(HX + dx, G + dy, HZ + dz)["data"] for dx in range(-1, 6) for dy in range(-1, 5) for dz in range(-1, 4)}
 
 
+ITEMS = f"@e[type=item,x={HX},y={G},z={HZ},distance=..30"
+
+
 def drops(qol):
-    return qol.con.run(W + f"execute if entity @e[type=item,x={HX},y={G},z={HZ},distance=..30]", expect=r"Test (passed|failed).*")[1] == "passed"
+    """What lies around on the ground, by its item id."""
+    out = []
+    while qol.con.run(W + f"execute if entity {ITEMS}]", expect=r"Test (passed|failed).*")[1] == "passed":
+        out.append(qol.con.run(W + f"data get entity {ITEMS},limit=1,sort=nearest] Item.id", expect=r'entity data: "([a-z_:]+)"')[1])
+        qol.con.run(W + f"kill {ITEMS},limit=1,sort=nearest]")
+    return out
 
 
 def dig_house(qol):
@@ -61,7 +70,8 @@ def dig_house(qol):
     assert "chest" in kind(qol, HX, G, HZ + 1)
     n = bases(qol)[A]["dug"]
     assert n == 9 + len(HOUSE) - 1, n                  # (the floor, one of it a wet slab, and the house without the chest)
-    assert not drops(qol), "nothing drops"
+    fell = drops(qol)
+    assert not fell, f"nothing drops: {fell}"
 
 
 def over(qol, seconds=301):
