@@ -50,11 +50,11 @@ class SiegeTest {
     @Test void whoWins() {
         assertEquals(C, SiegeSim.RULES, "the simulation plays by config.yml's rules");
         for (int thick : new int[]{3, 10, 48}) {
-            var even = SiegeSim.range(C, new SiegeSim.Setup(2, 2, thick, OBSIDIAN, false, 0, 80, 2, 0.64, false), 60, 20);
+            var even = SiegeSim.range(C, new SiegeSim.Setup(2, 2, thick, OBSIDIAN, false, 0, 80, 2, 0.64, SiegeSim.Where.MIXED), 60, 20);
             assertTrue(even.mean() > 0.03 && even.high() > 0.1, thick + " thick, even sides: never hopeless: " + even);
             assertTrue(even.mean() < 0.7 && even.low() < 0.3, thick + " thick, even sides: defending is worth it: " + even);
-            assertTrue(SiegeSim.range(C, new SiegeSim.Setup(2, 1, thick, OBSIDIAN, false, 0, 80, 2, 0.64, false), 60, 20).mean() > 0.8);
-            assertTrue(SiegeSim.range(C, new SiegeSim.Setup(1, 2, thick, OBSIDIAN, false, 0, 80, 2, 0.64, false), 60, 20).mean() < 0.1);
+            assertTrue(SiegeSim.range(C, new SiegeSim.Setup(2, 1, thick, OBSIDIAN, false, 0, 80, 2, 0.64, SiegeSim.Where.MIXED), 60, 20).mean() > 0.8);
+            assertTrue(SiegeSim.range(C, new SiegeSim.Setup(1, 2, thick, OBSIDIAN, false, 0, 80, 2, 0.64, SiegeSim.Where.MIXED), 60, 20).mean() < 0.1);
         }
         assertTrue(Math.abs(SiegeSim.duel(0.19) - 25) < 4, "a duel is about 25 s: " + SiegeSim.duel(0.19));
     }
