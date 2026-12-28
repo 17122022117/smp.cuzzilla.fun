@@ -7,9 +7,9 @@ import time
 
 import pytest
 
-from qol_fixtures import GROUND, WORLD
+from qol_fixtures import GROUND, WORLD, Box
 
-from .test_bases import (A, B, C, X, Z, aim, held, lying, nets, place, raid, said, three, tp)   # noqa: F401
+from .test_bases import (A, B, C, X, Z, aim, held, nets, place, raid, said, three, tp)   # noqa: F401
 from .test_bases_hard import awake
 from .test_friends import wait
 from .test_herds import SPECIES, calm, clean, count, herds, pen, summon
@@ -196,10 +196,6 @@ class Crater:
     def soil(self):
         return sum(self.qol.con.test("count", WORLD, CX - 14, G - 3, CZ - 14, CX + 14, G - 1, CZ + 14, b)["total"] for b in ("dirt", "grass_block"))
 
-    def out(self):
-        """Dirt on the ground and in the three players' pockets."""
-        return sum(n for what, n, *_ in lying(self.qol, CX, CZ) if what == "minecraft:dirt") + sum(held(self.qol, w, "dirt") for w in (A, B, C))
-
 
 @pytest.fixture
 def crater(qol):
@@ -271,12 +267,14 @@ def test_an_empty_car_in_a_base(qol, crater, three, garage, war):
     crater.mend()
     qol.con.test("state", "garage-set", car, "health", full)
     tp(qol, B, CX, CZ - 5)
-    soil = crater.soil()
+    ledger = qol.ledger(Box(CX - 30, G - 4, CZ - 30, CX + 30, G + 20, CZ + 30))    # (all of it in one tick: lying stacks merge)
+    soil, items = crater.soil(), ledger.totals()
     qol.con.test("state", "car-hit", "tnt", B, car)
     time.sleep(1.5)
-    gone, out = soil - crater.soil(), crater.out()
-    print(f"SOIL gone {gone}, out {out}")
-    assert gone == out > 0
+    gone = soil - crater.soil()
+    print(f"SOIL gone {gone}, items {ledger.diff(items, ledger.totals())}")
+    assert gone > 0
+    ledger.assert_conserved(items, {"dirt": gone})
     crater.mend()
     qol.con.test("state", "garage-set", car, "health", full)
     tp(qol, B, CX, CZ - 3)
