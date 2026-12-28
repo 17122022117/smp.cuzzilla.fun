@@ -1466,7 +1466,7 @@ messages:
   card-base-next: "<text>show the border</text>"
   card-breach-charge-title: "<glow>raid a base</glow>"
   card-breach-charge-1: "<text>use it on any block in a base while its owner is online</text>"
-  card-breach-charge-2: "<text>dig in (slow at first) and break the base block within <minutes> minutes</text>"
+  card-breach-charge-2: "<text>dig in (slow at first), break the base block in <minutes> minutes</text>"
   card-breach-charge-3: "<text>no luck? their walls come back and you wait a day</text>"
   card-jammer-title: "<glow>no raids for a while</glow>"
   card-jammer-1: "<text>use it on your base block</text>"
