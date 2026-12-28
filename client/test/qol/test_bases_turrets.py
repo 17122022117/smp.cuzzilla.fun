@@ -614,13 +614,18 @@ def test_no_shot_through_a_stack_of_animals(qol, guarded):
         calm(qol)
         if count(qol, X + 24, Z + 24)["entities"] == 1:
             break
-    qol.con.run(W + "execute as @e[type=cow] run data merge entity @s {NoAI:1b}")
-    qol.con.run(W + f"tp @e[type=cow] {x + 3.5} {y} {z + 0.5} 0 0")
+    def hold():                                        # (not with NoAI: that makes it different from the others, and they step out)
+        qol.con.run(W + f"tp @e[type=cow] {x + 3.5} {y} {z + 0.5} 0 0")
+    hold()
     time.sleep(0.5)
     before = count(qol, x + 3, z)
     assert (before["entities"], before["total"]) == (1, 6), before
     tp(qol, C, x + 8, z)
-    assert watch(qol, 9) == []
+    mark = qol.con.mark
+    for _ in range(45):
+        hold()
+        time.sleep(0.2)
+    assert shots(qol, mark) == []
     after = count(qol, x + 3, z)
     assert (after["entities"], after["total"]) == (1, 6), after
     qol.con.run(W + "kill @e[type=cow]")
