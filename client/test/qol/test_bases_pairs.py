@@ -194,7 +194,9 @@ class Crater:
         self.qol.con.run(f"execute in minecraft:overworld run kill @e[type=item,x={CX},y={G},z={CZ},distance=..30]")
 
     def soil(self):
-        return sum(self.qol.con.test("count", WORLD, CX - 14, G - 3, CZ - 14, CX + 14, G - 1, CZ + 14, b)["total"] for b in ("dirt", "grass_block"))
+        # (both kinds in one tick: grass that spreads over a crater's dirt between two counts would be counted twice)
+        n = self.qol.con.test("count", WORLD, CX - 14, G - 3, CZ - 14, CX + 14, G - 1, CZ + 14, "*")["counts"]
+        return n.get("dirt", 0) + n.get("grass_block", 0)
 
 
 @pytest.fixture
