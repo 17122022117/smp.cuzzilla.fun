@@ -6,8 +6,10 @@ import time
 import uuid
 
 import pytest
+import yaml
 
 from qol_fixtures import GROUND
+from stack import STACK
 
 from .test_bases import A, B, C, Hands, X, Z, base, bases, held, place, reset, said, tp
 from .test_friends import wait
@@ -261,3 +263,38 @@ def test_a_restart_keeps_the_base_and_its_look(qol, crew):
     assert base(qol, A)["x"] == X
     out = qol.con.run(f"execute positioned {X + 0.5} {GROUND + 0.5} {Z + 0.5} if entity @e[type=item_display,distance=..0.6]", expect=r"Test passed.*")
     assert "1" in out[0] or "Count" not in out[0], out[0]
+
+
+def test_what_a_newer_version_wrote_waits_for_it(qol, crew):
+    """The jar was rolled back: things this version doesn't know are in bases.yml. The bases stay on, what it knows works, and
+    the rest is still there afterwards, as it was."""
+    place(qol, crew()[A], X, Z)
+    qol.scene.clear_inv(A)
+    things = {"on": True, "all": [{"world": "world", "x": X + 9, "y": GROUND, "z": Z, "rounds": 12}]}
+    owed = {"id": "11111111-2222-3333-4444-555555555555", "kind": "FROM_LATER", "level": 64, "box": "", "ready": True}
+    file = STACK / "paper" / "plugins" / "SmpPolish" / "bases.yml"
+
+    def mine():
+        return next(p for p in yaml.safe_load(file.read_text())["players"].values() if p["name"] == A)
+
+    def newer(paper):
+        y = yaml.safe_load(file.read_text())
+        p = next(p for p in y["players"].values() if p["name"] == A)
+        p["later-things"], p["owed"], y["season"] = things, [owed], {"number": 3}
+        file.write_text(yaml.safe_dump(y))
+    qol.restart_server(between=newer)
+    warned = [l for l in qol.stack.procs["paper"].lines if "of a newer version are kept" in l]
+    assert len(warned) == 1 and "owed FROM_LATER" in warned[0] and "later-things" in warned[0] and "season" in warned[0] and A not in warned[0]
+    n = crew(again=True)
+    assert base(qol, A)["x"] == X and bases(qol)[A]["owed"] == [] and bases(qol)[A]["kept"] == ["FROM_LATER"]
+    time.sleep(7)                                      # (what is owed is handed over every three seconds)
+    assert held(qol, A, "bedrock") == held(qol, A, "barrier") == 0
+    # it writes: the base goes and comes again
+    assert qol.con.test("state", "base-down", A)["ok"]
+    assert "base" not in mine() and mine()["later-things"] == things and mine()["owed"] == [owed]
+    place(qol, n[A], X, Z)
+    assert base(qol, A) and mine()["later-things"] == things and mine()["owed"] == [owed]
+    qol.restart_server(hard=True)
+    crew(again=True)
+    assert base(qol, A)["x"] == X and mine()["later-things"] == things and mine()["owed"] == [owed]
+    assert yaml.safe_load(file.read_text())["season"] == {"number": 3}
