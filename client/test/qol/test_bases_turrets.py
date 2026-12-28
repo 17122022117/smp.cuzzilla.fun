@@ -151,9 +151,13 @@ def test_its_kills_leave_nothing_but_what_was_somebodys(qol, guarded):
     orbs = f"@e[type=experience_orb,x={X},y={G},z={Z},distance=..30]"
     n = lambda sel: int(qol.con.run(W + f"execute if entity {sel}", expect=r"Test (?:passed\D*(\d+)|failed)")[1] or 0)
     qol.con.run(f"effect give {A} resistance 60 4")    # (they all go for A, and the turret has to hit them in that crowd)
+    qol.con.run(f"attribute {A} minecraft:knockback_resistance base set 1")       # (or they shove A out of its reach)
     for i in range(5):
         summon(qol, "skeleton", X + 7 + i, Z + 9, 'equipment:{head:{id:"stone_button",count:1}}')
-    wait(lambda: alive(qol) == 0, "five skeletons", 40)
+    try:
+        wait(lambda: alive(qol) == 0, "five skeletons", 40)
+    finally:
+        qol.con.run(f"attribute {A} minecraft:knockback_resistance base reset")
     assert n(items) == 0 and n(orbs) == 0, "no farm"
     # one that picked up a sword from the ground (drop chance 2 = as the game marks it)
     mark = qol.con.mark
@@ -171,7 +175,10 @@ def test_visitors_are_left_alone_until_its_owner_says_so(qol, guarded):
     first = wait(lambda: shots(qol, mark), "the first shot", 12)
     assert 4.5 <= time.time() - t < 9 and first[0]["who"] == "STRANGER", "after five seconds"
     assert len(events(qol, mark, "turret-warns")) == 1
+    at = qol.con.player(C)
     time.sleep(25)
+    now = qol.con.player(C)
+    assert abs(now["x"] - at["x"]) + abs(now["z"] - at["z"]) < 0.1, "a hit doesn't shove"
     assert 6 <= health(qol, C) < 12, health(qol, C)
     assert "turret-shooting" in said(qol, mark, C)
     # out for a moment and in again: they know. Friends and the owner stand right there all the time

@@ -296,7 +296,7 @@ final class BaseTurrets implements Listener, Bases.Events {
                     plugin.getLogger().log(java.util.logging.Level.WARNING, "a turret at " + l.at.key(), e);
                 }
             } else if (l.target != null && tick % 2 == 0) follow(l);
-            if (l.fired != 0 && now - l.fired >= 100) { l.fired = 0; look(l, state(l)); }
+            if (l.fired != 0 && now - l.fired >= 140) { l.fired = 0; look(l, state(l)); }
         }
         count(t0);
     }
@@ -526,6 +526,12 @@ final class BaseTurrets implements Listener, Bases.Events {
         return l;
     }
 
+    /** No shove: a hit from nobody would push them in a random direction (raiders were pushed past the turret they were breaking). */
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+    void onShove(io.papermc.paper.event.entity.EntityKnockbackEvent e) {
+        if (shooting) e.setCancelled(true);
+    }
+
     /** What only turrets fought leaves nothing and no XP, however it died in the end; what it had picked up from the ground stays. */
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     void onKill(EntityDeathEvent e) {
@@ -568,9 +574,10 @@ final class BaseTurrets implements Listener, Bases.Events {
         Base b0 = bases.baseOf(l.owner);
         Location from = by.getLocation();
         if (b0 == null || !bases.area(b0).contains(from.getWorld().getName(), from.getBlockX(), from.getBlockZ())) {
-            bases.bar(by, "turret-from-outside");
-            Long shown = edgeShown.put(by.getUniqueId(), bases.now());       // where "inside" begins, right then
+            Long shown = edgeShown.get(by.getUniqueId());       // where "inside" begins, right then
             if (b0 != null && (shown == null || bases.now() - shown > 8000)) {
+                bases.chat(by, "turret-from-outside");                      // (in chat: a raid writes over the line above the hotbar every second)
+                edgeShown.put(by.getUniqueId(), bases.now());
                 bases.border().show(by, bases.area(b0), false, 10);
                 bases.log("turret-edge", by, Map.of());
             }
@@ -865,7 +872,7 @@ final class BaseTurrets implements Listener, Bases.Events {
     /** "12 blocks north-east": which one it is, seen from the base block. */
     String where(One t) {
         Base b = bases.baseOf(owner(t));
-        return b == null ? "" : BaseAlarm.where(b, new Location(null, t.x() + 0.5, t.y(), t.z() + 0.5)).replace(" of the base block", "");
+        return b == null ? "" : BaseAlarm.where(b, new Location(null, t.x() + 0.5, t.y(), t.z() + 0.5)).replace(" of the base block", "").replace("right at the base block", "at the base block");
     }
 
     void shutdown() {
