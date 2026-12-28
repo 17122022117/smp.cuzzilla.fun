@@ -1637,16 +1637,20 @@ Why: every animal costs a tick and every viewer's client a model; a farm is the 
 ## Fewer monsters per player: 50, not 70 (2026-12-27)
 - Bukkit's limit of 70 is made for monsters spread over the 17 x 17 chunks vanilla spawns in. Paper counts it per player, and with our
   simulation distance of 6 they all stand in 13 x 13: 1.7 times as crowded. 41 would be vanilla's density, 50 stays 1.2 times above.
-- Measured on the owner's PC (`client/test/herd_bench.py mobs`: one player on the surface at night, a fresh server for each value,
-  one run each): see the table. Every player far from the others adds that much.
+- Measured on a test PC with a small Celeron (`client/test/herd_bench.py`, rows `mobs-<limit>-<players>`; night, players standing still
+  far apart, a fresh warmed-up server per run, 2400 ticks, mean of three runs; only our plugin, the players run on the same PC):
 
-| limit | monsters | under the sky | ms per tick (average) |
-|---|---|---|---|
-| 70 | 69-71 | 20-24 | 4.1 |
-| 50 | 51-52 | 17-18 | 2.6 |
-| 40 | 39-41 | 4-15 | 2.1 |
-| 0 | 0 | 0 | 1.7 |
+| limit | players | monsters | average ms | p95 | worst tick of the three runs |
+|---|---|---|---|---|---|
+| 70 | 1 | 71-72 | 7.3 | 9.4 | 35 |
+| 50 | 1 | 51-52 | 6.8 | 9.0 | 42 |
+| 40 | 1 | 41-42 | 6.7 | 8.8 | 37 |
+| 70 | 3 | 222-235 | 17.0 | 20.3 | 57 |
+| 50 | 3 | 161-165 | 16.2 | 19.4 | 68 |
+| 40 | 3 | 128-130 | 15.6 | 19.1 | 56 |
 
+- So 50 instead of 70 saves about 0.5 ms with one player and 0.8 ms with three (5-7 %): small. An earlier single run on a faster PC,
+  without a proper warm-up, had shown far more (4.1 against 2.6 ms); don't use it. The worst ticks don't follow the limit.
 - Spawners, raids, patrols and trial chambers don't count and aren't touched. A dark-room farm makes at most as much less as the limit is
   lower (-29 %), and only while monsters wait in it instead of dying; one that kills at once is held back by the spawn attempts, not the limit.
 
