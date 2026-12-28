@@ -438,7 +438,8 @@ def test_an_intruder_in_a_car_glows_like_on_foot(qol, watched, request):
     wait(lambda: last(a, c, t), "the glow, in the car, for A", 3)
     wait(lambda: last(b, c, t), "the glow, in the car, for B", 3)
     assert not any(x[1] for x in c.c.glows(c.c.entity_id))
-    assert "intruder" in (heads(a, t) or {}) and C in sits(qol, car)
+    wait(lambda: "intruder" in (heads(a, t) or {}), "the mark on A's maps (once a second)", 3)
+    assert C in sits(qol, car)
 
 
 def test_raiders_find_it_break_it_and_are_hidden_until_it_is_over(qol, watched, nets):
