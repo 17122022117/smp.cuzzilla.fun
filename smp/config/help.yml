@@ -255,9 +255,9 @@ general-topics:
     shortText: your land, and raiding others'
     permission: bukkit.command.help
     fullText: |
-      craft a base block, hold it to see the border, place it
+      craft a base block, place it, right-click it for its menu
       only you + friends can break, build and open chests there
-      right-click it: border, grow it, jammer time, how it works
+      base alarm: a stranger comes in, you hear of it on Discord
       raid others: use a breach charge there while they're online
       dig in, hit the base block 8 minutes: then all is open
       too slow? every wall comes back, you wait a day

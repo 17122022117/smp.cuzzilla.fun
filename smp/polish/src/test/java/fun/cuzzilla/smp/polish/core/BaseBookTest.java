@@ -91,6 +91,37 @@ class BaseBookTest {
         }
     }
 
+    static final Stack BELL = ShopFakes.st("alarm", 1);
+
+    /** One alarm exists: in the inventory, standing, or owed. */
+    void oneAlarm(String at) {
+        Rec r = book.get(p.id);
+        assertEquals(1, ShopItems.count(p.inv, "alarm") + (r.alarm().up() ? 1 : 0) + r.owed().stream().filter(o -> o.kind() == Kind.ALARM).count(), at + " " + r);
+    }
+
+    /** The base block and its alarm come down in one step: both in the inventory or both standing. */
+    @Test void theAlarmGoesUpAndComesDownWithTheBaseOnceWhereverTheServerDies() {
+        for (Point at : Point.values()) for (int step = 0; step < 2; step++) {
+            setUpAgain();
+            p.give(BELL, 1);
+            p.save();
+            assertEquals(Result.OK, place());
+            java.util.function.Supplier<Result> up = () -> book.commit(p, BaseBook.without(p.storage(), BELL, 1, 0), r -> r.withAlarm(r.alarm().at("world", 1010, 64, 1000)), "alarm-place");
+            java.util.function.Supplier<Result> down = () -> book.commit(p, BaseBook.with(BaseBook.with(p.storage(), BLOCK), BELL),
+                    r -> r.withBase(null).withAlarm(r.alarm().down()), "down");
+            if (step == 1) assertEquals(Result.OK, up.get());
+            book.crashAt(at, () -> { throw new ShopTxn.Crash(at.name()); });
+            assertThrows(ShopTxn.Crash.class, step == 0 ? up::get : down::get);
+            restart();
+            oneAlarm(at + " " + step);
+            oneBlock();
+            Rec r = book.get(p.id);
+            boolean done = at == Point.SAVED || at == Point.DONE;
+            assertEquals(step == 0 ? done : !done, r.alarm().up(), at + " " + step);
+            if (step == 1) assertEquals(r.base() != null, r.alarm().up(), "never one without the other");
+        }
+    }
+
     private void setUpAgain() {
         java.util.Arrays.fill(p.inv, null);
         p.pseq = 0;

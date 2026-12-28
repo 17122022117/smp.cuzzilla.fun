@@ -96,6 +96,24 @@ def base_raid() -> str:
             f"-# get in there: <{GAME_SITE}/>")
 
 
+def base_alarm(people: int, base: str | None = None) -> str:
+    """Bases (smp-polish BaseAlarm): the DM when somebody who isn't a friend came onto that land. Never who it was. base: whose
+    base, for a friend of theirs who asked to be told too; None = the reader's own."""
+    whose, block = (f"{escape_md(base)}'s base", "the base alarm there") if base else ("your base", "your base alarm")
+    who = "someone who isn't a friend" if people == 1 else f"{people} people who aren't friends"
+    head = "SOMEONE IS" if people == 1 else f"{people} PEOPLE ARE"
+    return (f"▚ **{head} IN {'A FRIEND' + chr(39) + 'S' if base else 'YOUR'} BASE** ▚\n"
+            f"{who} just came into {whose} on smp.cuzzilla.fun\n"
+            f"they can't break, build or open chests there without a raid, and that only starts while the owner or a friend is online\n"
+            f"-# play: <{GAME_SITE}/> · no more of these: click {block} in the game")
+
+
+def base_alarm_test(base: str | None = None) -> str:
+    """The alarm menu's "send a test"."""
+    return (f"▚ **BASE ALARM TEST** ▚\n"
+            f"this works: a message like this comes when someone who isn't a friend is in {escape_md(base) + chr(39) + 's' if base else 'your'} base on smp.cuzzilla.fun")
+
+
 def lap_time(v: float) -> str:
     """1:02.345 (minutes only when there are any)."""
     ms = int(round(v * 1000))

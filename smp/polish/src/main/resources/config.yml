@@ -772,6 +772,21 @@ bases:
     break-hours: 24           # after one ended, until the next works
     free-hours: 24            # the next base after a fall starts with this much for free
     see: 8                    # blocks: who can read the time left on the block
+  alarm:                      # the base alarm: one per base, watches all of its land
+    enabled: true
+    shape: ["IGI", "GEG", "IRI"]
+    I: IRON_INGOT
+    G: GOLD_INGOT
+    E: ENDER_EYE
+    R: REDSTONE_BLOCK
+    foot-seconds: 3           # a stranger on foot counts after this long on the land ...
+    ride-seconds: 15          # ... in a car, a boat, on a horse or gliding after this long (just passing through)
+    shop-seconds: 60          # ... and after this long away from any shop, in a base with a shop
+    shop-near: 12             # blocks around a shop where no time counts
+    away-minutes: 10          # outside this long: their next visit is a new one (nobody is reported twice within it)
+    gap-minutes: 2            # between two messages; who comes in between is in the next one, as a number
+    per-hour: 8               # Discord messages per base; what is more waits for the owner in the game
+    hint-after-minutes: 30    # the one-time hint, on their own land without an alarm, once the base is this old
   raid:
     minutes: 8                # of hitting the base block, whatever the tool; more raiders aren't faster
     keep-seconds: 30          # stopping keeps the progress this long ...
@@ -1470,6 +1485,55 @@ messages:
   card-jammer-1: "<text>use it on your base block</text>"
   card-jammer-2: "<text>nobody can raid you while it runs, day and night</text>"
   card-jammer-3: "<text>raiding someone else ends it</text>"
+  # the base alarm (BaseAlarm)
+  hint-base-alarm: "<glow>▚</glow> <text>want to know who comes by here? craft a base alarm</text> <iron>· recipe book</iron>"
+  card-alarm-title: "<glow>know when someone's in your base</glow>"
+  card-alarm-1: "<text>place it anywhere in your base: it watches all of the land</text>"
+  card-alarm-2: "<text>a stranger comes in? you get a private Discord message</text>"
+  card-alarm-3: "<text>they don't notice · click it to test it or switch it off</text>"
+  alarm-line: "<ember>▚ someone came into your base</ember> <iron>· <where></iron>"
+  alarm-line-more: "<ember>▚ <people> people came into your base</ember>"
+  alarm-line-friend: "<ember>▚ someone came into <name>'s base</ember> <iron>· <where></iron>"
+  alarm-line-friend-more: "<ember>▚ <people> people came into <name>'s base</ember>"
+  alarm-missed: "<ember>▚ someone was in your base while you were away</ember> <iron>· <time> ago</iron>"
+  alarm-missed-more: "<ember>▚ people were in your base while you were away: <people></ember> <iron>· the last one <time> ago</iron>"
+  alarm-dm-closed: "<ember>▚ your alarm can't message you on Discord</ember> <iron>· allow direct messages in our Discord server's privacy settings, then press</iron> <text>send a test</text> <iron>on the alarm · until then it tells you here</iron>"
+  alarm-placed: "<glow>▚ alarm on:</glow> <text>you hear of it when someone who isn't your friend is in your base</text>"
+  alarm-down: "<iron>▚ the alarm is in your inventory · nobody watches your base now</iron>"
+  alarm-main-hand: "<iron>▚ hold the alarm in your main hand</iron>"
+  alarm-no-base: "<iron>▚ an alarm watches a base · craft a base block and place that first</iron>"
+  alarm-outside: "<iron>▚ that's outside your base · place the alarm inside its border</iron>"
+  alarm-friends-base: "<iron>▚ only the owner of a base can put an alarm in it</iron>"
+  alarm-have: "<iron>▚ your alarm at</iron> <ember><x> <y> <z></ember> <iron>watches all of your base already</iron>"
+  alarm-closed: "<iron>▚ alarms are switched off on the server right now</iron>"
+  alarm-use-menu: "<iron>▚ use it to open its menu · you can take it down there</iron>"
+  alarm-test-sending: "<iron>▚ sending you a test on Discord...</iron>"
+  alarm-test-sent: "<glow>▚ sent</glow> <iron>· look at your private messages on Discord</iron>"
+  alarm-test-failed: "<ember>▚ Discord didn't answer</ember> <iron>· try again in a minute · the alarm tells you here until it works</iron>"
+  alarm-test-wait: "<iron>▚ you just sent one · wait half a minute</iron>"
+  alarm-menu-title: "<glow>base alarm</glow> <text>· on</text>"
+  alarm-menu-title-off: "<glow>base alarm</glow> <ember>· off</ember>"
+  alarm-menu-title-none: "<glow>base alarm</glow>"
+  alarm-menu-title-friend: "<glow><name>'s alarm</glow>"
+  alarm-menu-what: "<text>watches all of your land for strangers</text>"
+  alarm-menu-what-off: "<ember>it's off: nobody tells you about strangers</ember>"
+  alarm-menu-says-always: "<iron>you get a line here and a private Discord message</iron>"
+  alarm-menu-says-away: "<iron>a line here · on Discord while you're offline or AFK</iron>"
+  alarm-menu-says-off: "<iron>only here in the game, also when you're back</iron>"
+  alarm-menu-none: "<text>it tells you when a stranger is in your base</text>"
+  alarm-menu-none-next: "<iron>next: craft one (recipe book) and place it in here</iron>"
+  alarm-menu-friend: "<text>want to know too when a stranger is in there?</text>"
+  alarm-menu-friend-in: "<text>you're told too: here, or on Discord while you're away</text>"
+  alarm-menu-turn-off: "<text>switch it off</text>"
+  alarm-menu-turn-on: "<glow>switch it on</glow>"
+  alarm-menu-dm-always: "<text>Discord</text> <iron>· always</iron>"
+  alarm-menu-dm-away: "<text>Discord</text> <iron>· when away</iron>"
+  alarm-menu-dm-off: "<text>Discord</text> <iron>· never</iron>"
+  alarm-menu-test: "<text>send a test</text>"
+  alarm-menu-me-on: "<glow>tell me too</glow>"
+  alarm-menu-me-off: "<text>stop telling me</text>"
+  base-menu-alarm: "<text>alarm</text> <iron>· <state></iron>"
+  base-down-body-alarm: "<text>the block and your alarm go into your inventory, the block stays as big as it is</text> <iron>· put it up anywhere it fits</iron>"
   base-land: "<ember>▚</ember> <iron>a base can't stand on this land · try somewhere else</iron>"
   base-lived: "<ember>▚</ember> <iron>someone who isn't your friend lives here · go further away</iron>"
   base-ruin: "<ember>▚</ember> <iron>a base just fell here · try again later</iron>"

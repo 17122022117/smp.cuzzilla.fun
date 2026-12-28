@@ -1,4 +1,4 @@
-"""The base block's look (and, below, the breach charge's and the Signal Jammer's): a dark steel cube with brand-green lamps, a square border drawn on top (the land it claims)
+"""The base block's look (and, below, the alarm's, the breach charge's and the Signal Jammer's): a dark steel cube with brand-green lamps, a square border drawn on top (the land it claims)
 and a door-sized house mark on the sides. smp-polish shows it on an item display around a bedrock block, and on the item.
 Run to regenerate the PNGs under assets/smp/textures/block/ and the model + item definition."""
 import json
@@ -80,6 +80,57 @@ draw(BOTTOM, "base_block_bottom")
                  "bottom": "smp:block/base_block_bottom", "particle": "smp:block/base_block_side"}}, indent=2) + "\n")
 (ROOT / "items/base_block.json").write_text(json.dumps(
     {"model": {"type": "minecraft:model", "model": "smp:item/base_block"}}, indent=2) + "\n")
+
+# the alarm: the same steel, a bell on its sides and four lamps; off, the bell and the lamps are dark
+BELL = [
+    "################",
+    "#o------------o#",
+    "#-.....EE.....=#",
+    "#-....eEEe....=#",
+    "#-...eEEEEe...=#",
+    "#-...eEEEEe...=#",
+    "#-...eEEEEe...=#",
+    "#-..eEEEEEEe..=#",
+    "#-..eEEEEEEe..=#",
+    "#-.eeeeeeeeee.=#",
+    "#-.....##.....=#",
+    "#-.....ee.....=#",
+    "#-............=#",
+    "#-gg........gg=#",
+    "#o============o#",
+    "################",
+]
+BELL_TOP = [
+    "################",
+    "#o------------o#",
+    "#-gg........gg=#",
+    "#-g..------..g=#",
+    "#-..-......=..=#",
+    "#-.-..eeee..=.=#",
+    "#-.-.eEEEEe.=.=#",
+    "#-.-.eE##Ee.=.=#",
+    "#-.-.eE##Ee.=.=#",
+    "#-.-.eEEEEe.=.=#",
+    "#-.-..eeee..=.=#",
+    "#-..-......=..=#",
+    "#-g..======..g=#",
+    "#-gg........gg=#",
+    "#o============o#",
+    "################",
+]
+KEY["E"] = (240, 205, 120)
+DARK = {"E": (104, 110, 112), "e": (78, 84, 87), "g": (50, 58, 54)}
+lit = dict(KEY)
+for name, colours in {"base_alarm": lit, "base_alarm_off": {**lit, **DARK}}.items():
+    KEY.update(colours)
+    draw(BELL, f"{name}_side")
+    draw(BELL_TOP, f"{name}_top")
+    (ROOT / f"models/item/{name}.json").write_text(json.dumps({
+        "parent": "minecraft:block/cube_bottom_top",
+        "textures": {"side": f"smp:block/{name}_side", "top": f"smp:block/{name}_top",
+                     "bottom": "smp:block/base_block_bottom", "particle": f"smp:block/{name}_side"}}, indent=2) + "\n")
+    (ROOT / f"items/{name}.json").write_text(json.dumps({"model": {"type": "minecraft:model", "model": f"smp:item/{name}"}}, indent=2) + "\n")
+KEY.update(lit)
 
 # the two items around a base: flat, read at 16 px in a slot
 ITEM = {".": (0, 0, 0, 0), "#": (28, 33, 36, 255), "=": (45, 51, 56, 255), "-": (92, 102, 109, 255), "o": (154, 163, 168, 255),

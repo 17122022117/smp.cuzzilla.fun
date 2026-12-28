@@ -300,11 +300,16 @@ class ConfigTest {
     @Test void baseMenuNeedsNoScrolling() throws Exception {
         YamlConfiguration c = config();
         java.util.function.ToIntFunction<String> px = k -> fun.cuzzilla.smp.polish.core.FontWidth.px(java.util.Objects.requireNonNull(c.getString("messages." + k), k)
-                .replace("<side>", "193").replace("<cost>", "4× netherite ingot").replace("<count>", "99").replace("<time>", "4 d 23 h").replaceAll("<[^>]+>", ""));
+                .replace("<side>", "193").replace("<cost>", "4× netherite ingot").replace("<count>", "99").replace("<state>", "none yet").replace("<time>", "4 d 23 h").replaceAll("<[^>]+>", ""));
         for (String k : new String[]{"what", "raids", "raids-jammed", "raids-now", "raids-rest", "next", "next-break", "next-now", "title", "title-max"})
             assertTrue(px.applyAsInt("base-menu-" + k) <= 290, k + " takes two lines");
-        for (String k : new String[]{"border", "grow", "strangers", "how", "down"})
+        for (String k : new String[]{"border", "grow", "strangers", "how", "down", "alarm"})
             assertTrue(px.applyAsInt("base-menu-" + k) <= BaseMenu.HALF - 8, k + " doesn't fit its button");
+        // the alarm's page, reached from there
+        for (String k : new String[]{"title", "title-off", "title-none", "what", "what-off", "says-always", "says-away", "says-off", "none", "none-next", "friend", "friend-in"})
+            assertTrue(px.applyAsInt("alarm-menu-" + k) <= 290, "alarm " + k + " takes two lines");
+        for (String k : new String[]{"turn-on", "turn-off", "dm-always", "dm-away", "dm-off", "test", "me-on", "me-off"})
+            assertTrue(px.applyAsInt("alarm-menu-" + k) <= BaseMenu.HALF - 8, "alarm " + k + " doesn't fit its button");
     }
 
     /** The base's action-bar lines, with the longest values they get, fit the bar (it never wraps). */
@@ -316,7 +321,9 @@ class ConfigTest {
                 "base-land", "base-lived", "base-ruin", "base-charge-where", "base-charge-own", "base-charge-friend", "base-charge-on",
                 "base-charge-nobody", "base-charge-jammed", "base-charge-again", "base-charge-resting", "base-charge-sure", "base-raid-not",
                 "base-raid-build", "base-raid-full", "base-wall-wait", "base-wall-block", "base-past", "base-past-no", "base-out",
-                "base-out-done", "base-way", "base-jam-running", "base-jam-break", "base-jam-raid", "base-jam-friend"}) {
+                "base-out-done", "base-way", "base-jam-running", "base-jam-break", "base-jam-raid", "base-jam-friend",
+                "alarm-down", "alarm-main-hand", "alarm-no-base", "alarm-outside", "alarm-friends-base", "alarm-have", "alarm-closed", "alarm-use-menu",
+                "alarm-test-sending", "alarm-test-wait"}) {
             String s = c.getString("messages." + k);
             assertNotNull(s, k);
             for (String[] v : new String[][]{{"x", "-12345"}, {"y", "-64"}, {"z", "-12345"}, {"spawn", "150"}, {"time", "59 min"}, {"side", "193"},

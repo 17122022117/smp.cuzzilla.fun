@@ -19,11 +19,13 @@ import org.bukkit.inventory.ShapedRecipe;
 import org.bukkit.persistence.PersistentDataType;
 
 /**
- * The two items around a base (docs/BASE-PROTECTION.md § 2-3): the breach charge that starts a raid and the Signal Jammer that
- * stops them. What they cost and how long a jammer runs is config; what they do is {@link BaseRaids}' and {@link BaseJammer}'s.
+ * The items around a base (docs/BASE-PROTECTION.md § 2-3b): the breach charge that starts a raid, the Signal Jammer that stops
+ * them and the alarm. What they cost and how long a jammer runs is config; what they do is {@link BaseRaids}', {@link BaseJammer}'s
+ * and {@link BaseAlarm}'s.
  */
 final class BaseItems implements Listener {
-    static final NamespacedKey CHARGE = new NamespacedKey("smp", "breach_charge"), JAMMER = new NamespacedKey("smp", "signal_jammer");
+    static final NamespacedKey CHARGE = new NamespacedKey("smp", "breach_charge"), JAMMER = new NamespacedKey("smp", "signal_jammer"),
+            ALARM = new NamespacedKey("smp", "base_alarm"), ALARM_OFF = new NamespacedKey("smp", "base_alarm_off");
     /** (No use of its own; SpecialItems keeps it out of the vanilla recipe.) */
     private static final Material SHARD = Material.ECHO_SHARD;
 
@@ -42,10 +44,8 @@ final class BaseItems implements Listener {
                 Bases.ph("time", days(days(0)))}));
         var c = plugin.settings().merged();
         // (key by key: a section's own list of values leaves out what only the jar's config has)
-        Map<String, Object> charge = new java.util.LinkedHashMap<>();
-        charge.put("shape", c.getList("bases.charge.shape"));
-        for (String row : c.getStringList("bases.charge.shape")) for (char k : row.toCharArray()) charge.put(String.valueOf(k), c.getString("bases.charge." + k));
-        recipe("breach_charge", charge(), charge);
+        recipe("breach_charge", charge(), one("bases.charge"));
+        if (bases.alarmsOn()) recipe("base_alarm", alarm(), one("bases.alarm"));
         int i = 0;
         for (Map<?, ?> m : tiers()) {
             Map<String, Object> v = new java.util.LinkedHashMap<>();
@@ -53,6 +53,14 @@ final class BaseItems implements Listener {
             recipe("signal_jammer_" + i, jammer(i), v);
             i++;
         }
+    }
+
+    private Map<String, Object> one(String at) {
+        var c = plugin.settings().merged();
+        Map<String, Object> m = new java.util.LinkedHashMap<>();
+        m.put("shape", c.getList(at + ".shape"));
+        for (String row : c.getStringList(at + ".shape")) for (char k : row.toCharArray()) m.put(String.valueOf(k), c.getString(at + "." + k));
+        return m;
     }
 
     private List<Map<?, ?>> tiers() { return plugin.settings().merged().getMapList("bases.jammer.tiers"); }
@@ -91,6 +99,25 @@ final class BaseItems implements Listener {
         return s;
     }
 
+    /** (Bedrock like the base block, so it can be placed like a block.) */
+    ItemStack alarm() {
+        ItemStack s = new ItemStack(Bases.BLOCK);
+        s.editMeta(m -> {
+            m.displayName(line("Base Alarm", Brand.GLOW));
+            m.lore(List.of(line("tells you when a stranger is in your base", Brand.TEXT),
+                    line("on Discord too, while you're offline", Brand.IRON),
+                    line("place it anywhere in your own base", Brand.IRON)));
+            m.setItemModel(ALARM);
+            m.setMaxStackSize(1);
+            m.getPersistentDataContainer().set(ALARM, PersistentDataType.BOOLEAN, true);
+        });
+        return s;
+    }
+
+    static boolean isAlarm(ItemStack s) {
+        return s != null && s.getType() == Bases.BLOCK && s.hasItemMeta() && s.getItemMeta().getPersistentDataContainer().has(ALARM, PersistentDataType.BOOLEAN);
+    }
+
     /** How long this one runs, in days. */
     double days(int tier) {
         List<Map<?, ?>> t = tiers();
@@ -127,7 +154,7 @@ final class BaseItems implements Listener {
         return t == null ? -1 : t;
     }
 
-    boolean ours(ItemStack s) { return isCharge(s) || jammerOf(s) >= 0; }
+    boolean ours(ItemStack s) { return isCharge(s) || jammerOf(s) >= 0 || isAlarm(s); }
 
     @EventHandler
     void onJoin(PlayerJoinEvent e) { if (bases.enabled()) e.getPlayer().discoverRecipes(recipes); }
@@ -138,5 +165,6 @@ final class BaseItems implements Listener {
         ItemStack s = e.getRecipe().getResult();
         if (isCharge(s)) plugin.howTo().offer(p, "breach-charge");
         else if (jammerOf(s) >= 0) plugin.howTo().offer(p, "jammer");
+        else if (isAlarm(s)) plugin.howTo().offer(p, "alarm");
     }
 }

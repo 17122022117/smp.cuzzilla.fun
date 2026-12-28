@@ -168,6 +168,7 @@ class Stack:
         self.members = STACK / "members.txt"
         self.bot_secret = secrets.token_urlsafe(32)
         self.bot_events: list[dict] = []  # what smp-polish posted to the (fake) Discord bot
+        self.bot_answers: dict[str, int] = {}  # event type -> what the fake bot answers instead of 204 (a DM that can't be sent)
         self.side_events: list[dict] = []  # ... and what the side servers posted (QoL stack), each with "server"
 
     # ---------------------------------------------------------------- config files
@@ -301,8 +302,9 @@ class Stack:
                 body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
                 given = self.headers.get("X-SMP-Secret") or ""
                 if self.path == "/event" and given == stack.bot_secret:
-                    stack.bot_events.append(json.loads(body))
-                    self.send_response(204)
+                    event = json.loads(body)
+                    stack.bot_events.append(event)
+                    self.send_response(stack.bot_answers.get(event.get("type"), 204))
                 elif self.path == "/event" and given.startswith(stack.bot_secret + "-"):
                     # a side server (its own secret, like production): kept apart, bot_events stays the smp's
                     stack.side_events.append(dict(json.loads(body), server=given[len(stack.bot_secret) + 1:]))

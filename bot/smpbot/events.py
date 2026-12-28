@@ -75,6 +75,10 @@ LUCKY_ODD = {"sheep", "confetti", "dead-bush"}
 RECORD_PER_NAME, RECORD_PER_HOUR = 6, 20
 # bases: a raid on somebody's base block is a DM to them (the plugin sends at most one per base in 10 min; the backstop)
 BASE_PER_NAME, BASE_PER_HOUR = 8, 60
+# base alarms: the plugin sends at most eight an hour per base (and a test every 30 s). Counted apart from the raids: a busy
+# base must never use up the DM that says it is being raided
+ALARM_PER_NAME, ALARM_PER_HOUR = 20, 200
+MC_NAME = re.compile(r"[A-Za-z0-9_]{1,16}")
 CAR_ID = re.compile(r"^[a-z][a-z0-9_]{0,23}$")
 CLASS_ID = re.compile(r"^[a-z][a-z0-9_-]{0,23}$")      # sport, road, off-road, heavy
 
@@ -106,13 +110,15 @@ def make_app(secret: str, outbox: Outbox, post: Callable[[str], Awaitable[None]]
              mirror: Callable[..., Awaitable[None]] | None = None,
              dm_player: Callable[[str, str], Awaitable[bool]] | None = None) -> web.Application:
     """notify: owner notes from smp-polish (season guard, lag watch) -> the owner's DMs, never the public channel.
-    dm_player(minecraft name, text): a private message to that player's Discord account (a raid on their base).
+    dm_player(minecraft name, text): a private message to that player's Discord account (a raid on their base,
+    their base alarm). False: it can't reach them (DMs closed, no account); it raises when Discord failed.
     gallery_post(shot_id, text) -> message id: the gateway's "X posted a screenshot" post (the link embeds the picture)."""
     background: set[asyncio.Task] = set()        # kept: an unreferenced task can be garbage collected mid-run
     gallery_throttle = Throttle(GALLERY_PER_NAME, GALLERY_PER_HOUR)
     lucky_throttle = Throttle(LUCKY_ODD_PER_NAME, LUCKY_ODD_PER_HOUR)
     record_throttle = Throttle(RECORD_PER_NAME, RECORD_PER_HOUR)
     base_throttle = Throttle(BASE_PER_NAME, BASE_PER_HOUR)
+    alarm_throttle = Throttle(ALARM_PER_NAME, ALARM_PER_HOUR)
 
     async def dm_quietly(player: str, text: str) -> None:
         """A raid alarm is only worth something now: one try, no retries, and never a word in the channel."""
@@ -236,12 +242,33 @@ def make_app(secret: str, outbox: Outbox, post: Callable[[str], Awaitable[None]]
             elif kind == "base-raid":
                 # bases (smp-polish BaseRaids): a DM to the base's owner and nobody else; the words are ours
                 player = d.get("player")
-                if not isinstance(player, str) or not re.fullmatch(r"[A-Za-z0-9_]{1,16}", player):
+                if not isinstance(player, str) or not MC_NAME.fullmatch(player):
                     return web.Response(status=400)
                 if not base_throttle.allow(player.lower()):
                     return web.Response(status=429)
                 if dm_player is not None:
                     keep(dm_quietly(player, voice.base_raid()))
+            elif kind == "base-alarm":
+                # bases (smp-polish BaseAlarm): somebody is in a base. A DM to one player, never the channel. Awaited: the
+                # plugin has to know whether it got there (204), can't (409: their DMs are closed, or nobody is bound to that
+                # name) or didn't (502), because then the game tells them instead
+                player, base, people = d.get("player"), d.get("base"), d.get("people")
+                if not isinstance(player, str) or not MC_NAME.fullmatch(player) \
+                        or (base is not None and (not isinstance(base, str) or not MC_NAME.fullmatch(base))) \
+                        or isinstance(people, bool) or not isinstance(people, int) or not 0 < people < 1000:
+                    return web.Response(status=400)
+                if not alarm_throttle.allow(player.lower()):
+                    return web.Response(status=429)
+                if dm_player is None:
+                    return web.Response(status=502)
+                text = voice.base_alarm_test(base) if d.get("test") is True else voice.base_alarm(people, base)
+                try:
+                    there = await asyncio.wait_for(dm_player(player, text), SEND_TIMEOUT)
+                except Exception as e:  # noqa: BLE001 - Discord down or slow
+                    log.warning("alarm DM failed: %r", e)
+                    return web.Response(status=502)
+                if not there:
+                    return web.Response(status=409)
             elif kind == "record":
                 # racing: a new track record (the plugin's own clock); one line, the words are ours
                 player, track, car, lap = d.get("player"), d.get("track"), d.get("car"), d.get("lap")
