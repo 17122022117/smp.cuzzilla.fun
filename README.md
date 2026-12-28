@@ -26,9 +26,12 @@ Everything else is classified. Check [smp.cuzzilla.fun](https://smp.cuzzilla.fun
 
 <table>
 <tr>
-<td width="33%"><img src="docs/img/signal-acquired.jpg" alt="" width="100%"><br><sub><i>signal acquired</i></sub></td>
-<td width="33%"><img src="docs/img/feeling-lucky.jpg" alt="" width="100%"><br><sub><i>odds are posted. nobody reads them.</i></sub></td>
-<td width="33%"><img src="docs/img/youve-got-mail.jpg" alt="" width="100%"><br><sub><i>someone left you something.</i></sub></td>
+<td width="50%"><img src="docs/img/signal-acquired.jpg" alt="" width="100%"><br><sub><i>signal acquired</i></sub></td>
+<td width="50%"><img src="docs/img/feeling-lucky.jpg" alt="" width="100%"><br><sub><i>odds are posted. nobody reads them.</i></sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/img/youve-got-mail.jpg" alt="" width="100%"><br><sub><i>someone left you something.</i></sub></td>
+<td width="50%"><img src="docs/img/you-can-look.jpg" alt="" width="100%"><br><sub><i>you can look.</i></sub></td>
 </tr>
 </table>
 
