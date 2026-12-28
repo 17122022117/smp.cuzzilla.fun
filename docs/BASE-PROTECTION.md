@@ -323,3 +323,15 @@ Measured on a desktop PC in a generated world: a big square (169 chunks) takes 5
 ## 6. Cost
 Land lookup: per world a short array of squares, no config and no map lookups; most events end there. No listener on hopper moves, block physics or player moves. Attributes and bars only for
 people in a raid. Measured by a gradle bench (ns per lookup at 20 bases) and an e2e tick measurement (fluids, pistons, mobs in a base, with and without bases).
+
+**The base alarm**, measured with `client/test/alarm_bench.py` on a weak test PC (4 slow cores, about as fast as the home server): one base, four people of its side, three
+strangers, everybody walking, 2,400 ticks a run. ms per tick, mean of the runs (a tick may take 50). "After the tick" is the alarm's own work, which the server's tick time doesn't contain.
+
+| | runs each | tick, no alarm | tick, alarm | after the tick, no alarm | after the tick, alarm |
+|---|---|---|---|---|---|
+| nobody strange on the land | 1-2 | 2.77 | 2.76 | 0.01 | 0.00 |
+| three strangers, each shown to four | 3 | 2.23 | 2.32 | 0.00 | 0.54 |
+| the same as raiders who hit the block | 3 | 3.04 | 3.14 | 0.01 | 0.48 |
+
+So about 0.6 ms a tick while strangers are on the land, and nothing otherwise. Its 99th percentile is 1.2 ms. One single tick of the 14,400 with strangers and an alarm took 69 ms (the
+next longest 2.2 ms); it came once and its cause isn't known.
