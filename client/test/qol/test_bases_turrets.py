@@ -561,6 +561,63 @@ def test_it_comes_back_when_the_base_goes(qol, guarded):
         time.sleep(1)
 
 
+def test_a_base_that_moves_takes_them_along_as_items(qol, guarded):
+    """Moving = taking the block up and putting it down somewhere else: nothing stays behind, and they go up at the new place as they were."""
+    a, b, c = guarded
+    qol.scene.clear_inv(A)
+    assert qol.con.test("state", "base-down", A)["ok"]
+    assert guns(qol) == [] and held(qol, A, "barrier") == 1
+    qol.scene.clear_area(X + 30, Z + 30, r=6)
+    n = held(qol, A, "barrier")
+    qol.scene.clear_inv(A)
+    place(qol, a, X + 30, Z + 30)
+    assert guns(qol) == [] and qol.con.block(*GUN)["type"] == "air" and n == 1
+    assert put_gun(qol, a, (X + 34, G, Z + 34)) and gun(qol)["rounds"] == 64
+    qol.con.run(W + f"kill @e[type=item,x={X},y={G},z={Z},distance=..60]")
+
+
+def test_gone_offline_in_the_middle(qol, guarded):
+    """Its target logs out while it shoots, its owner right after loading it."""
+    a, b, c = guarded
+    qol.con.test("state", "turret-rounds", A, 50)
+    qol.con.test("state", "turret-do", A, "load", key())
+    a.c.close()
+    time.sleep(2)
+    assert gun(qol)["rounds"] == 114
+    a = Hands(qol, A)
+    try:
+        time.sleep(2)
+        assert held(qol, A, "iron_nugget") == 0 and gun(qol)["rounds"] == 114, "in the turret, and only there"
+        do(qol, A, "strangers")
+        tp(qol, C, X + 8, Z + 8)
+        mark = qol.con.mark
+        wait(lambda: shots(qol, mark), "it shoots", 15)
+        c.c.close()
+        time.sleep(1.5)
+        assert watch(qol, 4) == [] and gun(qol)["look"] == "turret_head", "nobody there any more: it watches again"
+        assert not [ln for ln in qol.con.proc.lines[mark:] if "Exception" in ln]
+    finally:
+        a.c.close()
+        time.sleep(1)
+
+
+def test_no_shot_through_a_stack_of_animals(qol, guarded):
+    """The one cow that stands for many is in the way like any animal, and nobody loses one of them."""
+    do(qol, A, "strangers")
+    x, y, z = GUN
+    tp(qol, A, x, z + 6)
+    qol.con.run(W + "kill @e[type=cow]")
+    herd(qol, "cow", 6, SPECIES["cow"], x=x + 3, z=z)
+    calm(qol)
+    before = count(qol, x + 3, z)
+    assert (before["entities"], before["total"]) == (1, 6), before
+    tp(qol, C, x + 8, z)
+    assert watch(qol, 9) == []
+    after = count(qol, x + 3, z)
+    assert (after["entities"], after["total"]) == (1, 6), after
+    qol.con.run(W + "kill @e[type=cow]")
+
+
 def test_off_is_off(qol, guarded):
     tp(qol, C, X + 8, Z + 8)
     do(qol, A, "strangers")
