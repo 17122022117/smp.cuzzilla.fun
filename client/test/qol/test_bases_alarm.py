@@ -423,6 +423,7 @@ def test_who_glows_and_who_does_not(qol, watched, nets, how):
 def test_an_intruder_in_a_car_glows_like_on_foot(qol, watched, request):
     """In a real car on the land: after the 15 s of somebody driving through, not before; and it ends with them."""
     a, b, c = watched
+    tp(qol, B, X + 53, Z + 3)                                  # (from X + 80 the server doesn't send B anybody at X + 20: too far)
     request.addfinalizer(lambda: qol.con.test("reset", "garage"))
     car = qol.con.test("state", "garage-spawn", C, "cagouille", OUT + 10, G, Z)["id"]
     qol.con.test("state", "garage-seat", C, car, 1)           # (the passenger: these clients can't drive)
@@ -434,7 +435,8 @@ def test_an_intruder_in_a_car_glows_like_on_foot(qol, watched, request):
     time.sleep(7)
     assert shows(qol) == {} and not last(a, c, t), "driving through"
     wait(lambda: shows(qol) == {A: [C], B: [C]}, "they stayed", 15)
-    wait(lambda: last(a, c, t) and last(b, c, t), "the glow, in the car", 3)
+    wait(lambda: last(a, c, t), "the glow, in the car, for A", 3)
+    wait(lambda: last(b, c, t), "the glow, in the car, for B", 3)
     assert not any(x[1] for x in c.c.glows(c.c.entity_id))
     assert "intruder" in (heads(a, t) or {}) and C in sits(qol, car)
 
