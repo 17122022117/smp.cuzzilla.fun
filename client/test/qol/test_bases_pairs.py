@@ -9,7 +9,7 @@ import pytest
 
 from qol_fixtures import GROUND, WORLD
 
-from .test_bases import (A, B, C, X, Z, aim, held, nets, place, raid, said, three, tp)   # noqa: F401
+from .test_bases import (A, B, C, X, Z, aim, held, lying, nets, place, raid, said, three, tp)   # noqa: F401
 from .test_bases_hard import awake
 from .test_friends import wait
 from .test_herds import SPECIES, calm, clean, count, herds, pen, summon
@@ -178,10 +178,23 @@ def gun(qol, who):
     time.sleep(0.3)
 
 
+CX, CZ = X - 12, Z + 8                                # where the empty car stands
+
+
+@pytest.fixture
+def crater(qol):
+    """The ground around the car, blown up by a friend: whole and empty before and after (three()'s cleanup ends at 12 blocks)."""
+    def whole():
+        qol.scene.clear_area(CX, CZ, r=14)
+        qol.scene.fill(CX - 14, G - 3, CZ - 14, CX + 14, G - 2, CZ + 14, "dirt")
+    whole()
+    yield lambda: sum(qol.con.test("count", WORLD, CX - 14, G - 3, CZ - 14, CX + 14, G - 1, CZ + 14, b)["total"] for b in ("dirt", "grass_block"))
+    whole()
+
+
 @pytest.mark.parametrize("war", [False, True], ids=["peace", "raid"])
-def test_an_empty_car_in_a_base(qol, three, garage, war):
+def test_an_empty_car_in_a_base(qol, crater, three, garage, war):
     a, b, c = three
-    CX, CZ = X - 12, Z + 8
     car, theirs = spawn_car(qol, A, CX, CZ), spawn_car(qol, C, X + 14, Z + 14)
     qol.con.test("state", "garage-set", car, "trunk", 5)
     home(qol, three, war)
@@ -230,8 +243,13 @@ def test_an_empty_car_in_a_base(qol, three, garage, war):
     qol.con.test("state", "car-bot", C, "out")
     time.sleep(0.3)
     # a friend may do all of it
+    soil = crater()
     got = harm(B)
     assert {k: v for k, v in got.items() if v <= 0 and k != "creeper"} == {}, got
+    # (their TNT digs, as TNT does: no more soil comes out than is gone)
+    gone, out = soil - crater(), sum(n for what, n, *_ in lying(qol, CX, CZ) if what == "minecraft:dirt") + sum(held(qol, w, "dirt") for w in (A, B, C))
+    print(f"SOIL gone {gone}, out {out}")
+    assert 0 < out <= gone
     tp(qol, B, CX, CZ - 3)
     assert opened(B)
     qol.con.test("state", "car-bot", B, "on")

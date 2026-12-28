@@ -72,6 +72,21 @@ def tp(qol, who, x, z, y=GROUND, facing=None):
     time.sleep(0.4)
 
 
+def lying(qol, x, z, r=30):
+    """The items on the ground within r blocks, nearest first: (item, count, age in ticks, where)."""
+    w, items = "execute in minecraft:overworld run ", f"@e[type=item,x={x},y={GROUND},z={z},distance=..{r}"
+    n = int(qol.con.run(w + f"execute if entity {items}]", expect=r"Test (?:passed\D*(\d+)|failed)")[1] or 0)
+    out = []
+    for _ in range(n):
+        one = f"{items},limit=1,sort=nearest,tag=!seen]"
+        get = lambda path, form: qol.con.run(w + f"data get entity {one} {path}", expect="entity data: " + form)
+        what = get("Item.id", r'"([a-z_:]+)"')[1], int(get("Item.count", r"(\d+)")[1]), int(get("Age", r"(-?\d+)s")[1])
+        out.append((*what, get("Pos", r"\[(.*)\]")[1]))
+        qol.con.run(w + f"tag {one} add seen")
+    qol.con.run(w + f"tag {items}] remove seen")
+    return out
+
+
 @pytest.fixture
 def three(qol, nets):
     con = qol.con
