@@ -15,6 +15,31 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
 - Seen once and never again: test_friends' bed-and-anchor test went red one time (15 of fire damage in the nether instead of the blast's). Ten runs alone were all green
   and nobody burned in them, so the guess that the blast's fire did it is neither confirmed nor ruled out.
 - docs/BASE-TURRETS.md: how turrets would fit in (design only) and what the owner has to decide.
+## 2026-12-28: thick walls buy less time in a raid (branch raid-dig, not deployed)
+- Owner's rule: after 90 s of digging (all raiders together) no block takes longer than 1 s; what defenders put back always takes its full time. Numbers in
+  config `bases.raid.dig-warm-seconds`, `dig-fast-seconds`. Both sides get a line when it switches. docs/BASE-PROTECTION.md § 2.
+- One simulation for walls, alarm and turrets (`SiegeSim`, with the game's own clocks), results as ranges over the guesses.
+## 2026-12-28 ~21:20: small server update live (main 5a8bcaa7)
+- Owner's ok, 0 players on all five servers, backup world-20261228-171011. Plugin only (md5 9c5bfda8): the Signal Jammer's sign, the car card's text, the
+  block state table at the start. smp first (healthy after 69 s), then race + fps, then kitpvp + museum. 0 errors; the table takes 418-1090 ms there.
+- Rollback: `smp/polish/build/rollback-02a4fd29.jar` (homelab), a plain jar swap. Java 1527 tests, 0 failed, 2 skipped.
+- Next client release: forced-packs, activity, base-alarm. Then racing (race-release: all of it + explain).
+
+## 2026-12-28: the Signal Jammer's sign can be read (live, see above)
+- It was almost black with the antenna through its middle: both stood inside the solid block, where there is no light, at the same height. And it was
+  gone from 4 blocks on: our default graphics preset halves how far entities are drawn. Now above the antenna, bright, drawn from 8 blocks with
+  that preset (16 at 100 %). Displays aren't saved with the world, so signs that already stand get the new look with the restart.
+- With it: `card-text-fix` (the car card's "get in" text).
+- Found, not changed: water behind the border wall isn't drawn, with and without shaders. The wall is made of text displays, which the game draws before water
+  and into the depth picture. A fix is a client edit: draw the border's walls after the water.
+## 2026-12-28: block state table at the start (plugin only, live, see above)
+- The first bullet that hit a block after a server start made Paper build its table of every block state on the main
+  thread (`CraftBlockData`'s static block: any first use builds all of it). On a test server some 9 minutes old the server
+  stood still 250-335 ms, and the shots of that time were refused as too fast. Found with a flight recording.
+- Now asked for first thing in `onEnable`, on every Paper server; the log says `block state table ready in N ms`.
+- On the third PC (nearly the homelab's CPU, busy with another job): 349-600 ms, mean 491, 6 boots; the whole boot didn't get
+  measurably longer (21.1 s with, 21.4 s without, 6 each).
+- Tests: qol/test_guns_skeptic.py, the first burst into the ground (it needs the 9 minutes of tests above it) and the log line.
 
 ## 2026-12-28 ~13:35: release 3 live (main 02a4fd29)
 - Owner's yes, 0 players on all five servers, backup world-20261228-093049. Jar, velocity-return, nginx (/plots/), gateway, bot, plot server (asleep,

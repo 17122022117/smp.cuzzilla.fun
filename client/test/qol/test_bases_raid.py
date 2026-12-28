@@ -166,6 +166,166 @@ def test_building_against_it_costs_time(qol, three):
     wait(lambda: held(qol, A, "obsidian") == 8, "the next one")
 
 
+DONE = 3                                               # (26.3: start, another side, abort, done)
+
+
+def stand(n):
+    """On the ground: who floats digs five times slower."""
+    n.c.move(*n.c.pos, ground=True)
+
+
+def dig(qol, c, at, longest=8):
+    """`c` digs this block: the server alone says when it is through (start and stop at once: it goes on by itself). Returns the seconds."""
+    stand(c)
+    c.dig(*at)
+    c.dig(*at, what=DONE)
+    t0 = time.time()
+    while time.time() - t0 < longest:
+        if kind(qol, *at) == "air":
+            return time.time() - t0
+        c.swing()
+        time.sleep(0.04)
+    raise AssertionError(f"{at} still there after {longest} s")
+
+
+WARM = {"bases.raid.dig-warm-seconds": 7}               # two blocks of obsidian
+
+
+def row(qol, n=6):
+    """A row of obsidian next to where C stands."""
+    out = [(X + 6 + i, G, Z + 5) for i in range(n)]
+    qol.scene.fill(X + 5, G, Z + 5, X + 12, G + 2, Z + 8, "air")
+    qol.scene.fill(X + 6, G, Z + 5, X + 5 + n, G, Z + 5, "obsidian")
+    return out
+
+
+def digger(qol, who, at):
+    qol.scene.clear_inv(who)
+    qol.scene.give(who, "diamond_pickaxe")
+    tp(qol, who, at[0], at[2] + 2, facing=at)
+
+
+def test_after_a_while_the_walls_give_way_but_not_what_is_put_back(qol, three):
+    a, b, c = three
+    place(qol, a, X, Z)
+    wall = row(qol)
+    qol.scene.clear_inv(A)
+    qol.scene.give(A, "dirt", 5)
+    tp(qol, A, X + 9, Z + 7)
+    aim(qol, C)
+    with qol.override(WARM):
+        raid(qol, c)
+        digger(qol, C, wall[1])
+        mark = qol.con.mark
+        assert 3.5 < dig(qol, c, wall[0]) < 4.8
+        r = bases(qol)[A]["raid"]
+        assert not r["fast"] and abs(r["dug-ms"] - 4000) < 5, r
+        # put back before it switches: full time, and digging it again doesn't count
+        a.click_block(wall[0][0], G - 1, wall[0][2])
+        wait(lambda: kind(qol, *wall[0]) == "obsidian", "the wall is back")
+        assert bases(qol)[A]["raid"]["put"] == 1
+        assert 3.5 < dig(qol, c, wall[0]) < 4.8
+        r = bases(qol)[A]["raid"]
+        assert not r["fast"] and abs(r["dug-ms"] - 4000) < 5 and r["put"] == 0, r
+        assert "base-dig-fast" not in said(qol, mark, C)
+        assert 3.5 < dig(qol, c, wall[1]) < 4.8, "the one it switches with still takes its time"
+        wait(lambda: bases(qol)[A]["raid"]["fast"], "eight seconds of digging")
+        assert said(qol, mark, C).count("base-dig-fast") == 1
+        assert said(qol, mark, A).count("base-dig-fast-ours") == 1 and said(qol, mark, B).count("base-dig-fast-ours") == 1
+        assert dig(qol, c, wall[2]) < 1.7, "a second for obsidian"
+        # what is put back now: full time again (the wait after obsidian is over first)
+        qol.con.clock(11)
+        a.click_block(wall[2][0], G - 1, wall[2][2])
+        wait(lambda: kind(qol, *wall[2]) == "obsidian", "the wall is back again")
+        assert 3.5 < dig(qol, c, wall[2]) < 4.8, "and it holds"
+        assert dig(qol, c, wall[3]) < 1.7, "its neighbour doesn't"
+        assert said(qol, mark, C).count("base-dig-fast") == 1, "said once"
+        worn = qol.con.run(f'data get entity {C} SelectedItem.components."minecraft:damage"', expect=r"entity data: (\d+)")
+        assert int(worn[1]) == 6, "one use a block, fast or slow"
+        over(qol)
+        assert [kind(qol, *w) for w in wall] == ["obsidian"] * 6
+        # the next raid starts slowly again
+        qol.con.clock(24 * 3600)
+        time.sleep(1.2)
+        awake(qol, a)
+        time.sleep(1.2)
+        aim(qol, C)
+        qol.scene.clear_inv(C)
+        raid(qol, c)
+        assert not bases(qol)[A]["raid"]["fast"] and bases(qol)[A]["raid"]["dug-ms"] == 0
+
+
+def test_two_raiders_wear_the_walls_out_together_and_who_joins_late_hears_it(qol, three):
+    a, b, c = three
+    qol.con.test("reset", "friends")                   # (B raids with C this time)
+    place(qol, a, X, Z)
+    wall = row(qol)
+    tp(qol, A, X + 20, Z)
+    aim(qol, C)
+    with qol.override(WARM):
+        raid(qol, c)
+        digger(qol, C, wall[0])
+        digger(qol, B, wall[3])
+        mark = qol.con.mark
+        for n, at in ((c, wall[0]), (b, wall[3])):
+            stand(n)
+            n.dig(*at)
+            n.dig(*at, what=DONE)
+        t0 = time.time()
+        wait(lambda: bases(qol)[A]["raid"]["fast"], "both at once: 8 s of digging in 4", 6)
+        assert time.time() - t0 < 5.5
+        assert "base-dig-fast" in said(qol, mark, C) and "base-dig-fast" in said(qol, mark, B)
+        assert dig(qol, b, wall[4]) < 1.7 and dig(qol, c, wall[1]) < 1.7
+
+
+def test_junk_counts_as_long_as_it_takes(qol, three):
+    """Dirt by hand is digging time too, but only its own."""
+    a, b, c = three
+    place(qol, a, X, Z)
+    row(qol)
+    qol.scene.fill(X + 6, G, Z + 5, X + 11, G, Z + 5, "dirt")
+    aim(qol, C)
+    with qol.override(WARM):
+        raid(qol, c)
+        qol.scene.clear_inv(C)
+        tp(qol, C, X + 7, Z + 7, facing=(X + 6, G, Z + 5))
+        for i in range(3):
+            dig(qol, c, (X + 6 + i, G, Z + 5))
+        r = bases(qol)[A]["raid"]
+        assert not r["fast"] and abs(r["dug-ms"] - 3 * 1500) < 160, f"dirt by hand is 0.75 s, twice that in a raid: {r}"
+
+
+def test_squeezing_past_is_faster_too_but_not_past_what_was_put_there(qol, three):
+    a, b, c = three
+    place(qol, a, X, Z)
+    aim(qol, C)
+    with qol.override({"bases.raid.dig-warm-seconds": 2}):
+        qol.scene.fill(X + 4, G, Z - 3, X + 8, G + 3, Z + 3, "chest")
+        qol.scene.fill(X + 5, G, Z - 2, X + 7, G + 2, Z + 2, "air")
+        tp(qol, C, X + 2, Z + 1, facing=(X + 4, G, Z + 1))
+        raid(qol, c)
+        mark = qol.con.mark
+        c.hit((X + 4, G, Z + 1), 3.6)
+        assert math.floor(qol.con.player(C)["x"]) == X + 5, "three seconds as before"
+        assert "base-dig-fast" in said(qol, mark, C), "and they count"
+        tp(qol, C, X + 2, Z + 1, facing=(X + 4, G, Z + 1))
+        c.hit((X + 4, G, Z + 1), 1.6)
+        assert math.floor(qol.con.player(C)["x"]) == X + 5, "one second now"
+        # a chest its owner puts there during the raid
+        qol.scene.set(X + 4, G, Z + 1, "air")
+        qol.scene.clear_inv(A)
+        qol.scene.give(A, "chest", 2)
+        tp(qol, A, X + 6, Z + 1)
+        a.click_block(X + 4, G - 1, Z + 1)
+        wait(lambda: "chest" in kind(qol, X + 4, G, Z + 1), "a new chest")
+        assert bases(qol)[A]["raid"]["put"] >= 1
+        tp(qol, C, X + 2, Z + 1, facing=(X + 4, G, Z + 1))
+        c.hit((X + 4, G, Z + 1), 2)
+        assert math.floor(qol.con.player(C)["x"]) == X + 2, "that one takes its three seconds"
+        c.hit((X + 4, G, Z + 1), 3.6)
+        assert math.floor(qol.con.player(C)["x"]) == X + 5
+
+
 def test_after_a_fall_it_is_all_open(qol, three):
     a, b, c = three
     house(qol)

@@ -5,11 +5,14 @@ why things are the way they are: docs/DECISIONS.md._
 ## NEXT SESSION
 - **Local files moved 2026-12-24:** the repo, every smp-* worktree and all webcraft-* folders now live in one work folder
   (CLAUDE.md § Work folder; path in CLAUDE.local.md), no longer in `~`. Start Claude Code there.
+- **LIVE 2026-12-28 ~21:20: main 5a8bcaa7: small server update** (owner's ok, nobody online, backup first; plugin only on the five Paper servers, client
+  unchanged): the Signal Jammer's sign, the car card's `<n>`, no freeze at the first bullet. Rollback: `smp/polish/build/rollback-02a4fd29.jar`, plain swap.
+  **Next, each with the owner's OK:** (1) client release: `forced-packs` 6b6178dd + `activity` f5baca9c + `base-alarm`; (2) racing update: `race-release`
+  (also has `explain`); (3) `base-turrets`. TVs stay off until the owner's check.
 - **LIVE 2026-12-28 ~13:35: main 02a4fd29: RELEASE 3** (owner's yes, nobody online, backup first): bases that protect + raids + breach charge + Signal
   Jammer, the lucky block reel, animal stacking, 50 monsters per player (set by hand in paper-world-defaults.yml), no black band at the horizon, no warning
   triangle on our cards, the map saved before an F5, the plot server installed but closed (`PLOTS_LIVE` absent = 0). Plugin on the five Paper servers,
-  velocity-return, gateway, bot, nginx, client `release3-prod` (index md5 5c79f383). Open: the owner looks at the horizon on their PC; `card-text-fix` (a raw
-  `<n>` on the car card) goes with the next small update; our own resource packs become forced (branch `forced-packs`, next client).
+  velocity-return, gateway, bot, nginx, client `release3-prod` (index md5 5c79f383). Open: the owner looks at the horizon on their PC.
   Rollback on the homelab: `smp/polish/build/rollback-2ac26e47.jar`, `velocity-return/build/rollback-return-2ac26e47.jar`, `smp/polish/build/paper-world-defaults-2ac26e47.yml`;
   client before: `hotfix-prod2`. NOT a plain jar swap: `animal-stacking.enabled: false` first, keep the new jar until every farm was loaded once, bases taken down first.
 - **LIVE 2026-12-28 ~06:40: main 2ac26e47: small server update** (nobody online, backup first; plugin only, on the five Paper

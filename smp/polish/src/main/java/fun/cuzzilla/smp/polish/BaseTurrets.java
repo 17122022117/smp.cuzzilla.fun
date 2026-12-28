@@ -90,6 +90,8 @@ final class BaseTurrets implements Listener, Bases.Events {
         Who who = Who.NOBODY;
         int tries;
         long seen, fired, blink;
+        /** Raiders who hit it, and until when it shoots back at them. */
+        final Map<UUID, Long> foes = new HashMap<>();
         Live(UUID owner, One at) {
             this.owner = owner;
             this.at = at;
@@ -104,9 +106,11 @@ final class BaseTurrets implements Listener, Bases.Events {
     /** Who is in whose base, and since when they have been away from any shop there. */
     private final Map<UUID, UUID> in = new HashMap<>();
     private final Map<UUID, Long> calm = new HashMap<>();
-    private final Map<UUID, Long> placedAt = new HashMap<>(), told = new HashMap<>(), emptyTold = new HashMap<>(), edgeShown = new HashMap<>();
+    private final Map<UUID, Long> placedAt = new HashMap<>(), told = new HashMap<>(), emptyTold = new HashMap<>();
+    /** When somebody was last told why their shot did nothing, by the line that said so. */
+    private final Map<UUID, Map<String, Long>> cant = new HashMap<>();
     /** Raiders who heard about the turrets, per base. */
-    private final Map<UUID, Set<UUID>> warned = new HashMap<>();
+    private final Map<UUID, Set<UUID>> warned = new HashMap<>(), backTold = new HashMap<>();
     private TurretRules.Config cfg;
     private boolean on, shooting;
     private int rays, maxRays;
@@ -128,7 +132,7 @@ final class BaseTurrets implements Listener, Bases.Events {
 
     private void settings() {
         on = bases.turretsOn() && plugin.guns() != null;
-        cfg = new TurretRules.Config(num("range", 16), (long) (num("warn-seconds", 5) * 1000), (long) (num("again-seconds", 60) * 1000), (long) (num("shop-seconds", 60) * 1000),
+        cfg = new TurretRules.Config(num("range", 16), num("back-range", 48), (long) (num("back-seconds", 10) * 1000), (long) (num("warn-seconds", 5) * 1000), (long) (num("again-seconds", 60) * 1000), (long) (num("shop-seconds", 60) * 1000),
                 num("stop-health", 6), num("damage", 1), num("monster-damage", 5), (long) (num("shot-seconds", 0.5) * 1000));
         maxRays = (int) num("max-rays", 20);
         health = num("health", 80);
@@ -265,8 +269,10 @@ final class BaseTurrets implements Listener, Bases.Events {
             l.awake = false;
             if (w == null) { l.target = null; continue; }
             if (l.head == null || !l.head.isValid()) head(l);
+            l.foes.values().removeIf(t -> t < now);
             if (!on) { rest(l); continue; }
-            for (Player p : w.getPlayers()) {
+            if (!l.foes.isEmpty()) l.awake = true;
+            if (!l.awake) for (Player p : w.getPlayers()) {
                 Location at = p.getLocation();
                 double dx = at.getX() - l.at.x(), dy = at.getY() - l.at.y(), dz = at.getZ() - l.at.z();
                 if (p.getGameMode() != GameMode.SPECTATOR && dx * dx + dy * dy + dz * dz <= far) { l.awake = true; break; }
@@ -381,7 +387,7 @@ final class BaseTurrets implements Listener, Bases.Events {
                 long left = watch.warn(l.owner, p.getUniqueId(), now, cfg);
                 warn(l, p, b, left, now);
                 if (left > 0) return;
-            } else if (warned.computeIfAbsent(l.owner, k -> new HashSet<>()).add(p.getUniqueId())) {
+            } else if (t.dist() <= cfg.range() && warned.computeIfAbsent(l.owner, k -> new HashSet<>()).add(p.getUniqueId())) {
                 bases.chat(p, "turret-raider");
                 bases.log("turret-raider", p, Map.of());
             }
@@ -399,15 +405,32 @@ final class BaseTurrets implements Listener, Bases.Events {
             boolean land = area.contains(w.getName(), at.getBlockX(), at.getBlockZ());
             Who who;
             if (e instanceof Player p) {
-                UUID u = p.getUniqueId();
-                boolean shop = bases.alarm().atShop(b, at);
-                who = TurretRules.who(new TurretRules.Person(plays(p), land, bases.ours(u, l.owner), bases.raids().raider(l.owner, u), p.isInsideVehicle(),
-                        bases.raids().leaving(p), shop, bases.alarm().hasShop(b), now - calm.getOrDefault(u, now)), of(l.owner).strangers(), cfg);
+                if (l.foes.containsKey(p.getUniqueId())) continue;       // (below, from further away too)
+                who = person(l, p, b, land, false, now);
             } else who = TurretRules.who(creature(e, land));
             if (who != Who.NOBODY) all.add(new Target<>(e, who, chest(e).distance(eye.toVector())));
         }
+        l.foes.values().removeIf(t -> t < now);
+        for (UUID u : l.foes.keySet()) {
+            Player p = Bukkit.getPlayer(u);
+            if (p == null || !p.getWorld().equals(w)) continue;
+            Location at = p.getLocation();
+            Who who = person(l, p, b, area.contains(w.getName(), at.getBlockX(), at.getBlockZ()), true, now);
+            if (who != Who.NOBODY) all.add(new Target<>(p, who, chest(p).distance(eye.toVector()), who == Who.RAIDER));
+        }
         return TurretRules.order(all, cfg);
     }
+
+    /** {@code foe}: they shot at it, so an open car or a horse is no excuse. (In a closed car nobody can hurt it: {@link #hurt}.) */
+    private Who person(Live l, Player p, Base b, boolean land, boolean foe, long now) {
+        UUID u = p.getUniqueId();
+        boolean car = foe ? inside(p) : p.isInsideVehicle();
+        return TurretRules.who(new TurretRules.Person(plays(p), land, bases.ours(u, l.owner), bases.raids().raider(l.owner, u), car,
+                bases.raids().leaving(p), bases.alarm().atShop(b, p.getLocation()), bases.alarm().hasShop(b), now - calm.getOrDefault(u, now)), of(l.owner).strangers(), cfg);
+    }
+
+    /** In a closed car: no round gets to them. */
+    private boolean inside(Player p) { return plugin.cars() != null && plugin.cars().shielded(p); }
 
     /** Playing, alive and visible to the others: no spectators, nobody in creative, no admin who hides. */
     private static boolean plays(Player p) {
@@ -433,11 +456,11 @@ final class BaseTurrets implements Listener, Bases.Events {
         Location start = from.clone().add(dir.clone().multiply(out)).toLocation(w);
         rays++;
         if (far > out && w.rayTraceBlocks(start, dir, far - out, FluidCollisionMode.NEVER, true) != null) return false;
-        if (plugin.cars() != null && plugin.cars().bullet(null, start, dir, Math.max(0, far - out)) != null) return false;
+        if (plugin.cars() != null && plugin.cars().bullet(target instanceof Player p ? p : null, start, dir, Math.max(0, far - out)) != null) return false;
         double near = Math.max(0.1, far - target.getWidth() / 2);
         BoundingBox line = BoundingBox.of(from, from.clone().add(to)).expand(0.6);
         for (Entity e : w.getNearbyEntities(line)) {
-            if (e == target || !(e instanceof LivingEntity v) || v.isDead() || v instanceof org.bukkit.entity.ArmorStand) continue;
+            if (e == target || e == target.getVehicle() || !(e instanceof LivingEntity v) || v.isDead() || v instanceof org.bukkit.entity.ArmorStand) continue;
             if (all.stream().anyMatch(x -> x.it() == v)) continue;       // (a crowd of zombies isn't each other's cover)
             if (v instanceof Player p && (p.getGameMode() == GameMode.SPECTATOR || !p.isVisibleByDefault())) continue;
             RayTraceResult hit = v.getBoundingBox().expand(0.35).rayTrace(from, dir, near);     // (wider than they are: a stray round mustn't look like a hit)
@@ -494,15 +517,15 @@ final class BaseTurrets implements Listener, Bases.Events {
         if (v instanceof Player p && !watch.hit(p.getUniqueId(), now, cfg)) return;           // (another one just did)
         l.spent++;
         float[] a = TurretRules.aim(to.getX(), to.getY(), to.getZ());
-        double[] d = fun.cuzzilla.smp.polish.core.GunMath.direction(a[0], a[1], spread, ThreadLocalRandom.current().nextLong(), 0);
+        double[] d = fun.cuzzilla.smp.polish.core.GunMath.direction(a[0], a[1], TurretRules.spread(spread, t.dist(), cfg), ThreadLocalRandom.current().nextLong(), 0);
         Vector dir = new Vector(d[0], d[1], d[2]);
         double far = to.length();
         boolean hit = v.getBoundingBox().rayTrace(from, dir, far + 2) != null;
         Vector end = from.clone().add(dir.clone().multiply(far));        // (a miss flies past them and no further: whoever is behind isn't aimed at)
         look(l, BaseItems.TURRET_FIRE);
         l.fired = now;
-        plugin.guns().turretShot(l.head, end, awakeBlocks);
-        bases.log("turret-shot", v instanceof Player p ? p : null, Map.of("at", l.at.key(), "who", t.who().name(), "type", v.getType().name(), "hit", hit, "damage", dmg));
+        plugin.guns().turretShot(l.head, end, Math.max(awakeBlocks, far + 8));
+        bases.log("turret-shot", v instanceof Player p ? p : null, Map.of("at", l.at.key(), "who", t.who().name(), "type", v.getType().name(), "hit", hit, "damage", dmg, "dist", t.dist()));
         if (!hit) return;
         if (!(v instanceof Player)) v.getPersistentDataContainer().set(SHOT, PersistentDataType.BYTE, (byte) 1);
         List<ItemStack> theirs = v instanceof Player ? List.of() : picked(v);
@@ -576,18 +599,28 @@ final class BaseTurrets implements Listener, Bases.Events {
         // it never shoots at anybody outside the land, so nobody breaks it from there either
         Base b0 = bases.baseOf(l.owner);
         Location from = by.getLocation();
-        if (b0 == null || !bases.area(b0).contains(from.getWorld().getName(), from.getBlockX(), from.getBlockZ())) {
-            Long shown = edgeShown.get(by.getUniqueId());       // where "inside" begins, right then
-            if (b0 != null && (shown == null || bases.now() - shown > 8000)) {
-                bases.chat(by, "turret-from-outside");                      // (in chat: a raid writes over the line above the hotbar every second)
-                edgeShown.put(by.getUniqueId(), bases.now());
+        if (b0 == null) return;
+        if (!bases.area(b0).contains(from.getWorld().getName(), from.getBlockX(), from.getBlockZ())) {
+            if (cant(by, "turret-from-outside")) {                          // where "inside" begins, right then
                 bases.border().show(by, bases.area(b0), false, 10);
                 bases.log("turret-edge", by, Map.of());
             }
             return;
         }
+        // and whom it can't shoot back at can't hurt it: from too far away, or from inside a closed car
+        double dist = from.getWorld().equals(w) ? chest(by).distance(eye(l, w).toVector()) : Double.MAX_VALUE;
+        if (!TurretRules.inReach(dist, cfg)) { cant(by, "turret-too-far"); return; }
+        if (inside(by)) { cant(by, "turret-from-car"); return; }
         bases.raids().act(by, l.owner);
         l.hurt += amount;
+        if (l.hurt < health && of(l.owner).on() && rounds(l) > 0) {
+            l.foes.put(by.getUniqueId(), bases.now() + cfg.backMs());
+            l.awake = true;
+            if (dist > cfg.range() && backTold.computeIfAbsent(l.owner, k -> new HashSet<>()).add(by.getUniqueId())) {
+                bases.chat(by, "turret-back");
+                bases.log("turret-back", by, Map.of("dist", dist));
+            }
+        }
         double left = Math.max(0, 1 - l.hurt / health);
         bases.log("turret-hurt", by, Map.of("how", how, "amount", amount, "left", left));
         if (left > 0) {
@@ -611,6 +644,17 @@ final class BaseTurrets implements Listener, Bases.Events {
         }
     }
 
+    /** Why their shot did nothing, at most every eight seconds; in chat: a raid writes over the line above the hotbar every second. */
+    private boolean cant(Player by, String why) {
+        Map<String, Long> m = cant.computeIfAbsent(by.getUniqueId(), k -> new HashMap<>());
+        Long t = m.get(why);
+        if (t != null && bases.now() - t <= 8000) return false;
+        m.put(why, bases.now());
+        bases.chat(by, why, Bases.ph("blocks", (int) Math.max(cfg.range(), cfg.back())));
+        bases.log("turret-cant", by, Map.of("why", why));
+        return true;
+    }
+
     /** Held with the mine button, for this many seconds in all. */
     double byHand() { return health / Math.max(0.25, num("mine-seconds", 6)) / 4; }
 
@@ -632,7 +676,9 @@ final class BaseTurrets implements Listener, Bases.Events {
     /** The raid is over: whole again, with the walls. */
     void mend(UUID owner) {
         warned.remove(owner);
+        backTold.remove(owner);
         for (Live l : live.values()) if (l.owner.equals(owner)) {
+            l.foes.clear();
             l.hurt = 0;
             if (!l.broken) continue;
             l.broken = false;
@@ -837,7 +883,7 @@ final class BaseTurrets implements Listener, Bases.Events {
         UUID u = e.getPlayer().getUniqueId();
         placedAt.remove(u);
         told.remove(u);
-        edgeShown.remove(u);
+        cant.remove(u);
         for (Live l : live.values()) if (l.target == e.getPlayer()) rest(l);
     }
 
@@ -872,10 +918,10 @@ final class BaseTurrets implements Listener, Bases.Events {
         return w == null || !w.isChunkLoaded(t.x() >> 4, t.z() >> 4) || BaseAlarm.open(w.getBlockAt(t.x(), t.y(), t.z()));
     }
 
-    /** "12 blocks north-east": which one it is, seen from the base block. */
+    /** "12 NE", "base block": which one it is, seen from the base block; short, it stands on half a button with "256 rounds". */
     String where(One t) {
         Base b = bases.baseOf(owner(t));
-        return b == null ? "" : BaseAlarm.where(b, new Location(null, t.x() + 0.5, t.y(), t.z() + 0.5)).replace(" of the base block", "").replace("right at the base block", "at the base block");
+        return b == null ? "" : TurretRules.where(t.x() - b.x(), t.z() - b.z());
     }
 
     void shutdown() {
@@ -918,7 +964,8 @@ final class BaseTurrets implements Listener, Bases.Events {
         placedAt.clear();
         told.clear();
         emptyTold.clear();
-        edgeShown.clear();
+        cant.clear();
+        backTold.clear();
     }
 
     private void hooks() {

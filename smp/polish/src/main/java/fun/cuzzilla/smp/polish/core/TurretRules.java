@@ -13,8 +13,9 @@ import java.util.UUID;
  */
 public final class TurretRules {
     /** @param stopHealth a stranger outside a raid is never brought below this
-     *  @param shotMs     one player is hit at most once in this time, by whichever turret */
-    public record Config(double range, long warnMs, long againMs, long shopMs, double stopHealth, double damage, double monsterDamage, long shotMs) {}
+     *  @param shotMs     one player is hit at most once in this time, by whichever turret
+     *  @param back       how far it shoots at a raider who hit it ({@code backMs} ago at most); nobody further away can hurt it */
+    public record Config(double range, double back, long backMs, long warnMs, long againMs, long shopMs, double stopHealth, double damage, double monsterDamage, long shotMs) {}
 
     public enum Who { NOBODY, MONSTER, STRANGER, RAIDER }
 
@@ -38,12 +39,22 @@ public final class TurretRules {
         return m.hostile() && m.alive() && m.onLand() && !m.neutral() && !m.boss() && !m.kept() ? Who.MONSTER : Who.NOBODY;
     }
 
-    public record Target<T>(T it, Who who, double dist) {}
+    /** {@code foe}: a raider who hit this turret a moment ago. */
+    public record Target<T>(T it, Who who, double dist, boolean foe) {
+        public Target(T it, Who who, double dist) { this(it, who, dist, false); }
+    }
 
-    /** The order they are tried in: raiders, strangers, monsters, each nearest first; whoever is out of range isn't in it. */
+    /** From here a turret can be hurt, and from here it shoots back: one distance for both, measured the same way. */
+    public static boolean inReach(double dist, Config c) { return dist <= Math.max(c.range(), c.back()); }
+
+    /** Further away it aims finer: at 48 blocks it hits as often as at the end of its own range. */
+    public static double spread(double spread, double dist, Config c) { return dist <= c.range() ? spread : spread * c.range() / dist; }
+
+    /** The order they are tried in: raiders, strangers, monsters, each nearest first; whoever is out of range isn't in it. A raider who hit it is in range
+     *  as far as it shoots back. */
     public static <T> List<Target<T>> order(List<Target<T>> all, Config c) {
         List<Target<T>> l = new ArrayList<>(all);
-        l.removeIf(t -> t.who() == Who.NOBODY || t.dist() > c.range());
+        l.removeIf(t -> t.who() == Who.NOBODY || (t.foe() ? !inReach(t.dist(), c) : t.dist() > c.range()));
         l.sort(Comparator.comparing((Target<T> t) -> t.who()).reversed().thenComparingDouble(Target::dist));
         return l;
     }
@@ -99,6 +110,13 @@ public final class TurretRules {
     /** Yaw and pitch (degrees) from one point to another. */
     public static float[] aim(double dx, double dy, double dz) {
         return new float[]{(float) Math.toDegrees(Math.atan2(-dx, dz)), (float) -Math.toDegrees(Math.atan2(dy, Math.hypot(dx, dz)))};
+    }
+
+    /** Where it stands, seen from the base block: "12 NE"; "base block" right beside it. */
+    public static String where(int dx, int dz) {
+        long d = Math.round(Math.hypot(dx, dz));
+        if (d <= 5) return "base block";
+        return d + " " + new String[]{"S", "SW", "W", "NW", "N", "NE", "E", "SE"}[Math.floorMod((int) Math.round(Math.toDegrees(Math.atan2(-dx, dz)) / 45), 8)];
     }
 
     /** One step of the head towards where it should look, at most this many degrees. */

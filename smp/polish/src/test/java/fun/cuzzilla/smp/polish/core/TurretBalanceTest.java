@@ -10,9 +10,9 @@ import java.nio.charset.StandardCharsets;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** What the turrets of config.yml do to raids with equal sides ({@link SiegeSim}): they make them harder and never hopeless. */
+/** What the turrets of config.yml do to raids ({@link SiegeSim}): they make them a little harder and never hopeless. */
 class TurretBalanceTest {
-    static final int GAMES = 1500;
+    static final int GAMES = 6000;
     static ConfigurationSection t, armour;
 
     @BeforeAll static void config() throws Exception {
@@ -28,26 +28,35 @@ class TurretBalanceTest {
         return GunMath.armourFactor(a, new GunMath.Target(points, toughness, protection, 0, false), t.getDouble("pen"));
     }
 
-    static SiegeSim.Setup even(int n, int thick, double guard) {
-        return new SiegeSim.Setup(n, n, thick, 50, false, 0, t.getDouble("health"), t.getDouble("damage") / t.getDouble("shot-seconds"), guard, false);
+    static SiegeSim.Setup raid(int raiders, int defenders, int thick) {
+        return new SiegeSim.Setup(raiders, defenders, thick, 50, false, 0, t.getDouble("health"), t.getDouble("damage") / t.getDouble("shot-seconds"), guard(15, 0, 0), SiegeSim.Where.CLOSE);
     }
 
-    @Test void anEvenRaidStaysOpenWithTurretsAlarmAndWalls() {
-        double plain = 0, guns = 0;
-        int four = t.getInt("count"), rows = 0;
-        for (double guard : new double[]{guard(15, 0, 0), guard(20, 8, 8)})
-            for (int n = 1; n <= 4; n++) for (int thick : new int[]{0, 3, 12}) {
-                var s = even(n, thick, guard);
-                double a = SiegeSim.wins(s, GAMES), b = SiegeSim.wins(s.with(false, four), GAMES), both = SiegeSim.wins(s.with(true, four), GAMES);
-                String what = n + " against " + n + ", walls " + thick + ", armour lets " + guard + " through: " + a + ", turrets " + b + ", with an alarm too " + both;
-                assertTrue(b >= 0.35, what);
-                assertTrue(both >= 0.18, what);
-                assertTrue(b < 0.98 && both < 0.9, "nor is it won before it starts: " + what);
-                plain += a;
-                guns += b;
-                rows++;
+    /** The people decide a raid; turrets and an alarm move it by a few points. */
+    @Test void turretsAndAnAlarmHelpAndNeverDecide() {
+        int four = t.getInt("count");
+        for (int[] n : new int[][]{{1, 1}, {2, 2}, {3, 3}, {4, 4}, {2, 1}}) for (int thick : new int[]{0, 3, 12}) {
+            var s = raid(n[0], n[1], thick);
+            double plain = SiegeSim.wins(s, GAMES), all = SiegeSim.wins(s.with(true, four), GAMES);
+            String what = n[0] + " against " + n[1] + ", walls " + thick + ": " + plain + ", with an alarm and turrets " + all;
+            assertTrue(plain - all <= 0.12, what);
+            assertTrue(all >= plain * 0.35, "not hopeless either: " + what);
+            assertTrue(all <= plain + 0.02, "and never worse for whoever built them: " + what);
+        }
+        double plain = SiegeSim.wins(raid(1, 1, 0), GAMES), all = SiegeSim.wins(raid(1, 1, 0).with(true, four), GAMES);
+        assertTrue(plain - all > 0.04, "worth having where there is little else: " + plain + " -> " + all);
+    }
+
+    /** The owner's limit for shooting back at raiders who break them from 20-48 blocks away (2026-12-28): five points at most. */
+    @Test void shootingBackCostsRaidersLittle() {
+        for (int[] n : new int[][]{{1, 1}, {2, 2}, {4, 4}, {2, 1}}) for (int thick : new int[]{0, 3}) {
+            var s = raid(n[0], n[1], thick).with(true, t.getInt("count"));
+            double before = SiegeSim.wins(s.outside(), GAMES);
+            for (var from : new SiegeSim.Where[]{SiegeSim.Where.FAR, SiegeSim.Where.CLOSE}) {
+                double now = SiegeSim.wins(s.from(from), GAMES);
+                assertTrue(before - now <= 0.05, n[0] + " against " + n[1] + ", walls " + thick + ", " + from + ": " + before + " -> " + now);
             }
-        assertTrue(plain / rows - guns / rows > 0.05, "they are worth having: " + plain / rows + " -> " + guns / rows);
+        }
     }
 
     /** Four of them on one door are no quicker than one, and somebody without armour has time to turn round. */
@@ -57,5 +66,6 @@ class TurretBalanceTest {
         assertTrue(t.getDouble("stop-health") >= 6);
         assertEquals(4, t.getInt("count"));
         assertEquals(16, t.getInt("range"));
+        assertEquals(48, t.getInt("back-range"));
     }
 }

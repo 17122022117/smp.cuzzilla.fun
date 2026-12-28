@@ -799,6 +799,8 @@ bases:
     I: IRON_BLOCK
     rounds: 256               # rifle rounds one holds
     range: 16                 # blocks; never at anybody or anything outside that base's land
+    back-range: 48            # a raider who hits it is shot at from this far, inside the land; nobody further away can hurt it ...
+    back-seconds: 10          # ... for this long after their last hit
     damage: 1                 # half-hearts a shot on a player, before armour ...
     shot-seconds: 0.5         # ... and one player is hit at most once in this time, by all turrets together
     monster-damage: 5
@@ -827,6 +829,8 @@ bases:
     afk-minutes: 5            # going AFK closes a base to raids only after this long
     dig-slower: 2             # digging a wall takes this many times as long as normal ...
     dig-max-seconds: 4        # ... but no block longer than this
+    dig-warm-seconds: 90      # after this much digging, all raiders together ...
+    dig-fast-seconds: 1       # ... no block takes longer than this, except what defenders put back (always its full time)
     wall-times: 2.5           # a defender's next block has to wait this many times what digging this one takes
     past-seconds: 3           # squeezing past a block that can't be dug, for each block of thickness
     past-blocks: 16
@@ -1396,7 +1400,7 @@ messages:
   card-car-2-pad: "<iron>X is the car menu: seats, radio, fuel, trunk</iron>"
   card-car-3: "<iron>anyone can drive it. only you can pick it up</iron>"
   card-car-next: "<glow>get in</glow>"
-  car-none-near: "<iron>▚ your car isn't near you</iron>"
+  car-card-none-near: "<iron>▚ your car isn't near you</iron>"
   chunk-loader-title: "<glow>▚</glow> <text><owner>'s chunk loader</text>"
   chunk-loader-title-asleep: "<iron>▚ <owner>'s chunk loader · asleep</iron>"
   chunk-loader-placed: "<glow>▚</glow> <text>chunk loader on: chunk</text> <ember><cx> <cz></ember> <text>stays loaded</text> <iron>· <used>/<n> used · break it to take it back</iron>"
@@ -1498,8 +1502,8 @@ messages:
   hint-base: "<glow>▚</glow> <text>this could be your base: craft a base block</text> <iron>· recipe book · /help base</iron>"
   hint-base-crafted: "<glow>▚</glow> <text>hold your base block to see its border</text> <iron>· then place it</iron>"
   hint-base-refused: "<glow>▚</glow> <text>this is <name>'s base: you can't break, build or open things here</text> <iron>· a breach charge starts a raid (recipe book) · locked in? hold the mine button and you get out</iron>"
-  hint-base-raid: "<glow>▚</glow> <text>dig your way to the base block and break it</text> <iron>· walls take longer than normal and drop nothing · chests stay shut until the block breaks (<minutes> minutes of hitting)</iron>"
-  hint-base-defend: "<glow>▚</glow> <text>keep them away from the base block until the time is up</text> <iron>· place any block into a hole and the wall comes back · then everything they dug comes back by itself</iron>"
+  hint-base-raid: "<glow>▚</glow> <text>dig your way to the base block and break it</text> <iron>· walls are slow at first and drop nothing · chests stay shut until the block breaks (<minutes> minutes of hitting)</iron>"
+  hint-base-defend: "<glow>▚</glow> <text>keep them away from the base block until the time is up</text> <iron>· place any block into a hole and the wall comes back, at full strength · then everything they dug comes back by itself</iron>"
   hint-base-past: "<glow>▚</glow> <text>this one can't be dug</text> <iron>· keep holding the button to squeeze past it</iron>"
   card-base-title: "<glow>this land is yours now</glow>"
   card-base-1: "<text>others can't break, build or open chests here</text>"
@@ -1508,7 +1512,7 @@ messages:
   card-base-next: "<text>show the border</text>"
   card-breach-charge-title: "<glow>raid a base</glow>"
   card-breach-charge-1: "<text>use it on any block in a base while its owner is online</text>"
-  card-breach-charge-2: "<text>dig in and break the base block within <minutes> minutes</text>"
+  card-breach-charge-2: "<text>dig in (slow at first) and break the base block within <minutes> minutes</text>"
   card-breach-charge-3: "<text>no luck? their walls come back and you wait a day</text>"
   card-jammer-title: "<glow>no raids for a while</glow>"
   card-jammer-1: "<text>use it on your base block</text>"
@@ -1575,7 +1579,7 @@ messages:
   card-turret-title: "<glow>a gun that guards your base</glow>"
   card-turret-1: "<text>use it with rifle rounds in your hand to load it</text>"
   card-turret-2: "<text>it shoots monsters + raiders, never your friends</text>"
-  card-turret-3: "<text>strangers too? switch that on in its menu</text>"
+  card-turret-3: "<text>raiders who shoot it: it shoots back up to 48 blocks</text>"
   turret-placed: "<glow>▚ turret on:</glow> <text>it shoots monsters and raiders, <rounds> rounds in it</text> <iron>· use it to open its menu</iron>"
   turret-placed-empty: "<glow>▚ turret up, but empty:</glow> <text>use it with rifle rounds in your hand</text> <iron>· craft them from copper, gunpowder and iron nuggets</iron>"
   turret-empty: "<ember>▚ your turret at <x> <y> <z> is empty</ember> <iron>· use it with rifle rounds in your hand</iron>"
@@ -1598,6 +1602,9 @@ messages:
   turret-shooting: "<blood>⚠ a turret shoots at you:</blood> <text>leave this base, <way></text>"
   turret-stopped: "<ember>⚠ the turret holds its fire:</ember> <text>leave this base, <way></text>"
   turret-raider: "<ember>▚ turrets shoot raiders in here</ember> <iron>· stay behind walls, or break them: guns, grenades, or hold the mine button on one</iron>"
+  turret-back: "<ember>▚ it shoots back now:</ember> <text>get behind something</text>"
+  turret-too-far: "<iron>▚ too far to hurt it: get within <blocks> blocks</iron>"
+  turret-from-car: "<iron>▚ from inside a car you can't hurt it · get out first</iron>"
   turret-from-outside: "<iron>▚ from out here you can't hurt it · step inside the base</iron>"
   turret-hurt: "<glow>▚</glow> <text>turret</text> <ember><bar></ember> <iron><percent> %</iron>"
   turret-broken-raider: "<glow>▚ a turret is broken</glow> <iron>· until the raid is over · still shooting: <count></iron>"
@@ -1646,6 +1653,8 @@ messages:
   base-charge-sure: "<ember>▚ this ends your own jammer</ember> <iron>· click again to raid</iron>"
   base-raid-not: "<iron>▚ that stays shut until the base block breaks</iron>"
   base-raid-build: "<iron>▚ in a raid you can only place plain blocks, ladders and torches</iron>"
+  base-dig-fast: "<glow>▚ the walls give way</glow> <text>no block takes longer than <seconds> s to dig now</text> <iron>· only blocks they put back hold longer</iron>"
+  base-dig-fast-ours: "<blood>▚ your walls give way</blood> <text>they dig <seconds> s a block now</text> <iron>· blocks you put back keep their full strength: fill the holes</iron>"
   base-raid-full: "<iron>▚ this raid has dug as much as it can · go for the base block</iron>"
   base-wall-wait: "<iron>▚ next block in <seconds> s</iron>"
   base-wall-block: "<iron>▚ the wall comes back here · place a block to bring it back now</iron>"

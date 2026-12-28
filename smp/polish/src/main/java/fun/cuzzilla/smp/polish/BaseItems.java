@@ -133,6 +133,7 @@ final class BaseItems implements Listener {
             m.displayName(line("Base Turret", Brand.GLOW));
             m.lore(List.of(line("shoots monsters + raiders in your base", Brand.TEXT),
                     line("place it in your base, then load it with rifle rounds", Brand.IRON),
+                    line("raiders shoot it? it shoots back, up to " + Math.max(bases.cfg("turret.range", 16), bases.cfg("turret.back-range", 48)) + " blocks", Brand.IRON),
                     line("rounds in it: " + rounds, rounds > 0 ? Brand.TEXT : Brand.IRON),
                     line("if your base falls, it comes back to you", Brand.IRON)));
             m.setItemModel(TURRET);

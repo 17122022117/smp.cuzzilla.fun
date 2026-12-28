@@ -9,7 +9,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 class TurretRulesTest {
-    static final Config C = new Config(16, 5000, 60_000, 60_000, 6, 2, 5, 500);
+    static final Config C = new Config(16, 48, 10_000, 5000, 60_000, 60_000, 6, 2, 5, 500);
 
     static Person person(String no) {
         return new Person(!no.contains("dead"), !no.contains("road"), no.contains("friend"), no.contains("raider"), no.contains("car"), no.contains("leaving"),
@@ -40,6 +40,28 @@ class TurretRulesTest {
         var l = TurretRules.order(List.of(new Target<>("zombie", Who.MONSTER, 2), new Target<>("far raider", Who.RAIDER, 15), new Target<>("raider", Who.RAIDER, 9),
                 new Target<>("visitor", Who.STRANGER, 3), new Target<>("cow", Who.NOBODY, 1), new Target<>("too far", Who.RAIDER, 16.1)), C);
         assertEquals(List.of("raider", "far raider", "visitor", "zombie"), l.stream().map(Target::it).toList());
+    }
+
+    /** Whoever hit it is in range as far as they can hurt it, to the same block; nobody else is. */
+    @Test void itReachesAsFarAsItCanBeHurt() {
+        for (double d : new double[]{16.1, 30, 48, 48.01, 60}) {
+            boolean reach = TurretRules.inReach(d, C);
+            assertEquals(d <= 48, reach, "" + d);
+            assertEquals(reach ? 1 : 0, TurretRules.order(List.of(new Target<>("foe", Who.RAIDER, d, true)), C).size(), "" + d);
+            assertEquals(0, TurretRules.order(List.of(new Target<>("raider", Who.RAIDER, d)), C).size(), "" + d);
+        }
+        assertEquals(0, TurretRules.order(List.of(new Target<>("a foe who left", Who.NOBODY, 20, true)), C).size());
+        // the same circle at its target as at the end of its own range
+        assertEquals(1.2, TurretRules.spread(1.2, 10, C));
+        assertEquals(16 * 1.2, 48 * TurretRules.spread(1.2, 48, C), 1e-9);
+    }
+
+    @Test void whereItStandsFitsOnAButton() {
+        assertEquals("base block", TurretRules.where(3, 4));
+        assertEquals("12 N", TurretRules.where(0, -12));
+        assertEquals("14 NE", TurretRules.where(10, -10));
+        assertEquals("136 SW", TurretRules.where(-96, 96));
+        assertEquals("20 E", TurretRules.where(20, 1));
     }
 
     @Test void strangersKeepThreeHeartsRaidersDont() {

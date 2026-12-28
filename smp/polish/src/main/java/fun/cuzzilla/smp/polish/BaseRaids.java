@@ -90,6 +90,8 @@ final class BaseRaids implements Listener {
         }
     }
 
+    private record Dig(Block block, double normal) { }
+
     private static final class Raid {
         final Siege siege;
         final Siege.Config cfg;
@@ -105,6 +107,10 @@ final class BaseRaids implements Listener {
         final Set<UUID> dead = new HashSet<>();
         /** The owner's side: when each may put up the next block. */
         final Map<UUID, Long> wall = new HashMap<>();
+        /** What the owner's side put up during the raid: it always takes its full time. */
+        final Set<Block> put = new HashSet<>();
+        /** The block each raider is at, and how long it would take them outside a raid (ms). */
+        final Map<UUID, Dig> digs = new HashMap<>();
         final List<Location> spots = new ArrayList<>();
         final UUID starter;
         final String charge;
@@ -166,7 +172,8 @@ final class BaseRaids implements Listener {
 
     private Siege.Config siege() {
         return new Siege.Config(num("raid.dig-slower", 2), (long) (num("raid.dig-max-seconds", 4) * 1000), num("raid.wall-times", 2.5),
-                (long) (num("raid.past-seconds", 3) * 1000), minutes("raid.idle-minutes", 5), minutes("raid.total-minutes", 30));
+                (long) (num("raid.past-seconds", 3) * 1000), minutes("raid.idle-minutes", 5), minutes("raid.total-minutes", 30),
+                (long) (num("raid.dig-warm-seconds", 90) * 1000), (long) (num("raid.dig-fast-seconds", 1) * 1000));
     }
 
     private BaseRaid.Config block() {
@@ -263,6 +270,22 @@ final class BaseRaids implements Listener {
         if (!r.raiders.add(p.getUniqueId())) return;
         p.getPersistentDataContainer().set(RAIDS, PersistentDataType.STRING, owner.toString());
         plugin.hints().offerChat(p, "base-raid", "hint-base-raid", Bases.ph("minutes", bases.cfg("raid.minutes", 8)));
+        if (r.siege.fast()) fast(p, "base-dig-fast");
+    }
+
+    private void fast(Player p, String key) { bases.chat(p, key, Bases.ph("seconds", plain(num("raid.dig-fast-seconds", 1)))); }
+
+    private static String plain(double d) { return d == Math.rint(d) ? String.valueOf((long) d) : String.valueOf(d); }
+
+    /** A raider got through something in this time. Walls that were there before the raid wear them out only so long: then both sides hear it. */
+    private void dug(Raid r, UUID owner, double ms) {
+        if (!r.siege.dug(ms)) return;
+        for (UUID u : r.raiders) {
+            Player p = Bukkit.getPlayer(u);
+            if (p != null) fast(p, "base-dig-fast");
+        }
+        for (Player p : Bukkit.getOnlinePlayers()) if (bases.ours(p.getUniqueId(), owner)) fast(p, "base-dig-fast-ours");
+        bases.log("dig-fast", null, Map.of("owner", bases.book().get(owner).name()));
     }
 
     /** The line and the bell for the owner's side, the DM at most every dm-minutes. */
@@ -320,7 +343,26 @@ final class BaseRaids implements Listener {
         r.digging = b;
         r.siege.act(bases.now());
         raider(r, owner, p);
+        Dig at = r.digs.remove(p.getUniqueId());
+        if (!(r.put.remove(b) | o != null && r.put.remove(o)) && at != null && at.block.equals(b)) dug(r, owner, Siege.ms(r.cfg, at.normal, r.siege.fast()));
+        // the client starts on the next block a quarter second later, with the speed it knows then: that block's
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            if (raids.get(owner) != r || !p.isOnline() || !mayRaid(p, owner)) return;
+            Block next = p.getTargetBlockExact(6);
+            Bases.Found f = next == null ? null : bases.at(next);
+            if (f != null && f.owner().equals(owner) && !bases.isBase(next) && diggable(next)) pace(p, r, next);
+        });
         bases.log("dug", p, Map.of("x", b.getX(), "y", b.getY(), "z", b.getZ(), "type", was.getMaterial().name()));
+    }
+
+    /** This block goes at the raid's speed for this player from now on. */
+    private void pace(Player p, Raid r, Block b) {
+        normal(p);
+        float speed = b.getBreakSpeed(p);
+        if (speed <= 0) return;
+        double ms = Math.max(50, 50 / speed);
+        r.digs.put(p.getUniqueId(), new Dig(b, ms));
+        speed(p, Siege.speed(r.cfg, ms, r.siege.fast() && !r.put.contains(b)));
     }
 
     /** What a raider may put down: plain blocks to get up and across, and light. Nothing that falls, holds things or does things. */
@@ -335,6 +377,7 @@ final class BaseRaids implements Listener {
         Raid r = raids.get(owner);
         if (r == null || !walls.was(owner, b, was)) return false;
         raider(r, owner, p);
+        r.put.remove(b);
         return true;
     }
 
@@ -347,7 +390,11 @@ final class BaseRaids implements Listener {
     /** ... and they put this one up. */
     void walled(Player p, UUID owner, Block b) {
         Raid r = raids.get(owner);
-        if (r == null || b.isPassable()) return;
+        if (r == null) return;
+        r.put.add(b);
+        Block o = half(b);
+        if (o != null) r.put.add(o);
+        if (b.isPassable()) return;
         r.wall.put(p.getUniqueId(), bases.now() + Siege.wallMs(r.cfg, b.getType().getHardness(), !diggable(b)));
     }
 
@@ -378,9 +425,7 @@ final class BaseRaids implements Listener {
             hold(h, me, new Hold(f.owner(), What.TURRET, b, e.getBlockFace(), now), now);
             raider(r, f.owner(), p);
         } else if (r != null && diggable(b)) {
-            normal(p);
-            float speed = b.getBreakSpeed(p);
-            if (speed > 0) speed(p, Siege.speed(r.cfg, Math.max(50, 50 / speed)));
+            pace(p, r, b);
         } else if (r != null) {
             speed(p, 0);
             hold(h, me, new Hold(f.owner(), What.PAST, b, e.getBlockFace(), now), now);
@@ -439,8 +484,8 @@ final class BaseRaids implements Listener {
         return t != null && h.block.equals(t.getHitBlock());
     }
 
-    /** Behind this block, in the direction they push: where they could stand, and how many blocks it is. */
-    private record Past(Location to, int blocks) { }
+    /** Behind this block, in the direction they push: where they could stand, and which blocks are in between. */
+    private record Past(Location to, List<Block> through) { }
 
     /** Through the side they hit; if that leads nowhere (the top of a chest), the way they look. */
     private Past past(Player p, Hold h) {
@@ -449,6 +494,7 @@ final class BaseRaids implements Listener {
     }
 
     private Past past(Player p, Hold h, BlockFace d) {
+        List<Block> through = new ArrayList<>(List.of(h.block));
         for (int i = 1; i <= bases.cfg("raid.past-blocks", 16); i++) {
             Block b = h.block.getRelative(d, i);
             for (Block feet : new Block[]{b, b.getRelative(0, -1, 0)})
@@ -456,8 +502,9 @@ final class BaseRaids implements Listener {
                     Location to = feet.getLocation().add(0.5, 0, 0.5);
                     to.setYaw(p.getLocation().getYaw());
                     to.setPitch(p.getLocation().getPitch());
-                    return new Past(to, i);
+                    return new Past(to, through);
                 }
+            through.add(b);
         }
         return null;
     }
@@ -467,7 +514,14 @@ final class BaseRaids implements Listener {
         Past to = r == null ? null : past(p, h);
         if (r == null) { holds.remove(p.getUniqueId()); return; }
         if (to == null) { bases.bar(p, "base-past-no"); return; }
-        long left = h.since + r.cfg.pastMs() * to.blocks - now;
+        long all = 0, old = 0;
+        for (Block b : to.through) {
+            boolean put = r.put.contains(b);
+            long ms = Siege.pastMs(r.cfg, r.siege.fast() && !put);
+            all += ms;
+            if (!put) old += ms;
+        }
+        long left = h.since + all - now;
         r.siege.act(now);
         raider(r, h.owner, p);
         if (left > 0) { bases.bar(p, "base-past", Bases.ph("seconds", (left + 999) / 1000)); return; }
@@ -476,7 +530,8 @@ final class BaseRaids implements Listener {
         if (p.isInsideVehicle()) p.leaveVehicle();
         p.teleport(to.to);
         p.getWorld().playSound(to.to, Sound.ENTITY_ENDERMAN_TELEPORT, SoundCategory.PLAYERS, 0.4f, 0.7f);
-        bases.log("past", p, Map.of("blocks", to.blocks));
+        dug(r, h.owner, old);
+        bases.log("past", p, Map.of("blocks", to.through.size()));
     }
 
     /** The alarm: held for its seconds, it is broken for the rest of the raid. More raiders aren't faster. */
@@ -755,6 +810,9 @@ final class BaseRaids implements Listener {
         m.put("raiders", r.raiders.stream().map(u -> String.valueOf(Bukkit.getOfflinePlayer(u).getName())).sorted().toList());
         m.put("phones", r.phones.stream().map(Player::getName).sorted().toList());
         m.put("dug", walls.dug(owner));
+        m.put("fast", r.siege.fast());
+        m.put("dug-ms", Math.round(r.siege.dug()));
+        m.put("put", r.put.size());
         m.put("left", r.siege.left(bases.now()));
         m.put("spots", r.spots.size());
         m.put("in", plain(r.in));

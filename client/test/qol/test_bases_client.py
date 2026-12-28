@@ -373,6 +373,46 @@ def test_a_raid_with_the_right_trigger(qol, home):
     wait(lambda: held(qol, A, "bedrock") == 1, "its owner has it again")
 
 
+def test_digging_goes_faster_after_a_while_and_the_client_agrees(qol, home, request):
+    """With the button held, block after block: the client counts by itself, so a wrong speed shows as a block that comes back
+    or as one that takes too long. Obsidian: 4 s, 4 s, then a second each; the one put back 4 s again."""
+    pa, pc = home
+    wall = [(X + 13, GROUND + 1, Z - i) for i in range(5)]
+    qol.scene.fill(X + 13, GROUND, Z - 4, X + 13, GROUND, Z, "bedrock")
+    qol.scene.fill(X + 13, GROUND + 1, Z - 4, X + 13, GROUND + 1, Z, "obsidian")
+    request.addfinalizer(lambda: qol.scene.fill(X + 13, GROUND, Z - 4, X + 13, GROUND + 1, Z, "air"))
+    put_up(qol, pa)
+    qol.scene.clear_inv(A)
+    qol.scene.give(A, "dirt", 4)
+    qol.con.run(f"tp {A} {X + 11}.5 {GROUND} {Z - 1}.5 -90 0")
+    with qol.override({"bases.raid.dig-warm-seconds": 7}):
+        start_raid(qol, pc)
+        qol.scene.clear_inv(C)
+        qol.scene.give(C, "diamond_pickaxe")
+        pc.key("1")
+        mark = qol.con.mark
+        took = []
+        for b in wall[:4]:
+            pc.aim(X + 15, GROUND, b[2], at=b)          # (from straight in front: at an angle the neighbour is in the way)
+            took.append(pc.mine_until_gone(b, timeout=10))
+        assert all(3.5 < t < 5.2 for t in took[:2]) and all(0.7 < t < 2.2 for t in took[2:]), took
+        assert said(qol, mark, C).count("base-dig-fast") == 1 and said(qol, mark, A).count("base-dig-fast-ours") == 1
+        pc.screenshot("base-dig-fast")
+        pa.screenshot("base-dig-fast-owner")
+        pc.page.wait_for_timeout(1000)
+        assert all(qol.con.block(*b)["type"] == "air" for b in wall[:4]), "none came back"
+        # its owner fills one: that one holds
+        pa.key("1")
+        pa.aim(X + 11, GROUND, Z - 1, at=(X + 13, GROUND, Z - 1), dy=0.98)
+        pa.use()
+        wait(lambda: qol.con.block(*wall[1])["type"] == "obsidian", "the wall is back")
+        pc.aim(X + 15, GROUND, wall[1][2], at=wall[1])
+        again = pc.mine_until_gone(wall[1], timeout=10)
+        assert 3.5 < again < 5.2, again
+    qol.con.clock(301)
+    wait(lambda: not bases(qol)[A]["raid"], "over")
+
+
 def test_a_raid_for_two_who_have_read_nothing(qol, home, request):
     """Every step says what it is and what comes next, to both sides, with real mice: the first refusal, the charge, digging a
     wall, the bars, dying in it, the end."""
