@@ -1459,7 +1459,10 @@ page + map heads (smp:qol 9 in, 8 out, feature 2048); FriendFire = no damage. Ot
   end even if every defender leaves: 30 minutes, or 5 without a dig or a hit. A restart ends it, nobody lost, the charge comes back. Fallen: the
   block goes to its owner by mail, or into their hands without a mailbox; no new base for an hour; shops and mailboxes stay.
 - One alarm line per raid (a raid costs a charge) and at most one DM every 10 minutes.
-- Walking into someone's base tells nobody anything (owner: hidden bases stay hidden). `Bases.listen(Events)` hears it for wave 4.
+- Walking into someone's base tells the one who walks in nothing (owner: hidden bases stay hidden). `Bases.listen(Events)` hears it.
+- **Base alarm** (owner's yes to the idea, 2026-12-28; its numbers and texts are proposals, docs/BASE-PROTECTION.md § 3b): tells the owner that somebody is there, never
+  who, and the intruder never learns of it. The plugin waits for the bot's answer, because only a message that arrived may replace the note in the game.
+  It is a second block of the same record in bases.yml: its item moves in the base's own commits, so a base and its alarm can't come apart in a crash.
 
 ### Bases: what the owner settled (2026-12-27)
 - **No base on** strongholds, Nether fortresses, bastions, ocean monuments, ancient cities and trial chambers. Villages are allowed.

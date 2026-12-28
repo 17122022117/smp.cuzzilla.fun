@@ -34,7 +34,7 @@ def answers(qol):
 
 
 def alarm(qol, who=A):
-    return bases(qol)[who]["alarm"]
+    return (bases(qol).get(who) or {}).get("alarm") or {"up": False}      # (nothing kept at all once both blocks are down)
 
 
 def dms(qol, since=0, kind="base-alarm"):
@@ -100,7 +100,7 @@ def test_a_stranger_comes_in_and_the_owner_gets_one_message(qol, watched):
     time.sleep(4)
     assert len(dms(qol, n)) == 1 and said(qol, mark, A).count("alarm-line") == 1
     # whoever set it off heard nothing at all
-    assert said(qol, mark, C) == []
+    assert [k for k in said(qol, mark, C) if k != "hint-activity"] == []      # (that one comes from the clock's jump)
     # ten minutes outside: a new visit
     go(qol)
     qol.con.clock(601)
@@ -140,10 +140,10 @@ def test_who_it_is_not_about(qol, watched, who):
 def test_somebody_riding_through_is_not_a_visitor_until_they_stay(qol, watched):
     n = len(qol.stack.bot_events)
     w = "execute in minecraft:overworld run "
-    qol.con.run(w + f'summon pig {X + 20} {G} {Z} {{NoAI:1b,Tags:["alarmride"]}}')
+    qol.con.run(w + f'summon pig {OUT} {G} {Z + 6} {{NoAI:1b,Tags:["alarmride"]}}')      # (nobody mounts a strange animal inside)
     try:
-        come_in(qol)
-        qol.con.run(f"ride {C} mount @e[type=pig,tag=alarmride,limit=1]")
+        qol.con.run(f"ride {C} mount @e[type=pig,tag=alarmride,limit=1]", expect="started riding")
+        qol.con.run(w + f"tp @e[type=pig,tag=alarmride,limit=1] {X + 20} {G} {Z}")
         quiet(qol, n, 7)
         wait(lambda: dms(qol, n), "fifteen seconds in there", 15)
     finally:
@@ -152,6 +152,7 @@ def test_somebody_riding_through_is_not_a_visitor_until_they_stay(qol, watched):
 
 
 def test_customers_of_a_shop_in_there_are_left_alone(qol, watched):
+    tp(qol, A, X + 10, Z - 6)
     sell_shop(qol, A, (X + 8, G, Z - 8), stock=8)
     qol.con.clock(1)
     n = len(qol.stack.bot_events)
@@ -207,6 +208,7 @@ def test_closed_messages_with_the_owner_online_are_said_once(qol, watched):
 
 
 def test_its_switches(qol, watched):
+    a, b, c = watched
     n = len(qol.stack.bot_events)
     qol.con.test("state", "alarm-set", A, "off")
     come_in(qol)
@@ -224,11 +226,18 @@ def test_its_switches(qol, watched):
     go(qol)
     qol.con.clock(601)
     qol.con.test("state", "alarm-set", A, "AWAY")              # they are here
+    a.c.look(40, 5)                                              # (the clock's jump made them AFK)
+    wait(lambda: not qol.con.test("state", "afk")[A], "A is back")
     mark = qol.con.mark
     come_in(qol)
     wait(lambda: "alarm-line" in said(qol, mark, A), "the line", 10)
     time.sleep(1)
     assert len(dms(qol, n)) == 1
+    go(qol)
+    qol.con.clock(601)                                        # and now they are AFK
+    wait(lambda: qol.con.test("state", "afk")[A], "A is AFK")
+    come_in(qol)
+    wait(lambda: len(dms(qol, n)) == 2, "AFK is away", 10)
 
 
 def test_a_friend_who_asked_is_told_too_while_they_are_one(qol, watched, nets):

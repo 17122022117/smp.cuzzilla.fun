@@ -110,6 +110,44 @@ charge is written as "owed to its owner" for as long as the raid runs, so a cras
 - After a fall the next base starts with 1 free day; the 1-day break doesn't stand in its way.
 - Seen on the block: a small antenna with a blinking lamp and "jammed · 2 d 4 h left" above it, readable from 8 blocks.
 
+## 3b. Base alarm (owner approved the idea, 2026-12-28; every row marked P is a choice made while building it)
+**Decided by the owner:** a craftable alarm placed in your own base; when somebody who isn't a friend comes in, the owner gets a private Discord message
+through the bot, at most one per intruder every 10 minutes, with an off switch; closed messages become a note in the game; off when the base falls.
+
+| What | Choice (all **P**) | Why |
+|---|---|---|
+| How many | one per base, watching all of its land | nothing to work out about ranges, and one message per visit instead of one per alarm |
+| Price | 4 iron ingots, 3 gold ingots, 1 eye of ender, 1 redstone block | one trip to the Nether: after the base block, long before a jammer |
+| The block | a steel cube with a bell, lamps lit while it is on (bedrock underneath, like the base block) | nothing breaks, moves or burns it. It never blinks or sounds when it goes off: that would tell the intruder |
+| Who handles it | only the owner puts it up, switches it and takes it down; not during a raid | the same as for the base block |
+| When somebody counts | 3 s on the land; 15 s in a car, on a horse, in a boat or gliding | driving through isn't visiting |
+| Who never counts | friends, spectators, players in creative, the dead | |
+| Invisible players | count, like anybody | the message names nobody, so it gives nothing away about who drank a potion |
+| The message names the intruder | **no**: "someone", or how many | the owner couldn't know the name without being there; a name turns an alarm into a tracker. In the game they can go and look |
+| Once per visit | a visit ends after 10 minutes outside. Hopping over the border, logging off and on, or dying in there is the same visit | that is the "one per intruder every 10 minutes", also for somebody who stays for an hour |
+| Several people | at most one message every 2 minutes; who comes in between is in the next one, as a number | five raiders at the gate are one or two messages |
+| Ceiling | 8 Discord messages an hour per base; the rest waits in the game | a group can't use it to spam somebody |
+| A base with a shop | no time counts within 12 blocks of an open shop; elsewhere strangers get 60 s to find it | customers are welcome; who wanders off for a minute isn't one |
+| Somebody AFK in there | reported once | |
+| Logging in inside a base | the same rules as walking in | |
+| In the game | one line for the owner with distance and direction from the base block, and a soft bell only they hear | the direction is from that one moment: no tracking |
+| Friends | whoever stands in that base gets the line. Others only if they asked ("tell me too" on the alarm): the line, or the Discord message while they are offline or AFK | most friends don't want somebody else's alarms |
+| Discord | always (as approved) / only while offline or AFK / never; one button | |
+| Their messages are closed, or Discord is down | the game says it: at once when they are on, otherwise at their next login ("people were in your base while you were away: 3"), with how to open them | |
+| "Send a test" | a real message, once every 30 s | they know now whether it works, and not when it matters |
+| A raid | the alarm is silent while one runs, and everybody there counts as known | raids have their own line and message. The alarm's message may come minutes before the raid's: that is its point |
+| Signal Jammer | no effect on the alarm | a jammer stops raids, not visits |
+| Taking the base down | the alarm comes along in the same step (room for both, or neither) | |
+| The base falls | the alarm goes back to the owner with the block, by mail or into their hands. Its settings are kept | the raid costs the base, not the belongings |
+
+**The intruder notices nothing:** no line, no sound, nothing at the block; clicking it gives a stranger the same refusal as any other block in there.
+**Restarts:** the block, its settings and what nobody was told yet are in bases.yml. Who is on a visit isn't: a stranger who still stands there after a restart is reported again.
+**Bot:** `/event` type `base-alarm` answers 204 (it is there), 409 (messages closed, or no Discord account known) or 502 (Discord failed), so the plugin knows
+when the game has to say it. Its limit is separate from the raids', so alarms can never use up the message that says "you are being raided".
+**Rules** are in core/AlarmWatch (pure, tested), where it stands and how it tells in core/Alarm, the rest in BaseAlarm; numbers under `bases.alarm`.
+**Rolling back** to a plugin without it: it can't read a fallen alarm that still waits for its owner. Take the alarms down first.
+**Needs a client build** for its look (client/icons); with an older client it works, but shows as a missing texture.
+
 ## 4. Things of someone else inside a new base
 From now on a container, stand, boat, cart or frame remembers who placed it (in its own data). Inside a base its placer may still open, use and take it, both halves
 of a double chest being theirs. Pets are known by their tamer. Shops and mailboxes: as today (they stay, or the owner sends them back).
@@ -136,6 +174,8 @@ Measured on a desktop PC in a generated world: a big square (169 chunks) takes 5
 - Base Block: "only you + friends can break, build and open chests on this land" / "hold it to see the border, then place it"
 - Breach Charge: "starts a raid on someone's base" / "right-click any block in their base while they're online"
 - Signal Jammer: "nobody can raid your base for 1 day" / "right-click your base block with it"
+
+- Base Alarm: "tells you when a stranger is in your base" / "on Discord too, while you're offline" / "place it anywhere in your own base"
 
 **Cards** (the shared how-it-works card; once per player, again from the base menu and `/help cards`)
 - Placing a base, "this land is yours now": "others can't break, build or open chests here" / "they can raid you while you're online: guard this block" /

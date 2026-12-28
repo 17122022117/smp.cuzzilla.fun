@@ -166,7 +166,7 @@ brand/               login + error pages (the gateway serves them)      .github/
   through `Hints`; time through `plugin.clock()` (tests jump it). Test hooks (`TestHooks`) need SMP_POLISH_TEST=1.
 - **No quality shortcuts (owner rule, 2026-12-20):** if a shortcut could make a feature feel worse or behave unpredictably,
   don't take it; build it fully, the way it was meant to be (ports: the original's whole behaviour, not an approximation).
-- Bases (`Bases`, `BaseRaids`, `BaseBorder`, `BaseMenu`, core `BaseBook`): wave 4 hooks in through `Bases.listen(Events)`/`baseAt`/`allowed`;
+- Bases (`Bases`, `BaseRaids`, `BaseBorder`, `BaseMenu`, `BaseAlarm`, core `BaseBook`): new features hook in through `Bases.listen(Events)`/`baseAt`/`allowed`;
   item moves only through `BaseBook.change` (journal + stamp), never by hand. DECISIONS.md § Bases.
 - Gun changes: look at every gun from every angle, in first person and as a world model, and check every pair of actions.
 - Every player-facing feature gets a light discovery path (owner rule, DECISIONS.md § Season QoL): one-time hint per

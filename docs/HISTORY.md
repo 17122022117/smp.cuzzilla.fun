@@ -2,6 +2,11 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-28: base alarm (branch base-alarm, not deployed)
+- A block for your own base: a stranger on the land = one private Discord message to its owner and one line in the game (docs/BASE-PROTECTION.md § 3b).
+  BaseAlarm, core/Alarm, core/AlarmWatch; bot event `base-alarm`, awaited; `dm_player` now tells closed messages from a Discord that is down.
+  New block pictures (client/icons/make_base.py): needs a client build. Tests: AlarmWatchTest, qol/test_bases_alarm.py.
+- docs/BASE-TURRETS.md: how turrets would fit in (design only) and what the owner has to decide.
 ## 2026-12-28 ~13:35: release 3 live (main 02a4fd29)
 - Owner's yes, 0 players on all five servers, backup world-20261228-093049. Jar, velocity-return, nginx (/plots/), gateway, bot, plot server (asleep,
   closed), then the client `release3-prod`. Monster limit 50 set by hand in the live paper-world-defaults.yml.
