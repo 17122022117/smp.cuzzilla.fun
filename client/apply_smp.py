@@ -1959,9 +1959,9 @@ def main() -> None:
     if sys.argv[1] == "--verify":
         return verify(Path(sys.argv[2]).resolve())
     root = Path(sys.argv[1]).resolve()
-    check_plain_edits(EDITS, generated(root))
     if RERUN_MARKER in (root / EDITS[0][0]).read_text(encoding="utf-8"):
         fail("tree already has SMP edits; client/build.sh resets to clean upstream first")
+    check_plain_edits(EDITS, generated(root))
     copy_overlay(root)
     write_icons_class(root)
     apply_text_edits(root)
