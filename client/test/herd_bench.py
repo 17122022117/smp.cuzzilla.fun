@@ -50,7 +50,7 @@ class Player(McClient):
 
 
 class Server:
-    def __init__(self, d: Path, jdk: Path, flat: bool, limit: int = 50, stacking: bool = True):
+    def __init__(self, d: Path, jdk: Path, flat: bool, limit: int = 70, stacking: bool = True):
         self.d, self.s, self.lines, self.players = d, d / "server", [], []
         s = self.s
         shutil.rmtree(s, ignore_errors=True)
@@ -74,7 +74,7 @@ class Server:
         assert a in glob
         glob = glob.replace(a, "  proxy-protocol: true\n  velocity:\n    enabled: false\n")
         (s / "config" / "paper-global.yml").write_text(glob)
-        defaults, n = re.subn(r"(?m)^(\s+monster: )50\b", rf"\g<1>{limit}", (CONFIG / "config" / "paper-world-defaults.yml").read_text())
+        defaults, n = re.subn(r"(?m)^(\s+monster: )\d+\b", rf"\g<1>{limit}", (CONFIG / "config" / "paper-world-defaults.yml").read_text())
         assert n == 1
         (s / "config" / "paper-world-defaults.yml").write_text(defaults)
         (s / "spigot.yml").write_text(fill_cfg_defaults((CONFIG / "spigot.yml").read_text()))
@@ -254,7 +254,7 @@ def main():
     if row == "compile":
         return compile_plugin(d, jdk)
     wild = row.startswith("mobs-")
-    limit, players = map(int, row.split("-")[1:]) if wild else (50, 1)
+    limit, players = map(int, row.split("-")[1:]) if wild else (70, 1)
     s = Server(d, jdk, flat=not wild, limit=limit, stacking=row != "apart")
     try:
         s.wait(r"Done \(", timeout=900)

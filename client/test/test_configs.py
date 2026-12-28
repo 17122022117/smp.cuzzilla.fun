@@ -239,12 +239,10 @@ def test_anti_lag_tuning_is_present():
 
 
 
-def test_monster_limit_fits_our_simulation_distance():
-    """DECISIONS § Fewer monsters per player: never emptier than vanilla (70 in 17 x 17 chunks), below Bukkit's 70."""
+def test_monster_limit_is_vanillas():
+    """DECISIONS § Monsters per player (owner 2026-12-28): 70 like normal Minecraft, and written out."""
     paper = yaml.safe_load((SMP / "smp" / "config" / "config" / "paper-world-defaults.yml").read_text())
-    env = yaml.safe_load((SMP / "docker-compose.yml").read_text())["services"]["smp"]["environment"]
-    side = 2 * int(env["SIMULATION_DISTANCE"]) + 1
-    assert 70 * side ** 2 / 17 ** 2 <= paper["entities"]["spawning"]["spawn-limits"]["monster"] < 70
+    assert paper["entities"]["spawning"]["spawn-limits"]["monster"] == 70
 
 
 def test_dynamic_view_distance_is_shipped_sane():

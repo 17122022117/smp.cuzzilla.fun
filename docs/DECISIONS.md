@@ -1634,7 +1634,9 @@ Why: every animal costs a tick and every viewer's client a model; a farm is the 
   stays greener; a shorn one steps out where it ate; eggs drop where the front stands; a baby zombie can't ride a stacked
   chicken; wild animals in a natural hollow without a way out count as penned; a stack counts as one for natural animal spawns.
 
-## Fewer monsters per player: 50, not 70 (2026-12-27)
+## Monsters per player: 70, like normal Minecraft (owner 2026-12-28)
+- For a day (release 3, 12-27) it was 50, to save server time. Measured properly that saves only 0.5-0.8 ms a tick (5-7 %), so the owner went
+  back to 70. `spawn-limits.monster` in smp/config/config/paper-world-defaults.yml. The reasoning and the numbers behind the 50:
 - Bukkit's limit of 70 is made for monsters spread over the 17 x 17 chunks vanilla spawns in. Paper counts it per player, and with our
   simulation distance of 6 they all stand in 13 x 13: 1.7 times as crowded. 41 would be vanilla's density, 50 stays 1.2 times above.
 - Measured on a test PC with a small Celeron (`client/test/herd_bench.py`, rows `mobs-<limit>-<players>`; night, players standing still
