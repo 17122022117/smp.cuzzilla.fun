@@ -1474,6 +1474,9 @@ page + map heads (smp:qol 9 in, 8 out, feature 2048); FriendFire = no damage. Ot
   unwinnable with those. The block is a barrier wearing a model, not bedrock: the model is no full cube. A friend's rounds go through what is owed to that friend, since one commit only covers one player's items.
 
 ### Bases: what the owner settled (2026-12-27)
+- **Turrets shoot back** (owner, 2026-12-28; docs/BASE-TURRETS.md § 0): a raider who hits one is shot at from up to 48 blocks, on the base's land and in plain sight only;
+  nobody hurts one from further away. Otherwise a rifle from 20 blocks was a free win over it. It costs raiders 2 points at most in the simulation. Aiming finer
+  beyond 16 blocks alone would have made running useless at 48, so out there it is 0.15 s behind whoever runs across.
 - **No base on** strongholds, Nether fortresses, bastions, ocean monuments, ancient cities and trial chambers. Villages are allowed.
 - **Raiders who die** come back 400-500 blocks from the base too, like defenders.
 - **Logging off to dodge a raid** (2026-12-28): before the breach charge is used it works, with no grace period; a raider who is seen too early

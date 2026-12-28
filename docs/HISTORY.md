@@ -4,6 +4,7 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
 
 ## 2026-12-28: base turrets (branch base-turrets, not deployed)
 - Up to four guns in one's own base: monsters and raiders, strangers after a warning if the owner wants it. BaseTurrets, core/Turrets, core/TurretRules; docs/BASE-TURRETS.md § 0.
+  Hit by a raider it shoots back, up to 48 blocks (`back-range`, `back-seconds`, `back-lead`).
   New models (client/icons/make_turret.py): needs a client build. Tests: TurretRulesTest, TurretBalanceTest (raids played out), qol/test_bases_turrets.py.
 
 ## 2026-12-28: base alarm (branch base-alarm, not deployed)

@@ -11,6 +11,10 @@ Sections 1-8 are the design it was built from; where the two differ, this first 
 | Where (owner) | only in one's own base, only by its owner, 4 at most, one side open. Friends may load rounds |
 | Never lost | like the alarm: the item keeps its rounds; no room = it stays up; a fallen base sends every turret to its owner's mailbox or it waits for them; it doesn't burn |
 | The border (owner; both ways: P) | **never at anybody or anything outside the base's land**, however close, also in a raid, also monsters. In return nobody hurts a turret from out there: a raider who tries reads why and sees the border for ten seconds |
+| Shooting back (owner) | a raider who hits it is shot at from up to **48 blocks**, for 10 s after their last hit (`back-range`, `back-seconds`), only on the base's land and only in plain sight. Friends, visitors and shop customers never. One line per raid and raider: "it shoots back now: get behind something". Its normal search stays at 16 |
+| Too far (owner) | nobody hurts it from further away than 48 blocks; whoever tries reads why. So it reaches everybody who can hurt it |
+| Cars (P, approved) | bullets don't reach anybody in a closed car, so nobody in one can hurt a turret; they read why. An open car is no cover |
+| Aim beyond 16 blocks (P, approved) | finer the further away, so that somebody who stands still at 48 blocks is hit as often as at 16. Running sideways makes it miss: see the table below (`back-lead`) |
 | Raiders | at once, can kill. Together at most **1 heart a second** on one player without armour (P, simulated; the design said 2) |
 | Strangers | off until the owner switches them on. 5 s of beeps and a line with the shortest way out, then shots, never below 3 hearts. Nobody within 12 blocks of an open shop, 60 s to walk there, nobody in a car, nobody holding the mine button to get out |
 | Breaking it | raiders only: guns, grenades (twice as much as a player takes) or 6 s with the mine button; 80 health (P). Off until the raid is over, then whole |
@@ -18,15 +22,34 @@ Sections 1-8 are the design it was built from; where the two differ, this first 
 | Its kills | no killer, no drops, no XP, unless a player fought it too. What a monster had picked up from the ground still drops: it was somebody's |
 | Looks | a foot and a head on its own item display that turns; the lamp: green = watching, amber = aiming, red = empty, dark = off, broken = one barrel gone. Empty, off or broken, the barrels hang, so no colour is needed to see it |
 
-**What it does to raids** (`SiegeSim`, `TurretBalanceTest`; 1 to 4 on each side, walls of 0, 3 and 12 obsidian, iron and diamond armour; share of raids the raiders win):
+**What it does to raids** (`SiegeSim`, the model of BASE-PROTECTION.md § 2, `TurretBalanceTest`; share of raids the raiders win, in %, obsidian walls, armour that lets
+0.64 of the damage through). "Shoots back": when the raiders shoot at it from 20 to 48 blocks / from close by.
 
-| | nothing | alarm | 4 turrets | both | 4 turrets, broken from outside |
-|---|---|---|---|---|---|
-| average | 77 % | 65 % | 62 % | 45 % | 72 % |
-| lowest row (1 against 1, 12 thick, iron) | 66 % | 47 % | 46 % | **22 %** | 61 % |
+| sides, wall | nothing | alarm + 4 turrets, before shooting back | alarm + 4 turrets, it shoots back |
+|---|---|---|---|
+| 1:1, no wall | 19 | 11 | 9 / 10 |
+| 1:1, 3 thick | 7 | 4 | 4 / 4 |
+| 2:2, no wall | 28 | 23 | 21 / 22 |
+| 2:2, 3 thick | 17 | 14 | 13 / 13 |
+| 3:3, no wall | 29 | 25 | 25 / 25 |
+| 3:3, 3 thick | 17 | 15 | 15 / 14 |
+| 4:4, no wall | 28 | 26 | 25 / 26 |
+| 4:4, 3 thick | 15 | 14 | 14 / 14 |
+| 2:1, no wall | 100 | 99 | 98 / 99 |
 
-How often people hit and how fast they are back is guessed: compare the columns, don't read one as a forecast. With the design's numbers (2 hearts a second, 300 health) iron armour won 0-20 %.
-**The number to watch in the first real raids is the 22 %:** one against one, thick walls, an alarm and four turrets. If such raids are never won, first lower `health`, then `damage`.
+Shooting back costs the raiders 2 points at most, so no number was changed for it. How well people fight is guessed: compare the columns, read none as a forecast. (An older
+model here said 77 % for plain raids and 22 % for its lowest row; in it the block's progress never fell back, so both were far too high.)
+**The number to watch in the first real raids: one against one with an alarm and four turrets**, about 10 % without a wall and 4 % behind 3 obsidian. If such raids are
+never won, first lower `health`, then `damage`.
+
+**Running helps** (share of its shots that hit somebody in the open, `TurretRulesTest`):
+
+| distance | stands | walks across, 4.3 blocks/s | sprints across, 5.6 blocks/s |
+|---|---|---|---|
+| 16 | 97 % | 97 % | 97 % |
+| 24 | 97 % | 56 % | 49 % |
+| 32 | 97 % | 34 % | 25 % |
+| 48 | 96 % | 34 % | 25 % |
 
 Not tried in the simulation: turrets behind corners that raiders never have to pass, and grenades.
 
@@ -43,7 +66,7 @@ And there is a new danger: outsiders can't break a turret outside a raid. A turr
 |---|---|---|
 | Where | inside your own base, on a full block; put up, loaded and taken down by the owner; friends may load it | like the alarm |
 | How many | 4 per base, whatever its size | as approved |
-| Whom it can hit | only who stands **on that base's land**, within 16 blocks, in plain sight (a ray from the barrel, blocks stop it) | 16 blocks reach over the border: nobody is shot on the road outside or in the neighbour's base |
+| Whom it can hit | only who stands **on that base's land**, within 16 blocks (48 for a raider who hit it, see § 0), in plain sight (a ray from the barrel, blocks stop it) | 16 blocks reach over the border: nobody is shot on the road outside or in the neighbour's base |
 | Monsters | whatever is hostile by itself. Not: endermen, piglins and other neutral ones, anything with a name tag or a leash, bosses, animals, villagers, golems, pets | no angry hordes, no cheap wither kills, no dead pets |
 | Friends | never, in no mode. "All" means monsters and strangers | FriendFire's promise holds everywhere |
 | Strangers, no raid | it turns to them and beeps for 5 s, they get one line ("a turret is aiming at you: leave this base"), then it shoots, and **stops at 3 hearts** | it drives people out and can't kill. The line gives the base away; its owner chose that with the mode |
