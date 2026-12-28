@@ -8,6 +8,9 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
   apart; bait, boats, pushes, poison, called lightning and mace smashes reached a base's animals; empty cars there could be wrecked, opened, driven off.
 - **A bug that was live** (branch lucky-car-fix): a lucky cage near a parked car took 30 of its 40 health, a pit wrecked it. The trap's question to the
   other features is an explosion event, and cars took it for a blast. It has its own type now (LuckyBlocks.MayChange); test_lucky_cars.py.
+- With map-save (the map is saved every 5 s), no-dialog-warning (no warning triangle on our cards and menus, no beginner pop-ups) and
+  horizon-fix (no black band at the horizon).
+- Tried and taken out: building the first how-it-works card at boot. The first base after a start still cost the slow PC one tick of 0.12 s.
 - QolNumbersTest: no two features may claim the same smp:qol number or bit. client/test/base_bench.py: what bases cost on a slow PC.
 ## 2026-12-27: bases protect, raids, Signal Jammer (branch bases, not deployed)
 - docs/BASE-PROTECTION.md: BaseGuard (who may do what), BaseRaids (breach charge, digging, squeezing past, both sides' bars, where the dead come
