@@ -51,7 +51,7 @@ never won, first lower `health`, then `damage`.
 | 32 | 97 % | 34 % | 25 % |
 | 48 | 96 % | 34 % | 25 % |
 
-Measured on a real server at 47 blocks: standing 92 %, sprinting to and fro 35 % (a little more, because whoever turns round is slow for a moment).
+Measured on a real server at 47 blocks: standing 92 %, sprinting to and fro 35 % (one run, some 40 shots each, so give or take 15).
 
 Not tried in the simulation: turrets behind corners that raiders never have to pass, and grenades.
 
