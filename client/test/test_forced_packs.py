@@ -8,7 +8,6 @@ import io
 import json
 import os
 from pathlib import Path
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -16,7 +15,6 @@ from PIL import Image
 
 from conftest import SITE, Game
 from fingers import Finger
-from qol.test_gamepad import STUB, Pad
 from test_lockdown import IDB_KEYS_JS
 
 OURS = ["file/smp-guns.zip", "file/smp-icons.zip"]                       # in this order, at the end = on top
@@ -150,7 +148,7 @@ def switch_everything_off(g, how, touch=None):
         g.page.wait_for_timeout(250)
 
 
-@pytest.mark.parametrize("how", ["mouse", "touch", "keyboard", "controller"])
+@pytest.mark.parametrize("how", ["mouse", "touch", "keyboard"])                      # (controller: qol/test_forced_packs_pad.py)
 def test_the_menu_cant_switch_them_off(browser, server, how):
     ctx = browser.new_context(viewport=VIEW, has_touch=how == "touch")
     try:
@@ -160,14 +158,6 @@ def test_the_menu_cant_switch_them_off(browser, server, how):
         tap = (lambda x, y: (f.start(1, x, y), g.page.wait_for_timeout(60), f.end(1))) if f else None
         assert loads(g)[-1][-2:] == OURS, loads(g)
         pack_menu(g, tap)
-        if how == "controller":                                            # its cursor, and A
-            g.js(STUB)
-            pad = Pad(SimpleNamespace(g=g, page=g.page))
-            pad.axes(0.6, 0)
-            g.page.wait_for_timeout(200)
-            pad.neutral()
-            g.wait_until(pad.cursor, "the controller's cursor")
-            tap = lambda x, y: (pad.steer_to((x, y)), pad.tap(0))  # noqa: E731
         g.page.wait_for_timeout(500)
         shot(g, f"packs-{how}")
         switch_everything_off(g, how, tap)
