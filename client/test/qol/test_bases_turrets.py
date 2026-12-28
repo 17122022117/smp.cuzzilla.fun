@@ -610,7 +610,10 @@ def test_no_shot_through_a_stack_of_animals(qol, guarded):
     pen(qol, X + 24, Z + 24)
     tp(qol, A, X + 24, Z + 30)
     herd(qol, "cow", 6, SPECIES["cow"], x=X + 24, z=Z + 24)
-    calm(qol)
+    for _ in range(4):                                 # (whoever stood in another corner of the pen joins at a later look)
+        calm(qol)
+        if count(qol, X + 24, Z + 24)["entities"] == 1:
+            break
     qol.con.run(W + "execute as @e[type=cow] run data merge entity @s {NoAI:1b}")
     qol.con.run(W + f"tp @e[type=cow] {x + 3.5} {y} {z + 0.5} 0 0")
     time.sleep(0.5)
