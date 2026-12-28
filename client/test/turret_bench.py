@@ -96,7 +96,15 @@ def main():
                         return
                 time.sleep(0.05)
         threading.Thread(target=walk, daemon=True).start()
-        time.sleep(hb.SETTLE)
+        def hit():
+            for r, x in zip(RAIDERS, AT):
+                for gx, gz in GUNS:
+                    test("turret-hurt", r, x + gx, G, gz, 0.01)
+        end = time.time() + hb.SETTLE
+        while time.time() < end:
+            if row == "back":                                  # (the first shots of a server's life are slow: not in the measured time)
+                hit()
+            time.sleep(min(2, max(0, end - time.time())))
         if row != "none":
             guns()                                             # (full again)
         test("turret-cost")
@@ -104,9 +112,7 @@ def main():
         end = time.time() + hb.MEASURE
         while time.time() < end:
             if row == "back":
-                for r, x in zip(RAIDERS, AT):
-                    for gx, gz in GUNS:
-                        test("turret-hurt", r, x + gx, G, gz, 0.01)
+                hit()
             time.sleep(max(0, min(2, end - time.time())))
         cost = test("turret-cost")
         out = json.loads(s.run("tickbench stop", r"TICKS (\{.*\})").group(1))
