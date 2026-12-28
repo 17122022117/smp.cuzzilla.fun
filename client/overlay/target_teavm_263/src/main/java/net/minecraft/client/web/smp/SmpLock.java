@@ -202,6 +202,7 @@ public final class SmpLock {
 
 	/** Pack screens and shaders only; no file inputs, no mods, no worlds, no Modrinth. Replaces WebPacks.install(). */
 	public static void installPacks() {
+		net.minecraft.client.Minecraft.webDropPacks = SmpPacks::leaveOut;
 		PackSelectionScreen.openPackFolderOverride = () -> {
 		};
 		PackSelectionScreen.openPackFolderTitleOverride = Component.literal("Packs are provided by the server");

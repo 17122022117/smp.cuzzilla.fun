@@ -84,6 +84,7 @@ Pin: `WEBCRAFT_COMMIT` in build.sh (currently 7852f0e; see client/UPSTREAM.md). 
   - `WebPacks.install()`: skip `installFileInput` (`WebPacks.java:19`). This also removes the global drag-and-drop listener.
   - Remove the "Add Pack..." override (`:20-22`) and hide the footer folder button. The footer branch at `PackSelectionScreen.java:124-134` falls back to `Blaze3D.openPath`, so instead of patching that Mojang class, set `openPackFolderOverride` to a no-op and the title to an empty-safe label "Packs are provided by the server".
   - `installResourcePack`: return an error.
+  - Our own two (`smp-icons.zip`, `smp-guns.zip`) are forced: always on, on top, not in the menu (docs/DECISIONS.md § Our own resource packs).
 - **Built-in pack:** the build already produces `MakeUp-UltraFast-Web.zip` (`scripts/shaderpack/make_makeup_web.py`). It's the first test entry, and the owner replaces or extends the list. The owner checks each pack's licence before we redistribute it.
 
 ### D. Other routes in (anchored edits)

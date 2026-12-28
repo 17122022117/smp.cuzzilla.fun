@@ -1610,3 +1610,12 @@ Why: every animal costs a tick and every viewer's client a model; a farm is the 
 
 - Spawners, raids, patrols and trial chambers don't count and aren't touched. A dark-room farm makes at most as much less as the limit is
   lower (-29 %), and only while monsters wait in it instead of dying; one that kills at once is held back by the spawn attempts, not the limit.
+
+## Our own resource packs are forced (owner 2026-12-28)
+- `smp-guns.zip` (guns, cars) and `smp-icons.zip` (the signs in texts and on buttons) can't be switched off, moved or covered by another pack.
+  FolderRepositorySource makes them required + fixed, PackRepository keeps them last (= on top; icons above guns) whatever a screen or
+  options.txt asks for. The players' own choice among the curated packs works below them and is remembered.
+- **Hidden, not shown locked:** there is nothing a player can do with them.
+- They stay in options.txt, unlike vanilla's fixed packs: left out, the list would differ at every Done and everything would load again.
+- **A load that fails** drops the player's packs and keeps ours. If it fails again with only ours, one of ours is broken: the game
+  goes on without them until the page loads again. Vanilla would end the session there; a broken icon must never keep anybody from playing.

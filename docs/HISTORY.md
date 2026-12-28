@@ -24,6 +24,11 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
   measurably longer (21.1 s with, 21.4 s without, 6 each).
 - Tests: qol/test_guns_skeptic.py, the first burst into the ground (it needs the 9 minutes of tests above it) and the log line.
 
+## 2026-12-28: our own resource packs are forced (branch forced-packs, not deployed)
+- Owner: the "server icon" packs showed in the Resource Packs menu and could be switched off. It was `smp-icons.zip` and `smp-guns.zip`
+  (the signs in texts, guns, cars). Off until the next page load, by mouse, touch and keyboard. Also found: a curated pack switched on landed ABOVE ours.
+- Now required, fixed, always on top and not listed (docs/DECISIONS.md § Our own resource packs). client/test/test_forced_packs.py reads
+  what the game itself says it loads, in which order.
 ## 2026-12-28 ~13:35: release 3 live (main 02a4fd29)
 - Owner's yes, 0 players on all five servers, backup world-20261228-093049. Jar, velocity-return, nginx (/plots/), gateway, bot, plot server (asleep,
   closed), then the client `release3-prod`. Monster limit 50 set by hand in the live paper-world-defaults.yml.

@@ -87,9 +87,34 @@ public final class SmpPacks {
 	static final String ICONS = "smp-icons.zip";
 	static final String ICONS_ID = "file/" + ICONS;
 	/** The gun pack (tools/guns_pack.py: TaCZ models, animations, sounds): served from our origin like a test pack,
-	 *  always on, never offered in the pack screen's "available" list as something to switch off. */
+	 *  always on (see "forced packs"). */
 	static final String GUNS = "smp-guns.zip";
 	static final String GUNS_ID = "file/" + GUNS;
+
+	// ---- forced packs (owner 2026-12-28): the two above can't be switched off, moved or covered by another pack ----
+	// FolderRepositorySource makes them required + fixed, PackRepository keeps them on top, the pack screen doesn't list
+	// them. leftOut: resources didn't load even with nothing but ours on, so one of ours is broken; until the page loads
+	// again the game runs without them.
+	private static boolean leftOut;
+
+	public static boolean isForced(final String file) {
+		return ICONS.equals(file) || GUNS.equals(file);
+	}
+
+	public static boolean leftOut(final String file) {
+		return leftOut && isForced(file);
+	}
+
+	/** Minecraft.webDropPacks. True once: ours are off now, load the resources again. */
+	static boolean leaveOut() {
+		if (leftOut) {
+			return false;
+		}
+		leftOut = true;
+		System.out.println("[smp] resources didn't load with our own packs: going on without them until the page loads again");
+		net.minecraft.client.Minecraft.getInstance().getResourcePackRepository().reload();
+		return true;
+	}
 
 	/** Write the embedded icon pack to /resourcepacks when it's missing or not ours (before Minecraft scans packs). */
 	static void writeIcons() {
@@ -107,8 +132,8 @@ public final class SmpPacks {
 
 	/**
 	 * Put the icon pack into options.txt's resourcePacks (last = on top; it only adds private-use glyphs) before the
-	 * options are read, so it's on from the first frame without a resource reload, and back on every boot even if a
-	 * player switched it off.
+	 * options are read. They'd be on without it (forced packs); written down, the list in options.txt is the one the
+	 * repository has, so nothing looks changed, and a client from before that still starts with them.
 	 */
 	public static void enableIcons(final File optionsFile) {
 		sync();   // the manifest decides whether the gun pack is wanted (normally already done by SmpLock.early)
@@ -405,6 +430,9 @@ public final class SmpPacks {
 
 	/** The gun pack arrived after boot (first visit, or a new version): select it and reload resources once. */
 	private static void enableGunsNow() {
+		if (leftOut) {
+			return;
+		}
 		try {
 			net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
 			net.minecraft.server.packs.repository.PackRepository repo = mc.getResourcePackRepository();
