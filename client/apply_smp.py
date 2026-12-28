@@ -574,7 +574,26 @@ EDITS += [
      f"\t\tint limit = {SMP}.ENABLED ? net.minecraft.client.web.smp.SmpOptions.presentedFps() : minecraft.options.framerateLimit().get();\n"),
 ]
 
-# TV spike: a transparent canvas, so a player behind it shows through the screen's hole (?noalpha=1: as before)
+# TV spike: a transparent canvas, so a player behind it shows through the screen's hole (?noalpha=1: as before).
+# The game leaves alpha below 1 in ordinary frames (the world is cleared with the fog colour at alpha 0, which stays between
+# the sky's edge and the end of the ground), and a transparent canvas showed the page there: a dark band along the horizon.
+# So the copy to the canvas writes alpha 1; only a frame with a TV's hole keeps its own (SmpTvHole, GlCommandEncoder below).
+_GL_API = "game263-teavm/src/main/java/com/mojang/renderpearl/backend/opengl/GlApi.java"
+EDITS += [
+    (_GL_API, "\t\t\"gl\", \"tex\", \"copyW\", \"copyH\", \"destY\", \"needClear\",\n",
+     "\t\t\"gl\", \"tex\", \"copyW\", \"copyH\", \"destY\", \"needClear\", \"keepAlpha\",\n"),
+    (_GL_API, "\t\tWebGL2RenderingContext gl, WebGLTexture tex, int copyW, int copyH, int destY, boolean needClear,\n",
+     "\t\tWebGL2RenderingContext gl, WebGLTexture tex, int copyW, int copyH, int destY, boolean needClear, boolean keepAlpha,\n"),
+    (_GL_API, "\t\t\tgl, tex, copyW, copyH, destY, needClear,\n", "\t\t\tgl, tex, copyW, copyH, destY, needClear, smpHole,\n"),
+    (_GL_API, "uniform ivec2 uOff;out vec4 oCol;void main(){oCol=texelFetch(uTex,ivec2(gl_FragCoord.xy)-uOff,0);}",
+     "uniform ivec2 uOff;uniform bool uKeep;out vec4 oCol;void main(){oCol=texelFetch(uTex,ivec2(gl_FragCoord.xy)-uOff,0);if(!uKeep)oCol.a=1.0;}"),
+    (_GL_API, "uOff: gl.getUniformLocation(prog, 'uOff'), vao:", "uOff: gl.getUniformLocation(prog, 'uOff'), uKeep: gl.getUniformLocation(prog, 'uKeep'), vao:"),
+    (_GL_API, "\t\t+ \" gl.uniform2i(p.uOff, 0, destY);\"\n",
+     "\t\t+ \" gl.uniform2i(p.uOff, 0, destY); gl.uniform1i(p.uKeep, keepAlpha ? 1 : 0);\"\n"),
+    (_GL_API, "\tprivate static boolean loggedSameFboBlit;\n",
+     "\tpublic static boolean smpHole; // this frame has a TV's hole: the canvas keeps its alpha (GlCommandEncoder.presentTexture)\n"
+     "\tprivate static boolean loggedSameFboBlit;\n"),
+]
 EDITS.append(("target_teavm_263/src/main/java/net/minecraft/client/web/WebMain.java",
               "getContext('webgl2', {alpha:false,",
               "getContext('webgl2', {alpha:!/[?&]noalpha=1/.test(location.search) && !window.__smpNoAlpha,"))
@@ -1021,6 +1040,17 @@ PATCH_EDITS = [
          "         webFrameGrab.accept(copyWidth, copyHeight);\n"
          "         GlStateManager._glBindFramebuffer(36008, 0);\n"
          "      }\n"),
+        # the canvas shows the page only through a TV's hole (see GlApi.smpHole)
+        ("      int colorTexId = ((GlTexture)textureView.texture()).glId();\n",
+         "      GlApi.smpHole = SmpTvHole.take(textureView.texture());\n"
+         "      int colorTexId = ((GlTexture)textureView.texture()).glId();\n", TWIN),
+        #   and the plain blit, for a browser where the copy's program doesn't build
+        ("         GlApi.glBlitFramebuffer(0, 0, copyWidth, copyHeight, 0, destY, copyWidth, copyHeight + destY, 16384, 9728);\n",
+         "         GlApi.glBlitFramebuffer(0, 0, copyWidth, copyHeight, 0, destY, copyWidth, copyHeight + destY, 16384, 9728);\n"
+         "         SmpTvHole.opaqueCanvas(GlApi.smpHole);\n", TWIN),
+        ("      this.device.directStateAccess().blitFrameBuffers(this.drawFbo, 0, 0, 0, copyWidth, copyHeight, 0, destY, copyWidth, copyHeight + destY, 16384, 9728);\n",
+         "      this.device.directStateAccess().blitFrameBuffers(this.drawFbo, 0, 0, 0, copyWidth, copyHeight, 0, destY, copyWidth, copyHeight + destY, 16384, 9728);\n"
+         "      SmpTvHole.opaqueCanvas(GlApi.smpHole);\n", TWIN),
     ]),
     # --- shulker previews (SmpTooltips, owner 2026-12-10): an item may bring its own ready-made tooltip component (the
     #     slot grid) in place of its tooltip image; the hook may also take vanilla's matching text lines out.

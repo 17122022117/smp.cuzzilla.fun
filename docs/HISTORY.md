@@ -41,6 +41,19 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
 - Gaps closed afterwards: qol/test_bases_hard.py (a shop sent back in the same tick as a trade, changes during a backup, AFK defenders,
   pistons, crystal, wither, dragon, the Nether and the End, a raid at its real 8 minutes), kill -9 inside a shop's send-back, raids by
   touch and controller. No new bug. `state together <ticks> a ;; b` (test hook) runs two hooks in one tick.
+## 2026-12-28: the dark band at the horizon (branch `horizon-fix`, not live)
+- Since the TV spike (7a2317ad) the canvas is transparent. Vanilla clears the world with the fog colour at alpha 0, so whatever only that
+  clear paints let the page show through: the strip between the sky's edge and the end of the ground, most of the End's sky, blindness,
+  the view down from above the clouds. The copy to the canvas writes alpha 1 now; in a frame with a TV everything outside its screen (before, the translucent HUD parts let the page through there).
+
+## 2026-12-28 (morning): small server update LIVE
+- Deployed main 2ac26e47 ~06:40 with the owner's yes, nobody online: backup, pull, `gradlew jar`, smp, race, fps, kitpvp and museum restarted.
+  All healthy, plugin md5 37188e6e on all five, watchdog ok, site 200. No client push.
+- In it: a wheel that clips the road's edge for a tick no longer hides a cut; a bug while a player's message is handled is logged with the
+  player and the stack trace; GitHub names the failed Java tests.
+- Tests on the branch: Java 1,234, 0 failed, 2 skipped; 24 browser tests passed; the corner cut was caught in all 4 finished runs of 5.
+- GitHub's Java job is still expected red: it has no private car shapes, so four race tests fail there (since release 2).
+
 ## 2026-12-27 (evening): menu backgrounds, first click, map saves, race again LIVE
 - Deployed main 8246129f ~18:40 with the owner's yes, nobody online: backup, pull, `gradlew jar`, smp, race, fps, kitpvp and museum
   restarted, client `hotfix-prod2` pushed (index md5 08a49ebb). All healthy, no errors in the logs, checksums match, watchdog ok.

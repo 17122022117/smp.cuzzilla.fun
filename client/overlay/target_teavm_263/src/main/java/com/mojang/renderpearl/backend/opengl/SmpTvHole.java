@@ -10,9 +10,10 @@ import org.teavm.jso.JSObject;
  * A TV screen's hole in the canvas (SmpTv, docs/TV-PLAN.md): the GL side. Raw GL, everything it touches put back (the
  * engine's state caches stay right). Three jobs:
  * <ul>
- * <li>{@link #fill}: the canvas alpha to 1 (the sky, fog and some packs leave it below 1, which shows the page behind
- * the canvas), outside the screen's outline (vanilla: inside it the hole and whatever covers it are already right),
- * or everywhere (a shader pack: its passes wrote the whole frame again; the hole comes back with {@link #punch}).</li>
+ * <li>{@link #fill}: the canvas alpha to 1 (the sky, fog, the HUD and some packs leave it below 1, which shows the page
+ * behind the canvas), outside the screen's outline (every frame with a hole, last thing before the canvas: inside it the
+ * hole and whatever covers it are already right), or everywhere (a shader pack: its passes wrote the whole frame again;
+ * the hole comes back with {@link #punch}).</li>
  * <li>{@link #copyDepth} + {@link #punch}: with a shader pack. Its post passes overwrite the hole, and they leave the
  * main depth not as the world wrote it, so the depth is copied BEFORE them (only the screen's box) and the hole is
  * punched again where the copy holds the screen's own depth: a pixel gets the hole only where the screen was the
@@ -29,6 +30,41 @@ public final class SmpTvHole {
 
 	private SmpTvHole() {
 	}
+
+	private static float[] outline;
+	private static int outlineN;
+
+	/** SmpTv: this frame has a hole, inside this outline (pixels, as {@link #fill}). */
+	public static void open(final float[] poly, final int n) {
+		outline = poly;
+		outlineN = n;
+		active = true;
+	}
+
+	/** presentTexture, once per frame, with the finished picture: does it have a hole? Then the alpha goes to 1 outside the
+	 *  screen's outline first (here at the end: the HUD's translucent parts lower it too). A frame without the world (a menu after
+	 *  leaving with a TV in view) never sets {@link #active} again, so it is used up here. */
+	public static boolean take(final com.mojang.renderpearl.api.textures.GpuTexture color) {
+		boolean hole = active;
+		active = false;
+		if (hole) {
+			fill(color, outline, outlineN);
+		}
+		return hole;
+	}
+
+	/** After a plain blit to the canvas (which copies the game's alpha, see GlApi.smpHole): alpha 1 everywhere, no hole. */
+	public static void opaqueCanvas(final boolean hole) {
+		if (!hole) {
+			jsOpaqueCanvas(GlApi.smpGl());
+		}
+	}
+
+	@JSBody(params = "gl", script = ""
+		+ "var fd = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING), cm = gl.getParameter(gl.COLOR_WRITEMASK), cc = gl.getParameter(gl.COLOR_CLEAR_VALUE), sc = gl.isEnabled(gl.SCISSOR_TEST);"
+		+ "gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null); gl.disable(gl.SCISSOR_TEST); gl.colorMask(false, false, false, true); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);"
+		+ "gl.colorMask(cm[0], cm[1], cm[2], cm[3]); gl.clearColor(cc[0], cc[1], cc[2], cc[3]); if (sc) { gl.enable(gl.SCISSOR_TEST); } gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, fd);")
+	private static native void jsOpaqueCanvas(WebGL2RenderingContext gl);
 
 	/** poly: the screen's outline in pixels (x, y pairs, convex, up to 6 points; n 0 = fill everything). */
 	public static void fill(final com.mojang.renderpearl.api.textures.GpuTexture color, final float[] poly, final int n) {

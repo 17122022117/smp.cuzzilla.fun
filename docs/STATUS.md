@@ -5,6 +5,9 @@ why things are the way they are: docs/DECISIONS.md._
 ## NEXT SESSION
 - **Local files moved 2026-12-24:** the repo, every smp-* worktree and all webcraft-* folders now live in one work folder
   (CLAUDE.md § Work folder; path in CLAUDE.local.md), no longer in `~`. Start Claude Code there.
+- **LIVE 2026-12-28 ~06:40: main 2ac26e47: small server update** (nobody online, backup first; plugin only, on the five Paper
+  servers, client unchanged): a race cut that clips the road's edge is caught, a failed player message leaves a log line. Rollback on
+  the homelab: `smp/polish/build/rollback-8246129f.jar`.
 - **LIVE 2026-12-27 ~18:40: main 8246129f: menu backgrounds, first click only takes the cursor, map saves before an F5, "race again" fixes** (nobody online,
   backup first; plugin on the five Paper servers, client `hotfix-prod2`). Open: a look at the menu on an iPhone.
 - **LIVE 2026-12-27 ~11:20: main e89fbc70: typing bubble, smooth GIFs, race cars x1.2, schematics in SMP Settings** (nobody
@@ -52,7 +55,6 @@ why things are the way they are: docs/DECISIONS.md._
   cities, trial chambers (villages allowed); raiders who die also come back 400-500 blocks away; jammer prices fine. Being merged with reel, stacking, friends and the plot
   world on `release3`; still to test there: guns, grenades and cars inside a base.
 - **GitHub's Java job is red since release 2:** 4 race tests on Ridgeway and Quarry Dash, only with the stand-in cars (GitHub has no private car shapes); goes with the new tracks.
-- **Small server update waiting: branch `server-fixes`** (corner cut, log line for failed messages). Needs its last tests, then the owner's OK.
 - **Lucky block reel round 2: DONE on branch `reel` (4131ef7f). Owner saw the recordings (12-27): "i love the result".** Length and loudness stay as they are. Ships with release 3; jar and client only together (the START
   message has a new field); check that no live config overrides `reel-ticks`. Details: `docs/LUCKY-PLAN.md`.
 - **Animal stacking + fewer monsters: DONE on branch `stacking` (71252656), approved by the owner 12-27, in `release3`.** 24 per stack, 50 monsters
