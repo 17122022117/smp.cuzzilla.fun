@@ -58,7 +58,7 @@ ITEMS = f"@e[type=item,x={HX},y={G},z={HZ},distance=..30"
 
 def drops(qol):
     """What lies around on the ground: (item, count, age in ticks, where), nearest first. Nothing is picked up or removed."""
-    n = int(qol.con.run(W + f"execute if entity {ITEMS}]", expect=r"Test (?:passed(?:, count: (\d+))?|failed)")[1] or 0)
+    n = int(qol.con.run(W + f"execute if entity {ITEMS}]", expect=r"Test (?:passed\D*(\d+)|failed)")[1] or 0)
     out = []
     for i in range(n):
         one = f"{ITEMS},limit=1,sort=nearest,tag=!seen]"
