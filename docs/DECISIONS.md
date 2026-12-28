@@ -1358,7 +1358,8 @@ SmpRecover never saw it.
   blanks it at once. Which menu and what is in it comes from the server's own view, never from the client's word.
 - **Of an item only its look leaves** (`LiveLook`): id, count, model, glint, wear, colour. Names, lore, book text and what is inside a
   bundle or shulker have no field, so they can't leak. A menu's own slots show only if it is plainly a container (or our holder says
-  `LiveNet.Shown`: trunk, bench, grave); shops, mailboxes, the vault, trades and anything new stay blank, for friends too.
+  `LiveNet.Shown`: trunk, bench, grave); shops, mailboxes, the vault, trades and anything new stay blank, for friends too,
+  the player's own rows under them included.
 - **Who sees it:** same world, ≤ 32 blocks, able to see the player, who is not invisible, vanished, spectating or dead. Items: ≤ 12
   blocks. The panel is drawn up to 20 blocks; past that, and whenever a stronger pose is on, the old icon beside the name comes back.
   Panel and icon never show together, nor zZ and the moon, nor the typed text and the typing icon.

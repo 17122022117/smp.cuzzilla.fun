@@ -309,7 +309,7 @@ final class LiveNet implements Listener {
             if (!sees(o, p, RANGE)) continue;
             here.add(o.getUniqueId());
             Seen s = l.viewers.get(o.getUniqueId());
-            boolean items = mayRead(o, p) && sees(o, p, ITEM_RANGE);
+            boolean items = !l.blank && mayRead(o, p) && sees(o, p, ITEM_RANGE);   // (a shop, a vault...: not their own rows either)
             boolean walkedUp = s == null;
             if (walkedUp) l.viewers.put(o.getUniqueId(), s = new Seen());
             if (walkedUp || fresh || s.items != items || now - s.told >= REPEAT_MS) {

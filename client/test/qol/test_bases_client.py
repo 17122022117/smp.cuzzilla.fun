@@ -224,12 +224,13 @@ def test_someone_beside_you_sees_your_base_and_shop_menu_only_as_an_empty_panel(
             qol.con.test("state", "friends-make", A, C)
         for what, open_it in (("base", lambda: open_menu(qol, pa)), ("shop", lambda: open_shop(pa, at))):
             pa.aim(X - 2, GROUND, Z, at=AT)
-            qol.con.run(f"tp {C} {X - 2}.5 {GROUND} {Z + 5}.5 180 0")
+            wx, wz = (X - 2, Z + 5) if what == "base" else (X + 5, Z + 9)     # facing them
+            qol.con.run(f"tp {C} {wx}.5 {GROUND} {wz}.5 180 0")
             open_it()
             s = wait(lambda: (b := seen()).get("panel") and b["open"] > 0.95 and b, f"{what}: the panel")
             time.sleep(1)
             s = seen()
-            assert s["items"] == {} and not (s["readable"] and s["kind"] != GENERIC), (what, friends, s)
+            assert s["items"] == {} and not s["readable"], (what, friends, s)
             assert what != "base" or s["kind"] == GENERIC, s
             if what == "base" and not friends:
                 pc.screenshot("base-menu-seen-by-a-stranger")
