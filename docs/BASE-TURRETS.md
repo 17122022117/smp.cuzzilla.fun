@@ -55,6 +55,13 @@ Measured on a real server at 47 blocks: standing 92 %, sprinting to and fro 35 %
 
 Not tried in the simulation: turrets behind corners that raiders never have to pass, and grenades.
 
+### Merging with the racing update
+Either release may go live first; the second one merges main and gets the combination tested (tried on 2026-12-29 with race-release bcd94ab3).
+1. One conflict, in `SmpHud.install()`: keep all five lines (`webBossBars` from here; `webBossDown`, `webSidebar`, `webSidebarRows`, `webOverlay` from racing).
+2. One thing git doesn't notice: on phones racing moves the boss bars down by `SmpTouch.bossDown(width)`. `SmpLookAt.top()` has to count that: start with
+   `y = 12 + SmpTouch.bossDown(width)`, and stop at `height / 3` without it. Check on a phone: look at a turret in a raid, the box lies below the raid's bar.
+3. Both change `/help` and STATUS / HISTORY / DECISIONS: they merged without a conflict; `test_configs.py` checks the ten lines of a help page.
+
 ## 1. What changed since the idea
 Bases protect now. An outsider can't break or open anything, so a turret isn't needed against griefers. Two jobs are left:
 1. **Monsters** on the land, all the time.
