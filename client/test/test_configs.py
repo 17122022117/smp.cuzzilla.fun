@@ -964,6 +964,22 @@ def test_apply_smp_patches_each_class_family_once():
             assert len(e) in (2, 3) and (len(e) == 2 or e[2].endswith("/")), (family, e[0][:60])
 
 
+def test_every_server_dialog_closes_with_escape():
+    """The client leaves out vanilla's warning button, the only way out of a dialog that can't be closed. (After a click
+    that waits for an answer the client has its own Back, after 5 s: qol/test_dialogs.py.)"""
+    import re
+    seen = 0
+    for f in sorted((SMP / "smp").rglob("src/main/java/**/*.java")):
+        src = f.read_text(encoding="utf-8")
+        for m in re.finditer(r"DialogBase\.(builder|create)\(", src):
+            seen += 1
+            chain = src[m.start():src.index(";", m.start())]
+            assert m[1] == "builder" and ".canCloseWithEscape(true)" in chain, f"{f.name}: {chain[:200]}"
+    assert seen >= 9, f"only {seen} dialogs found: does this still look in the right place?"
+    for f in (SMP / "smp").rglob("*.json"):
+        assert "can_close_with_escape" not in f.read_text(encoding="utf-8", errors="ignore"), f
+
+
 def test_apply_smp_refuses_a_tree_it_already_edited(tmp_path, monkeypatch):
     """Review COVL-12: a second apply_smp run on the same tree must stop at once with the "already has SMP edits" message,
     not double the first edit and die later on an anchor (which reads like an upstream change)."""
