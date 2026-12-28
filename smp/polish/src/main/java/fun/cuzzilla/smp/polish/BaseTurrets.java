@@ -104,7 +104,7 @@ final class BaseTurrets implements Listener, Bases.Events {
     /** Who is in whose base, and since when they have been away from any shop there. */
     private final Map<UUID, UUID> in = new HashMap<>();
     private final Map<UUID, Long> calm = new HashMap<>();
-    private final Map<UUID, Long> placedAt = new HashMap<>(), told = new HashMap<>(), emptyTold = new HashMap<>();
+    private final Map<UUID, Long> placedAt = new HashMap<>(), told = new HashMap<>(), emptyTold = new HashMap<>(), edgeShown = new HashMap<>();
     /** Raiders who heard about the turrets, per base. */
     private final Map<UUID, Set<UUID>> warned = new HashMap<>();
     private TurretRules.Config cfg;
@@ -560,7 +560,15 @@ final class BaseTurrets implements Listener, Bases.Events {
         // it never shoots at anybody outside the land, so nobody breaks it from there either
         Base b0 = bases.baseOf(l.owner);
         Location from = by.getLocation();
-        if (b0 == null || !bases.area(b0).contains(from.getWorld().getName(), from.getBlockX(), from.getBlockZ())) { bases.bar(by, "turret-from-outside"); return; }
+        if (b0 == null || !bases.area(b0).contains(from.getWorld().getName(), from.getBlockX(), from.getBlockZ())) {
+            bases.bar(by, "turret-from-outside");
+            Long shown = edgeShown.put(by.getUniqueId(), bases.now());       // where "inside" begins, right then
+            if (b0 != null && (shown == null || bases.now() - shown > 8000)) {
+                bases.border().show(by, bases.area(b0), false, 10);
+                bases.log("turret-edge", by, Map.of());
+            }
+            return;
+        }
         bases.raids().act(by, l.owner);
         l.hurt += amount;
         double left = Math.max(0, 1 - l.hurt / health);
@@ -812,6 +820,7 @@ final class BaseTurrets implements Listener, Bases.Events {
         UUID u = e.getPlayer().getUniqueId();
         placedAt.remove(u);
         told.remove(u);
+        edgeShown.remove(u);
         for (Live l : live.values()) if (l.target == e.getPlayer()) rest(l);
     }
 
@@ -892,6 +901,7 @@ final class BaseTurrets implements Listener, Bases.Events {
         placedAt.clear();
         told.clear();
         emptyTold.clear();
+        edgeShown.clear();
     }
 
     private void hooks() {
