@@ -181,15 +181,35 @@ def gun(qol, who):
 CX, CZ = X - 12, Z + 8                                # where the empty car stands
 
 
+class Crater:
+    """The ground around the car, which a friend blows up."""
+
+    def __init__(self, qol):
+        self.qol = qol
+
+    def mend(self):
+        """Whole again, and nothing lies on it (the car stays)."""
+        self.qol.scene.fill(CX - 14, G - 3, CZ - 14, CX + 14, G - 2, CZ + 14, "dirt")
+        self.qol.scene.fill(CX - 14, G - 1, CZ - 14, CX + 14, G - 1, CZ + 14, "grass_block")
+        self.qol.con.run(f"execute in minecraft:overworld run kill @e[type=item,x={CX},y={G},z={CZ},distance=..30]")
+
+    def soil(self):
+        return sum(self.qol.con.test("count", WORLD, CX - 14, G - 3, CZ - 14, CX + 14, G - 1, CZ + 14, b)["total"] for b in ("dirt", "grass_block"))
+
+    def out(self):
+        """Dirt on the ground and in the three players' pockets."""
+        return sum(n for what, n, *_ in lying(self.qol, CX, CZ) if what == "minecraft:dirt") + sum(held(self.qol, w, "dirt") for w in (A, B, C))
+
+
 @pytest.fixture
 def crater(qol):
-    """The ground around the car, blown up by a friend: whole and empty before and after (three()'s cleanup ends at 12 blocks)."""
-    def whole():
-        qol.scene.clear_area(CX, CZ, r=14)
-        qol.scene.fill(CX - 14, G - 3, CZ - 14, CX + 14, G - 2, CZ + 14, "dirt")
-    whole()
-    yield lambda: sum(qol.con.test("count", WORLD, CX - 14, G - 3, CZ - 14, CX + 14, G - 1, CZ + 14, b)["total"] for b in ("dirt", "grass_block"))
-    whole()
+    """Whole before and after (three()'s cleanup ends at 12 blocks from the base block)."""
+    qol.scene.clear_area(CX, CZ, r=14)
+    c = Crater(qol)
+    c.mend()
+    yield c
+    qol.scene.clear_area(CX, CZ, r=14)
+    c.mend()
 
 
 @pytest.mark.parametrize("war", [False, True], ids=["peace", "raid"])
@@ -243,13 +263,22 @@ def test_an_empty_car_in_a_base(qol, crater, three, garage, war):
     qol.con.test("state", "car-bot", C, "out")
     time.sleep(0.3)
     # a friend may do all of it
-    soil = crater()
     got = harm(B)
     assert {k: v for k, v in got.items() if v <= 0 and k != "creeper"} == {}, got
-    # (their TNT digs, as TNT does: no more soil comes out than is gone)
-    gone, out = soil - crater(), sum(n for what, n, *_ in lying(qol, CX, CZ) if what == "minecraft:dirt") + sum(held(qol, w, "dirt") for w in (A, B, C))
+    # their TNT digs, as TNT does: what is gone lies there once, nothing twice (by itself: a second blast burns the first one's dirt)
+    for who in (A, B, C):
+        qol.scene.clear_inv(who)
+    crater.mend()
+    qol.con.test("state", "garage-set", car, "health", full)
+    tp(qol, B, CX, CZ - 5)
+    soil = crater.soil()
+    qol.con.test("state", "car-hit", "tnt", B, car)
+    time.sleep(1.5)
+    gone, out = soil - crater.soil(), crater.out()
     print(f"SOIL gone {gone}, out {out}")
-    assert 0 < out <= gone
+    assert gone == out > 0
+    crater.mend()
+    qol.con.test("state", "garage-set", car, "health", full)
     tp(qol, B, CX, CZ - 3)
     assert opened(B)
     qol.con.test("state", "car-bot", B, "on")
