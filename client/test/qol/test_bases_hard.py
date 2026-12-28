@@ -482,7 +482,9 @@ def test_a_base_in_another_dimension(qol, three, dim, world, y):
         assert ids[True] == sid and len(ids) == 2, ids
         assert qol.con.test("state", "base-back", A, "shop", sid)["ok"]
         conserved(qol, before)
-        assert run(qol, C, kind="COLLECT_LOST", shop=sid)["ok"] and held(qol, C, "diamond") == 9
+        r = run(qol, C, kind="COLLECT_LOST", shop=sid)
+        assert r["ok"], r
+        assert held(qol, C, "diamond") == 9, qol.con.inv(C)["slots"]
         conserved(qol, before)
         assert qol.con.test("state", "base-back", A, "mailbox", ids[False])["ok"]
         wait(lambda: held(qol, C, "smooth_stone") == 1, "C has the mailbox")
