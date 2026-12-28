@@ -1353,6 +1353,41 @@ SmpRecover never saw it.
   (neither). No "send but don't see": nobody needs it. Kept in the browser, on by default, one hint to both sides the first time
   somebody can read along. Switch for everyone: `qol4-client.typing.enabled`.
 
+## Live activity (owner, 2026-12-27)
+- What a player does shows on their body, live: the menu they have open floats see-through in front of them (one hand holds it, the
+  other is where their mouse is and pokes on a click), moved items fly between them and the container, both arms type while they write
+  in chat, a sign or a book, and an AFK player sleeps on their feet with a drifting zZ. Our own version of what the mod "What Are They
+  Up To" does; that mod is all rights reserved, nothing of it was opened or copied. Panels are vanilla's own menu textures.
+- **Items are for friends only** (`qol4-client.live.items`: `friends`, `everyone` or `nobody`; anything else counts as nobody).
+  The server decides at every send (`LiveNet.mayRead`): others get the same menu, hand and clicks and not one item id. Unfriending
+  blanks it at once. Which menu and what is in it comes from the server's own view, never from the client's word.
+- **Of an item only its look leaves** (`LiveLook`): id, count, model, glint, wear, colour. Names, lore, book text and what is inside a
+  bundle or shulker have no field, so they can't leak. A menu's own slots show only if it is plainly a container (or our holder says
+  `LiveNet.Shown`: trunk, bench, grave); shops, mailboxes, the vault, trades and anything new stay blank, for friends too,
+  the player's own rows under them included.
+- **Who sees it:** same world, ≤ 32 blocks, able to see the player, who is not invisible, vanished, spectating or dead. Items: ≤ 12
+  blocks. The panel is drawn up to 20 blocks; past that, and whenever a stronger pose is on, the old icon beside the name comes back.
+  Panel and icon never show together, nor zZ and the moon, nor the typed text and the typing icon.
+- **Pose order**, first that applies wins: dead or in a bed; swimming, gliding, riptide; driving or in a trunk; using an item (bow,
+  shield, spyglass, eating); menu; typing; AFK; vanilla (walking, sitting, a held gun). In a menu or typing the held items are put
+  away: a rifle through the panel looked broken and the hands are needed. AFK keeps the item, the arms hang.
+- **"name is typing"** stands over your own open chat line for the whole server, because chat goes to the whole server. Same hiding
+  rules. More than 50 characters of names: "Several people are typing". Ends 3 s after the last key. A command shows nothing: no name,
+  no hands, no icon. Only the number of keystrokes is sent, never which; for signs and books too.
+- **AFK is the server's own rule** (`Afk`, 5 min): clicks in a menu count as active, moving the mouse in one does not. Keystrokes in
+  chat keep a player from *looking* asleep, nothing more (a modified client can fake them, and the night vote must not hang on that).
+  The tab list already had its "zzz"; there is no chat line about it.
+- **Smooth by construction:** every state is a spring towards its goal, stepped by time. The mouse is played back 170 ms late by the
+  sender's own clock, so ten updates a second glide and up to that much jitter doesn't show.
+- **Confirmed by the owner (2026-12-28), as built:** items for friends only; shops, mailboxes, the vault and trades show an empty panel
+  to everyone; held items and guns are away in a menu and while typing; "name is typing" goes to the whole server; moving only the
+  mouse in a menu isn't activity, a click is. **Wanted later, not built:** the same poses on your own body in third person (F5).
+- **Cost, measured** (ten friends side by side, 27 stacks each, all mice moving; the owner's PC): 1.5 ms of script a frame against 0.8
+  with the same ten just standing; 0.26 ms a server round, ten rounds a second; 1.5 KB/s to a player who watches all ten. Drawing the
+  items' models whole cost 4.7 ms: a flat item's outline is up to a hundred faces, which on a panel nobody can see (`SmpLiveItem`).
+- One switch in SMP Settings: **ON** / **READ** (you see others, nothing of yours is sent) / **OFF**. Switches for everyone:
+  `qol4-client.live.{enabled, menu, flying-items, typing-pose, typing-names, afk-pose, sounds}`.
+
 ## Moving pictures play in the browser (owner, 2026-12-26)
 - Measured cause of the choppy GIFs: 20 map tiles a second per player, spent tile by tile; a 2×2 GIF at 10 fps needs 40. Every tile
   stood still for ~0.5 s of each second, and 79 % of the time the four tiles showed different frames.

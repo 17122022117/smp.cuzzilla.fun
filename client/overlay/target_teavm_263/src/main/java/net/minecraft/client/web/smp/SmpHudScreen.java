@@ -92,6 +92,13 @@ public final class SmpHudScreen extends Screen {
 			.tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(SmpReel.on
 				? "Opening a lucky block rolls a strip of items past a marker. " + SmpHud.keyName(SmpReel.keySkip) + ", a tap on it or d-pad down skips it."
 				: "The block just spins and opens. What's inside and the odds are the same."))).bounds(sx(0), y, sw(0, 152), 20).build());
+		this.addRenderableWidget(Button.builder(Component.literal("Live activity: " + new String[] {"ON", "READ", "OFF"}[SmpLive.mode]),
+				b -> { SmpLive.setMode((SmpLive.mode + 1) % 3); done(); })
+			.tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(switch (SmpLive.mode) {
+				case 0 -> "Players nearby see the menu you have open and your hands on it. What's in it: only friends.";
+				case 1 -> "You see what others are doing. Nothing of yours is shown.";
+				default -> "You don't see what others are doing, and nothing of yours is shown.";
+			}))).bounds(sx(158), y, sw(158, 152), 20).build());
 		y += 30;
 		this.listTop = y;
 		// nearest first (review CMAP-20); the order is taken when the screen is built, so rows don't jump while you type

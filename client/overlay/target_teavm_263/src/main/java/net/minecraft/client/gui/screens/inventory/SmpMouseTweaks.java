@@ -156,6 +156,7 @@ public final class SmpMouseTweaks implements AbstractContainerScreen.WebMouse {
 
 	@Override
 	public void pressed(AbstractContainerScreen<?> s, MouseButtonEvent event, Slot slot) {
+		net.minecraft.client.web.smp.SmpLive.pressed();
 		visited.clear();
 		dragging = on(s) && event.button() == LEFT && event.hasShiftDown() && s.menu.getCarried().isEmpty();
 		if (dragging && slot != null) {

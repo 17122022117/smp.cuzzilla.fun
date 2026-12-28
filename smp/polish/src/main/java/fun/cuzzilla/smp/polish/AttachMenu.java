@@ -58,7 +58,7 @@ final class AttachMenu implements Listener {
      *  a fitting costs anything. */
     record Target(String gun, String current, boolean free, Supplier<String> live, Consumer<String> apply) {}
 
-    private static final class Menu implements InventoryHolder {
+    private static final class Menu implements InventoryHolder, LiveNet.Shown {
         Inventory inv;
         Target target;
         String type;                                        // null: the slot overview

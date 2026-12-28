@@ -776,13 +776,20 @@ final class Guns implements Listener, PluginMessageListener {
         else if (!mayShoot.test(p)) refused = "not-allowed";
         else if (!GunMath.aimPlausible(yaw, pitch, p.getYaw(), p.getPitch(), aimTol)) refused = "aim";
         else if (!eyeNear(p.getEyeLocation(), ex, ey, ez, carSlack(p))) refused = "eye";   // (a passenger's eye lags by the ride)
+        Map<String, Object> rate = Map.of();                      // for the log: how early the shot was
         if (refused == null) {
-            Bucket b = buckets.getOrDefault(p.getUniqueId(), Bucket.fresh(now - s.intervalMs())).shoot(s, now, burst, burstMs);
+            Bucket was = buckets.getOrDefault(p.getUniqueId(), Bucket.fresh(now - s.intervalMs()));
+            Bucket b = was.shoot(s, now, burst, burstMs);
             buckets.put(p.getUniqueId(), b);
-            if (!b.ok()) refused = "rate";
+            if (!b.ok()) {
+                refused = "rate";
+                rate = Map.of("gap", now - was.at(), "interval", s.intervalMs(), "had", was.tokens());
+            }
         }
         if (refused != null) {
-            log(p, Map.of("event", "refused", "why", refused, "seq", seq));
+            Map<String, Object> l = new LinkedHashMap<>(Map.of("event", "refused", "why", refused, "seq", seq));
+            l.putAll(rate);
+            log(p, l);
             confirm(p, seq, (byte) 0, 0);
             sendAmmo(p);
             return;

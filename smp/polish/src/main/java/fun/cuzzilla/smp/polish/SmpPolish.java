@@ -160,8 +160,9 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(friendNet, this);
         if (testHooks().active()) new FriendBot(this);         // e2e: every way to hurt somebody, really done
         new PingNet(this);                                    // ping a spot (key O): a marker for friends nearby
-        activity = new ActivityNet(this);
-        new TypingNet(this, activity);           // the live line above a head; typing / chest / book... icons by name tags nearby
+        activity = new ActivityNet(this);                      // typing / chest / book... icons by name tags nearby
+        new TypingNet(this, activity);                        // the live line above a head
+        activity.live(new LiveNet(this, activity));           // the menu in front of a player, typing arms, "name is typing"
         getServer().getPluginManager().registerEvents(invButtons, this);
         graves = new Graves(this);
         getServer().getPluginManager().registerEvents(graves, this);
@@ -221,6 +222,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         warps = new Warps(this);
         getServer().getPluginManager().registerEvents(warps, this);
         afk = new Afk(this);
+        afk.onChange(activity::changed);
         getServer().getPluginManager().registerEvents(afk, this);
         registerQol4Server();
         builds = new Builds(this);                             // save a build from your own plot (docs/PLOTWORLD-PLAN.md): off without plots

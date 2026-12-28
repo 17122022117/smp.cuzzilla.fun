@@ -29,6 +29,14 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
   (the signs in texts, guns, cars). Off until the next page load, by mouse, touch and keyboard. Also found: a curated pack switched on landed ABOVE ours.
 - Now required, fixed, always on top and not listed (docs/DECISIONS.md § Our own resource packs). client/test/test_forced_packs.py reads
   what the game itself says it loads, in which order.
+## 2026-12-27: live activity built (branch activity, not deployed)
+- Open menus float in front of players, items fly, arms type, AFK players sleep, "name is typing" over the chat line. The why and the
+  privacy rules: DECISIONS.md § Live activity. Server `LiveNet` + core `LiveLook`, `ItemFlow`, `LiveMenus`; client `SmpLive*`.
+  smp:qol type 12 both ways, feature bits 16384, 32768.
+- Tests: LiveActivityTest, qol/test_live_net.py (raw clients: what each player is sent), qol/test_live.py (two browsers, a controller, a
+  phone). By hand: probe_live_gifs.py (GIFs + pictures), probe_live_cost.py, probe_live_car.py.
+- Found on the way and fixed: a controller's cursor was drawn on a slot when a menu opened, but the game's own mouse stood in the corner
+  until the stick moved, so a first press missed the slot.
 ## 2026-12-28 ~13:35: release 3 live (main 02a4fd29)
 - Owner's yes, 0 players on all five servers, backup world-20261228-093049. Jar, velocity-return, nginx (/plots/), gateway, bot, plot server (asleep,
   closed), then the client `release3-prod`. Monster limit 50 set by hand in the live paper-world-defaults.yml.

@@ -47,6 +47,7 @@ final class Afk implements Listener {
     private final SmpPolish plugin;
     private final AfkTracker<UUID> tracker;
     private final Set<UUID> afkNow = ConcurrentHashMap.newKeySet();
+    private final List<java.util.function.Consumer<Player>> listeners = new java.util.ArrayList<>();
     private final Map<String, Map<String, Object>> sleepState = new ConcurrentHashMap<>();
 
     Afk(SmpPolish plugin) {
@@ -64,13 +65,23 @@ final class Afk implements Listener {
         Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 20, 20);
     }
 
+    /** Hears of every player who goes away or comes back, in that moment (main thread). */
+    void onChange(java.util.function.Consumer<Player> c) {
+        listeners.add(c);
+    }
+
+    private void changed(Player p, boolean afk) {
+        plugin.testHooks().log("SMPAFK", Map.of("player", p.getName(), "afk", afk));
+        for (var c : listeners) c.accept(p);
+    }
+
     boolean isAfk(Player p) {
         return plugin.settings().on("afk.enabled") && afkNow.contains(p.getUniqueId());
     }
 
     private void input(Player p) {
         tracker.active(p.getUniqueId(), plugin.clock().millis());
-        if (afkNow.remove(p.getUniqueId())) plugin.testHooks().log("SMPAFK", Map.of("player", p.getName(), "afk", false));
+        if (afkNow.remove(p.getUniqueId())) changed(p, false);
     }
 
     // ------------------------------------------------------------------ what counts as input
@@ -106,8 +117,8 @@ final class Afk implements Listener {
         long now = plugin.clock().millis();
         for (Player p : Bukkit.getOnlinePlayers()) {
             boolean afk = tracker.afk(p.getUniqueId(), now);
-            if (afk && afkNow.add(p.getUniqueId())) plugin.testHooks().log("SMPAFK", Map.of("player", p.getName(), "afk", true));
-            else if (!afk && afkNow.remove(p.getUniqueId())) plugin.testHooks().log("SMPAFK", Map.of("player", p.getName(), "afk", false));
+            if (afk && afkNow.add(p.getUniqueId())) changed(p, true);
+            else if (!afk && afkNow.remove(p.getUniqueId())) changed(p, false);
         }
         if (!plugin.settings().on("sleep.enabled")) return;
         int percent = plugin.settings().merged().getInt("sleep.percent");

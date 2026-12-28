@@ -32,26 +32,34 @@ import net.minecraft.world.entity.player.Player;
 public final class SmpActivity {
 	private SmpActivity() {}
 
-	static final int NONE = 0, TYPING = 1, CONTAINER = 2, CRAFTING = 3, BOOK = 4, MAP = 5, INVENTORY = 6, AWAY = 7;
+	static final int NONE = 0, TYPING = 1, CONTAINER = 2, CRAFTING = 3, BOOK = 4, MAP = 5, INVENTORY = 6, AWAY = 7, SCREEN = 8, WRITING = 9;
 	static final long SEND_GAP_MS = 250, FORGET_MS = 3000;
 	private static final Style ICONS = Style.EMPTY.withFont(new FontDescription.Resource(Identifier.fromNamespaceAndPath("smp", "activity")));
-	private static final Component[] MARKS = new Component[8];
+	private static final Component[] MARKS = new Component[10];
 
 	static {
 		for (int i = 1; i <= AWAY; i++) {
 			MARKS[i] = Component.literal(String.valueOf((char) (0xE130 + i - 1))).withStyle(ICONS);
 		}
+		MARKS[SCREEN] = MARKS[CONTAINER];
+		MARKS[WRITING] = MARKS[BOOK];
 	}
 
 	private static int mine = NONE, sent = NONE;
 	private static long sentAt;
-	private static final Map<Integer, long[]> others = new HashMap<>();   // entity id → {id, last heard}
+	private static final Map<Integer, long[]> others = new HashMap<>();   // entity id → {id, last heard, since}
 	static long version;
 
 	/** Our own activity from the open screen. */
 	static int of(final Screen s) {
 		if (s instanceof ChatScreen) {
-			return TYPING;
+			return SmpTyping.commandLine() ? NONE : TYPING;                  // a command is nobody's business, not even that it is one
+		}
+		if (net.minecraft.client.gui.screens.inventory.SmpEditAccess.writing(s)) {
+			return WRITING;
+		}
+		if (s instanceof net.minecraft.client.gui.screens.dialog.DialogScreen<?> || s instanceof net.minecraft.client.gui.screens.PauseScreen) {
+			return SCREEN;
 		}
 		if (s instanceof BookEditScreen || s instanceof BookViewScreen) {    // the lectern's screen is a BookViewScreen
 			return BOOK;
@@ -89,16 +97,30 @@ public final class SmpActivity {
 
 	/** ACTS from the server (SmpQolNet.drain). */
 	static void received(final int entityId, final int id) {
-		if (id <= NONE || id > AWAY) {
+		SmpLive.activity(entityId, id);
+		if (id <= NONE || id > WRITING) {
 			if (others.remove(entityId) != null) {
 				version++;
 			}
 			return;
 		}
-		long[] old = others.put(entityId, new long[] {id, System.currentTimeMillis()});
+		long now = System.currentTimeMillis();
+		long[] old = others.get(entityId);
+		others.put(entityId, new long[] {id, now, old != null && old[0] == id ? old[2] : now});
 		if (old == null || old[0] != id) {
 			version++;
 		}
+	}
+
+	/** What this player is busy with now (0 = nothing we know of). */
+	static int idOf(final int entityId) {
+		long[] a = others.get(entityId);
+		return a == null || System.currentTimeMillis() - a[1] > FORGET_MS ? NONE : (int) a[0];
+	}
+
+	/** Our own id is still on its way to the server (keystrokes before it would be refused). */
+	static boolean waiting() {
+		return mine != sent;
 	}
 
 	/** Per connection (SmpQolNet's reset): ids belong to one world's entity numbers. */
@@ -118,7 +140,8 @@ public final class SmpActivity {
 			others.remove(player.getId());
 			return null;
 		}
-		return a[0] == TYPING && SmpTyping.shows(player) ? null : MARKS[(int) a[0]];   // the line itself is up there
+		// the line itself is up there, or the body shows it (or is about to): never the same thing twice
+		return SmpLive.on() && System.currentTimeMillis() - a[2] < 400 || a[0] == TYPING && SmpTyping.shows(player) || SmpLive.says(player, (int) a[0]) ? null : MARKS[(int) a[0]];
 	}
 
 	/** Test probe: what we send, and the players we'd mark (by name). */
