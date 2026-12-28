@@ -189,6 +189,11 @@ final class CarNet implements Listener, PluginMessageListener {
             return false;
         }
 
+        /** May this player get into it, or change seats in it? (Says why not itself.) */
+        default boolean mayEnter(Body car, Player who) {
+            return true;
+        }
+
         /** A left-click on the car the player's client picked (C_PICK attack): what a punch on its boxes does. */
         default void punched(Body car, Player who) {
         }
@@ -348,6 +353,12 @@ final class CarNet implements Listener, PluginMessageListener {
             }
 
             @Override
+            public void failed(long player, int type, RuntimeException e) {
+                Player p = players.get(player);
+                plugin.handlerLog().failed("smp:car " + type, p == null ? "entity " + player : p.getName(), e, now());
+            }
+
+            @Override
             public void horn(int car) {
                 Body b = cars.get(car);
                 if (b != null) {
@@ -395,17 +406,25 @@ final class CarNet implements Listener, PluginMessageListener {
         // a launch car on its real pack geometry (SMP_CARS_GEOMETRY = the private cars-geometry.json), its seats the
         // pack's, [ahead] blocks in front (default 6); the driving client's tests drive these.
         // "car-dialog <player>": a two-button server dialog (as the race server's and the mailbox's), to see that it
-        // shows at once wherever the player is, a car seat too
+        // shows at once wherever the player is, a car seat too. "car-dialog <player> lost": its button's click waits for an
+        // answer that never comes
         plugin.testHooks().state("car-dialog", a -> {
-            Player p = Bukkit.getPlayerExact(a.trim());
+            String[] v = a.trim().split("\\s+");
+            Player p = Bukkit.getPlayerExact(v[0]);
             if (p == null) {
                 return Map.of("error", "no such player");
             }
+            boolean lost = v.length > 1 && v[1].equals("lost");
+            var one = io.papermc.paper.registry.data.dialog.ActionButton.builder(net.kyori.adventure.text.Component.text("one"));
+            if (lost) one.action(io.papermc.paper.registry.data.dialog.action.DialogAction.customClick((view, who) -> { },
+                    net.kyori.adventure.text.event.ClickCallback.Options.builder().build()));
             p.showDialog(io.papermc.paper.dialog.Dialog.create(f -> f.empty()
                     .base(io.papermc.paper.registry.data.dialog.DialogBase.builder(net.kyori.adventure.text.Component.text("a test dialog"))
-                            .canCloseWithEscape(true).build())
+                            .canCloseWithEscape(true).pause(false)
+                            .afterAction(lost ? io.papermc.paper.registry.data.dialog.DialogBase.DialogAfterAction.WAIT_FOR_RESPONSE
+                                    : io.papermc.paper.registry.data.dialog.DialogBase.DialogAfterAction.CLOSE).build())
                     .type(io.papermc.paper.registry.data.dialog.type.DialogType.multiAction(List.of(
-                            io.papermc.paper.registry.data.dialog.ActionButton.builder(net.kyori.adventure.text.Component.text("one")).build(),
+                            one.build(),
                             io.papermc.paper.registry.data.dialog.ActionButton.builder(net.kyori.adventure.text.Component.text("two")).build())).build())));
             return Map.of("shown", true, "vehicle", String.valueOf(p.getVehicle()));
         });
@@ -1636,15 +1655,12 @@ final class CarNet implements Listener, PluginMessageListener {
     /**
      * Put a car on a pose the server chose (the racing server's "reset to track", docs/RACING-PLAN.md § Needs 3):
      * {@code pose} gives where (a spawned state: on its springs, at rest); the car stops dead there, the wheels stop
-     * turning, and everything else stays (its driver, the engine running, its modifiers). Only the existing correction
+     * turning, a forward gear, no creep; everything else stays (its driver, the engine running, its modifiers). Only the existing correction
      * path: CarServer.teleport (a correction to the driver, a jump for everyone else; NetSimPlaceTest: one correction on
      * the driver's screen, no rate hold, the watchers see one jump).
      */
     void place(Body b, fun.cuzzilla.smp.cars.physics.CarState pose) {
-        var s = b.sim.state();
-        System.arraycopy(pose.compression, 0, s.compression, 0, Math.min(s.compression.length, pose.compression.length));
-        java.util.Arrays.fill(s.spin, 0);
-        s.offWheels = 0;
+        fun.cuzzilla.smp.polish.core.race.ResetPoses.stand(b.sim.state(), pose);
         CarView v = new CarView();
         v.px = pose.px;
         v.py = pose.py;
@@ -1741,7 +1757,7 @@ final class CarNet implements Listener, PluginMessageListener {
                 break;
             }
         }
-        if (take < 0) {
+        if (take < 0 || !rules.mayEnter(b, p)) {
             return;
         }
         if (change) {

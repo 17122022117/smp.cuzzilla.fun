@@ -6,8 +6,6 @@ import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.network.chat.Component;
-import net.minecraft.util.FormattedCharSequence;
 import org.teavm.jso.JSBody;
 
 /**
@@ -15,7 +13,7 @@ import org.teavm.jso.JSBody;
  * you talk, are muted, deafened or have no microphone, and beside it the hand radio's label. Drawn by the Hud
  * (Hud.webHudLate, before the tab list), so it scales with the GUI scale, hides with F1 and sits under screens like the
  * hotbar. The one-time "hold V to talk" hint and the "browser blocked the microphone" notice are a tutorial-style toast
- * (HintToast) with the same pixel mic. Hidden while the chat is open: the chat box and its input own that corner then, and keys are
+ * (SmpToasts) with the same pixel mic. Hidden while the chat is open: the chat box and its input own that corner then, and keys are
  * text (no push-to-talk).
  * <p>What to show is decided in client/smp-voice.js; it comes back from every frame's pose call (SmpVoice.frame) as one
  * string: kind, level 0..6, radio kind, radio text, hint lines (\u0001-separated). Phones draw none of this (the talk
@@ -86,7 +84,7 @@ public final class SmpVoiceHud {
 	private static String last = "";
 	private static String kind = "", radioKind = "", radioText = "";
 	private static String[] hint = new String[0];
-	/** The hint the toast shows now ("" = none; the toast hides once smp-voice.js drops it). */
+	/** The hint smp-voice.js has now ("" = none); SmpToasts shows it when its turn comes. */
 	private static String toastText = "";
 	private static int level;
 	/** What the last HUD build drew (tests: window.__smpVoice.debug().hud). */
@@ -120,8 +118,8 @@ public final class SmpVoiceHud {
 			toastText = h;
 			if (!h.isEmpty()) {
 				try {
-					Minecraft mc = Minecraft.getInstance();
-					mc.gui.toastManager().addToast(new HintToast(mc.font, hint, h));
+					boolean notice = h.contains("blocked") || h.contains("can't play");
+					SmpToasts.offer(hint, null, 9000, notice);
 				} catch (Throwable t) {
 					System.out.println("[smp] voice hint: " + t);
 				}
@@ -198,74 +196,6 @@ public final class SmpVoiceHud {
 			return List.of(SmpHudKit.fit(font, first.toString(), width));
 		}
 		return List.of(SmpHudKit.fit(font, first.toString(), width), SmpHudKit.fit(font, String.join(" | ", java.util.Arrays.copyOfRange(parts, i, parts.length)), width));
-	}
-
-	/** The one-time voice hint and the "browser blocked the microphone" notice: a vanilla tutorial-style toast with our
-	 *  pixel mic (it shows as long as smp-voice.js keeps the hint up, ~9 s). Toasts sit in their own column (below the
-	 *  minimap), so the hint never lands on chat lines. */
-	static final class HintToast implements net.minecraft.client.gui.components.toasts.Toast {
-		private static final net.minecraft.resources.Identifier BG = net.minecraft.resources.Identifier.withDefaultNamespace("toast/tutorial");
-		private final List<FormattedCharSequence> lines = new java.util.ArrayList<>();
-		private final int titleLines;
-		private final String text;
-		private final boolean blocked;
-		private final char[][] art;
-		private final long forMs;
-		private Visibility visibility = Visibility.SHOW;
-
-		/** A voice hint: up as long as smp-voice.js keeps it. */
-		HintToast(final Font font, final String[] parts, final String text) {
-			this(font, parts, text, null, 15000);
-		}
-
-		/** Any other hint (SmpFullscreen): its own 16x16 picture and time. */
-		HintToast(final Font font, final String[] parts, final char[][] art, final long forMs) {
-			this(font, parts, null, art, forMs);
-		}
-
-		private HintToast(final Font font, final String[] parts, final String text, final char[][] art, final long forMs) {
-			this.text = text;
-			this.art = art;
-			this.forMs = forMs;
-			this.blocked = text != null && (text.contains("blocked") || text.contains("can't play"));
-			this.lines.addAll(font.split(Component.literal(parts[0]), width() - 36));
-			this.titleLines = this.lines.size();
-			for (int i = 1; i < parts.length; i++) {
-				this.lines.addAll(font.split(Component.literal(parts[i]), width() - 36));
-			}
-		}
-
-		@Override
-		public Visibility getWantedVisibility() {
-			return this.visibility;
-		}
-
-		@Override
-		public void update(final net.minecraft.client.gui.components.toasts.ToastManager manager, final long fullyVisibleForMs) {
-			if (this.text != null && !this.text.equals(toastText) || fullyVisibleForMs > this.forMs) {
-				this.visibility = Visibility.HIDE;
-			}
-		}
-
-		@Override
-		public int height() {
-			return 7 + Math.max(20, this.lines.size() * 11) + 3;
-		}
-
-		@Override
-		public void extractRenderState(final GuiGraphicsExtractor g, final Font font, final long fullyVisibleForMs) {
-			int h = height();
-			g.blitSprite(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, BG, 0, 0, width(), h);
-			if (this.art != null) {
-				SmpHudKit.drawGrid(g, 7, (h - ICON) / 2, this.art);
-			} else {
-				icon(g, 7, (h - ICON) / 2, this.blocked ? "muted" : "plain", 0);
-			}
-			int y = 7 + (Math.max(20, this.lines.size() * 11) - this.lines.size() * 11) / 2;
-			for (int i = 0; i < this.lines.size(); i++) {
-				g.text(font, this.lines.get(i), 30, y + i * 11, i < this.titleLines ? 0xFF500050 : 0xFF000000, false);
-			}
-		}
 	}
 
 	/** One badge: the shape, then (not talking) the strike across it, each with its own black outline. */

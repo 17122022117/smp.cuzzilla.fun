@@ -32,6 +32,9 @@ public final class SmpWorldMap {
 	private static boolean ceiling;
 	private static int tick, cursor, near, scanned;
 	private static long lastSave;
+	/** Saves so far, regions written and the milliseconds spent on them on the game's thread (tests, the write cost). */
+	private static int saves, savedRegions;
+	private static double saveMs;
 	/** The stored records for this key are still streaming in: saving now would overwrite a whole stored region with
 	 *  the few chunks read so far (review CMAP-3), so nothing is saved until the cursor is done. */
 	private static boolean loading;
@@ -112,7 +115,9 @@ public final class SmpWorldMap {
 		drainLoads();
 		ceiling = mc.level.dimensionType().hasCeiling();
 		long now = System.currentTimeMillis();
-		if (!dirty.isEmpty() && now - lastSave > 15000) {
+		// a change is saved at once, the next ones at most 5 s later: a browser doesn't promise to finish the last save of
+		// a closing page. What's around you is read again on the next join, what you travelled past isn't
+		if (!dirty.isEmpty() && now - lastSave > 5_000) {
 			save();
 		}
 		if (ceiling || ++tick % 2 != 0) {
@@ -187,14 +192,18 @@ public final class SmpWorldMap {
 		if (dirty.isEmpty() || key.isEmpty() || loading) {
 			return;
 		}
+		double t0 = SmpCars.now();
+		saves++;
 		for (long k : dirty) {
 			byte[] r = regions.get(k);
 			if (r != null) {
+				savedRegions++;
 				idbPut(key + "|" + (int) (k >> 32) + "|" + (int) k, Base64.getEncoder().encodeToString(r));
 			}
 		}
 		dirty.clear();
 		lastSave = System.currentTimeMillis();
+		saveMs += SmpCars.now() - t0;
 	}
 
 	private static void drainLoads() {
@@ -275,6 +284,7 @@ public final class SmpWorldMap {
 
 	static String state() {
 		return "{\"regions\":" + regions.size() + ",\"scanned\":" + scanned + ",\"dirty\":" + dirty.size() + ",\"ceiling\":" + ceiling
+			+ ",\"saves\":" + saves + ",\"savedRegions\":" + savedRegions + ",\"saveMs\":" + saveMs
 			+ ",\"loading\":" + loading + ",\"bytes\":" + (long) measured() + "}";
 	}
 
@@ -305,7 +315,9 @@ public final class SmpWorldMap {
 	@JSBody(params = {"k", "v"}, script = DB
 		+ "var fail = function () { (window.__smpMapFail = window.__smpMapFail || []).push(k); };"
 		+ "smpDb(function (db) { if (!db) return; try { var tx = db.transaction('r', 'readwrite');"
-		+ "  tx.onerror = tx.onabort = fail; tx.objectStore('r').put(v, k); } catch (e) { fail(); } });")
+		+ "  tx.onerror = tx.onabort = fail; tx.objectStore('r').put(v, k);"
+		// a page on its way out isn't asked again whether it's done: without this the last save of an F5 can be undone
+		+ "  if (tx.commit) tx.commit(); } catch (e) { fail(); } });")
 	private static native void idbPut(String k, String v);
 
 	@JSBody(params = "prefix", script = DB

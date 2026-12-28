@@ -346,6 +346,55 @@ EDITS = [
     ("target_teavm_263/vendor/lwjgl/org/lwjgl/sdl/SDLBrowser.java",
      "\t\t+ \" if (p && p.catch) { p.catch(function (e) { if (e && e.name === 'NotSupportedError') { plain(); } }); } } catch (e) {} }\")\n",
      "\t\t+ \" if (p && p.catch) { p.catch(function (e) { if (document.pointerLockElement !== canvas) { plain(); } }); } } catch (e) { plain(); } }\") // SmpLock\n"),
+    # --- the click that hands the cursor to the game does nothing else (owner 2026-12-27: people broke blocks on the
+    #     creative test plot with it). While the game wants the mouse and the browser hasn't given it, a real mouse press
+    #     only asks for it; its release is dropped too (buttonMask never had it). Touch and controller don't come
+    #     through here. A browser that never gives the lock (3 presses over 3 s) still gets its clicks: playable, not dead.
+    ("target_teavm_263/vendor/lwjgl/org/lwjgl/sdl/SDLBrowser.java",
+     "\t\tif (!pointerLocked) {\n\t\t\tmouseX = event.getOffsetX();\n\t\t\tmouseY = event.getOffsetY();\n\t\t}\n"
+     "\t\tbuttonMask |= 1 << (button - 1);\n\t\tSDLEventQueue.pushButton(true,",
+     "\t\tif (smpTakesCursor()) { // SmpLock\n\t\t\trequestPointerLock(canvas);\n\t\t\treturn;\n\t\t}\n"
+     "\t\tif (!pointerLocked) {\n\t\t\tmouseX = event.getOffsetX();\n\t\t\tmouseY = event.getOffsetY();\n\t\t}\n"
+     "\t\tbuttonMask |= 1 << (button - 1);\n\t\tSDLEventQueue.pushButton(true,"),
+    ("target_teavm_263/vendor/lwjgl/org/lwjgl/sdl/SDLBrowser.java",
+     "\tprivate static void onMouseDown(MouseEvent event) {\n",
+     "\tprivate static int smpTaken; // SmpLock: presses that only asked for the cursor, since it was last given\n"
+     "\tprivate static double smpTakenAt;\n\n"
+     "\t/** The game wants the mouse and doesn't have it: the next click only takes it (SmpClick shows that). */\n"
+     "\tpublic static boolean smpWantsCursor() {\n"
+     "\t\treturn active && relativeMode && !pointerLocked && canvas != null && !smpNoLock()\n"
+     "\t\t\t&& !(smpTaken >= 3 && now() - smpTakenAt > 3000);\n\t}\n\n"
+     "\tprivate static boolean smpTakesCursor() {\n"
+     "\t\tif (!smpWantsCursor()) {\n\t\t\treturn false;\n\t\t}\n"
+     "\t\tif (smpTaken++ == 0) {\n\t\t\tsmpTakenAt = now();\n\t\t}\n\t\treturn true;\n\t}\n\n"
+     "\t// no lock to wait for: the browser has none, or our touch controls are on (smp-touch.js refuses it then)\n"
+     "\t@JSBody(script = \"return !Element.prototype.requestPointerLock || !!document.querySelector('.st-on');\")\n"
+     "\tprivate static native boolean smpNoLock();\n\n"
+     "\tprivate static void onMouseDown(MouseEvent event) {\n"),
+    ("target_teavm_263/vendor/lwjgl/org/lwjgl/sdl/SDLBrowser.java",
+     "\t\t\tsmpLockedAt = now(); // SmpLock\n",
+     "\t\t\tsmpLockedAt = now(); // SmpLock\n\t\t\tsmpTaken = 0;\n"),
+    # --- and moving the mouse before that click doesn't turn the view (measured 12-27: 320 px on a fresh page = 48 degrees;
+    #     taking the lock can also send one jump to the page's corner BEFORE pointerlockchange = 96 degrees). For 600 ms after
+    #     the game starts wanting the mouse small moves still count: closing a menu with Esc gets the lock ~350 ms later.
+    ("target_teavm_263/vendor/lwjgl/org/lwjgl/sdl/SDLBrowser.java",
+     "\t\t} else {\n\t\t\tmouseX = event.getOffsetX();\n\t\t\tmouseY = event.getOffsetY();\n\t\t}\n"
+     "\t\tSDLEventQueue.pushMotion(canvasWindowId(), buttonMask, mouseX, mouseY, dx, dy);",
+     "\t\t} else {\n\t\t\tif (smpDropsMove(dx, dy)) { // SmpLock\n\t\t\t\treturn;\n\t\t\t}\n"
+     "\t\t\tmouseX = event.getOffsetX();\n\t\t\tmouseY = event.getOffsetY();\n\t\t}\n"
+     "\t\tSDLEventQueue.pushMotion(canvasWindowId(), buttonMask, mouseX, mouseY, dx, dy);"),
+    ("target_teavm_263/vendor/lwjgl/org/lwjgl/sdl/SDLBrowser.java",
+     "\tprivate static void onMouseMove(MouseEvent event) {\n",
+     "\tprivate static double smpWantedAt = -1e9; // SmpLock: when the game last started wanting the mouse\n\n"
+     "\t/** A move without the lock while the game wants the mouse: not a look. */\n"
+     "\tprivate static boolean smpDropsMove(float dx, float dy) {\n"
+     "\t\tif (!relativeMode) {\n\t\t\treturn false;\n\t\t}\n"
+     "\t\tif (canvas != null && isPointerLocked(canvas)) {\n\t\t\treturn true; // the lock's own jump, just before pointerlockchange\n\t\t}\n"
+     "\t\treturn smpWantsCursor() && (now() - smpWantedAt > 600 || Math.max(Math.abs(dx), Math.abs(dy)) > SPIKE_FLOOR);\n\t}\n\n"
+     "\tprivate static void onMouseMove(MouseEvent event) {\n"),
+    ("target_teavm_263/vendor/lwjgl/org/lwjgl/sdl/SDLBrowser.java",
+     "\t\trelativeMode = enabled;\n",
+     "\t\tif (enabled && !relativeMode) { // SmpLock\n\t\t\tsmpWantedAt = now();\n\t\t}\n\t\trelativeMode = enabled;\n"),
     # --- controller (overlay SmpGamepad): one public way in for synthetic input, the same path upstream's touch
     #     buttons use (kinds 0 key, 1 mouse button, 2 absolute move, 3 relative move, 4 text) + 5 = wheel. Vendored
     #     LWJGL can't see our classes, so the overlay calls in.
@@ -420,7 +469,7 @@ EDITS = [
      "\t\t\t\tnet.minecraft.client.OptionsStorage.write(optionsFile, seedFastOptions());\n\t\t\t}\n",
      "\t\t\t\tnet.minecraft.client.OptionsStorage.write(optionsFile, seedFastOptions());\n\t\t\t}\n"
      "\t\t\tnet.minecraft.client.web.smp.SmpPacks.enableIcons(optionsFile); // SmpLock: input-badge icons\n"
-     "\t\t\tnet.minecraft.client.web.smp.SmpTouch.bootOptions(optionsFile); // SmpLock: no mouse tutorial on touch\n"
+     "\t\t\tnet.minecraft.client.web.smp.SmpToasts.bootOptions(optionsFile); // SmpLock: no beginner pop-ups\n"
      "\t\t\tnet.minecraft.client.web.smp.SmpHud.bootOptions(optionsFile); // SmpLock: our keys + zoom on C\n"),
     # --- touch controls are ours (client/smp-touch.js + overlay SmpTouch): upstream's Java touch grid never installs
     #     (its JS overlay isn't loaded either: INDEX_EDITS)
@@ -525,7 +574,26 @@ EDITS += [
      f"\t\tint limit = {SMP}.ENABLED ? net.minecraft.client.web.smp.SmpOptions.presentedFps() : minecraft.options.framerateLimit().get();\n"),
 ]
 
-# TV spike: a transparent canvas, so a player behind it shows through the screen's hole (?noalpha=1: as before)
+# TV spike: a transparent canvas, so a player behind it shows through the screen's hole (?noalpha=1: as before).
+# The game leaves alpha below 1 in ordinary frames (the world is cleared with the fog colour at alpha 0, which stays between
+# the sky's edge and the end of the ground), and a transparent canvas showed the page there: a dark band along the horizon.
+# So the copy to the canvas writes alpha 1; only a frame with a TV's hole keeps its own (SmpTvHole, GlCommandEncoder below).
+_GL_API = "game263-teavm/src/main/java/com/mojang/renderpearl/backend/opengl/GlApi.java"
+EDITS += [
+    (_GL_API, "\t\t\"gl\", \"tex\", \"copyW\", \"copyH\", \"destY\", \"needClear\",\n",
+     "\t\t\"gl\", \"tex\", \"copyW\", \"copyH\", \"destY\", \"needClear\", \"keepAlpha\",\n"),
+    (_GL_API, "\t\tWebGL2RenderingContext gl, WebGLTexture tex, int copyW, int copyH, int destY, boolean needClear,\n",
+     "\t\tWebGL2RenderingContext gl, WebGLTexture tex, int copyW, int copyH, int destY, boolean needClear, boolean keepAlpha,\n"),
+    (_GL_API, "\t\t\tgl, tex, copyW, copyH, destY, needClear,\n", "\t\t\tgl, tex, copyW, copyH, destY, needClear, smpHole,\n"),
+    (_GL_API, "uniform ivec2 uOff;out vec4 oCol;void main(){oCol=texelFetch(uTex,ivec2(gl_FragCoord.xy)-uOff,0);}",
+     "uniform ivec2 uOff;uniform bool uKeep;out vec4 oCol;void main(){oCol=texelFetch(uTex,ivec2(gl_FragCoord.xy)-uOff,0);if(!uKeep)oCol.a=1.0;}"),
+    (_GL_API, "uOff: gl.getUniformLocation(prog, 'uOff'), vao:", "uOff: gl.getUniformLocation(prog, 'uOff'), uKeep: gl.getUniformLocation(prog, 'uKeep'), vao:"),
+    (_GL_API, "\t\t+ \" gl.uniform2i(p.uOff, 0, destY);\"\n",
+     "\t\t+ \" gl.uniform2i(p.uOff, 0, destY); gl.uniform1i(p.uKeep, keepAlpha ? 1 : 0);\"\n"),
+    (_GL_API, "\tprivate static boolean loggedSameFboBlit;\n",
+     "\tpublic static boolean smpHole; // this frame has a TV's hole: the canvas keeps its alpha (GlCommandEncoder.presentTexture)\n"
+     "\tprivate static boolean loggedSameFboBlit;\n"),
+]
 EDITS.append(("target_teavm_263/src/main/java/net/minecraft/client/web/WebMain.java",
               "getContext('webgl2', {alpha:false,",
               "getContext('webgl2', {alpha:!/[?&]noalpha=1/.test(location.search) && !window.__smpNoAlpha,"))
@@ -581,6 +649,33 @@ INDEX_EDITS = [
 # Mojang-class patch edits: (manifest family, [(anchor, replacement), ...]) applied to the generated source.
 TWIN = "target_teavm_263/"   # an edit for a class's browser twin only (it can reference our classes)
 PATCH_EDITS = [
+    # --- menu background: one of our pictures in place of the bundle's plain dark faces (SmpMenu, client/smp-menu.js)
+    ("net/minecraft/client/renderer/texture/CubeMapTexture", [
+        ("   private static boolean isVanillaPanoramaLocation(final Identifier location) {\n",
+         "   private boolean smpPlain; // SmpMenu: what the bundle (or a resource pack) has is in the texture\n\n"
+         "   public static boolean smpWantsPicture(final @Nullable Minecraft mc) {\n"
+         "      CubeMapTexture inst = vanillaInstance;\n"
+         "      if (inst == null || !inst.smpPlain || inst.evictedForWorld || inst.texture == null || mc == null) {\n"
+         "         return false;\n      }\n"
+         "      if (!canUploadExternalCubemap() || !isUnoverriddenVanillaPanorama(mc.getResourceManager(), inst.resourceId())) {\n"
+         "         inst.smpPlain = false; // a pack's own panorama stays\n"
+         "      }\n"
+         "      return inst.smpPlain;\n   }\n\n"
+         "   public static boolean smpShowPicture(final Minecraft mc, final int size) {\n"
+         "      CubeMapTexture inst = vanillaInstance;\n"
+         "      if (inst.doLoadPredecodedPanorama(size)) {\n"
+         "         inst.smpPlain = false;\n         return true;\n      }\n"
+         "      releasePanoramaBitmaps();\n"
+         "      inst.evictedForWorld = true;\n"
+         "      inst.ensurePanoramaLoaded(mc.getResourceManager());\n"
+         "      if (inst.texture == null) {\n         inst.installDummyCubemap();\n      }\n"
+         "      return false;\n   }\n\n"
+         "   private static boolean isVanillaPanoramaLocation(final Identifier location) {\n"),
+        ("         this.doLoadFaceByFace(resourceManager);\n         this.evictedForWorld = false;\n",
+         "         this.doLoadFaceByFace(resourceManager);\n         this.evictedForWorld = false;\n         this.smpPlain = true; // SmpMenu\n"),
+        ("   protected void doLoad(final NativeImage image) {\n",
+         "   protected void doLoad(final NativeImage image) {\n      this.smpPlain = true; // SmpMenu\n"),
+    ]),
     # Cars (SmpCarPick): the moment a mouse button goes down (between frames), the car picture on screen is noted, so the
     # click on a passing car is judged on what the player saw, not on the tick that runs it up to 50 ms later.
     ("net/minecraft/client/MouseHandler", [
@@ -806,7 +901,11 @@ PATCH_EDITS = [
     ("net/minecraft/client/gui/Gui", [
         ("   public static java.util.function.@Nullable Consumer<Screen> webScreenChangeHook;\n",
          "   public static java.util.function.@Nullable Consumer<Screen> webScreenChangeHook;\n"
-         "   public static java.util.function.@Nullable UnaryOperator<Screen> webScreenFilter; // SmpLock\n"),
+         "   public static java.util.function.@Nullable UnaryOperator<Screen> webScreenFilter; // SmpLock\n"
+         "   public static java.util.function.@Nullable BiConsumer<GuiGraphicsExtractor, Screen> webScreenUnder; // SmpMenu\n"),
+        ("            this.screen.extractRenderStateWithTooltipAndSubtitles(graphics, xMouse, yMouse, deltaTracker.getGameTimeDeltaTicks());\n",
+         "            if (webScreenUnder != null) { // SmpMenu\n               webScreenUnder.accept(graphics, this.screen);\n            }\n\n"
+         "            this.screen.extractRenderStateWithTooltipAndSubtitles(graphics, xMouse, yMouse, deltaTracker.getGameTimeDeltaTicks());\n"),
         ("      this.screen = screen;\n      if (this.screen != null) {\n         this.screen.added();\n",
          "      if (webScreenFilter != null) { // SmpLock\n         screen = webScreenFilter.apply(screen);\n      }\n\n"
          "      this.screen = screen;\n      if (this.screen != null) {\n         this.screen.added();\n"),
@@ -822,6 +921,9 @@ PATCH_EDITS = [
     ("net/minecraft/client/multiplayer/ClientPacketListener", [
         ("      if (this.serverData != null && !this.seenInsecureChatWarning && !this.enforcesSecureChat()) {\n",
          "      if (false && this.serverData != null && !this.seenInsecureChatWarning && !this.enforcesSecureChat()) { // SmpLock: no unverified-chat toast\n"),
+        # "New Recipes Unlocked!" with nearly every item of the first hours: the recipe book marks them itself (SmpToasts)
+        ("         if (entry.notification()) {\n            RecipeToast.addOrUpdate(",
+         "         if (false && entry.notification()) { // SmpToasts\n            RecipeToast.addOrUpdate("),
         ("   @Override\n   public void handleSoundEvent(final ClientboundSoundPacket packet) {\n      PacketUtils.ensureRunningOnSameThread(packet, this, this.minecraft.packetProcessor());\n",
          "   public static java.util.function.Predicate<Object[]> webEffectFilter; // SmpLock: SmpCombat.drop\n\n"
          "   @Override\n   public void handleSoundEvent(final ClientboundSoundPacket packet) {\n      PacketUtils.ensureRunningOnSameThread(packet, this, this.minecraft.packetProcessor());\n"
@@ -938,6 +1040,17 @@ PATCH_EDITS = [
          "         webFrameGrab.accept(copyWidth, copyHeight);\n"
          "         GlStateManager._glBindFramebuffer(36008, 0);\n"
          "      }\n"),
+        # the canvas shows the page only through a TV's hole (see GlApi.smpHole)
+        ("      int colorTexId = ((GlTexture)textureView.texture()).glId();\n",
+         "      GlApi.smpHole = SmpTvHole.take(textureView.texture());\n"
+         "      int colorTexId = ((GlTexture)textureView.texture()).glId();\n", TWIN),
+        #   and the plain blit, for a browser where the copy's program doesn't build
+        ("         GlApi.glBlitFramebuffer(0, 0, copyWidth, copyHeight, 0, destY, copyWidth, copyHeight + destY, 16384, 9728);\n",
+         "         GlApi.glBlitFramebuffer(0, 0, copyWidth, copyHeight, 0, destY, copyWidth, copyHeight + destY, 16384, 9728);\n"
+         "         SmpTvHole.opaqueCanvas(GlApi.smpHole);\n", TWIN),
+        ("      this.device.directStateAccess().blitFrameBuffers(this.drawFbo, 0, 0, 0, copyWidth, copyHeight, 0, destY, copyWidth, copyHeight + destY, 16384, 9728);\n",
+         "      this.device.directStateAccess().blitFrameBuffers(this.drawFbo, 0, 0, 0, copyWidth, copyHeight, 0, destY, copyWidth, copyHeight + destY, 16384, 9728);\n"
+         "      SmpTvHole.opaqueCanvas(GlApi.smpHole);\n", TWIN),
     ]),
     # --- shulker previews (SmpTooltips, owner 2026-12-10): an item may bring its own ready-made tooltip component (the
     #     slot grid) in place of its tooltip image; the hook may also take vanilla's matching text lines out.
@@ -1426,6 +1539,21 @@ PATCH_EDITS = [
          "      ItemStack carried = this.menu.getCarried();\n"
          "      if (slot != null && this.shouldAddSlotToQuickCraft(slot, carried)"),
     ]),
+    # server dialogs (menus, cards, Server Links): no "this is a custom screen" button beside the title (owner 12-27: "just
+    # there for no reason"). It was also vanilla's way out of a dialog that can't be closed: every one of ours closes with
+    # Esc (test_configs), and the wait for an answer has its own Back after 5 s. It used to take the keyboard's first
+    # focus too; now nothing has it, or a jump pressed while a dialog comes up would press the dialog's first button
+    ("net/minecraft/client/gui/screens/dialog/DialogScreen", [
+        ("      this.warningButton = this.createWarningButton();\n      this.warningButton.setTabOrderGroup(-10);\n", ""),
+        ("      this.layout.addToHeader(this.createTitleWithWarningButton());\n",
+         "      this.layout.addToHeader(new StringWidget(this.title, this.font)); // SMP: the title alone\n"),
+        ("      this.addRenderableWidget(this.warningButton);\n", ""),
+        ("      this.layout.arrangeElements();\n      this.makeSureWarningButtonIsInBounds();\n",
+         "      this.layout.arrangeElements();\n"),
+        ("   protected LayoutElement createTitleWithWarningButton() {\n",
+         "   @Override\n   protected void setInitialFocus() { // SMP: Tab goes to the first button, nothing has the focus before\n   }\n\n"
+         "   protected LayoutElement createTitleWithWarningButton() {\n"),
+    ]),
 ]
 
 # Mojang classes webcraft doesn't patch itself (so they're not in its manifest yet): added as "isolated" families, the
@@ -1446,6 +1574,7 @@ NEW_FAMILIES = [
     "net/minecraft/client/renderer/entity/EntityRenderer",             # thermal sights: heat sources marked ...
     "net/minecraft/client/renderer/SubmitNodeCollection",              # ... and drawn into their own phase
     "net/minecraft/client/gui/screens/inventory/AbstractContainerScreen",  # QoL batch 4: the inventory button bar
+    "net/minecraft/client/gui/screens/dialog/DialogScreen",            # server dialogs without vanilla's warning button
 ]
 
 
@@ -1623,9 +1752,10 @@ def apply_index_edits(root: Path) -> None:
     perf = (HERE / "smp-perf.js").read_text(encoding="utf-8")     # browser settings check (owner 2026-12-09), same block
     signal = (HERE / "smp-signal.js").read_text(encoding="utf-8") # season finale on screen (owner 2026-12-10), same block
     crash = (HERE / "smp-crash.js").read_text(encoding="utf-8")   # "the game closed by itself" tip (owner 2026-12-14)
-    if "</script" in (guard + voice + touch + perf + signal + crash).lower():
-        fail("smp-guard.js / smp-voice.js / smp-touch.js / smp-perf.js / smp-signal.js / smp-crash.js must not contain a closing script tag")
-    guard = "\n".join(strip_js_comments(js).strip() for js in (guard, voice, touch, perf, signal, crash))
+    menu = (HERE / "smp-menu.js").read_text(encoding="utf-8")     # the pictures behind the menus (owner 2026-12-27)
+    if "</script" in (guard + voice + touch + perf + signal + crash + menu).lower():
+        fail("smp-guard.js / smp-voice.js / smp-touch.js / smp-perf.js / smp-signal.js / smp-crash.js / smp-menu.js must not contain a closing script tag")
+    guard = "\n".join(strip_js_comments(js).strip() for js in (guard, voice, touch, perf, signal, crash, menu))
     brand = (HERE / "smp-brand.css").read_text(encoding="utf-8")
     if "</style" in brand.lower():
         fail("smp-brand.css must not contain a closing style tag")

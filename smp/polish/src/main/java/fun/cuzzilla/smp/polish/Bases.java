@@ -6,10 +6,11 @@ import fun.cuzzilla.smp.polish.core.BaseBook.Journal;
 import fun.cuzzilla.smp.polish.core.BaseBook.Kind;
 import fun.cuzzilla.smp.polish.core.BaseBook.Owed;
 import fun.cuzzilla.smp.polish.core.BaseBook.Rec;
-import fun.cuzzilla.smp.polish.core.BaseRaid;
+import fun.cuzzilla.smp.polish.core.BaseLand;
 import fun.cuzzilla.smp.polish.core.BaseRules;
 import fun.cuzzilla.smp.polish.core.BaseRules.Area;
 import fun.cuzzilla.smp.polish.core.BaseRules.Verdict;
+import fun.cuzzilla.smp.polish.core.BaseShield;
 import fun.cuzzilla.smp.polish.core.ShopItems.Stack;
 import fun.cuzzilla.smp.polish.core.ShopTxn;
 import java.io.File;
@@ -59,14 +60,14 @@ import org.bukkit.inventory.ShapedRecipe;
 import org.bukkit.persistence.PersistentDataType;
 
 /**
- * Bases (docs/FRIENDS-BASES-PLAN.md § 3-5): one block claims a square of land for its owner and their friends. Inside it
- * only they put up shops and mailboxes, and the owner can send a stranger's back to them. It is no protection: building,
- * breaking and fighting stay vanilla.
+ * Bases (docs/FRIENDS-BASES-PLAN.md § 3-5, 9; docs/BASE-PROTECTION.md): one block claims a square of land for its owner and their
+ * friends. Inside it only they build, break, open things, put up shops and mailboxes ({@link BaseGuard}), and the owner can
+ * send a stranger's back to them. It holds until a raid breaks the block ({@link BaseRaids}).
  * <p>
  * The block is bedrock wearing a model (an item display), so nothing in the game moves or destroys it; bases.yml says
  * which blocks are bases, and a missing one is put back. The rules are core/BaseRules', the raid's clock core/BaseRaid's,
  * and every change that moves an item goes through core/BaseBook (exactly once, whenever the server dies). The menus are
- * {@link BaseMenu}'s, the border {@link BaseBorder}'s, breaking a block {@link BaseRaids}'.
+ * {@link BaseMenu}'s, the border {@link BaseBorder}'s, raids {@link BaseRaids}', their holes {@link BaseWalls}'.
  * <p>
  * For what comes next (the base alarm, turrets): {@link #baseAt}, {@link #allowed}, and {@link #listen} for a base that
  * starts, changes or ends and for players walking in and out. Nothing here tells a player they walked into someone's base.
@@ -113,6 +114,11 @@ final class Bases implements Listener {
     private final BaseMenu menu;
     private final BaseBorder border;
     private final BaseRaids raids;
+    private final BaseWalls walls;
+    private final BaseItems items;
+    private final BaseJammer jammer;
+    private final BaseSpots spots;
+    private final BaseGuard guard;
     private boolean broken, diskFails;
 
     Bases(SmpPolish plugin) {
@@ -125,8 +131,19 @@ final class Bases implements Listener {
         recipe();
         border = new BaseBorder(plugin, this);
         menu = new BaseMenu(plugin, this);
-        raids = new BaseRaids(plugin, this);
-        for (Listener l : new Listener[]{this, border, menu, raids}) Bukkit.getPluginManager().registerEvents(l, plugin);
+        items = new BaseItems(plugin, this);
+        spots = new BaseSpots(plugin, this);
+        jammer = new BaseJammer(plugin, this);
+        walls = new BaseWalls(plugin, this);
+        raids = new BaseRaids(plugin, this, walls);
+        guard = new BaseGuard(plugin, this);
+        if (!broken) walls.load();
+        plugin.howTo().add(HowTo.card("base", p -> item(0)).next(p -> {
+            Base b = baseOf(p.getUniqueId());
+            if (b != null) border.show(p, area(b), false, 30);
+        }));
+        for (Listener l : new Listener[]{this, border, menu, items, walls, raids, guard}) Bukkit.getPluginManager().registerEvents(l, plugin);
+        Bukkit.getScheduler().runTaskTimer(plugin, () -> land = null, 20, 20);      // (sizes and switches from the config)
         Bukkit.getScheduler().runTaskTimer(plugin, this::verify, 20, 1200);
         Bukkit.getScheduler().runTaskTimer(plugin, this::handOver, 60, 60);
         Bukkit.getScheduler().runTaskTimer(plugin, this::walk, 10, 10);
@@ -139,16 +156,52 @@ final class Bases implements Listener {
     void listen(Events e) { listeners.add(e); }
 
     /** The base this block of land belongs to, or null. */
-    Found baseAt(Location l) {
-        return l.getWorld() == null || !on(l.getWorld()) ? null : baseAt(l.getWorld().getName(), l.getBlockX(), l.getBlockZ());
+    Found baseAt(Location l) { return l.getWorld() == null ? null : at(l.getWorld(), l.getBlockX(), l.getBlockZ()); }
+
+    Found at(Block b) { return at(b.getWorld(), b.getX(), b.getZ()); }
+
+    /** The same one for the same base until something changes: two of them can be compared with ==. */
+    Found at(World w, int x, int z) {
+        BaseLand<Found> l = land().get(w);
+        return l == null ? null : l.at(x, z);
     }
 
-    Found baseAt(String world, int x, int z) {
+    /** No base at all in this world. */
+    boolean wild(World w) { return !land().containsKey(w); }
+
+    private Map<World, BaseLand<Found>> land;
+
+    private Map<World, BaseLand<Found>> land() {
+        if (land != null) return land;
+        Map<World, List<BaseLand.Plot<Found>>> by = new java.util.IdentityHashMap<>();
         for (var e : book.all().entrySet()) {
             Base b = e.getValue().base();
-            if (b != null && area(b).contains(world, x, z)) return new Found(e.getKey(), b);
+            World w = b == null ? null : Bukkit.getWorld(b.world());
+            if (w == null || !on(w)) continue;
+            Area a = area(b);
+            by.computeIfAbsent(w, k -> new ArrayList<>()).add(new BaseLand.Plot<>(a.x() - a.r(), a.z() - a.r(), a.x() + a.r(), a.z() + a.r(), new Found(e.getKey(), b)));
         }
-        return null;
+        Map<World, BaseLand<Found>> m = new java.util.IdentityHashMap<>();
+        by.forEach((w, l) -> m.put(w, new BaseLand<>(l)));
+        return land = m;
+    }
+
+    /** Could this player open this container, as far as bases go (quick-stack and peek reach into closed ones)? */
+    boolean mayOpen(Player p, Block b) { return p.getGameMode() == GameMode.CREATIVE || allowed(p.getUniqueId(), b.getLocation()) || BaseGuard.own(p, b); }
+
+    /** Where this player's grave goes: where they died, or beside the base when they died in somebody else's. */
+    Location graveNear(Player p) {
+        Location l = p.getLocation();
+        for (int i = 0; i < 8; i++) {                                    // (a base next to a base next to a base)
+            Found f = baseAt(l);
+            if (f == null || ours(p.getUniqueId(), f.owner())) break;
+            Area a = area(f.base());
+            double dx = l.getX() - a.x(), dz = l.getZ() - a.z();
+            if (Math.abs(dx) >= Math.abs(dz)) l.setX(a.x() + (dx < 0 ? -1 : 1) * (a.r() + 3) + 0.5);
+            else l.setZ(a.z() + (dz < 0 ? -1 : 1) * (a.r() + 3) + 0.5);
+            if (l.getWorld().getEnvironment() != World.Environment.NETHER) l.setY(l.getWorld().getHighestBlockYAt(l) + 1);
+        }
+        return l;
     }
 
     /** May this player put up a shop, a mailbox, a turret or an alarm here? Everywhere outside bases; inside only the
@@ -166,8 +219,7 @@ final class Bases implements Listener {
     /** {@link #allowed}, with the line that says why not. */
     boolean mayPlace(Player p, Location at) {
         if (allowed(p.getUniqueId(), at)) return true;
-        bar(p, "base-not-yours");
-        plugin.hints().offerChat(p, "base-refused", "hint-base-refused");
+        guard.tell(p, baseAt(at));
         log("refused-inside", p, Map.of());
         return false;
     }
@@ -194,7 +246,7 @@ final class Bases implements Listener {
                 && (plugin.museum() == null || !plugin.museum().here(w));
     }
 
-    private boolean enabled() { return plugin.settings().on("bases.enabled") && !plugin.sideServer(); }
+    boolean enabled() { return plugin.settings().on("bases.enabled") && !plugin.sideServer(); }
 
     int cfg(String k, int def) { return plugin.settings().merged().getInt("bases." + k, def); }
 
@@ -225,6 +277,18 @@ final class Bases implements Listener {
     BaseBook book() { return book; }
     BaseBorder border() { return border; }
     BaseRaids raids() { return raids; }
+    BaseWalls walls() { return walls; }
+    BaseItems items() { return items; }
+    BaseJammer jammer() { return jammer; }
+    BaseSpots spots() { return spots; }
+    BaseGuard guard() { return guard; }
+
+    /** "2 d 4 h", "23 h", "20 min": as much as anybody wants to know. */
+    static String time(long ms) {
+        long min = Math.max(1, (ms + 59_999) / 60_000), h = min / 60, d = h / 24;
+        if (d > 0) return d + " d" + (h % 24 > 0 ? " " + h % 24 + " h" : "");
+        return h > 0 ? h + " h" + (min % 60 > 0 && h < 3 ? " " + min % 60 + " min" : "") : min + " min";
+    }
 
     // ------------------------------------------------------------------ the item
     ItemStack item(int level) {
@@ -234,8 +298,8 @@ final class Bases implements Listener {
             m.displayName(line("Base Block", Brand.GLOW));
             m.lore(List.of(
                     line(l.side() + " × " + l.side() + " blocks around it, bottom to top", Brand.TEXT),
-                    line("inside only you + friends open shops and put up mailboxes", Brand.IRON),
-                    line("one per player · hold it to see the border · /help base", Brand.IRON)));
+                    line("only you + friends can break, build and open chests there", Brand.IRON),
+                    line("hold it to see the border, then place it", Brand.IRON)));
             m.setItemModel(MODEL);
             m.setMaxStackSize(1);
             m.getPersistentDataContainer().set(LEVEL, PersistentDataType.INTEGER, level);
@@ -306,7 +370,9 @@ final class Bases implements Listener {
         return p != null && !book.settle(new Port(p));
     }
 
-    private BaseBook.Result commit(Player p, Stack[] after, java.util.function.UnaryOperator<Rec> to, String op) {
+    Stack[] slots(Player p) { return new Port(p).storage(); }
+
+    BaseBook.Result commit(Player p, Stack[] after, java.util.function.UnaryOperator<Rec> to, String op) {
         BaseBook.Result r = book.commit(new Port(p), after, to, op);
         log(op, p, Map.of("result", r.name()));
         return r;
@@ -322,6 +388,17 @@ final class Bases implements Listener {
         return fits(p.getUniqueId(), w, new Area(w.getName(), x, z, level(level).radius()));
     }
 
+    /** A base fell here a moment ago: its land is nobody's for as long as its owner has to wait. */
+    private boolean ruin(Area a) {
+        for (Rec r : book.all().values()) {
+            Base b = r.shield().ruin();
+            if (b == null || r.noBaseUntil() <= now() || !b.world().equals(a.world())) continue;
+            Area o = area(b);
+            if (Math.abs(o.x() - a.x()) <= o.r() + a.r() && Math.abs(o.z() - a.z()) <= o.r() + a.r()) return true;
+        }
+        return false;
+    }
+
     /** The land itself: null when a base of this owner with this area may be here. */
     private String fits(UUID owner, World w, Area a) {
         List<BaseRules.Other> others = new ArrayList<>();
@@ -330,7 +407,7 @@ final class Bases implements Listener {
         Verdict v = BaseRules.check(owner, a, spawn.getBlockX(), spawn.getBlockZ(), spawnDistance(w), cfg("bed-distance", 48), others,
                 allBeds(), (x, y) -> plugin.friends() != null && plugin.friends().areFriends(x, y));
         return switch (v) {
-            case OK -> null;
+            case OK -> ruin(a) ? "base-ruin" : null;
             case SPAWN -> "base-spawn";
             case FRIENDS_BASE -> "base-friend-overlap";
             case OTHER_BASE -> "base-overlap";
@@ -360,14 +437,30 @@ final class Bases implements Listener {
         Player p = e.getPlayer();
         if (e.getHand() != EquipmentSlot.HAND) { bar(p, "base-main-hand"); return; }
         Block b = e.getBlockPlaced();
-        Bukkit.getScheduler().runTask(plugin, () -> place(p, b));
+        Bukkit.getScheduler().runTask(plugin, () -> look(p, b));
     }
 
-    private void place(Player p, Block b) {
+    private final Set<UUID> looking = new java.util.HashSet<>();
+
+    /** First everything that is known at once, then the land itself (what stands on it), then it goes up. */
+    private void look(Player p, Block b) {
+        ItemStack held = p.getInventory().getItemInMainHand();
+        if (!p.isOnline() || p.isDead() || !isBaseItem(held) || looking.contains(p.getUniqueId())) return;
+        int level = levelOf(held);
+        if (refusal(p, b.getWorld(), b.getX(), b.getZ(), level) != null) { place(p, b, null); return; }
+        looking.add(p.getUniqueId());
+        spots.check(p.getUniqueId(), b.getWorld(), new Area(b.getWorld().getName(), b.getX(), b.getZ(), level(level).radius()), no -> {
+            looking.remove(p.getUniqueId());
+            place(p, b, no);
+        });
+    }
+
+    private void place(Player p, Block b, String land) {
         ItemStack held = p.getInventory().getItemInMainHand();
         if (!p.isOnline() || p.isDead() || !isBaseItem(held) || !b.isReplaceable()) return;
         int level = levelOf(held);
         String no = refusal(p, b.getWorld(), b.getX(), b.getZ(), level);
+        if (no == null) no = land;
         if (no == null && busy(p)) no = "base-busy";
         if (no != null) {
             bar(p, no, values(p));
@@ -380,7 +473,9 @@ final class Bases implements Listener {
         // (creative keeps its item, like any block)
         Stack[] after = p.getGameMode() == GameMode.CREATIVE ? slots : BaseBook.without(slots, ShopFiles.stack(held.asOne()), 1, port.heldSlot());
         Base base = new Base(b.getWorld().getName(), b.getX(), b.getY(), b.getZ(), level, now());
-        if (after == null || commit(p, after, r -> r.withName(p.getName()).withBase(base).withNoBaseUntil(0), "place") != BaseBook.Result.OK) {
+        boolean free = book.get(p.getUniqueId()).shield().free();
+        if (after == null || commit(p, after, r -> r.withName(p.getName()).withBase(base).withNoBaseUntil(0)
+                .withShield(r.shield().placed(now(), jammer.freeMs(), jammer.breakMs())), "place") != BaseBook.Result.OK) {
             bar(p, "base-failed");
             return;
         }
@@ -389,7 +484,8 @@ final class Bases implements Listener {
         b.getWorld().playSound(b.getLocation().add(0.5, 0.5, 0.5), Sound.BLOCK_BEACON_ACTIVATE, SoundCategory.BLOCKS, 0.8f, 1.2f);
         border.show(p, area(base), false, 20);
         chat(p, "base-placed", ph("side", level(level).side()));
-        plugin.hints().offerChat(p, "base-placed", "hint-base-placed");
+        if (free) chat(p, "base-jam-free", ph("time", time(book.get(p.getUniqueId()).shield().jamUntil() - now())));
+        plugin.howTo().offer(p, "base");
         for (Events l : listeners) l.started(p.getUniqueId(), base);
     }
 
@@ -399,8 +495,20 @@ final class Bases implements Listener {
         Level n = next(b);
         World w = Bukkit.getWorld(b.world());
         if (n == null) return "base-biggest";
+        if (raids.running(p.getUniqueId())) return "base-down-raid";
         if (w == null || !on(w)) return "base-world";
         return fits(p.getUniqueId(), w, new Area(b.world(), b.x(), b.z(), n.radius()));
+    }
+
+    /** What stands on the bigger land is looked at first, then {@link #upgrade}. */
+    void grow(Player p, int from) {
+        Base b = baseOf(p.getUniqueId());
+        World w = b == null ? null : Bukkit.getWorld(b.world());
+        Level n = b == null ? null : next(b);
+        if (w == null || n == null || b.level() != from || upgradeRefusal(p, b) != null) { upgrade(p, from); return; }
+        spots.check(p.getUniqueId(), w, new Area(b.world(), b.x(), b.z(), n.radius()), no -> {
+            if (no != null) { bar(p, no, values(p)); log("refused", p, Map.of("why", no)); } else if (p.isOnline()) upgrade(p, from);
+        });
     }
 
     /** Checked first, then paid: a refusal takes nothing. */
@@ -450,7 +558,7 @@ final class Bases implements Listener {
     boolean takeDown(Player p) {
         Base b = baseOf(p.getUniqueId());
         if (b == null) return false;
-        String no = raids.running(p.getUniqueId()) ? "base-down-raid" : busy(p) ? "base-busy" : null;
+        String no = raids.running(p.getUniqueId()) ? "base-down-raid" : walls.restoring(p.getUniqueId()) || busy(p) ? "base-busy" : null;
         Stack[] after = no != null ? null : BaseBook.with(new Port(p).storage(), ShopFiles.stack(item(b.level())));
         if (no == null && after == null) no = "base-down-room";
         if (no != null) { bar(p, no); return false; }
@@ -464,20 +572,32 @@ final class Bases implements Listener {
 
     /** The raid is through: the block is on its way back to its owner, and they can't put one up for a while. False: it
      *  couldn't be written (nothing happened, try again). */
-    boolean fall(UUID owner) {
+    boolean fall(UUID owner, UUID starter, String charge) {
         Rec r = book.get(owner);
         Base b = r.base();
         if (b == null || busy(null)) return false;
         String id = UUID.randomUUID().toString();
         long until = now() + cfg("lock-minutes", 60) * 60_000L;
         boolean online = Bukkit.getPlayer(owner) != null;
-        if (!book.change(owner, x -> {
-            Rec n = x.withBase(null).plus(new Owed(id, Kind.BASE, b.level(), null, true)).withNoBaseUntil(until);
-            return online ? n : n.tell("base-news-fell");
-        })) return false;
+        if (!settle(owner, x -> {
+            Rec n = x.withBase(null).plus(new Owed(id, Kind.BASE, b.level(), null, true)).withNoBaseUntil(until).withShield(x.shield().fell(b));
+            return online ? n : n.tell("base-news-fell").tell("base-fell-safe").tell("base-fell-next");
+        }, starter, charge)) return false;
+        crash("fell");
         clear(b);
         for (Events l : listeners) l.ended(owner, b, true);
         return true;                                                     // (handOver, within 3 s: after the line that it fell)
+    }
+
+    /** What the lines after a fall say about time. */
+    TagResolver[] fellValues() { return new TagResolver[]{ph("time", time(cfg("lock-minutes", 60) * 60_000L)), ph("free", time(jammer.freeMs()))}; }
+
+    /** The end of a raid: the owner's record and the charge that is used up now, in one write. */
+    boolean settle(UUID owner, java.util.function.UnaryOperator<Rec> to, UUID starter, String charge) {
+        Map<UUID, java.util.function.UnaryOperator<Rec>> all = new LinkedHashMap<>();
+        all.put(owner, to);
+        if (charge != null) all.put(starter, r -> r.minus(charge));
+        return book.change(all);
     }
 
     // ------------------------------------------------------------------ things on their way back
@@ -488,8 +608,16 @@ final class Bases implements Listener {
         for (UUID u : List.copyOf(book.all().keySet())) {
             for (Owed o : List.copyOf(book.get(u).owed())) {
                 if (!o.ready() || book.held(u)) continue;
-                ItemStack it = o.kind() == Kind.BASE ? item(o.level()) : plugin.mailboxes().item();
-                String letter = o.kind() == Kind.BASE ? "Your base fell. Here is its block, as big as it was." : "Your mailbox came back.";
+                ItemStack it = switch (o.kind()) {
+                    case BASE -> item(o.level());
+                    case MAILBOX -> plugin.mailboxes().item();
+                    case CHARGE -> items.charge();
+                };
+                String letter = switch (o.kind()) {
+                    case BASE -> "Your base fell. Here is its block, as big as it was.";
+                    case MAILBOX -> "Your mailbox came back.";
+                    case CHARGE -> "The server restarted during your raid. Here is your breach charge.";
+                };
                 // the mail remembers which of these it has taken in, in the same write: a crash between the two files
                 // can't send one twice
                 if (plugin.mailboxes().deliver(u, "smp.cuzzilla.fun", letter, List.of(it), o.id())) {
@@ -501,7 +629,7 @@ final class Bases implements Listener {
                 Player p = Bukkit.getPlayer(u);
                 if (p == null || p.isDead() || !plugin.settings().play(p.getWorld()) || p.getGameMode() == GameMode.SPECTATOR || busy(p)) continue;
                 Stack[] after = BaseBook.with(new Port(p).storage(), ShopFiles.stack(it));
-                String what = o.kind() == Kind.BASE ? "base block" : "mailbox";
+                String what = switch (o.kind()) { case BASE -> "base block"; case MAILBOX -> "mailbox"; case CHARGE -> "breach charge"; };
                 if (after == null) {
                     Long told = roomTold.get(u);
                     if (told == null || now() - told > 300_000) {
@@ -540,9 +668,13 @@ final class Bases implements Listener {
         // (a write that fails here is made good at the next start, like a crash)
         book.change(to, r -> {
             Rec n = r.withOwed(r.owed().stream().map(o -> o.id().equals(id) ? o.confirmed() : o).toList());
-            return online ? n : n.tell("base-news-mailbox");
+            return n.tell("base-news-mailbox");
         });
-        if (online) chat(Bukkit.getPlayer(to), "base-news-mailbox");
+        crash("confirmed");
+        if (online) {                                                    // (said first, then written down that it was)
+            chat(Bukkit.getPlayer(to), "base-news-mailbox");
+            book.change(to, r -> r.withNews(r.news().stream().filter(k -> !k.equals("base-news-mailbox")).toList()));
+        }
         log("mailbox-back", by, Map.of("to", box.ownerName()));
         handOver();
         return true;
@@ -678,6 +810,11 @@ final class Bases implements Listener {
         Long placed = placedAt.get(p.getUniqueId());                     // (the click that put it up repeats while held)
         if (placed != null && now() - placed < 1500) return;
         if (!on(p.getWorld())) { bar(p, "base-world"); return; }
+        int jam = items.jammerOf(e.getItem());
+        if (jam >= 0 && ours(p.getUniqueId(), f.owner())) {
+            if (p.getUniqueId().equals(f.owner())) jammer.use(p, jam); else bar(p, "base-jam-friend");
+            return;
+        }
         menu.open(p, f, e.getItem());
     }
 
@@ -724,8 +861,11 @@ final class Bases implements Listener {
         Bukkit.getScheduler().runTaskLater(plugin, () -> {               // after the welcome, the mail and the shops
             if (!p.isOnline()) return;
             List<String> news = new ArrayList<>(new LinkedHashSet<>(book.get(u).news()));
-            if (!book.change(u, x -> x.withNews(List.of()))) return;
-            for (String k : news) chat(p, k);
+            if (news.isEmpty() || book.held(u)) return;
+            // said first, then written down that it was: a crash in between says it twice, it is never lost
+            for (String k : news) chat(p, k, fellValues());
+            crash("heard");
+            book.change(u, x -> x.withNews(List.of()));
         }, 120);
     }
 
@@ -734,6 +874,7 @@ final class Bases implements Listener {
         Player p = e.getPlayer();
         beds.put(p.getUniqueId(), p.getRespawnLocation(false));
         placedAt.remove(p.getUniqueId());
+        looking.remove(p.getUniqueId());
         step(p, null);
     }
 
@@ -785,7 +926,10 @@ final class Bases implements Listener {
         // a mailbox that was being sent back when the server died: gone = it's owed, still there = it isn't
         for (var e : Map.copyOf(book.all()).entrySet())
             for (Owed o : e.getValue().owed())
-                if (!o.ready()) {
+                if (!o.ready() && o.kind() == Kind.CHARGE) {               // a raid ran when the server stopped: it is over, nobody lost
+                    book.change(e.getKey(), r -> r.withOwed(r.owed().stream().map(x -> x.id().equals(o.id()) ? x.confirmed() : x).toList()).tell("base-news-charge"));
+                    book.change(UUID.fromString(o.box()), r -> r.tell("base-news-restart"));
+                } else if (!o.ready()) {
                     boolean stands = plugin.mailboxes().list().stream().anyMatch(b -> b.key().equals(o.box()) && b.owner().equals(e.getKey()));
                     book.change(e.getKey(), stands ? r -> r.minus(o.id())
                             : r -> r.withOwed(r.owed().stream().map(x -> x.id().equals(o.id()) ? x.confirmed() : x).toList()).tell("base-news-mailbox"));
@@ -794,6 +938,7 @@ final class Bases implements Listener {
     }
 
     private void write(Map<UUID, Rec> all) throws IOException {
+        land = null;
         if (broken) throw new IOException("bases.yml is broken");
         if (diskFails) throw new IOException("test: disk full");
         Set<String> now = new java.util.HashSet<>();
@@ -829,14 +974,7 @@ final class Bases implements Listener {
     private static void put(ConfigurationSection c, Rec r) {
         c.set("name", r.name());
         if (r.base() != null) {
-            Base b = r.base();
-            ConfigurationSection s = c.createSection("base");
-            s.set("world", b.world());
-            s.set("x", b.x());
-            s.set("y", b.y());
-            s.set("z", b.z());
-            s.set("level", b.level());
-            s.set("since", b.since());
+            base(c.createSection("base"), r.base());
         }
         List<Map<String, Object>> l = new ArrayList<>();
         for (Owed o : r.owed()) {
@@ -850,7 +988,38 @@ final class Bases implements Listener {
         }
         if (!l.isEmpty()) c.set("owed", l);
         if (r.noBaseUntil() != 0) c.set("no-base-until", r.noBaseUntil());
+        BaseShield s = r.shield();
+        if (!s.equals(BaseShield.NONE)) {
+            ConfigurationSection h = c.createSection("shield");
+            h.set("jam-until", s.jamUntil());
+            h.set("jam-from", s.jamFrom());
+            h.set("free", s.free());
+            h.set("rest-until", s.restUntil());
+            s.raided().forEach((u, t) -> h.set("raided." + u, t));
+            if (s.ruin() != null) base(h.createSection("ruin"), s.ruin());
+        }
         if (!r.news().isEmpty()) c.set("news", r.news());
+    }
+
+    private static void base(ConfigurationSection s, Base b) {
+        s.set("world", b.world());
+        s.set("x", b.x());
+        s.set("y", b.y());
+        s.set("z", b.z());
+        s.set("level", b.level());
+        s.set("since", b.since());
+    }
+
+    private static Base base(ConfigurationSection b) {
+        return b == null ? null : new Base(java.util.Objects.requireNonNull(b.getString("world")), b.getInt("x"), b.getInt("y"), b.getInt("z"), b.getInt("level"), b.getLong("since"));
+    }
+
+    private static BaseShield shield(ConfigurationSection h) {
+        if (h == null) return BaseShield.NONE;
+        Map<UUID, Long> raided = new HashMap<>();
+        ConfigurationSection l = h.getConfigurationSection("raided");
+        if (l != null) for (String k : l.getKeys(false)) raided.put(UUID.fromString(k), l.getLong(k));
+        return new BaseShield(h.getLong("jam-until"), h.getLong("jam-from"), h.getBoolean("free"), h.getLong("rest-until"), raided, base(h.getConfigurationSection("ruin")));
     }
 
     static void fromYaml(YamlConfiguration y, Map<UUID, Rec> recs, Set<String> gone) {
@@ -859,28 +1028,28 @@ final class Bases implements Listener {
         if (s != null) for (String k : s.getKeys(false)) {
             ConfigurationSection c = s.getConfigurationSection(k), j = c.getConfigurationSection("journal");
             Rec r = rec(c);
-            if (j != null) r = new Rec(r.name(), r.base(), r.owed(), r.noBaseUntil(), r.news(),
+            if (j != null) r = new Rec(r.name(), r.base(), r.owed(), r.noBaseUntil(), r.news(), r.shield(),
                     new Journal(j.getLong("pseq"), rec(j.getConfigurationSection("before")), j.getString("op", "")));
             recs.put(UUID.fromString(k), r);
         }
     }
 
     private static Rec rec(ConfigurationSection c) {
-        ConfigurationSection b = c.getConfigurationSection("base");
         List<Owed> owed = new ArrayList<>();
         for (Map<?, ?> m : c.getMapList("owed")) {
             String box = String.valueOf(m.get("box"));
             owed.add(new Owed(String.valueOf(m.get("id")), Kind.valueOf(String.valueOf(m.get("kind"))), ((Number) m.get("level")).intValue(),
                     box.isEmpty() ? null : box, Boolean.TRUE.equals(m.get("ready"))));
         }
-        return new Rec(c.getString("name", ""), b == null ? null : new Base(java.util.Objects.requireNonNull(b.getString("world")),
-                b.getInt("x"), b.getInt("y"), b.getInt("z"), b.getInt("level"), b.getLong("since")),
-                owed, c.getLong("no-base-until"), c.getStringList("news"), null);
+        return new Rec(c.getString("name", ""), base(c.getConfigurationSection("base")), owed, c.getLong("no-base-until"), c.getStringList("news"),
+                shield(c.getConfigurationSection("shield")), null);
     }
 
     void shutdown() {
         border.shutdown();
         raids.shutdown();
+        walls.shutdown();
+        jammer.shutdown();
         book.flush();
         for (Rec r : book.all().values()) {
             World w = r.base() == null ? null : Bukkit.getWorld(r.base().world());
@@ -903,7 +1072,7 @@ final class Bases implements Listener {
     private String crashAt;
 
     /** Test hook: the server is killed while it sleeps here. */
-    private void crash(String at) {
+    void crash(String at) {
         if (!at.equals(crashAt)) return;
         crashAt = null;
         sleepForKill(at);
@@ -932,6 +1101,10 @@ final class Bases implements Listener {
                 m.put("news", r.news());
                 m.put("held", book.held(u));
                 m.put("raid", raids.state(u));
+                m.put("jam", Math.max(0, r.shield().jamUntil() - now()));
+                m.put("jam-seen", jammer.visible(u));
+                m.put("dug", walls.dug(u));
+                m.put("restoring", walls.restoring(u));
                 all.put(r.name(), m);
             });
             return all;
@@ -950,6 +1123,102 @@ final class Bases implements Listener {
             crashAt = at;
             return Map.of("at", at);
         });
+        t.state("base-charge", a -> { Bukkit.getPlayerExact(a.trim()).getInventory().addItem(items.charge()); return Map.of("ok", true); });
+        t.state("base-charge-use", a -> {                               // `<player> <x> <y> <z>`: a click with the charge in hand (phone tests)
+            String[] v = a.trim().split("\\s+");
+            Player p = Bukkit.getPlayerExact(v[0]);
+            raids.charge(p, p.getWorld().getBlockAt(Integer.parseInt(v[1]), Integer.parseInt(v[2]), Integer.parseInt(v[3])));
+            return Map.of("raid", raids.running(baseAt(p.getLocation()).owner()));
+        });
+        t.state("base-break", a -> {                                    // `<player> <x y z> [<x2 y2 z2>]`: blocks they got through (the break event, really fired)
+            String[] v = a.trim().split("\\s+");
+            Player p = Bukkit.getPlayerExact(v[0]);
+            int[] n = java.util.Arrays.stream(v).skip(1).mapToInt(Integer::parseInt).toArray();
+            int o = n.length > 3 ? 3 : 0, did = 0;
+            long worst = 0;
+            for (int x = n[0]; x <= n[o]; x++) for (int y = n[1]; y <= n[o + 1]; y++) for (int z = n[2]; z <= n[o + 2]; z++) {
+                long t0 = System.nanoTime();
+                p.breakBlock(p.getWorld().getBlockAt(x, y, z));
+                worst = Math.max(worst, System.nanoTime() - t0);
+                if (p.getWorld().getBlockAt(x, y, z).getType().isAir()) did++;
+            }
+            return Map.of("gone", did, "worst-us", worst / 1000);
+        });
+        t.state("base-place-of-the-world", a -> {                       // `<world> <x> <z> <r>`: as if a stronghold stood there (the test worlds have none)
+            String[] v = a.trim().split("\\s+");
+            spots.pretend(Bukkit.getWorld(v[0]), Integer.parseInt(v[1]), Integer.parseInt(v[2]), Integer.parseInt(v[3]));
+            return Map.of("ok", true);
+        });
+        t.state("base-probe", a -> {                                    // `<NORMAL|NETHER> <structure> <radius>`: a real world with structures, a base next to the nearest one
+            if (a.trim().equals("off")) {
+                for (World w : List.copyOf(Bukkit.getWorlds())) if (w.getName().startsWith("probe_")) Bukkit.unloadWorld(w, false);
+                return Map.of("ok", true);
+            }
+            String[] v = a.trim().split("\\s+");
+            World w = Bukkit.getWorld("probe_" + v[0].toLowerCase(java.util.Locale.ROOT));
+            if (w == null) w = new org.bukkit.WorldCreator("probe_" + v[0].toLowerCase(java.util.Locale.ROOT)).environment(World.Environment.valueOf(v[0]))
+                    .seed(7).generateStructures(true).createWorld();
+            var hit = w.locateNearestStructure(new Location(w, 0, 64, 0), org.bukkit.Registry.STRUCTURE.getOrThrow(NamespacedKey.minecraft(v[1])), 100, false);
+            if (hit == null) return Map.of("found", false);
+            Location at = hit.getLocation();
+            spots.check(new UUID(7, 7), w, new BaseRules.Area(w.getName(), at.getBlockX(), at.getBlockZ(), Integer.parseInt(v[2])), no -> { });
+            return Map.of("found", true, "x", at.getBlockX(), "z", at.getBlockZ());
+        });
+        t.state("base-tip", a -> {                                      // `<player>`: a one-time tip is on their action bar right now
+            Player p = Bukkit.getPlayerExact(a.trim());
+            plugin.hints().offer(p, "doors");
+            return Map.of("holds", plugin.hints().holdsActionBar(p));
+        });
+        t.state("base-ticks", a -> {                                    // the longest tick since the last call (ms), and how many
+            double most = 0;
+            for (long n : Bukkit.getTickTimes()) most = Math.max(most, n / 1e6);
+            return Map.of("worst", most, "average", Bukkit.getAverageTickTime());
+        });
+        t.state("base-many", a -> {                                     // `<n>`: n more bases far away, with nobody in them (what does it cost)
+            String w = Bukkit.getWorlds().get(0).getName();
+            for (int i = 0; i < Integer.parseInt(a.trim()); i++) {
+                Base b = new Base(w, 20_000 + i * 300, -60, 20_000, 2, now());
+                String name = "many_" + i;
+                book.change(new UUID(77, i), r -> r.withName(name).withBase(b));
+            }
+            return Map.of("bases", book.all().size());
+        });
+        t.state("base-cost", a -> {                                     // `<world> <x> <y> <z>`: ns per event there, everybody's listeners together
+            String[] v = a.trim().split("\\s+");
+            Block b = Bukkit.getWorld(v[0]).getBlockAt(Integer.parseInt(v[1]), Integer.parseInt(v[2]), Integer.parseInt(v[3])), to = b.getRelative(1, 0, 0);
+            var pm = Bukkit.getPluginManager();
+            Map<String, java.util.function.Supplier<org.bukkit.event.Event>> all = new LinkedHashMap<>();
+            all.put("flow", () -> new org.bukkit.event.block.BlockFromToEvent(b, to));
+            all.put("piston", () -> new org.bukkit.event.block.BlockPistonExtendEvent(b, List.of(to, to.getRelative(1, 0, 0)), org.bukkit.block.BlockFace.EAST));
+            Map<String, Object> out = new LinkedHashMap<>();
+            all.forEach((k, make) -> {
+                long best = Long.MAX_VALUE;
+                for (int round = 0; round < 15; round++) {
+                    long t0 = System.nanoTime();
+                    for (int i = 0; i < 4000; i++) pm.callEvent(make.get());
+                    best = Math.min(best, (System.nanoTime() - t0) / 4000);
+                }
+                out.put(k, best);
+            });
+            return out;
+        });
+        t.state("base-craft", a -> {                                    // `<player> <recipe>`: the event of taking it out of a crafting table
+            String[] v = a.trim().split("\\s+");
+            Player p = Bukkit.getPlayerExact(v[0]);
+            var r = Bukkit.getRecipe(new NamespacedKey("smp", v[1]));
+            Bukkit.getPluginManager().callEvent(new CraftItemEvent(r, p.getOpenInventory(), org.bukkit.event.inventory.InventoryType.SlotType.RESULT, 0,
+                    org.bukkit.event.inventory.ClickType.LEFT, org.bukkit.event.inventory.InventoryAction.PICKUP_ALL));
+            return Map.of("result", r.getResult().getType().name());
+        });
+        t.state("base-inputs", a -> {                                   // `{"name": "touch"}`: what the gateway tells us live (it doesn't run in these tests)
+            plugin.inputs().update(com.google.gson.JsonParser.parseString(a).getAsJsonObject());
+            return Map.of("ok", true);
+        });
+        t.state("base-jammer", a -> {                                   // `<player> <tier>`
+            String[] v = a.trim().split("\\s+");
+            Bukkit.getPlayerExact(v[0]).getInventory().addItem(items.jammer(Integer.parseInt(v[1])));
+            return Map.of("ok", true);
+        });
         t.state("base-savefail", a -> {                                 // `<player> on|off`: their saves don't land
             String[] v = a.trim().split("\\s+");
             if (v[1].equals("on")) saveFails.add(v[0]); else saveFails.remove(v[0]);
@@ -960,8 +1229,13 @@ final class Bases implements Listener {
             Player p = Bukkit.getPlayerExact(a.trim());
             return Map.of("ok", upgrade(p, baseOf(p.getUniqueId()).level()));
         });
+        t.state("base-grow", a -> {                                     // the menu's way: the bigger land is looked at first
+            Player p = Bukkit.getPlayerExact(a.trim());
+            grow(p, baseOf(p.getUniqueId()).level());
+            return Map.of("ok", true);
+        });
         t.state("base-down", a -> Map.of("ok", takeDown(Bukkit.getPlayerExact(a.trim()))));
-        t.state("base-fall", a -> Map.of("ok", fall(Bukkit.getPlayerExact(a.trim()).getUniqueId())));   // a raid is through
+        t.state("base-fall", a -> Map.of("ok", fall(Bukkit.getPlayerExact(a.trim()).getUniqueId(), null, null)));   // a raid is through
         t.state("base-strangers", a -> Map.of("list", strangers(Bukkit.getPlayerExact(a.trim()))));
         t.state("base-back", a -> {                                     // `<owner> shop|mailbox <id>`
             String[] v = a.trim().split("\\s+");
@@ -971,7 +1245,7 @@ final class Bases implements Listener {
         t.state("base-hint", a -> { hintNearBed(Bukkit.getPlayerExact(a.trim())); return Map.of("ok", true); });
         t.state("base-at", a -> {
             String[] v = a.trim().split("\\s+");
-            Found f = baseAt(v[0], Integer.parseInt(v[1]), Integer.parseInt(v[2]));
+            Found f = at(Bukkit.getWorld(v[0]), Integer.parseInt(v[1]), Integer.parseInt(v[2]));
             return Map.of("owner", f == null ? "" : book.get(f.owner()).name());
         });
         t.reset("bases", () -> {
@@ -985,6 +1259,9 @@ final class Bases implements Listener {
             crashAt = null;
             beds.clear();
             raids.reset();
+            walls.reset();
+            spots.forget();
+            looking.clear();
             border.hideAll();
         });
     }

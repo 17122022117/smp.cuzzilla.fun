@@ -29,16 +29,16 @@ class Hands(Net):
     """A raw client that can hold the mine button on a block."""
     seq = 100
 
-    def dig(self, x, y, z, what=START):
+    def dig(self, x, y, z, what=START, face=1):
         Hands.seq += 1
-        self.c.send(SB["player_action"], varint(what) + struct.pack(">Qb", packed(x, y, z), 1) + varint(Hands.seq))
+        self.c.send(SB["player_action"], varint(what) + struct.pack(">Qb", packed(x, y, z), face) + varint(Hands.seq))
 
     def swing(self):
         self.c.send(SB["punch"])
 
-    def hit(self, at, seconds):
+    def hit(self, at, seconds, face=1):
         """Holds the button for this long: a swing every tick or so, like the game."""
-        self.dig(*at)
+        self.dig(*at, face=face)
         end = time.time() + seconds
         while time.time() < end:
             self.swing()
@@ -70,6 +70,21 @@ def tp(qol, who, x, z, y=GROUND, facing=None):
         f = f" {-math.degrees(math.atan2(dx, dz)):.2f} {-math.degrees(math.atan2(dy, math.hypot(dx, dz))):.2f}"
     qol.con.run(f"execute in minecraft:overworld run tp {who} {x + 0.5} {y} {z + 0.5}{f}")
     time.sleep(0.4)
+
+
+def lying(qol, x, z, r=30):
+    """The items on the ground within r blocks, nearest first: (item, count, age in ticks, where)."""
+    w, items = "execute in minecraft:overworld run ", f"@e[type=item,x={x},y={GROUND},z={z},distance=..{r}"
+    n = int(qol.con.run(w + f"execute if entity {items}]", expect=r"Test (?:passed\D*(\d+)|failed)")[1] or 0)
+    out = []
+    for _ in range(n):
+        one = f"{items},limit=1,sort=nearest,tag=!seen]"
+        get = lambda path, form: qol.con.run(w + f"data get entity {one} {path}", expect="entity data: " + form)
+        what = get("Item.id", r'"([a-z_:]+)"')[1], int(get("Item.count", r"(\d+)")[1]), int(get("Age", r"(-?\d+)s")[1])
+        out.append((*what, get("Pos", r"\[(.*)\]")[1]))
+        qol.con.run(w + f"tag {one} add seen")
+    qol.con.run(w + f"tag {items}] remove seen")
+    return out
 
 
 @pytest.fixture
@@ -259,17 +274,19 @@ def test_only_friends_open_shops_and_put_up_mailboxes_inside(qol, three):
             assert r["key"] == "base-not-yours"
         qol.scene.clear_inv(who)
         qol.con.test("state", "mail-item", who)
+        qol.con.test("hints", who)
         mark = qol.con.mark
         n.click_block(X + dx, GROUND - 1, Z + 3)
         time.sleep(0.6)
         assert (qol.con.block(X + dx, GROUND, Z + 3)["type"] == "smooth_stone") is ok, who
         if not ok:
-            assert "base-not-yours" in said(qol, mark, C) and "hint-base-refused" in said(qol, mark, C)
+            assert "hint-base-refused" in said(qol, mark, C), "why, and what to do about it"
             assert held(qol, C, "smooth_stone") == 1
-    # building and breaking stay vanilla: a stranger puts a block down
+    # and nobody else builds here (the owner's decision of 12-27; everything else about it: test_bases_guard.py)
     put(qol, C, "hotbar.0", "dirt", 1)
     c.click_block(X + 9, GROUND - 1, Z + 3)
-    assert wait(lambda: qol.con.block(X + 9, GROUND, Z + 3)["type"] == "dirt", "strangers build here like anywhere")
+    time.sleep(0.6)
+    assert qol.con.block(X + 9, GROUND, Z + 3)["type"] == "air" and held(qol, C, "dirt") == 1
 
 
 def test_a_strangers_older_shop_goes_back_with_everything(qol, three):
@@ -336,10 +353,87 @@ def test_a_strangers_mailbox_goes_back_and_its_mail_stays(qol, three):
     assert not qol.con.test("state", "base-back", A, "mailbox", key)["ok"]
 
 
+def again(qol, nets, who):
+    """Logs out and in."""
+    nets[who].c.close()
+    time.sleep(1.5)
+    nets[who] = Hands(qol, who)
+
+
+@pytest.mark.parametrize("what,key", [("shop", "shops-ux-note-sentback"), ("mailbox", "base-news-mailbox")])
+@pytest.mark.parametrize("there", [True, False])
+def test_the_owner_is_told_once(qol, three, nets, what, key, there):
+    a, b, c = three
+    at = (X + 6, GROUND, Z)
+    tp(qol, C, X + 6, Z + 2, facing=at)
+    if what == "shop":
+        sell_shop(qol, C, at, stock=4)
+    else:
+        qol.con.test("state", "mail-item", C)
+        c.click_block(at[0], GROUND - 1, at[2])
+        wait(lambda: qol.con.block(*at)["type"] == "smooth_stone", "C's mailbox")
+    place(qol, a, X, Z)
+    thing = qol.con.test("state", "base-strangers", A)["list"][0]["id"]
+    if not there:
+        c.c.close()
+        time.sleep(1.5)
+    mark = qol.con.mark
+    assert qol.con.test("state", "base-back", A, what, thing)["ok"]
+    if not there:
+        time.sleep(2)
+        assert key not in said(qol, mark, C)
+        nets[C] = Hands(qol, C)
+    wait(lambda: key in said(qol, mark, C), "told", 15)
+    again(qol, nets, C)
+    time.sleep(9)
+    assert said(qol, mark, C).count(key) == 1
+
+
+def test_a_shops_owner_who_comes_during_a_backup_is_told_after_it(qol, three, nets):
+    """Nothing may be written then, so nothing is said either: it would be said again."""
+    a, b, c = three
+    at = (X + 6, GROUND, Z)
+    tp(qol, C, X + 6, Z + 2, facing=at)
+    sid = sell_shop(qol, C, at, stock=4)
+    place(qol, a, X, Z)
+    c.c.close()
+    time.sleep(1.5)
+    mark = qol.con.mark
+    assert qol.con.test("state", "base-back", A, "shop", sid)["ok"]
+    qol.con.run("save-off")
+    try:
+        nets[C] = Hands(qol, C)
+        time.sleep(9)
+        assert "shops-ux-note-sentback" not in said(qol, mark, C)
+    finally:
+        qol.con.run("save-on")
+    wait(lambda: "shops-ux-note-sentback" in said(qol, mark, C), "told")
+    time.sleep(3)
+    assert said(qol, mark, C).count("shops-ux-note-sentback") == 1
+
+
 # ------------------------------------------------------------------ raids
 
 FAST = {"bases.raid.minutes": 0.1, "bases.raid.keep-seconds": 2}         # 6 s of hitting
 AT = (X, GROUND, Z)
+
+
+def charge(qol, n, at=None):
+    """`n` right-clicks a block of the base with a breach charge (in their first slot); returns what they were told."""
+    x, y, z = at or (X + 1, GROUND - 1, Z + 1)
+    if not held(qol, n.name, "echo_shard"):
+        qol.con.test("state", "base-charge", n.name)
+    mark = qol.con.mark
+    n.click_block(x, y, z)
+    wait(lambda: [e for e in qol.con.logs("SMPBASE", mark) if e["event"] in ("raid", "charge-refused")] or said(qol, mark, n.name), "the charge did something")
+    time.sleep(0.3)
+    return said(qol, mark, n.name)
+
+
+def raid(qol, n, owner=A, at=None):
+    """A raid on this owner's base, started the way a player does it."""
+    got = charge(qol, n, at)
+    assert bases(qol)[owner]["raid"], got
 
 
 def aim(qol, who, dz=2):
@@ -353,7 +447,12 @@ def test_a_raid_from_the_first_hit_to_the_block_coming_back(qol, three):
     tp(qol, A, X + 200, Z)
     aim(qol, C)
     with qol.override(FAST):
+        c.hit(AT, 2)
+        assert bases(qol)[A]["raid"] == {}, "bare hands start nothing"
+        c.let_go(AT)
         mark = qol.con.mark
+        raid(qol, c)
+        assert held(qol, C, "echo_shard") == 0, "the charge is used up"
         c.hit(AT, 3)
         st = bases(qol)[A]["raid"]
         assert 0.3 < st["progress"] < 0.7 and C in st["seen"], st
@@ -388,6 +487,7 @@ def test_a_fallen_block_comes_by_mail(qol, three):
     place(qol, a, X, Z)
     aim(qol, C)
     with qol.override(FAST):
+        raid(qol, c)
         c.hit(AT, 8)
     wait(lambda: base(qol, A) is None, "it fell")
     got = wait(lambda: [i for i in str(qol.con.test("state", "mail", A)).lower().split("'") if i == "bedrock"], "in the mail")
@@ -406,17 +506,17 @@ def test_nobody_home_no_raid_and_friends_cannot(qol, three, nets):
             n.c.close()
         wait(lambda: not online(qol) & {A, B}, "only C is on")
         aim(qol, C)
-        mark = qol.con.mark
-        c.hit(AT, 4)
-        assert bases(qol)[A]["raid"] == {} and "base-raid-nobody" in said(qol, mark, C)
+        assert "base-charge-nobody" in charge(qol, c)
+        assert bases(qol)[A]["raid"] == {} and held(qol, C, "echo_shard") == 1, "refused: the charge stays"
         # the last one logs off in the middle: it can still be finished
         nets[A] = Hands(qol, A)
         tp(qol, A, X + 100, Z)
         aim(qol, C)
+        raid(qol, c)
         c.hit(AT, 1.5)
         nets[A].c.close()
         c.hit(AT, 7)
-        wait(lambda: base(qol, A) is None, "finished within the ten minutes")
+        wait(lambda: base(qol, A) is None, "logging off doesn't stop it")
         st = bases(qol)[A]
         assert st["owed"] == [{"kind": "BASE", "level": 0, "ready": True}] and held(qol, C, "bedrock") == 0
         mark = qol.con.mark
@@ -432,6 +532,7 @@ def test_two_raiders_are_not_faster(qol, three):
     aim(qol, C)
     aim(qol, B, dz=-2)
     with qol.override({"bases.raid.minutes": 0.2}):
+        raid(qol, c)
         c.dig(*AT)
         b.dig(*AT)
         t0 = time.time()

@@ -639,6 +639,7 @@ def fresh(q, *who):
     """Forget these players' hints (smppolish test hints): the next trigger is their first."""
     for n in who:
         q.con.test("hints", n)
+        q.con.test("state", "card", n, "known")         # (the hints are new again, not the how-it-works cards)
 
 
 def hints(q, mark, who, hint):
@@ -706,16 +707,24 @@ def test_hint_car_built_once(cars):
     never_again(q, mark, A, "car-built", seconds=2.0)        # (it waits for a closed screen: checked every half second)
 
 
-def test_hint_car_enter_on_parking_and_on_walking_up_once(cars):
+def test_car_card_on_parking_and_the_hint_on_walking_up_to_someone_elses(cars):
+    """Parking your own car opens the how-it-works card once, which says how to get in; the hint is for everyone else."""
     q = cars
     fresh(q, A, C)
+    q.con.test("state", "card", A, "new")
     mark = q.con.mark
     build(q)
     park(q)
-    first(q, mark, A, "car-enter")
+    opened = lambda: [e["card"] for e in q.con.logs("SMPCARD", mark) if e["player"] == A and e["event"] == "open"]
+    wait(lambda: opened() == ["car"], "the card after parking")
+    p = q.player(A)
+    p.g.wait_until(lambda: "Dialog" in p.g.screens[-1], "it being on A's screen", 8000)
+    p.page.keyboard.press("Escape")
+    wait(lambda: q.con.test("state", "card", A)["open"] == "", "closed")
     build(q)
     park(q, at=(X, Z + 10))
-    never_again(q, mark, A, "car-enter", seconds=3.0)        # (also the "a car is near" check, every 2 s)
+    watch(q, 3.0, lambda: len(opened()), "a second card")     # (also the "a car is near" check, every 2 s)
+    assert opened() == ["car"] and hints(q, mark, A, "car-enter") == []
     c = car(q, garage(q)["cars"][0]["id"])
     for _ in (1, 2):                                         # C walks up to a parked car, away, and up to it again
         q.con.run(f"tp {C} {c['x']:.2f} {GROUND} {c['z'] - 4:.2f}")

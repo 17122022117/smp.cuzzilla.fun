@@ -112,6 +112,13 @@ final class FriendFire implements Listener {
         return u;
     }
 
+    /** Whose blast that must be, if it names nobody: a bed or an anchor just used, or a mace smash that landed next to it. */
+    UUID nameless(Location at) {
+        UUID by = clicker();
+        if (by == null && smashTick == Bukkit.getCurrentTick() && smashAt.getWorld() == at.getWorld() && smashAt.distanceSquared(at) < 12 * 12) by = smasher;
+        return by;
+    }
+
     private UUID clicker() {
         return clickTick == Bukkit.getCurrentTick() ? lastClick : null;
     }
@@ -131,11 +138,7 @@ final class FriendFire implements Listener {
         if (!(e.getEntity() instanceof Player v)) return;
         UUID by = null;
         if (e instanceof EntityPushedByEntityAttackEvent p) by = behind(p.getPushedBy());
-        if (by == null && e.getCause() == EntityKnockbackEvent.Cause.EXPLOSION) {
-            by = clicker();
-            if (by == null && smashTick == Bukkit.getCurrentTick() && smashAt.getWorld() == v.getWorld()
-                    && smashAt.distanceSquared(v.getLocation()) < 12 * 12) by = smasher;
-        }
+        if (by == null && e.getCause() == EntityKnockbackEvent.Cause.EXPLOSION) by = nameless(v.getLocation());
         if (stops(v, by, "push-" + e.getCause().name())) e.setCancelled(true);
     }
 

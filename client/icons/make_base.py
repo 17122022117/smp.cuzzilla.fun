@@ -1,4 +1,4 @@
-"""The base block's look: a dark steel cube with brand-green lamps, a square border drawn on top (the land it claims)
+"""The base block's look (and, below, the breach charge's and the Signal Jammer's): a dark steel cube with brand-green lamps, a square border drawn on top (the land it claims)
 and a door-sized house mark on the sides. smp-polish shows it on an item display around a bedrock block, and on the item.
 Run to regenerate the PNGs under assets/smp/textures/block/ and the model + item definition."""
 import json
@@ -80,4 +80,56 @@ draw(BOTTOM, "base_block_bottom")
                  "bottom": "smp:block/base_block_bottom", "particle": "smp:block/base_block_side"}}, indent=2) + "\n")
 (ROOT / "items/base_block.json").write_text(json.dumps(
     {"model": {"type": "minecraft:model", "model": "smp:item/base_block"}}, indent=2) + "\n")
-print("wrote", OUT)
+
+# the two items around a base: flat, read at 16 px in a slot
+ITEM = {".": (0, 0, 0, 0), "#": (28, 33, 36, 255), "=": (45, 51, 56, 255), "-": (92, 102, 109, 255), "o": (154, 163, 168, 255),
+        "g": (143, 209, 158, 255), "d": (79, 122, 82, 255), "e": (200, 162, 74, 255), "E": (240, 205, 120, 255), "r": (176, 58, 46, 255), "R": (122, 38, 32, 255)}
+CHARGE = [                                                          # three sticks strapped together, a timer on them
+    "............eE..",
+    "..........##.E..",
+    "...##.##.##.....",
+    "..#rR#rR#rR#....",
+    "..#rR#rR#rR#....",
+    "..#rR#rR#rR#....",
+    ".############...",
+    ".#-########=#...",
+    ".#-#eeEEee#=#...",
+    ".#-#eEEEEe#=#...",
+    ".#-########=#...",
+    ".############...",
+    "..#rR#rR#rR#....",
+    "..#rR#rR#rR#....",
+    "..#rR#rR#rR#....",
+    "...##.##.##.....",
+]
+JAMMER = [                                                          # a little box with an antenna that sends rings
+    "..g....gg....g..",
+    ".g..g..EE..g..g.",
+    ".g.g..g##g..g.g.",
+    ".g..g..##..g..g.",
+    "..g....##....g..",
+    ".......##.......",
+    ".......##.......",
+    "....########....",
+    "...#--------#...",
+    "...#-gddddg=#...",
+    "...#-dggggd=#...",
+    "...#-gddddg=#...",
+    "...#-=======#...",
+    "...#o#e##e#o#...",
+    "...##########...",
+    "....##....##....",
+]
+ITEMS = ROOT / "textures/item"
+ITEMS.mkdir(parents=True, exist_ok=True)
+for name, rows in {"breach_charge": CHARGE, "signal_jammer": JAMMER}.items():
+    assert len(rows) == 16 and all(len(r) == 16 for r in rows), name
+    img = Image.new("RGBA", (16, 16))
+    for y, row in enumerate(rows):
+        for x, c in enumerate(row):
+            img.putpixel((x, y), ITEM[c])
+    img.save(ITEMS / f"{name}.png")
+    (ROOT / f"models/item/{name}.json").write_text(json.dumps(
+        {"parent": "minecraft:item/generated", "textures": {"layer0": f"smp:item/{name}"}}, indent=2) + "\n")
+    (ROOT / f"items/{name}.json").write_text(json.dumps({"model": {"type": "minecraft:model", "model": f"smp:item/{name}"}}, indent=2) + "\n")
+print("wrote", OUT, ITEMS)

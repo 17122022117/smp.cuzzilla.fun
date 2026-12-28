@@ -185,7 +185,7 @@ final class Graves implements Listener {
         Player p = e.getEntity();
         World w = p.getWorld();
         if (!plugin.settings().play(w) || plugin.museum().here(w)) return;   // museum: nothing is placed, vanilla drops
-        Location at = p.getLocation();
+        Location at = plugin.bases() == null ? p.getLocation() : plugin.bases().graveNear(p);   // (never shut in somebody's base)
         if (!on() || e.getKeepInventory()) {
             pendingDeathLine.put(p.getUniqueId(), deathLine("death-nograve", at));
             return;
@@ -439,7 +439,7 @@ final class Graves implements Listener {
     }
 
     // ------------------------------------------------------------------ indestructible
-    private boolean guarded(Block b) {
+    boolean guarded(Block b) {
         return plugin.settings().on("graves.indestructible") && isGrave(b);
     }
 

@@ -260,25 +260,77 @@ class ConfigTest {
                 "fits the action bar now: take it off WIDE_HINTS");
     }
 
+    /** The how-it-works cards: a title, exactly three short lines (they fit one row of the card on a phone), a button where
+     *  the code asks for one, and a phone and controller version wherever a line names a key. */
+    @Test void everyCardIsWholeAndShort() throws Exception {
+        YamlConfiguration c = config();
+        java.util.Set<String> ids = new java.util.TreeSet<>();
+        try (var files = java.nio.file.Files.walk(java.nio.file.Path.of("src/main/java"))) {
+            for (var f : files.filter(x -> x.toString().endsWith(".java")).toList()) {
+                String src = java.nio.file.Files.readString(f);
+                if (f.endsWith("HowTo.java")) continue;                  // (its class comment shows an example)
+                var m = java.util.regex.Pattern.compile("HowTo\\.card\\(\"([a-z0-9-]+)\"").matcher(src);
+                while (m.find()) ids.add(m.group(1));
+            }
+        }
+        assertTrue(ids.containsAll(Set.of("chunk-loader", "car")), "the scan found the cards: " + ids);
+        for (String id : ids) {
+            assertNotNull(c.getString("messages.card-" + id + "-title"), id + " has no title");
+            assertNull(c.getString("messages.card-" + id + "-4"), id + ": a fourth line needs a second card or a simpler rule");
+            for (int i = 1; i <= 3; i++) {
+                String key = "messages.card-" + id + "-" + i, line = c.getString(key);
+                assertNotNull(line, key);
+                for (String k : new String[]{key, key + "-touch", key + "-pad"}) {
+                    String t = c.getString(k);
+                    if (t == null) continue;
+                    String plain = t.replaceAll("<(n|days|time|count|side)>", "99").replaceAll("<[^>]+>", "");
+                    assertTrue(plain.length() <= 60, k + " is " + plain.length() + " characters: " + plain);
+                    assertTrue(fun.cuzzilla.smp.polish.core.FontWidth.px(plain) <= HowTo.WIDTH, k + " takes two rows: " + plain);
+                }
+                if (KEYS.matcher(line.replaceAll("<[^>]+>", "")).find())
+                    for (String d : new String[]{"-touch", "-pad"}) assertNotNull(c.getString(key + d), key + " names a key: it needs " + d);
+            }
+        }
+    }
+
+    /** A keyboard key or a mouse button named in a line. */
+    private static final java.util.regex.Pattern KEYS = java.util.regex.Pattern.compile("right-click|left-click|scroll|\\bF\\d+\\b|\\b[A-Z]\\b(?!')|\\b(Space|Shift|Ctrl|Tab)\\b");
+
+    /** The base menu's main page fits a small window and a phone without scrolling: single lines, two buttons side by side. */
+    @Test void baseMenuNeedsNoScrolling() throws Exception {
+        YamlConfiguration c = config();
+        java.util.function.ToIntFunction<String> px = k -> fun.cuzzilla.smp.polish.core.FontWidth.px(java.util.Objects.requireNonNull(c.getString("messages." + k), k)
+                .replace("<side>", "193").replace("<cost>", "4× netherite ingot").replace("<count>", "99").replace("<time>", "4 d 23 h").replaceAll("<[^>]+>", ""));
+        for (String k : new String[]{"what", "raids", "raids-jammed", "raids-now", "raids-rest", "next", "next-break", "next-now", "title", "title-max"})
+            assertTrue(px.applyAsInt("base-menu-" + k) <= 290, k + " takes two lines");
+        for (String k : new String[]{"border", "grow", "strangers", "how", "down"})
+            assertTrue(px.applyAsInt("base-menu-" + k) <= BaseMenu.HALF - 8, k + " doesn't fit its button");
+    }
+
     /** The base's action-bar lines, with the longest values they get, fit the bar (it never wraps). */
     @Test void baseLinesFitTheActionBar() throws Exception {
         YamlConfiguration c = config();
         for (String k : new String[]{"base-world", "base-have", "base-wait", "base-spawn", "base-overlap", "base-friend-overlap", "base-bed",
                 "base-fits", "base-main-hand", "base-busy", "base-failed", "base-biggest", "base-price", "base-down", "base-down-room",
-                "base-down-raid", "base-use-menu", "base-creative", "base-theirs", "base-not-yours", "base-raid-nobody", "base-sentback"}) {
+                "base-down-raid", "base-use-menu", "base-creative", "base-theirs", "base-not-yours", "base-sentback",
+                "base-land", "base-lived", "base-ruin", "base-charge-where", "base-charge-own", "base-charge-friend", "base-charge-on",
+                "base-charge-nobody", "base-charge-jammed", "base-charge-again", "base-charge-resting", "base-charge-sure", "base-raid-not",
+                "base-raid-build", "base-raid-full", "base-wall-wait", "base-wall-block", "base-past", "base-past-no", "base-out",
+                "base-out-done", "base-way", "base-jam-running", "base-jam-break", "base-jam-raid", "base-jam-friend"}) {
             String s = c.getString("messages." + k);
             assertNotNull(s, k);
             for (String[] v : new String[][]{{"x", "-12345"}, {"y", "-64"}, {"z", "-12345"}, {"spawn", "150"}, {"time", "59 min"}, {"side", "193"},
-                    {"cost", "4× netherite ingot"}, {"owner", "WWWWWWWWWWWWWWWW"}}) s = s.replace("<" + v[0] + ">", v[1]);
+                    {"cost", "4× netherite ingot"}, {"owner", "WWWWWWWWWWWWWWWW"}, {"name", "WWWWWWWWWWWWWWWW"},
+                    {"seconds", "48"}, {"way", "500 blocks ↘ · 380 down"}}) s = s.replace("<" + v[0] + ">", v[1]);
             assertTrue(Hints.fits(s.replaceAll("<[^>]+>", "")), k);
         }
     }
 
     private static final java.util.Set<String> WIDE_HINTS = java.util.Set.of(
             "hint-inv-buttons", "hint-trash",                    // QoL batch 4 (worker B)
-            "hint-base-placed", "hint-base-refused", "hint-base-raid",
+            "hint-base-refused", "hint-base-raid", "hint-base-defend",
             "hint-armored-elytra", "hint-armored-elytra-how", "hint-car-built", "hint-car-keys", "hint-car-tyres",
-            "hint-car-workshop", "hint-chunk-loader", "hint-combat", "hint-crops", "hint-elevator",
+            "hint-car-workshop", "hint-combat", "hint-crops", "hint-elevator",
             "hint-fps-deploy", "hint-gallery", "hint-glider", "hint-graves", "hint-gun-bench",
             "hint-gun-bench-moved", "hint-gunsmith", "hint-kitpvp-streaks", "hint-lucky-recipe",
             "hint-mailbox-crafted", "hint-mailbox-placed", "hint-radio", "hint-schematics", "hint-signal-drop",

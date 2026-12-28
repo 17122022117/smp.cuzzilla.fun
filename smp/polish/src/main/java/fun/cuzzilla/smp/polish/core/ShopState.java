@@ -67,6 +67,7 @@ public final class ShopState {
     public boolean ended;               // a tombstone: empty, kept for its journal (plan § 4.3)
     public boolean lost;                // the body is gone (plan § 3.8): contents wait in "My shops → collect"
     public boolean evicted;             // lost because the owner of the base it stood in sent it back
+    public boolean tellOwner;           // evicted, and its owner hasn't been told yet: cleared once they have been
     public boolean tombstoneSeen;       // a confirmed tombstone seen by one recovery: the next one deletes it
     public long sales, itemsSold, itemsBought;
     public long createdAt;
@@ -83,7 +84,7 @@ public final class ShopState {
         s.arriving = new ArrayList<>(arriving);
         s.writeCounter = writeCounter;
         s.journal = new ArrayList<>(journal);
-        s.ended = ended; s.lost = lost; s.evicted = evicted; s.tombstoneSeen = tombstoneSeen;
+        s.ended = ended; s.lost = lost; s.evicted = evicted; s.tellOwner = tellOwner; s.tombstoneSeen = tombstoneSeen;
         s.sales = sales; s.itemsSold = itemsSold; s.itemsBought = itemsBought;
         s.createdAt = createdAt;
         return s;

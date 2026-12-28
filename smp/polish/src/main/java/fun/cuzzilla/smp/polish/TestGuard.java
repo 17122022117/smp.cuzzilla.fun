@@ -406,7 +406,7 @@ final class TestGuard implements Listener {
         int n = 0;
         Chunk c = at.getChunk();
         for (Entity other : c.getEntities()) {
-            if (other != spawning && g.equals(group(other)) && ++n >= cap) return true;
+            if (other != spawning && g.equals(group(other)) && (n += plugin.animals(other)) >= cap) return true;
         }
         return false;
     }

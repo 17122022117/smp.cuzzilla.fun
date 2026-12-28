@@ -393,6 +393,14 @@ final class Shops implements ShopsApi, Listener {
         return l;
     }
 
+    @Override public List<ShopView> untold(UUID owner) {
+        List<ShopView> l = new ArrayList<>();
+        for (ShopState s : txn.shops()) if (s.tellOwner && owner.equals(s.owner) && txn.canTell(s.id)) l.add(view(s));
+        return l;
+    }
+
+    @Override public void told(String id) { txn.told(id); }
+
     @Override public long issueNonce(Player p, String shopId) { return txn.issueNonce(p.getUniqueId(), shopId); }
     @Override public void onChange(Consumer<ShopChange> l) { listeners.add(l); }
     @Override public void setOpener(Opener o) { opener = o; }
@@ -864,7 +872,7 @@ final class Shops implements ShopsApi, Listener {
         plugin.testHooks().log("SMPSHOP", Map.of("event", "broken", "player", p.getName(), "shop", s.id));
     }
 
-    private boolean guarded(Block b) { return isBody(b); }
+    boolean guarded(Block b) { return isBody(b); }
 
     @EventHandler(priority = EventPriority.HIGHEST) void onExplode(EntityExplodeEvent e) { e.blockList().removeIf(this::guarded); }
     @EventHandler(priority = EventPriority.HIGHEST) void onBlockExplode(BlockExplodeEvent e) { e.blockList().removeIf(this::guarded); }
@@ -934,6 +942,16 @@ final class Shops implements ShopsApi, Listener {
         }
     }
 
+    private boolean evictStop;
+
+    /** Test hook: the main thread stops here for good, and the server is killed. */
+    private void stopHere(String point) {
+        plugin.testHooks().log("SMPSHOPCRASH", Map.of("point", point));
+        while (true) {
+            try { Thread.sleep(60_000); } catch (InterruptedException ignored) { /* stay stopped */ }
+        }
+    }
+
     /**
      * The owner of the base around it sends a shop back ({@code Bases} checks whose base and whose shop): lost in one
      * write with everything in it, collected by its owner in "My shops". Its chest stays, an ordinary empty one. False:
@@ -950,6 +968,10 @@ final class Shops implements ShopsApi, Listener {
                 t.getPersistentDataContainer().remove(BODY);
                 t.update(true, false);
             }
+        }
+        if (evictStop) {                                       // (test hook: killed before its owner hears of it)
+            evictStop = false;
+            stopHere("EVICT_BODY");
         }
         plugin.testHooks().log("SMPSHOP", Map.of("event", "evicted", "shop", id));
         fire(new ShopChange(id, ChangeType.LOST, view(txn.get(id)), null, null, 0));
@@ -1362,14 +1384,12 @@ final class Shops implements ShopsApi, Listener {
             return p == null ? Map.of("error", "no player") : Map.of("nonce", issueNonce(p, v[1]));
         });
         state(t, "shop-crash", a -> {                            // `state shop-crash <point>`: the next txn stops there
+            if (a.trim().equals("EVICT_BODY")) { evictStop = true; return Map.of("armed", "EVICT_BODY"); }
             ShopTxn.Point pt = ShopTxn.Point.valueOf(a.trim().toUpperCase(java.util.Locale.ROOT).replace('-', '_'));
             txn.crashAt(pt, () -> {
                 if (pt == ShopTxn.Point.PLAYER_TEMP) fakePlayerTemp();
                 plugin.getLogger().warning("TEST: shop crash point " + pt + " reached, the main thread stops here (kill -9 me)");
-                t.log("SMPSHOPCRASH", Map.of("point", pt.name()));
-                while (true) {
-                    try { Thread.sleep(60_000); } catch (InterruptedException ignored) { /* stay stopped */ }
-                }
+                stopHere(pt.name());
             });
             return Map.of("armed", pt.name());
         });
@@ -1480,6 +1500,7 @@ final class Shops implements ShopsApi, Listener {
         m.put("ended", s.ended);
         m.put("lost", s.lost);
         m.put("evicted", s.evicted);
+        m.put("tellOwner", s.tellOwner);
         m.put("frozen", txn.shopFrozen(s.id) == null ? "" : txn.shopFrozen(s.id));
         m.put("termsRev", s.termsRev);
         m.put("amount", s.amount);

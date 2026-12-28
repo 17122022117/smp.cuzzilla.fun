@@ -222,6 +222,7 @@ final class SignalDrops implements Listener {
 
     private boolean dry(World w, Block top) {
         if (!w.getWorldBorder().isInside(top.getLocation())) return false;
+        if (plugin.bases() != null && plugin.bases().at(top) != null) return false;      // only its owner could dig to it there
         Material m = top.getType();
         if (!m.isSolid() || top.isLiquid() || m.name().endsWith("LEAVES") || Warps.HAZARDS.contains(m)) return false;
         if (!natural(m)) return false;              // never on a build: a hopper, a chest, a loader, an elevator, a roof
@@ -561,7 +562,7 @@ final class SignalDrops implements Listener {
     /** The pod and the block under it: hoppers and hopper minecarts can only drain a container from right below, and
      *  the smp runs with Paper's hopper.disable-move-event (CPU), so onHopper never fires there; with the support
      *  block unbreakable nothing can get under the pod in survival. */
-    private boolean guarded(Block b) { return isPod(b) || isPod(b.getRelative(org.bukkit.block.BlockFace.UP)); }
+    boolean guarded(Block b) { return isPod(b) || isPod(b.getRelative(org.bukkit.block.BlockFace.UP)); }
     @EventHandler(priority = EventPriority.HIGHEST) void onBreak(BlockBreakEvent e) {
         if (!guarded(e.getBlock())) return;
         e.setCancelled(true);

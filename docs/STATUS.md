@@ -5,6 +5,22 @@ why things are the way they are: docs/DECISIONS.md._
 ## NEXT SESSION
 - **Local files moved 2026-12-24:** the repo, every smp-* worktree and all webcraft-* folders now live in one work folder
   (CLAUDE.md § Work folder; path in CLAUDE.local.md), no longer in `~`. Start Claude Code there.
+- **LIVE 2026-12-28 ~13:35: main 02a4fd29: RELEASE 3** (owner's yes, nobody online, backup first): bases that protect + raids + breach charge + Signal
+  Jammer, the lucky block reel, animal stacking, 50 monsters per player (set by hand in paper-world-defaults.yml), no black band at the horizon, no warning
+  triangle on our cards, the map saved before an F5, the plot server installed but closed (`PLOTS_LIVE` absent = 0). Plugin on the five Paper servers,
+  velocity-return, gateway, bot, nginx, client `release3-prod` (index md5 5c79f383). Open: the owner looks at the horizon on their PC; `card-text-fix` (a raw
+  `<n>` on the car card) goes with the next small update; our own resource packs become forced (branch `forced-packs`, next client).
+  Rollback on the homelab: `smp/polish/build/rollback-2ac26e47.jar`, `velocity-return/build/rollback-return-2ac26e47.jar`, `smp/polish/build/paper-world-defaults-2ac26e47.yml`;
+  client before: `hotfix-prod2`. NOT a plain jar swap: `animal-stacking.enabled: false` first, keep the new jar until every farm was loaded once, bases taken down first.
+- **LIVE 2026-12-28 ~06:40: main 2ac26e47: small server update** (nobody online, backup first; plugin only, on the five Paper
+  servers, client unchanged): a race cut that clips the road's edge is caught, a failed player message leaves a log line. Rollback on
+  the homelab: `smp/polish/build/rollback-8246129f.jar`.
+- **LIVE 2026-12-27 ~18:40: main 8246129f: menu backgrounds, first click only takes the cursor, map saves before an F5, "race again" fixes** (nobody online,
+  backup first; plugin on the five Paper servers, client `hotfix-prod2`). Open: a look at the menu on an iPhone.
+- **LIVE 2026-12-27 ~11:20: main e89fbc70: typing bubble, smooth GIFs, race cars x1.2, schematics in SMP Settings** (nobody
+  online, backup first; plugin on the five Paper servers, race tracks, gateway, client `wave2-next-prod`, help pages, nginx).
+  Old race boards archived in `race-records.json`. Rollback on the homelab: `smp/polish/build/rollback-103909a5.jar`; client before:
+  site `wave2-prod`. Owner to try: braking and corners at the new race speed, the typing bubble (on by default).
 - **LIVE 2026-12-27 ~09:50: main 103909a5: FRIENDS + the playtest menu fixes** (nobody online, backup first; plugin on the five
   Paper servers, velocity-return, client `wave2-prod`, help pages). Friends: /friend, sneak + right-click, the Friends page in
   SMP Settings, heads on the maps, no friendly fire, join pings, linked elevators. Rollback on the homelab:
@@ -12,20 +28,52 @@ why things are the way they are: docs/DECISIONS.md._
 - **LIVE 2026-12-27 ~04:00: main 07220af5: CHEST SHOPS** (plugin, gateway, bot, client and the backup container's shop
   pause). Hoppers feed shops (`disable-move-event: false`). The plugin before `fd00e536` doesn't know shops: empty them first
   if you ever roll back that far.
-- **Next release: branch `wave2-next`** (typing bubble, smooth GIFs, race cars x1.2, schematics in SMP Settings): full browser gate
-  run, its failures being checked; needs a production client and the gateway rebuilt with it. **After it: branch `wave3`**
-  (bases + plotworld, the plots switched off with `PLOTS_LIVE=0`): the full browser gate still to run. Being built: lucky block
-  reel, animal stacking + mob cap, menu background, more bases tests.
-- **Branch `bubble-gifs` (2026-12-27, merged into `wave2-next`, not deployed):** typing bubble over heads (never commands; ON/READ/OFF) and GIFs
-  the browser plays itself. Needs the plugin on smp, fps, kitpvp and museum plus the client; `smp:qol` numbers in QolNet.java
-  (client -> server 10 is new, besides the reserved ones). Why: DECISIONS.md § Typing bubble, § Moving pictures play in the browser.
-- **Branch `race-speed` (12-27), waiting for the owner's drive and a deploy:** race cars ×1.2 (DECISIONS § Race cars ×1.2). Plugin jar + race/tracks
-  only, no client build. The first start archives the old boards.
-- **Bases: built on branch `bases` (on top of shops + friends), not deployed** (FRIENDS-BASES-PLAN §§ 3-6; DECISIONS § Bases):
+- **In a base, new in `release3`:** an outsider's lucky trap waits until they are out; stacks don't come apart; an empty car there can't be hurt,
+  entered or opened by outsiders (**P**, the owner hasn't been asked). Tests: qol/test_bases_pairs.py.
+- **Menu background, owner 12-27: all three (Harbour, Ruins, Skyline), a random one each time.** Branch `panorama`; only the chosen one is downloaded.
+- **The game explains itself:** audit + fixes on branch `explain` (docs/EXPLAIN-AUDIT.md there): fewer, spaced hints, device texts, a "how it works" card.
+- **Drift mode (branch `drift`, docs/DRIFT-PLAN.md there), owner 12-27:** handling holds a slide in the headless physics; the owner drives it before points
+  are built. Yes to: everyone together as ghosts, a crash costs only the unbanked combo, boards for all cars + per car, and a spin catcher for the
+  handbrake in normal RACING (branch `race-handbrake`, race cars only), released with the new race tracks (boards restart once).
+- **TVs (branch `tv`, off):** YouTube seeking works in a normal browser (owner checked 12-27; automated browsers only get the first 60 s). Owner accepts that
+  blocks and players can cover the player, against YouTube's embed rule. Next: tests without YouTube, a real video in the world, then a try-out with a friend.
+- **From the owner's test drive (12-27), all before the big racing update:** (1) drift side-switch feels like a magnet, then snaps: two new variants to drive
+  (handbrake worker); (2) real gears, manual + automatic in racing, drift AND on the SMP, drag strip manual: branch `gearbox` (cars stop in 3rd at the
+  governor today); (3) gold is far too easy (owner beat it by 6-8 s on lap one): better bot, new medal times LAST, after the physics is final; target: first
+  laps bronze at most, gold 5-10 s ahead of them; (4) slipstream more forgiving for keyboards; (5) race physics for the SMP, confirmed by the owner: gears + manual/automatic, softer fade to top speed, wind/view, wall fix; NOT speed, power, grip, slower
+  steering, slipstream; fuel and tyre wear stay. SMP cars are slower by nature (own gearing and drag, all gears used), never by a limiter one can feel.
+  Night Shift gets 2-3 real braking corners (owner yes 12-27; it's nearly flat out today, so no medal can be hard there); The Cauldron stays flat out.
+  Decided 12-27: shift on left/right click or X/Z, RB/LB, phone buttons; one board with an "M" for manual; drag strip manual on phones too; slower approach to
+  top speed; SMP handbrake gets a spin catcher HALFWAY between today's and the racing one.
+- **Drift handling: the MIX stays (owner, third drive 12-27 ~19:35):** "just stick to the mixed drifting physics", feel 2 and 3 "just felt off", the mix was the "only decent
+  one". Drives like the first handling until a slide starts, slides like the loose one (drift-next 90ea20a1). **The owner expects to change it later,** after
+  friends have played it: keep the values in one config place. Still to come: the new gears for drift cars, phones, every car on every map.
+- **Acceleration: CALM, for the smp and racing (owner, 12-27 ~21:10): "Calm is like, it's perfect."** gearbox dae38e95: thunderclap 0-100 in 12 s on the smp, 5.4 s in
+  racing, every gear lasts; top speeds unchanged; drift cars keep their own pull. Protected feel: later fixes may not change it. They like the wind effect.
+  Next: the open tests for calm, collision fix, merge, then track checks, and the medals last (set by the owner's laps; old gold is too easy).
+- **SMP handbrake:** halfway = strength 2.5 (spins on flat ground 22 % -> 10 %), reviewer agreed; built on top of the gearbox.
+- **Racing HUD: D** (owner): minimap and sidebar hidden while driving, back on the grid, standing still and at the results.
+- **Night Shift draft A** (hairpin, tight street corner, last corner) is being built; the owner has seen the map.
+- **Bases with protection, raids and Signal Jammer: DONE on branch `bases` (cf87cfa8).** Owner (12-27): no bases on strongholds, fortresses, bastions, monuments, ancient
+  cities, trial chambers (villages allowed); raiders who die also come back 400-500 blocks away; jammer prices fine. Being merged with reel, stacking, friends and the plot
+  world on `release3`; still to test there: guns, grenades and cars inside a base.
+- **GitHub's Java job is red since release 2:** 4 race tests on Ridgeway and Quarry Dash, only with the stand-in cars (GitHub has no private car shapes); goes with the new tracks.
+- **Lucky block reel round 2: DONE on branch `reel` (4131ef7f). Owner saw the recordings (12-27): "i love the result".** Length and loudness stay as they are. Ships with release 3; jar and client only together (the START
+  message has a new field); check that no live config overrides `reel-ticks`. Details: `docs/LUCKY-PLAN.md`.
+- **Animal stacking + fewer monsters: DONE on branch `stacking` (71252656), approved by the owner 12-27, in `release3`.** 24 per stack, 50 monsters
+  per player. Deploy: jar, help.yml, `tools/`, restart smp, and BY HAND `entities.spawning.spawn-limits.monster: 50` in data/smp/config/paper-world-defaults.yml
+  (the sync skips it). Rolling back: `animal-stacking.enabled: false` first and keep the jar until every farm was loaded once, or stacked animals are lost.
+- **Browse skins / schematics in the game:** approved, `docs/BROWSE-PLAN.md`; starts after the small update and bases.
+- **Slipstream (owner yes 12-27):** races only, about +6 % close behind a car; race records and time trial records become separate boards.
+- **Being built (branches):** `reel` (CS2 lucky reel, second round after the review), `stacking`, `panorama`, `activity` (menus and
+  AFK shown live), `tv`, `drift`, `engage-design` (docs/ENGAGE-DESIGN.md with the owner's answers § 9a).
+- **Bases: live since release 3** (FRIENDS-BASES-PLAN §§ 3-6; DECISIONS § Bases):
   base block, 97 / 129 / 193 blocks, border, only you + friends put up shops and mailboxes, strangers' go back to them with everything,
   8-minute raids. A deploy needs the polish jar, `help.yml`, the client (the block's model) and the bot (the raid DM). Wave 4's
   alarm and turrets plug into `Bases.listen(Events)`, `baseAt`, `allowed`.
-- **Plot server: built on branch `plotworld`, in `wave3`, off until `PLOTS_LIVE=1`** (docs/PLOTWORLD-PLAN.md; how to open it: plots/README.md
+  Same branch, second part: a base protects (outsiders can't break, place or open), raids need a breach charge and put every wall back
+  when they fail, the Signal Jammer stops raids for days: docs/BASE-PROTECTION.md. Needs a client build (two icons).
+- **Plot server: installed with release 3, asleep and closed until `PLOTS_LIVE=1`** (docs/PLOTWORLD-PLAN.md; how to open it: plots/README.md
   "Order:"). Before that: a real client build and `./ops.sh plots-measure` on the homelab (owner's yes first).
 - **Resumed 2026-12-26.** Owner-approved order: **wave 1** race-fix leftovers (cars left outside a
   shrinking border, border + creative-copy e2e, full gate), chest shops (gate, owner review, deploy), 4-car pile cost (done),
@@ -65,12 +113,24 @@ why things are the way they are: docs/DECISIONS.md._
   (docs/ENGAGEMENT-PLAN.md), chest shops brainstorm, TV step 2 (needs the vault iframe exception).
 - **Known open (skeptics):** no GPU context-loss handling upstream; aiming flag trusted by the server; eye tolerance 1.5 vs
   passengers shooting from fast cars (revisit with cars); iPhone/Safari, real lag and real mics untested by agents.
+- **TVs, owner 12-27: YouTube only for now, and it must play on the TV itself.** Twitch refuses pages that aren't on port 443 (ours is 8443);
+  parked, look for a legitimate way later. A Twitch tab next to the game is not wanted.
+  Watching TOGETHER is the point: everyone at a TV sees the same video at the same moment. Inspiration: Garry's Mod Cinema (link requests,
+  queue, vote-skip, server clock) and Metastream; behaviour only, no code copied (GPL / no licence found).
+  Decided 12-27: craftable TV sizes in tiers, proposed 3x2, 5x3, 7x4, 9x5 (2x1 was "a monitor"; bigger = prestige, same videos), plus a last one that needs its own
+  cinema: 16x9, working name "The Colossus" (nether star, 4 netherite ingots, 8 diamond blocks proposed), fullscreen while watching without
+  a restart, sound that fades with distance and is cut by walls and doors.
+- **Race restart bug (found 12-27, maybe live on Quarry Dash):** a restart from far away can leave the car stuck before the chunks load; separate
+  fix coming from branch `race-maps`. Owner yes 12-27: widen Ridgeway's S to 12 and Quarry Dash to 11, with the new tracks.
+- **New bigger race tracks (owner 12-27):** branch `race-maps`, for the x1.2 cars; drift maps and the card race menu are on `drift`.
+- **Game console for the TV (owner's idea 12-27):** docs/CONSOLE-PLAN.md; brainstorm with the owner, built after the TV's blocks.
 - **TV:** spike works without shader packs (docs/TV-PLAN.md § Steps); step 2a (shader packs, leaks, edge cases)
   done and in main, switched off; the full build (plastic, screens, cable, YouTube/Twitch) not started, needs the
   owner's go-ahead (vault iframe exception + CSP).
 - **Cars (owner 12-21, later):** research done (docs/CARS-RESEARCH.md): no mod can be reused like TaCZ (all assets reserved), so our own engine with Ultimate Car Mod-style survival; owner chose the detailed Immersive Vehicles look (permission granted, private pack only), simple fuel, tyre wear + repairs, elytra-cruise top speed, faster on roads.
 - **Racing mode (owner 12-22, after the cars are finished):** a side server with tracks, a car selection menu, time trials,
   sprints and circuits. Also a proving ground for tuning the cars. Not started; idea only.
+- **Owner 12-27: build ALL of docs/ENGAGEMENT-PLAN.md + the small parked ideas, before the season where possible** (waves A-F there; designs first).
 - **Engagement features (owner 12-22, after launch):** 15 picked from a research list (advancements, records, weekly paper,
   gun kill counters, trophies + shiny mobs, Field Log, Saturday event night, radio hunts, ...): docs/ENGAGEMENT-PLAN.md.
 - **KitPvP bug (owner 12-23, to fix):** a player standing on the very edge of the spawn can get stuck between spawn

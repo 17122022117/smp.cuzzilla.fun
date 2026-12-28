@@ -48,6 +48,9 @@ Google/Twitch directly, so the first TV in range asks once ("play videos on TVs?
    - Leak 1: the hip scope lens (SmpLens) writes alpha 0, so the lens shows the page behind. Fix: force alpha 1 in the lens paint.
    - Leak 2 (vanilla): a faint band at the horizon (sky/fog writes alpha < 1). Over the near-black page it shows as a
      darker band. Fix: an alpha-only clear to 1 after the sky, or punch the hole only at the end (see 3).
+     **It went live without that fix for frames with no TV in view** (the fill in step 2 only ran with a hole), and the owner saw
+     the band on 2026-12-28. Now the copy to the canvas writes alpha 1 in every frame without a hole (`GlApi.smpHole`), test
+     `client/test/qol/test_opaque_canvas.py`.
    - Fail with shader packs (Complementary): the re-punch after the pack's post passes cuts through blocks and players
      in front (its depth test doesn't hold against the pack's depth); only the hand (drawn later) covers. Fix: punch the
      hole from our own copy of the world depth taken before the pack's passes, or mark the screen pixels in the gbuffer

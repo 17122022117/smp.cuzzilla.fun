@@ -23,7 +23,7 @@ import org.teavm.jso.typedarrays.Float32Array;
  *         X drop one (hold: the whole stack) · LB/RB hotbar · left-stick click sprint · right-stick click (hold) talk
  *         Start pause · Back chat (hold: quick menu, SmpPadMenu) · d-pad up perspective (hold: ping a spot) · down pick block (hold:
  *         player list)
- *         left screenshot (F2, gallery) · right swap offhand
+ *         left screenshot (F2, gallery) · right swap offhand · down skips a lucky block's strip while one rolls
  * Screens: left stick cursor · A click (hold to drag) · Y right-click (hold to spread) · X shift-click · B / Start back
  *          right stick scroll
  */
@@ -38,6 +38,7 @@ public final class SmpGamepad {
 		UP = 12, DOWN = 13, LEFT = 14, RIGHT = 15, BUTTONS = 17;
 	static double DEADZONE = 0.18;                    // the player's setting (Controller page), see settings()
 	static double lookSpeed = 1.0;
+	static long lastActive;             // the last time a controller did something (SmpClick)
 	static boolean invertY;
 	private static long settingsAt;
 	static final double MOVE_THRESHOLD = 0.35;
@@ -116,6 +117,12 @@ public final class SmpGamepad {
 		+ "var out = q.join('\\n'); q.length = 0; return out;")
 	private static native String events();
 
+
+	/** The pad was what the player used last few seconds (which button a hint names). */
+	static boolean inUse() {
+		return System.currentTimeMillis() - lastActive < 10_000;
+	}
+
 	public static void frame() {
 		try {
 			toasts(Minecraft.getInstance());
@@ -159,6 +166,7 @@ public final class SmpGamepad {
 		}
 		boolean active = freshInput(pad);
 		if (active) {
+			lastActive = System.currentTimeMillis();
 			markPad();                                       // input badge (smp-guard.js section 11)
 		}
 		if (active && !greeted && mc.player != null) {     // not from a loading or connect screen: it'd never show
@@ -231,6 +239,11 @@ public final class SmpGamepad {
 		holdClick(o.keyAttack, now[RT]);
 		attackRepeat.update(mc, o.keyAttack, now[RT]);   // 1.8 combat: hold = re-hit every 10 ticks (SmpCombat)
 		long ms = System.nanoTime() / 1_000_000L;
+		if (SmpReel.showing() && pressed(DOWN)) {        // a lucky block's strip is up: d-pad down skips it, and does nothing else until let go
+			SmpReel.skip();
+			suppress[DOWN] = true;
+			now[DOWN] = false;
+		}
 		if (pressed(DOWN)) downAt = ms;
 		hold(o.keyPlayerList, now[DOWN] && ms - downAt >= LIST_MS);
 		if (released(DOWN) && ms - downAt < LIST_MS) SmpKeys.click(o.keyPickItem);

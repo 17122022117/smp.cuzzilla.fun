@@ -335,6 +335,7 @@ final class ShopUx implements Listener {
      * request B made and the result A gave; the displays follow A's change events.
      */
     Result run(Player p, Request req, ShopView before, Offer o) {
+        if (req.kind() == Kind.COLLECT_LOST) notes.tellSentBack(p);      // (before it is empty: the line says where to collect)
         Result r;
         try {
             r = api.run(p, req);

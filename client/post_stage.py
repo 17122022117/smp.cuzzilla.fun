@@ -5,6 +5,7 @@
   so even a console call can't load them from our server.
 * Pin wasm-profiles.json to vanilla only.
 * Brand the page (docs/BRANDING.md): smp.cuzzilla.fun favicon, self-hosted fonts in site/brand/, no Mojang boot logo.
+* Our own menu backgrounds (client/menu-background/, client/menu_background.py): in place of the game's panorama.
 * Write site/smp-packs/manifest.json: pinned Modrinth packs (client/packs.json) + local zips (client/packs/).
 
 Usage: post_stage.py <site dir> <packs dir> [packs.json]
@@ -74,6 +75,9 @@ def main() -> None:
     for font in ("anton.woff2", "jetbrains-mono.woff2"):
         shutil.copyfile(BRAND / "fonts" / font, site / "brand" / font)
     print(f"post_stage: removed {len(removed)} files: {', '.join(sorted(removed)) or '-'}")
+
+    import menu_background
+    menu_background.stage(site, HERE / "menu-background")
 
     out = site / "smp-packs"
     shutil.rmtree(out, ignore_errors=True)

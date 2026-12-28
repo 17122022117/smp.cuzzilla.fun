@@ -57,11 +57,16 @@ final class FriendBot implements Listener {
         Bukkit.getPluginManager().registerEvents(this, plugin);
         plugin.testHooks().state("friend-hit", a -> {
             String[] v = a.trim().split("\\s+");
-            Player by = Bukkit.getPlayerExact(v[1]), to = Bukkit.getPlayerExact(v[2]);
+            Player by = Bukkit.getPlayerExact(v[1]);
+            LivingEntity to = victim(v[2]);
+            if (!(to instanceof Player)) watched.add(to.getUniqueId());
             to.setNoDamageTicks(0);
             to.setFireTicks(0);                                   // (the last hit's fire is not this one's)
             took.remove(to.getUniqueId());
+            Vector still = to.getVelocity();
             hit(v[0], by, to, v.length > 3 ? Integer.parseInt(v[3]) : 0);
+            // (an animal's push by a grenade or a car has no event: it is set on it in this very call)
+            if (!(to instanceof Player) && to.getVelocity().subtract(still).length() > 0.05) note(to, "velocity", to.getVelocity().subtract(still).length());
             return Map.of("ok", true);
         });
         plugin.testHooks().state("friends-sneak", a -> {
@@ -70,16 +75,56 @@ final class FriendBot implements Listener {
             return Map.of("ok", true);
         });
         plugin.testHooks().state("friend-took", a -> {
-            Player p = Bukkit.getPlayerExact(a.trim());
+            LivingEntity p = victim(a.trim());
             Map<String, Double> m = took.remove(p.getUniqueId());
             Map<String, Object> out = new LinkedHashMap<>(m == null ? Map.of() : new TreeMap<>(m));
-            out.put("shield-down", p.hasCooldown(Material.SHIELD) ? 1 : 0);
+            out.put("shield-down", p instanceof Player pl && pl.hasCooldown(Material.SHIELD) ? 1 : 0);
             return out;
+        });
+        // `state car-hit <how> <by> <car> [their car]`: what somebody can do to a car (bases: an outsider to one that stands there)
+        plugin.testHooks().state("car-hit", a -> {
+            String[] v = a.trim().split("\\s+");
+            Player by = Bukkit.getPlayerExact(v[1]);
+            CarNet.Body c = car(Integer.parseInt(v[2]));
+            Location at = new Location(c.world, c.at.px, c.at.py + 0.5, c.at.pz + 2.5);
+            switch (v[0]) {
+                case "punch" -> {
+                    by.getInventory().setItemInMainHand(new ItemStack(Material.IRON_SWORD));
+                    Bukkit.getScheduler().runTaskLater(plugin, () -> plugin.cars().punched(c, by), 15);     // (the swing charged, the sword counted)
+                }
+                case "frag" -> plugin.grenades().blast(by, at, 5, 6, 0.5);
+                case "tnt" -> c.world.spawn(at, TNTPrimed.class, t -> {
+                    t.setSource(by);
+                    t.setFuseTicks(1);
+                });
+                case "creeper" -> c.world.spawn(at, org.bukkit.entity.Creeper.class).explode();
+                case "crash" -> {
+                    CarNet.Body mine = car(Integer.parseInt(v[3]));
+                    Player was = mine.riders[0];
+                    mine.riders[0] = by;
+                    try {
+                        plugin.cars().crash(mine, c, 25 * c.spec.mass, 25);
+                    } finally {
+                        mine.riders[0] = was;
+                    }
+                }
+                case "wall" -> plugin.cars().impact(c, 25, new Vector(1, 0, 0));
+                case "trunk" -> plugin.cars().menus().trunk(by, plugin.cars().live().stream().filter(l -> l.b == c).findFirst().orElseThrow());
+                default -> throw new IllegalArgumentException(v[0]);
+            }
+            return Map.of("ok", true);
         });
     }
 
-    private void note(Entity e, String what, double n) {
-        if (e instanceof Player p) took.computeIfAbsent(p.getUniqueId(), u -> new HashMap<>()).merge(what, n, Double::sum);
+    private final java.util.Set<UUID> watched = new java.util.HashSet<>();
+
+    /** A player by name, anything else that lives by its uuid. */
+    private static LivingEntity victim(String who) {
+        return who.length() == 36 ? (LivingEntity) Bukkit.getEntity(UUID.fromString(who)) : Bukkit.getPlayerExact(who);
+    }
+
+    private void note(Entity p, String what, double n) {
+        if (p instanceof Player || watched.contains(p.getUniqueId())) took.computeIfAbsent(p.getUniqueId(), u -> new HashMap<>()).merge(what, n, Double::sum);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -96,6 +141,14 @@ final class FriendBot implements Listener {
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void onTempt(org.bukkit.event.entity.EntityTargetEvent e) {
+        if (e.getReason() == org.bukkit.event.entity.EntityTargetEvent.TargetReason.TEMPT) note(e.getEntity(), "tempted", 1);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void onShip(org.bukkit.event.vehicle.VehicleEnterEvent e) { note(e.getEntered(), "shipped", 1); }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     void onBurn(EntityCombustEvent e) { note(e.getEntity(), "burn", e.getDuration()); }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -109,7 +162,7 @@ final class FriendBot implements Listener {
         return it;
     }
 
-    private <T extends Projectile> T shoot(Class<T> type, Player by, Player to) {
+    private <T extends Projectile> T shoot(Class<T> type, Player by, LivingEntity to) {
         Location mid = to.getLocation().add(0, 1, 0);
         Vector dir = mid.toVector().subtract(by.getEyeLocation().toVector()).normalize();
         Location from = mid.clone().subtract(dir.clone().multiply(1.5));
@@ -123,7 +176,7 @@ final class FriendBot implements Listener {
             new PotionEffect(PotionEffectType.INSTANT_DAMAGE, 1, 0)),
             MIXED = List.of(new PotionEffect(PotionEffectType.SLOWNESS, 100, 3), new PotionEffect(PotionEffectType.RESISTANCE, 100, 2));
 
-    private void hit(String how, Player by, Player to, int car) {
+    private void hit(String how, Player by, LivingEntity to, int car) {
         World w = to.getWorld();
         Location at = to.getLocation(), near = at.clone().add(0.8, 0, 0);
         switch (how) {
@@ -133,8 +186,8 @@ final class FriendBot implements Listener {
             }
             case "sweep" -> to.damage(2, DamageSource.builder(DamageType.PLAYER_ATTACK).withCausingEntity(by).withDirectEntity(by).build());
             case "axe-on-shield" -> {
-                to.getInventory().setItemInOffHand(new ItemStack(Material.SHIELD));
-                to.setCooldown(Material.SHIELD, 0);
+                ((Player) to).getInventory().setItemInOffHand(new ItemStack(Material.SHIELD));
+                ((Player) to).setCooldown(Material.SHIELD, 0);
                 to.startUsingItem(EquipmentSlot.OFF_HAND);
                 by.getInventory().setItemInMainHand(new ItemStack(Material.IRON_AXE));
                 Bukkit.getScheduler().runTaskLater(plugin, () -> by.attack(to), 10);
@@ -223,7 +276,7 @@ final class FriendBot implements Listener {
                 for (SurvivalCars.Live l : plugin.cars().live()) if (l.b != mine) theirs = l.b;
                 Player a = mine.riders[0], b = theirs.riders[0];
                 mine.riders[0] = by;
-                theirs.riders[0] = to;
+                theirs.riders[0] = (Player) to;
                 try {
                     plugin.cars().crash(mine, theirs, 25 * theirs.spec.mass, 25);
                 } finally {
@@ -231,6 +284,13 @@ final class FriendBot implements Listener {
                     theirs.riders[0] = b;
                 }
             }
+            case "pierce" -> shoot(Arrow.class, by, to).setPierceLevel(3);
+            case "punch" -> {
+                by.getInventory().setItemInMainHand(null);
+                by.attack(to);
+            }
+            case "watch" -> { }                                      // (only from now on: what gets to it is written down)
+            case "boat" -> w.spawn(at, org.bukkit.entity.boat.OakBoat.class, b -> BaseSpots.by(b, by));
             case "lava" -> to.damage(2, DamageSource.builder(DamageType.LAVA).build());
             case "falling-block" -> to.damage(2, DamageSource.builder(DamageType.FALLING_ANVIL).build());
             default -> throw new IllegalArgumentException(how);

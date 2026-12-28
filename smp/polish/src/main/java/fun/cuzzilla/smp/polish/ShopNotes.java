@@ -15,6 +15,7 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.CraftItemEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 
 import java.io.File;
 import java.io.IOException;
@@ -35,7 +36,8 @@ import java.util.logging.Level;
  * <li>Per player: sales made (as an owner) and buys, for /stats and the stats page; the season firsts (first shop, first
  * sale) through Milestones' own rules.
  * </ul>
- * Its file ({@code shops-away.yml}) holds no items: losing it loses a notice, never a thing.
+ * Its file ({@code shops-away.yml}) holds no items: losing it loses a notice, never a thing. "Sent back to you" isn't in
+ * it: that one must not get lost, so the shop's own file says whether its owner has been told.
  */
 final class ShopNotes implements Listener {
     static final long WINDOW_MS = 5000;
@@ -50,6 +52,7 @@ final class ShopNotes implements Listener {
     private final Map<UUID, long[]> counters = new HashMap<>();                       // {sales as owner, buys}
     private final Map<String, Set<String>> flagged = new HashMap<>();                 // shop -> notes already sent
     private final Set<UUID> firstSalePending = new HashSet<>();
+    private final Set<UUID> settled = new HashSet<>();                                // online, and past the welcome lines
     private boolean saveQueued;
 
     ShopNotes(SmpPolish plugin, ShopUx ux) {
@@ -57,6 +60,7 @@ final class ShopNotes implements Listener {
         this.ux = ux;
         this.file = new File(plugin.getDataFolder(), "shops-away.yml");
         load();
+        for (Player p : Bukkit.getOnlinePlayers()) settled.add(p.getUniqueId());
         Bukkit.getScheduler().runTaskTimer(plugin, this::flush, 20, 20);
         Bukkit.getScheduler().runTaskTimer(plugin, this::playHints, 1200, 1200);
     }
@@ -110,7 +114,8 @@ final class ShopNotes implements Listener {
         ShopView v = c.after();
         if (v == null) { flagged.remove(c.shopId()); return; }
         if (v.lost()) {
-            if (c.type() == ShopsApi.ChangeType.LOST && v.state().evicted) sentBack(v);
+            Player op = c.type() == ShopsApi.ChangeType.LOST ? Bukkit.getPlayer(v.owner()) : null;
+            if (op != null) tellSentBack(op);
             return;                                           // (nothing to sell in, nothing sold out)
         }
         Set<String> f = flagged.computeIfAbsent(c.shopId(), k -> new HashSet<>());
@@ -132,14 +137,12 @@ final class ShopNotes implements Listener {
         }
     }
 
-    /** The owner of the base it stood in sent it back. */
-    private void sentBack(ShopView v) {
-        Player op = Bukkit.getPlayer(v.owner());
-        if (op != null) {
-            plugin.messenger().send(op, "shops-ux-note-sentback", Messenger.Channel.CHAT, ShopUx.ph("shop", where(v)));
-        } else {
-            awayNotes.computeIfAbsent(v.owner(), k -> new HashSet<>()).add("sentback");
-            queueSave();
+    /** Their shops that a base owner sent back: one line each, once. Said first, then written down in the shop's own file:
+     *  a crash in between says it twice, it is never lost. (While nothing can be written, e.g. a backup, it waits.) */
+    void tellSentBack(Player p) {
+        for (ShopView v : ux.api.untold(p.getUniqueId())) {
+            plugin.messenger().send(p, "shops-ux-note-sentback", Messenger.Channel.CHAT, ShopUx.ph("shop", where(v)));
+            ux.api.told(v.id());
         }
     }
 
@@ -150,6 +153,7 @@ final class ShopNotes implements Listener {
 
     /** Every second: windows older than 5 s become one chat line (or the away summary when the owner left). */
     private void flush() {
+        for (UUID u : settled) if (Bukkit.getPlayer(u) instanceof Player p) tellSentBack(p);
         long now = plugin.clock().millis();
         for (String id : java.util.List.copyOf(batches.keySet())) {
             ShopText.Batch b = batches.get(id);
@@ -176,6 +180,7 @@ final class ShopNotes implements Listener {
         Bukkit.getScheduler().runTaskLater(plugin, () -> {   // after the welcome lines (Mailboxes waits 80)
             if (!p.isOnline()) return;
             UUID u = p.getUniqueId();
+            settled.add(u);                                  // (what was sent back: flush, within a second)
             ShopText.Away a = away.remove(u);
             Set<String> n = awayNotes.remove(u);
             boolean tills = ux.api.of(u).stream().anyMatch(v -> v.tillCount() > 0 && v.kind() != ShopsApi.ShopKind.BUY);
@@ -184,11 +189,14 @@ final class ShopNotes implements Listener {
             if (n != null && !n.isEmpty())
                 plugin.messenger().send(p, "shops-ux-away-notes", Messenger.Channel.CHAT,
                         ShopUx.ph("what", String.join(" · ", n.stream().sorted().map(x -> x.equals("soldout") ? "a shop sold out"
-                                : x.equals("sentback") ? "a shop stood in someone's base and was sent back to you, with everything in it" : "a till is full").toList())));
+                                : "a till is full").toList())));
             if (firstSalePending.remove(u)) plugin.milestonesShop("sale", p);
             if (a != null || n != null) queueSave();
         }, 100);
     }
+
+    @EventHandler
+    void onQuit(PlayerQuitEvent e) { settled.remove(e.getPlayer().getUniqueId()); }
 
     // ------------------------------------------------------------------ hints (owner rule: once, never in the face)
     /** After 30 min of play: craft a Shop Sign (only for players without a shop). */

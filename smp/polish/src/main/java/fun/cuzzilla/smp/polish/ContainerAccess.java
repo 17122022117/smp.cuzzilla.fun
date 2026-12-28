@@ -62,6 +62,7 @@ final class ContainerAccess {
         BlockState st = b.getState(false);
         if (!(st instanceof Container c)) return "kind";
         if (st instanceof Lockable l && l.isLocked()) return "locked";
+        if (plugin.bases() != null && !plugin.bases().mayOpen(p, b)) return "base";
         if (!opens(b)) return "blocked";
         if (!(c.getInventory().getHolder(false) instanceof InventoryHolder h)
                 || !(h instanceof Container || h instanceof DoubleChest)) return "holder";

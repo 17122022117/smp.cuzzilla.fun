@@ -88,6 +88,10 @@ public final class SmpHudScreen extends Screen {
 				default -> "No bubbles: you don't see them, and yours stays with you until you send it.";
 			}))).bounds(sx(158), y, sw(158, 152), 20).build());
 		y += 22;
+		this.addRenderableWidget(Button.builder(Component.literal(onOff("Lucky block reel", SmpReel.on)), b -> { SmpReel.on = !SmpReel.on; SmpReel.tellServer(); done(); })
+			.tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(SmpReel.on
+				? "Opening a lucky block rolls a strip of items past a marker. " + SmpHud.keyName(SmpReel.keySkip) + ", a tap on it or d-pad down skips it."
+				: "The block just spins and opens. What's inside and the odds are the same."))).bounds(sx(0), y, sw(0, 152), 20).build());
 		this.addRenderableWidget(Button.builder(Component.literal("Live activity: " + new String[] {"ON", "READ", "OFF"}[SmpLive.mode]),
 				b -> { SmpLive.setMode((SmpLive.mode + 1) % 3); done(); })
 			.tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(switch (SmpLive.mode) {

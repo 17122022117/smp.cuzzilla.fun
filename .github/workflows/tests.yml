@@ -34,7 +34,7 @@ jobs:
         run: |
           python -m venv .venv && .venv/bin/pip install -q pytest==9.2.0 pyyaml==6.0.4 numpy==2.5.5 pillow==13.0.0
           export PATH="$PWD/.venv/bin:$PATH"     # ops.sh runs python3 + PyYAML like the homelab
-          python -m pytest -q --noconftest test_configs.py test_watchdog.py test_launch.py test_gunlab.py test_cars_pack.py
+          python -m pytest -q --noconftest test_configs.py test_watchdog.py test_launch.py test_gunlab.py test_cars_pack.py test_harness_frame_cap.py
   node:
     runs-on: ubuntu-24.04
     steps:
@@ -59,6 +59,16 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: smp/polish
         run: ./gradlew -q check
+      - name: which tests failed
+        if: ${{ failure() && !cancelled() }}
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as E
+          for f in sorted(glob.glob("**/build/test-results/**/*.xml", recursive=True)):
+              for c in E.parse(f).getroot().iter("testcase"):
+                  for x in list(c.findall("failure")) + list(c.findall("error")):
+                      print("FAILED", c.get("classname"), c.get("name"), "\n   ", "\n    ".join((x.text or "").splitlines()[:12]))
+          PY
       - name: smp-return
         if: ${{ !cancelled() }}
         working-directory: velocity-return

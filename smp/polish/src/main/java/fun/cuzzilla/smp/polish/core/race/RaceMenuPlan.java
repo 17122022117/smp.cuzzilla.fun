@@ -75,6 +75,14 @@ public final class RaceMenuPlan {
         return b;
     }
 
+    /**
+     * Quick race or the time trial on top? A race needs somebody else: alone on the server, with no race waiting for a
+     * driver, the time trial is what works.
+     */
+    public static boolean trialFirst(int online, boolean forming) {
+        return online <= 1 && !forming;
+    }
+
     /** A track: time trial first, then the race there (join the one forming, or open one: one-make, then classes). */
     public static List<Button> track(boolean forming, boolean busy, int classes) {
         List<Button> b = new ArrayList<>();

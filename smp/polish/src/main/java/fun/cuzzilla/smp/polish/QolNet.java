@@ -26,17 +26,17 @@ import java.util.UUID;
  * client → server: 0 HELLO(int version) · 1 SORT(int window, byte area: 0 the open container, 1 own main inventory)
  *                  2 QUICK_STACK(int window) · 3 CRAFT(byte op: 0 rotate 1 spread 2 clear, int window, int state)
  *                  4 TRASH(int window, int state, int seq) · 5 LOOK (LookNet) · 6 PING (PingNet) · 7 ACTIVITY (ActivityNet)
- *                  8 TYPING (TypingNet) · 9 FRIENDS (FriendNet) · 10 PICTURES (PictureNet)
+ *                  8 TYPING (TypingNet) · 9 FRIENDS (FriendNet) · 10 PICTURES (PictureNet) · 11 REEL (LuckyReelNet)
  *                  12 LIVE (LiveNet: menu cursor, keystrokes, the player's switch; its own budget)
  * server → client: 0 FEATURES(int bits: 1 sort, 2 quick-stack, 4 crafting buttons, 8 trash, 16 faster ladders,
  *                  32 mouse tweaks, 64 chest peek, 128 pickup feed, 256 ping, 512 activity,
- *                  1024 typing bubble, 2048 friends, 4096 moving pictures, 16384 live activity,
- *                  32768 AFK pose) · 1 VIEW(int window,
+ *                  1024 typing bubble, 2048 friends, 4096 moving pictures, 8192 lucky block reel,
+ *                  16384 live activity, 32768 AFK pose) · 1 VIEW(int window,
  *                  byte flags: 1 = the open container can be sorted, 2 = a button menu: no inventory buttons) · 2 TRASHED(int seq, byte result: 1 = the trash
  *                  slot now holds what that request deleted, 0 = it is empty, 2 = nothing changed; seq -1 = emptied by
  *                  a death) · 3 LINES (LookNet) · 4 PINGED (PingNet) · 5 ACTS (ActivityNet)
  *                  · 6 SHOPS (ShopDirectory: short n, n × (int x, int z, byte 1 = has stock, UTF label))
- *                  · 7 TYPED (TypingNet) · 8 FRIENDS (FriendNet) · 9 PICTURE (PictureNet)
+ *                  · 7 TYPED (TypingNet) · 8 FRIENDS (FriendNet) · 9 PICTURE (PictureNet) · 11 REEL (LuckyReelNet)
  *                  · 12 LIVE (LiveNet)
  * </pre>
  * The client is UX only: every request is checked again here. Each player has a budget (burst {@link #BURST}, refilled
@@ -187,7 +187,7 @@ final class QolNet implements PluginMessageListener, Listener {
             drop("short", p);
         } catch (RuntimeException e) {
             drop("error", p);
-            plugin.getLogger().warning("smp:qol " + type + " from " + p.getName() + ": " + e);
+            plugin.handlerLog().failed("smp:qol " + type, p.getName(), e, System.nanoTime() / 1_000_000L);
         }
     }
 

@@ -9,9 +9,9 @@ import pytest
 
 from qol_fixtures import GROUND
 
-from .test_bases import A, B, C, Hands, X, Z, base, bases, held, place, reset, tp
+from .test_bases import A, B, C, Hands, X, Z, base, bases, held, place, reset, said, tp
 from .test_friends import wait
-from .test_shops_core import put, sell_shop, shop
+from .test_shops_core import conserved, fp, put, run, sell_shop, shop
 
 AT = (X, GROUND, Z)
 
@@ -24,9 +24,11 @@ def crew(qol):
 
     def back(again=False):
         """`again`: after a restart. Their connections still live then, in the limbo."""
+        if again and n:
+            for x in n.values():
+                x.c.close()
+            time.sleep(1.5)                          # (the proxy still knows them for a moment)
         for who in (A, C):
-            if who in n and again:
-                n[who].c.close()
             if who not in n or again:
                 n[who] = Hands(qol, who)
             tp(qol, who, X + (2 if who == A else 5), Z + 2)
@@ -138,6 +140,103 @@ def test_kill_9_while_a_mailbox_goes_back(qol, crew, point, gone):
     boxes = [b for b in qol.con.test("state", "mailboxes")["boxes"] if C in str(b)]
     assert len(boxes) == (0 if gone else 1)
     assert held(qol, C, "smooth_stone") == (1 if gone else 0), "exactly one mailbox, standing or in the hand"
+
+
+@pytest.mark.parametrize("point,gone", [("FILE_TEMP", False), ("FILE_WRITTEN", True), ("EVICT_BODY", True)])
+def test_kill_9_while_a_shop_goes_back(qol, crew, point, gone):
+    """At each step: its new file half there, written, its chest let go. Every item afterwards is where it was or waits for
+    its owner; what a hopper had just pushed in is in one place."""
+    crew()
+    at = x, y, z = X + 6, GROUND, Z
+    tp(qol, C, x, z + 2, facing=at)
+    sid = sell_shop(qol, C, at, stock=20)
+    place(qol, crew()[A], X, Z)
+    lock = f"setblock {x + 1} {y + 1} {z} redstone_block"          # a powered hopper pushes nothing
+    qol.con.run(lock)
+    qol.con.run(f"setblock {x} {y + 1} {z} hopper[facing=down]")
+    qol.con.run(f"item replace block {x} {y + 1} {z} container.0 with diamond 5")
+    before = fp(qol)
+    qol.con.run("save-all flush", expect="Saved the game")
+    qol.con.run(f"setblock {x + 1} {y + 1} {z} air")
+    wait(lambda: shop(qol, sid)["arriving"] == 5, "the hopper feeds it", 15)
+    qol.con.test("state", "shop-crash", point)
+    mark = qol.con.mark
+    qol.con.run(f"smppolish test state {uuid.uuid4().hex[:10]} base-back {A} shop {sid}")
+    wait(lambda: qol.con.logs("SMPSHOPCRASH", mark), f"{point} was never reached", 20)
+    qol.restart_server(hard=True)
+    qol.con.run(lock)
+    crew(again=True)
+    s = shop(qol, sid)
+    assert (s["lost"], s["evicted"]) == (gone, gone) and not s["frozen"], s
+    assert sum(i["amount"] for i in s["stock"]) == 20 and s["sign"] == 1
+    hop = sum(v["amount"] for v in qol.con.container(x, y + 1, z)["slots"].values())
+    box = sum(v["amount"] for v in qol.con.container(x, y, z)["slots"].values())
+    assert hop + box + s["arriving"] == 5, (hop, box, s)
+    conserved(qol, before, allowed={"diamond": box + s["arriving"]})      # (the ledger doesn't see hoppers)
+    assert len(qol.con.test("state", "base-strangers", A)["list"]) == (0 if gone else 1)
+    if not gone:
+        assert qol.con.test("state", "base-back", A, "shop", sid)["ok"], "and it still goes back"
+    tp(qol, C, x, z + 2, facing=at)
+    qol.scene.clear_inv(C)
+    assert run(qol, C, kind="COLLECT_LOST", shop=sid)["ok"]
+    assert held(qol, C, "diamond") == 20 and not run(qol, C, kind="COLLECT_LOST", shop=sid)["ok"]
+    # a plain chest again: a hopper feeds it like any chest
+    qol.con.run(f"setblock {x + 1} {y + 1} {z} air")
+    wait(lambda: sum(v["amount"] for v in qol.con.container(x, y, z)["slots"].values()) == 5 - s["arriving"], "an ordinary chest", 15)
+
+
+def once(qol, crew, key):
+    """C, logged in after the crash, gets this line: one time, and not again at the next login."""
+    crew(again=True)
+    wait(lambda: key in said(qol, 0, C), f"{key} never came", 20)          # (0: everything since this start)
+    crew(again=True)
+    time.sleep(9)
+    assert said(qol, 0, C).count(key) == 1
+
+
+@pytest.mark.parametrize("point", ["FILE_WRITTEN", "EVICT_BODY"])
+def test_a_shops_owner_still_hears_of_it_after_a_crash(qol, crew, point):
+    crew()
+    at = (X + 6, GROUND, Z)
+    tp(qol, C, X + 6, Z + 2, facing=at)
+    sid = sell_shop(qol, C, at, stock=20)
+    place(qol, crew()[A], X, Z)
+    qol.con.run("save-all flush", expect="Saved the game")
+    qol.con.test("state", "shop-crash", point)
+    mark = qol.con.mark
+    qol.con.run(f"smppolish test state {uuid.uuid4().hex[:10]} base-back {A} shop {sid}")
+    wait(lambda: qol.con.logs("SMPSHOPCRASH", mark), f"{point} was never reached", 20)
+    assert "shops-ux-note-sentback" not in said(qol, mark, C), "not told before the crash"
+    qol.restart_server(hard=True)
+    once(qol, crew, "shops-ux-note-sentback")
+
+
+def c_mailbox(qol, crew):
+    n = crew()
+    qol.con.test("state", "mail-item", C)
+    n[C].click_block(X + 5, GROUND - 1, Z)
+    wait(lambda: qol.con.block(X + 5, GROUND, Z)["type"] == "smooth_stone", "C's mailbox")
+    place(qol, n[A], X, Z)
+    qol.con.run("save-all flush", expect="Saved the game")
+    return qol.con.test("state", "base-strangers", A)["list"][0]["id"]
+
+
+@pytest.mark.parametrize("point", ["removed", "confirmed"])
+def test_a_mailboxs_owner_still_hears_of_it_after_a_crash(qol, crew, point):
+    key = c_mailbox(qol, crew)
+    kill_at(qol, point, "base-back", A, "mailbox", key)
+    once(qol, crew, "base-news-mailbox")
+
+
+def test_kill_9_while_what_happened_is_told_at_login(qol, crew):
+    """Between the line and the note that it was said: it may come twice, it is never lost."""
+    key = c_mailbox(qol, crew)
+    n = crew()
+    n[C].c.close()
+    time.sleep(1.5)
+    assert qol.con.test("state", "base-back", A, "mailbox", key)["ok"]
+    kill_at(qol, "heard", start=lambda: n.update({C: Hands(qol, C)}))
+    once(qol, crew, "base-news-mailbox")
 
 
 def test_kill_9_right_after_a_shop_was_sent_back(qol, crew):

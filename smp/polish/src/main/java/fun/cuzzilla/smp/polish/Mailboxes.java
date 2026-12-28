@@ -319,7 +319,7 @@ final class Mailboxes implements Listener {
         plugin.testHooks().log("SMPMAIL", Map.of("event", "broken", "player", e.getPlayer().getName()));
     }
 
-    private boolean guarded(Block b) { return at(b) != null; }
+    boolean guarded(Block b) { return at(b) != null; }
 
     /** A registered mailbox (QoL batch 4 ContainerAccess). */
     boolean isMailbox(Block b) { return at(b) != null; }

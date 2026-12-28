@@ -47,6 +47,18 @@ public final class SmpTouch {
 		+ "return Math.max(0, Math.floor((r.left - g.left) * k)) * 10000 + Math.max(0, Math.ceil((r.bottom - g.top) * k));")
 	static native int topBar(int guiWidth);
 
+	/** The right edge of the menus' keyboard button (bottom left) in GUI px; 0 = no such button on this screen. */
+	@JSBody(params = "guiWidth", script = "var b = document.querySelector('#smp-touch.st-on .tc-kb'), c = document.getElementById('game_frame');"
+		+ "if (!b || !c) { return 0; }"
+		+ "var r = b.getBoundingClientRect(), g = c.getBoundingClientRect();"
+		+ "return r.width < 1 || g.width < 1 ? 0 : Math.max(0, Math.ceil((r.right - g.left) * guiWidth / g.width));")
+	static native int keyboardButton(int guiWidth);
+
+	/** CSS px per GUI px, as of this frame. */
+	static double cssPerGui() {
+		return lastF > 0 ? lastF : 1;
+	}
+
 	private static long rightAt;                       // when a menu long-press last sent a right click
 
 	/** The right click being handled came from a touch long-press (the world map asks twice then: review CMAP-17). */
@@ -219,6 +231,9 @@ public final class SmpTouch {
 		if (screen instanceof net.minecraft.client.gui.screens.ChatScreen) {
 			b.append("chat ");
 		}
+		if (playing && SmpReel.showing()) {
+			b.append("reel ");                  // a tap on the strip skips it
+		}
 		if (playing && mc.player != null) {
 			if (mc.player.getAbilities().flying) {
 				b.append("fly ");
@@ -320,6 +335,7 @@ public final class SmpTouch {
 			case "pause" -> { if (playing) mc.pauseGame(false); }
 			case "persp" -> SmpKeys.click(o.keyTogglePerspective);
 			case "ping" -> SmpPings.request();                          // QoL batch 4 #14
+			case "reelskip" -> SmpReel.skip();
 			case "pick" -> SmpKeys.click(o.keyPickItem);
 			case "offhand" -> SmpKeys.click(o.keySwapOffhand);
 			// the capture itself (owner 2026-12-14: a synthetic F2 press did nothing on iPhones, Safari and home-screen app)
@@ -415,35 +431,6 @@ public final class SmpTouch {
 		}
 		ours.clear();
 	}
-
-	/** Touch screens: no "use your mouse / WASD" tutorial toasts (written into options.txt before it loads). */
-	public static void bootOptions(final java.io.File optionsFile) {
-		try {
-			if (!touchDevice()) {
-				return;
-			}
-			String text = net.minecraft.client.OptionsStorage.read(optionsFile);
-			if (text == null || text.contains("\ntutorialStep:none") || text.startsWith("tutorialStep:none")) {
-				return;
-			}
-			StringBuilder out = new StringBuilder();
-			boolean found = false;
-			for (String line : text.split("\n", -1)) {
-				if (line.startsWith("tutorialStep:")) {
-					line = "tutorialStep:none";
-					found = true;
-				}
-				out.append(line).append('\n');
-			}
-			String r = out.substring(0, out.length() - 1);
-			net.minecraft.client.OptionsStorage.write(optionsFile, found ? r : r + (r.endsWith("\n") ? "" : "\n") + "tutorialStep:none\n");
-		} catch (Throwable t) {
-			System.out.println("[smp] touch options: " + t);
-		}
-	}
-
-	@JSBody(script = "return navigator.maxTouchPoints > 0;")
-	private static native boolean touchDevice();
 
 	@JSBody(script = "return !!(window.__smpTouch && window.__smpTouch.state);")
 	private static native boolean present();

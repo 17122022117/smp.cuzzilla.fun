@@ -154,13 +154,15 @@ general-topics:
       right-click an empty slot sorts that inventory
       30% of the awake players can skip the night
       /help loot: tools, anvils, bows, fishing, signal drops
-      /help extras: portals, pets, death recap, [item]
+      /help extras: portals, pets, herds, death recap, [item]
   Extras:
-    shortText: portals, pets, death recap, [item]
+    shortText: portals, pets, herds, death recap, [item]
     permission: bukkit.command.help
     fullText: |
       a nether portal leads back to the portal you came through
       your own hits don't hurt your pets (sneak to hit anyway)
+      5+ animals of a kind in a pen stand together as one (×12)
+      hit, shear, feed, lead: one at a time · a name keeps one out
       after a death: who killed you + the last 20 s of hits
       [item] in chat shows what you hold (hover it)
   Loot:
@@ -248,17 +250,19 @@ general-topics:
       friends can't hurt each other, unless both switch it on
       your elevators and theirs link · a ping when they join
       /friend remove name ends it, 10 s later you can fight
-      /help base: your own land, only friends open shops in it
+      /help base: your own land, only you + friends build in it
   Base:
     shortText: your land, and raiding others'
     permission: bukkit.command.help
     fullText: |
       craft a base block, hold it to see the border, place it
-      in it only you + friends open shops and put up mailboxes
-      right-click it: border, grow it, send strangers' shops back
-      building and fighting stay the same: it's no protection
-      raid: hit one 8 minutes while its owner or a friend is on
-      fallen? the block comes back to you, a new base after 1 hour
+      only you + friends can break, build and open chests there
+      right-click it: border, grow it, jammer time, how it works
+      raid others: use a breach charge there while they're online
+      dig in, hit the base block 8 minutes: then all is open
+      too slow? every wall comes back, you wait a day
+      Signal Jammer on your block: no raids for 1, 3 or 5 days
+      locked in someone's base? hold the mine button: you get out
   Mailbox:
     shortText: items + letters while you're away
     permission: bukkit.command.help
@@ -303,7 +307,8 @@ general-topics:
     permission: bukkit.command.help
     fullText: |
       craft (recipe book): 4 gold blocks in the corners, 2 diamonds top and bottom, ender pearl + dropper + amethyst block across the middle
-      open: place it, then break it by hand; it spins, then shows what you got. One every 10 s
+      open: place it, break it by hand, watch the reel (one per 10 s)
+      skip: Enter, a tap on it, d-pad down · off: SMP Settings
       a gamble: on average you get back less than it cost
       /help odds: what's inside, the real odds
       /help traps: what a trap can do

@@ -208,7 +208,7 @@ final class Elevators implements Listener {
         forget(key(b));
     }
 
-    private boolean guarded(Block b) { return isElevator(b); }
+    boolean guarded(Block b) { return isElevator(b); }
     @EventHandler(priority = EventPriority.HIGHEST) void onExplode(EntityExplodeEvent e) { e.blockList().removeIf(this::guarded); }
     @EventHandler(priority = EventPriority.HIGHEST) void onBlockExplode(BlockExplodeEvent e) { e.blockList().removeIf(this::guarded); }
     @EventHandler(priority = EventPriority.HIGHEST) void onPiston(BlockPistonExtendEvent e) {

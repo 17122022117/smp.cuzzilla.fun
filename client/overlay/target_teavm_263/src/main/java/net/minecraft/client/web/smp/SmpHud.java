@@ -39,7 +39,8 @@ public final class SmpHud {
 			keyMinimap = new KeyMapping("key.smp.minimap", com.mojang.blaze3d.platform.InputConstants.KEY_Y, cat);
 			keyWorldMap = new KeyMapping("key.smp.worldmap", com.mojang.blaze3d.platform.InputConstants.KEY_J, cat);
 			SmpPings.keyPing = new KeyMapping("key.smp.ping", com.mojang.blaze3d.platform.InputConstants.KEY_O, cat);
-			Options.webExtraKeys = new KeyMapping[] {keyWaypoint, keyScreen, keyMinimap, keyWorldMap, SmpPings.keyPing,
+			SmpReel.keySkip = new KeyMapping("key.smp.reel", com.mojang.blaze3d.platform.InputConstants.KEY_RETURN, cat);
+			Options.webExtraKeys = new KeyMapping[] {keyWaypoint, keyScreen, keyMinimap, keyWorldMap, SmpPings.keyPing, SmpReel.keySkip,
 					SmpGuns.keyReload = new KeyMapping("key.smp.reload", com.mojang.blaze3d.platform.InputConstants.KEY_R, cat),
 					SmpGuns.keyInspect = new KeyMapping("key.smp.inspect", com.mojang.blaze3d.platform.InputConstants.KEY_I, cat),
 					SmpGuns.keyFireMode = new KeyMapping("key.smp.firemode", com.mojang.blaze3d.platform.InputConstants.KEY_G, cat),
@@ -72,9 +73,10 @@ public final class SmpHud {
 		Hud.webFoodOverlay = (g, p, y, x) -> food && SmpFood.draw(g, p, y, x);
 		// every frame only while waypoint markers are on screen (they follow the camera); the minimap is fine per tick
 		Hud.webHudAlwaysRebuild = () -> waypoints && SmpWaypoints.anyShown() || SmpSchematics.arrow(Minecraft.getInstance()) != null;
-		Hud.webHudFingerprintExtra = () -> (lookAt ? SmpLookAt.hash() : 0L) ^ SmpGunFx.hash() ^ SmpVoiceHud.hash() ^ SmpSignal.hash()
+		Hud.webHudFingerprintExtra = () -> (lookAt ? SmpLookAt.hash() : 0L) ^ SmpGunFx.hash() ^ SmpVoiceHud.hash() ^ SmpSignal.hash() ^ SmpClick.hash()
 			^ (SmpPickupFeed.version * 0x9E3779B97F4A7C15L) ^ (SmpPings.version * 0xC2B2AE3D27D4EB4FL) ^ (SmpShopMarkers.version * 0x165667B19E3779F9L)
-			^ (SmpFriends.version * 0x27D4EB2F165667C5L) ^ (SmpLive.hash() * 0x85EBCA77C2B2AE63L);
+			^ (SmpFriends.version * 0x27D4EB2F165667C5L) ^ (SmpReel.version * 0x85EBCA77C2B2AE63L)
+			^ (SmpLive.hash() * 0xFF51AFD7ED558CCDL);
 		// after the chat: the finale's static over the whole picture, then your own voice badge + radio label (bottom left)
 		Hud.webHudLate = g -> SmpSignal.draw(g) | SmpVoiceHud.draw(g) | SmpLive.draw(g);
 	}
@@ -100,6 +102,8 @@ public final class SmpHud {
 			if (pickups) {
 				moving |= SmpPickupFeed.draw(g);  // QoL batch 4 #11: every frame only while lines show (they fade)
 			}
+			SmpClick.draw(g);                     // "click to play" while the browser holds the mouse back
+			moving |= SmpReel.draw(g);            // the lucky block reel (every frame only while one shows)
 			moving |= SmpPings.draw(g);           // QoL batch 4 #14: pinged spots (follow the camera while shown)
 		} catch (Throwable t) {
 			System.out.println("[smp] hud: " + t);
@@ -147,6 +151,7 @@ public final class SmpHud {
 		}
 		hadLevel = true;
 		SmpSignal.frame(mc);
+		SmpClick.frame(mc);
 		if (mc.gui.screen() == null && keyWaypoint != null) {
 			while (keyWaypoint.consumeClick()) {
 				SmpWaypoints.addHere(null);
@@ -168,6 +173,7 @@ public final class SmpHud {
 		SmpActivity.frame(mc);
 		SmpLive.frame(mc);
 		SmpPictures.frame(mc);
+		SmpReel.frame(mc);
 		SmpWorldMap.frame(mc);
 		if (minimap) {
 			SmpMinimap.frame(mc);
@@ -192,6 +198,11 @@ public final class SmpHud {
 			case "carArms" -> carArms = a.length < 2 || !a[1].equals("off");
 			case "pickups" -> pickups = a.length < 2 || !a[1].equals("off");
 			case "friends" -> Minecraft.getInstance().gui.setScreen(new SmpFriendsScreen(null));   // the phone's "…" menu
+			case "calm" -> Minecraft.getInstance().options.hideLightningFlash().set(a.length > 1 && a[1].trim().equals("on"));   // tests
+			case "reel" -> {
+				SmpReel.on = a.length < 2 || !a[1].equals("off");
+				SmpReel.tellServer();
+			}
 			case "typing" -> SmpTyping.setMode(Math.max(0, java.util.Arrays.asList(SmpTyping.MODES).indexOf(a[1].trim())));
 			case "live" -> SmpLive.setMode(Math.max(0, java.util.Arrays.asList(SmpLive.MODES).indexOf(a[1].trim())));
 			case "screen" -> Minecraft.getInstance().gui.setScreen(new SmpHudScreen(null));
@@ -256,6 +267,7 @@ public final class SmpHud {
 			pickups = !o.has("pickups") || o.get("pickups").getAsBoolean();
 			SmpLive.mode = o.has("live") ? Math.max(0, java.util.Arrays.asList(SmpLive.MODES).indexOf(o.get("live").getAsString())) : 0;
 			SmpTyping.mode = o.has("typing") ? Math.max(0, java.util.Arrays.asList(SmpTyping.MODES).indexOf(o.get("typing").getAsString())) : 0;
+			SmpReel.on = !o.has("reel") || o.get("reel").getAsBoolean();
 			size = o.has("size") ? Math.max(48, Math.min(128, o.get("size").getAsInt())) : 64;
 		} catch (Throwable ignored) {
 		}
@@ -263,7 +275,7 @@ public final class SmpHud {
 
 	static void save() {
 		lsSet("smp.hud", "{\"minimap\":" + minimap + ",\"waypoints\":" + waypoints + ",\"lookat\":" + lookAt + ",\"food\":" + food
-			+ ",\"pickups\":" + pickups + ",\"carArms\":" + carArms + ",\"live\":\"" + SmpLive.MODES[SmpLive.mode] + "\",\"typing\":\"" + SmpTyping.MODES[SmpTyping.mode] + "\",\"size\":" + size + "}");
+			+ ",\"pickups\":" + pickups + ",\"carArms\":" + carArms + ",\"reel\":" + SmpReel.on + ",\"live\":\"" + SmpLive.MODES[SmpLive.mode] + "\",\"typing\":\"" + SmpTyping.MODES[SmpTyping.mode] + "\",\"size\":" + size + "}");
 	}
 
 	/** Tests: how far the open screen's list is scrolled (-1 = no list). */
@@ -368,7 +380,7 @@ public final class SmpHud {
 			+ ",\"waypoints\":" + SmpWaypoints.state() + ",\"shared\":" + SmpWaypoints.sharedState() + ",\"lookat\":" + SmpLookAt.state()
 			+ ",\"food\":" + SmpFood.state() + ",\"probe\":" + probe + ",\"zoomKey\":\"" + zoom + "\",\"settings\":{\"minimap\":" + minimap + ",\"waypoints\":" + waypoints
 			+ ",\"lookat\":" + lookAt + ",\"food\":" + food + ",\"pickups\":" + pickups + ",\"carArms\":" + carArms + "},\"pickupFeed\":" + SmpPickupFeed.state() + ",\"pings\":" + SmpPings.state() + ",\"shopMarkers\":" + SmpShopMarkers.state() + ",\"activity\":" + SmpActivity.state() + ",\"friends\":" + SmpFriends.state()
-			+ ",\"live\":" + SmpLive.state() + ",\"typing\":" + SmpTyping.state() + ",\"pictures\":" + SmpPictures.state()
+			+ ",\"reel\":" + SmpReel.state() + ",\"live\":" + SmpLive.state() + ",\"typing\":" + SmpTyping.state() + ",\"pictures\":" + SmpPictures.state()
 			+ ",\"debug\":" + debugShown(mc) + ",\"scroll\":" + listScroll(mc) + ",\"labels\":" + labels(mc) + ",\"rows\":" + rows(mc) + ",\"widgets\":" + widgets(mc) + "}");
 	}
 

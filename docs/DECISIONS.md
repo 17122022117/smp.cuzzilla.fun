@@ -663,7 +663,7 @@ saving from the world, pasting). Config `mods:` (each has `enabled`). Season wor
   (5×5 around you + a sweep of the view distance, 2 chunks every other frame) through SmpMinimap.packed — the same
   top-block reader, so the same not-ESP guarantee (test_configs checks the map classes read no blocks/entities of their
   own; the e2e checks a roofed diamond shows as the roof). Stored as vanilla map bytes in 128×128 regions, saved to
-  IndexedDB `smp-worldmap` every 15 s, keyed by server address + dimension + the world's hashed seed (vanilla sends it
+  IndexedDB `smp-worldmap` at most 5 s after a change, keyed by server address + dimension + the world's hashed seed (vanilla sends it
   to every client; ClientPacketListener.webSeed patch) so the test plot's map never shows in the season world.
   Screen: drag, scroll/−/+ zoom (1:16 … 8:1), Space/Me back to you, right-click drops a waypoint, J/Esc closes;
   waypoints drawn with names (off-screen ones pinned to the edge). Also a button in the U screen.
@@ -931,6 +931,44 @@ honest: rolled at the break before the show, published in config.yml, `/help luc
 and `/smppolish lucky`. The tier colours are the one place off the brand palette (`<tier-*>` tags, BRANDING.md).
 Traps change blocks anywhere (owner), but never what other features guard. What a trap digs (pit shaft, lava ring)
 is deleted, built blocks included (owner 12-22: "delete like before"; the skeptic pass had made built blocks drop, reverted). Table + rules: docs/LUCKY-PLAN.md.
+
+## Lucky block reel: like opening a CS2 case (owner, 2026-12-26)
+The opener's own client shows a strip of items rolling past a marker: half a second of standing still
+with one unlock sound, then 6 s of rolling ("like cs2", owner 12-27). For everyone else the block spins as long.
+Server `LuckyReelNet` (smp:qol 11, feature bit 8192) and `core/LuckyReel`, client `SmpReel`. A client without it, or with it
+switched off (SMP Settings, Map/waypoints/HUD), opens as before. Nothing of Valve's is used: Minecraft sounds, our drawing.
+- **The numbers are the real one's, measured** in two 60 fps clips and read from the game's public UI files: 38 items, the
+  result the fourth from the end, 31 items of way, the marker stops anywhere in the middle 80 % of the result, never on purpose
+  in the centre. What is left of the way shrinks like (1 - t)^2.45 (measured 2.4 to 2.55; the stylesheet's own bezier is not
+  what is on screen). One tick for every item that passes, about 13 a second at the start.
+- **The filler:** every item but the result is rolled on its own from the same table, with the same odds, as the result.
+  So the strip shows traps, blues and golds as often as they really come, and gold beside the marker is plain luck: nothing is
+  staged, unlike the block's glow (its last flicker is the tier above). CS2 never shows a gold on the strip unless it is won; ours may (owner),
+  at its real 3 %. Gold is one emblem on the strip; what it is comes with the reveal.
+- **The result is owed, not scheduled** (`core/LuckyDebts`, `owed:` in lucky.yml). One file write forgets the block and notes the
+  result; it leaves the file when it is handed out. Quitting, switching servers, dying, /stop and kill -9 only make it wait for
+  the opener (dropped beside them, 3 s after they join). If a crash rolled the world back and the block is there again, the debt is
+  void: one block, one result. Until it is paid no other lucky block opens for that player.
+- **Knowing it early is worth nothing.** The strip has to show the result before it lands, so a modified client could read it up
+  to ~3.7 s ahead (it is sent 0.4 s before it can roll into view; anyone sees it come in after that). So a trap can't be dodged
+  instead of being kept secret: it springs when its opener stands on solid ground, however long that takes. Leaving, a boat, a ladder, water or a
+  jump only postpone it. The roll has a secure random generator of its own; the filler uses another, so the one says nothing about the other.
+- **Never in the way:** it is a HUD piece above the crosshair. The opener can walk, fight and open menus; Enter, a tap on it or d-pad
+  down skips to the same result. Traps leave half a second after the reveal to read it.
+- **Everything about a result is rolled with it** (`core/LuckyPick`, 12-27): amounts, which tool, discs, ammo kind, grenades, tier, car
+  part. The debt keeps it ("tool:diamond_axe", "diamonds:13"); tile, card, chat and payout read it. Before, the card always
+  showed a pickaxe and the payout then picked one of four tools. A debt from before that gets its details when it is paid.
+- **Red means trap here, the best tier in CS2:** so a trap's bar is hazard tape, on the tile and on the card, and the card says what
+  became of the diamonds ("your diamonds. now coal"), with the colour draining out and a short shake.
+- **How big the moment is follows the tier:** a jackpot card is half as big again, stays 4.6 s, with rays, a breathing border and one gold
+  flash across the screen; epic is a lighter version (3.4 s); the rest stays plain (2.6 s) on purpose. The game's "Hide Lightning
+  Flashes" switches every flash off, "Distortion Effects" turns the shake and the rays' turning down.
+- **No motion blur:** at 60 fps the strip moves 0.19 of an item per frame at its fastest (0.27 at worst), so nothing flickers or seems to run
+  backwards; measured 12-27, 17 ms median, 25 ms at the 99th percentile. A blur would only cost sharpness.
+- **On small phones the strip lies over the stick's side of the screen too:** a tap on it skips there as well, a push still walks.
+- **Loudness by numbers** (ffmpeg ebur128, loudest 0.4 s at our volume and pitch, LUFS): tick -34, unlock (vault, at 0.8) -26,
+  trap -18 (being hit -20, a zombie -18), common -28, uncommon -26, rare -14, epic -16, jackpot -10 (an explosion -10). The totem at full
+  volume was -7, louder than an explosion.
 
 ## Hand radios (owner, 2026-12-21)
 A craftable radio (smp-polish `Radios`, recipe: lightning rod over iron / redstone / iron, iron / copper / iron) on an
@@ -1439,8 +1477,10 @@ page + map heads (smp:qol 9 in, 8 out, feature 2048); FriendFire = no damage. Ot
   can't be read back undoes the change; base changes are refused while a backup has saving switched off.
 - The block in the world is only a picture of the file: bedrock with an item display on it, put back or cleared when its chunk loads.
   Nothing in the game breaks, moves or explodes it; the server decides raids.
-- **It gives no build protection** (plan: still no land claims). Strangers can break and build in a base; they can't open shops or put
-  up mailboxes there.
+- **It protects** (owner, 2026-12-27; docs/BASE-PROTECTION.md has every rule, number and text): outsiders change nothing in it until its block falls.
+  A breach charge starts a raid; a failed one puts every block back from `raids/<owner>.log`, whose line is written before its block changes.
+  Walls and digging are tied together (`wall-times`), so equal sides both have a chance (SiegeTest). AFK is like offline, only after 5 minutes.
+  No listener on hopper moves, block physics or player moves: `Bases.at` is a few comparisons per event.
 - Borders are display entities only that player gets, so no smp:qol message and no client code were needed.
 - **Distances count the whole square.** Spawn (150), a stranger's bed (48) and other bases are measured from the border, for placing and for
   growing. Strangers' bases keep one block between them, friends' may touch. A refusal never says whose base or bed it was.
@@ -1449,11 +1489,26 @@ page + map heads (smp:qol 9 in, 8 out, feature 2048); FriendFire = no damage. Ot
 - Sending a shop back uses the shops' own "lost shop" path: stock, till and arriving items wait under "My shops". It counts towards the
   ten shops until collected. The chest stays as an ordinary empty chest. A mailbox goes into its owner's hands, or waits for them; their
   mail stays theirs.
-- **Raids:** 8 minutes with any tool, more raiders are not faster. 30 s after the last hit it falls back at half speed. It counts only while
-  the owner or a friend is on this server and not AFK; ten minutes to finish if the last one leaves. A restart starts it over. Fallen: the
+- **The base block:** 8 minutes with any tool, more raiders are not faster. 30 s after the last hit it falls back at half speed. A raid runs to its
+  end even if every defender leaves: 30 minutes, or 5 without a dig or a hit. A restart ends it, nobody lost, the charge comes back. Fallen: the
   block goes to its owner by mail, or into their hands without a mailbox; no new base for an hour; shops and mailboxes stay.
-- The alarm line comes at most every 2 minutes and the DM every 10, so tapping someone's base can't be used to spam them.
+- One alarm line per raid (a raid costs a charge) and at most one DM every 10 minutes.
 - Walking into someone's base tells nobody anything (owner: hidden bases stay hidden). `Bases.listen(Events)` hears it for wave 4.
+
+### Bases: what the owner settled (2026-12-27)
+- **No base on** strongholds, Nether fortresses, bastions, ocean monuments, ancient cities and trial chambers. Villages are allowed.
+- **Raiders who die** come back 400-500 blocks from the base too, like defenders.
+- **Logging off to dodge a raid** (2026-12-28): before the breach charge is used it works, with no grace period; a raider who is seen too early
+  has lost the chance. Once a raid runs, it runs to its end, whoever is offline. AFK still needs its 5 minutes.
+- **Signal Jammer prices:** 1 day = 8 diamonds + a redstone block; 3 days = 20 diamonds + 5 gold ingots; 5 days = 16 diamonds + 1 netherite ingot.
+- **What release 3 brings together, in a base** (found when the branches met; the owner's rule "no griefing until the block falls"):
+  - An outsider's lucky block result waits until they are out of the base. Before, whoever opened one outside and walked in while it rolled
+    got the pit, the lava or the cage inside the base, because the trap's own question counts it as lit in there.
+  - Splashes, clouds and piercing arrows of outsiders don't take a stack apart. Pushes, poison, bait and boats don't move or hurt animals.
+    Lightning they called and a mace smash next to an animal count as theirs too.
+  - **Cars (P, not asked yet):** an empty car in a base can't be hurt, entered or opened by outsiders; its owner always may. With one of
+    theirs in it, it is a car like any other, or a defender would sit out the raid in one.
+- **Still a proposal:** the breach charge's price (4 TNT, 4 iron ingots, 1 ender pearl), and whatever else has a **P** in docs/BASE-PROTECTION.md.
 
 ## The plot server (owner approved docs/PLOTWORLD-PLAN.md, 2026-12-27)
 - **Decided by the owner:** our own plots in smp-polish, no plot plugin; 128 x 128, two each; added friends build and use
@@ -1487,3 +1542,100 @@ page + map heads (smp:qol 9 in, 8 out, feature 2048); FriendFire = no damage. Ot
 - **A damaged plots.json stops all building** and is never overwritten: better nobody builds for an evening than everybody's
   plot counted as free.
 - **Saving a build copies one chunk a tick at most** (it was "as many as fit in 2 ms"): no tick can carry more than one copy.
+
+## Menu background: three pictures, one at a time (owner 2026-12-27)
+- **Another one at every load and every time a player is back in a menu after a world**, never the one seen last. No change while
+  somebody sits in a menu: a crossfade needs two sets on the GPU at once and a second panorama pass; not worth it.
+- **Not in the asset bundle.** Everybody downloads that, so it holds only plain dark faces in the splash colour (the game's own were
+  4.1 MB). The chosen set comes from `objects/menu/<set>-<hash>/`: the one folder nginx already lets browsers keep for good, behind
+  the login, so nginx needs no change. A page and files from different builds only mean the dark background.
+- **All six faces or none**, decoded off the main thread, then faded in from exactly the plain faces' colour.
+- **Phones and devices with little memory get 512 px** (6 MB of video memory instead of 14; the game's own took 25 everywhere).
+- **A soft shade behind the text** instead of darker pictures: the text has a contrast of at least 4.5 all the way round.
+
+## Race sessions: nobody left behind (2026-12-27)
+Rules in `core/race/RaceSession` and `RaceVote` (RaceLifeTest plays whole races with 1, 2, 3 and 8 drivers); with real clients: `qol/test_race_session.py`.
+- **Race again:** everyone joins the next race first, then everyone is ready. One by one, the first two started it without the third.
+- **The vote is part of the session**, on one clock. Before, the session closed itself just before the vote's own time was
+  looked at, so one silent friend left everybody on the finished track. Whoever leaves is no longer waited for.
+- **Who comes along:** everyone still there, answered or not (the dialog says so). The lobby for whoever neither answered nor
+  drove off the start, and for a last one who didn't ask for another race.
+- **"Next track"** skips tracks with a race on and tracks with too few grid slots (Quarry Dash has four).
+- **Time after the winner:** 60 s or 1.3 reference laps of the driver's own car, whichever is longer. Whoever still drives then
+  gets a place by distance ("time was up · 87 % of the race"), not "out". Out = left the race.
+- **A race nobody drives** (no gate reached by anyone for 2 minutes, no winner yet) ends without places; it used to block the track for good.
+- **Reverse grid:** drivers without a time start in the middle. They were on pole, in front of the whole field.
+- **Alone on the server** the time trial is on top of the menu; a race needs a second driver.
+
+## The click that takes the cursor does nothing else (owner 2026-12-27)
+Browsers only hand a page the mouse on a click or key press, and refuse for about a second after Esc. That click also reached the
+game, so on the creative test plot people broke whatever they looked at.
+- While the game wants the mouse and doesn't have it, a mouse press only asks for it (any button, held or not). "click to play"
+  under the crosshair after 0.6 s, so a click without effect explains itself. A key press still takes the mouse too.
+- Menus, touch and controllers are untouched. A browser that never gives the mouse gets its clicks back after 3 tries and 3 s.
+- Price: a hit in the same moment a menu closes can be lost. Rejected: only in creative (a wrong hit on a villager, pet or friend is as bad).
+- **Moving the mouse before that click doesn't turn the view either** (measured 12-27: 320 px on a fresh page = 48 degrees). The browser also
+  sends one jump to the page's corner when it gives the lock, now and then before it says so (2 of 10 in headless Chromium: 96 degrees); both are
+  dropped. For 600 ms after a menu closes small moves still count, because the lock comes back about 350 ms after an Esc.
+
+## Track limits: a clipped edge is no return to the road (2026-12-27)
+A cut of 0.44 s counted as a valid best lap (e2e, Quarry Dash): the road's edge is jagged (whole blocks), and right after leaving,
+one wheel clipped a corner of it for one tick. `Limits` took that as "back on", forgot the driver's pace and judged the rest at the
+reference lap's. Whether it happened hung on where the tick fell (8 of 25 offsets missed it). Races too.
+- **Now:** one wheel, for at most 2 blocks (or a single step): the same excursion, at the pace it began with; what its pieces saved is
+  added up, and it is called once. Two wheels back on is a return, however short.
+- **Compared** on 18,000 random drives along the edges of three tracks, judged against the same road with a smooth edge (2,170 cuts,
+  14,577 clean, the rest too close to call): the old rule missed 196 cuts and called 85 clean drives; this one 23 and 120. "Back for
+  less than half a second" called about 870 (257 when adding up): out. Any number of wheels for 2 blocks was as good (19 and 107), but it
+  makes one cut of two small runs with the car really back in between.
+- The lap itself is a test (`LimitsTest`, with its own copy of the track). The 12 other stored test laps keep their verdict.
+
+## Animals that stand together (owner-approved plan, 2026-12-27)
+Cows, pigs, sheep and chickens of one kind in a pen are one entity with "×12" over it (`Herds`, config `animal-stacking`).
+Why: every animal costs a tick and every viewer's client a model; a farm is the one place where dozens stand still.
+- **The others are inside the front animal.** One stays a real animal, the rest are kept whole in its own data: the bytes a
+  chunk save would write (health, variant, uuid, how it once spawned, everything). No list beside the world, so nothing can
+  disagree with it: they are saved, unloaded and backed up in the same write as the front. Nothing about an animal is
+  averaged or guessed; one that can't be read stays in the data and the log says so.
+- **One uuid always stands for the same animals.** Chunks are saved at different moments, so after a kill -9 an animal that
+  walked can be on disk twice. Paper deletes the second one with the same uuid, and a stack would take everybody inside with
+  it. So a front goes on under a new uuid whenever somebody joins or steps out (it remembers who it was), both copies come in,
+  and they are compared animal by animal: each stays once ("is in the world twice" in the log).
+- **What is a pen:** a flood fill from the animal finds no way out: steps up one block, any drop, swimming, open gates; at most
+  400 spots. An unloaded chunk counts as a way out. One that stands on the gate can leave; the ones inside still can't. **Together:** at least 5 of the exact same kind (species, variant, wool colour,
+  shorn or not), in one chunk, each a minute in the pen without anybody touching, hitting or luring it, within 5 blocks. So a
+  wild herd never stacks, nor do two animals somebody just led home. Later ones join the stack one by one after their minute.
+- **Never in a stack:** a name, a lead, a saddle or anything else worn, a rider, a boat, babies, love, the 5 minutes after breeding, fire,
+  potion effects, a team or tag, any plugin's data on it (pets, the lucky block's sheep).
+- **At most 24 in one.** Vanilla crushes the 25th animal on one spot (`max_entity_cramming`), so a bigger stack could die of coming apart.
+- **What one would do, one does.** Killing brings out the next one. Shears, dye, a name, a lead, food, a saddle: the clicked one
+  stays itself and steps aside, the others are their own stack beside it. Eggs: everyone keeps their own timer.
+  Wool: each shorn sheep rolls vanilla's 1 in 1000 a tick and needs grass on a spot of the pen, which it eats.
+- **What would hit everyone hits everyone** (lava, fire, falls, TNT, drowning, suffocation, a car, splash potions, a sweeping
+  blade, a piercing arrow): they come apart first, and each takes its own damage. They stack again after a calm minute.
+- **The 32 animals per chunk count everyone** (`SeasonGuard`, `TestGuard`).
+- **Off = apart.** `animal-stacking.enabled: false`: stacks in loaded chunks come out, up to 8 every 5 s and only where there is
+  room; the rest when their chunk loads. **Taking the plugin away is not the off switch:** the front lives on as one animal with the
+  others asleep in its data (they wake up when the plugin is back), but if it dies meanwhile they are gone. So switch it off
+  first and keep the jar until the farms were loaded once.
+- **The world download** (`tools/archive_world.py`) lets them out in the copy (`tools/unstack_herds.py`): vanilla would show one cow.
+- **Not like vanilla:** a stack walks, panics, follows food and is pushed as one; no cramming inside it; it goes through
+  a portal whole; when lightning hits, one pig turns and the others step out unhurt; sheep inside a woolly stack don't graze, so the grass
+  stays greener; a shorn one steps out where it ate; eggs drop where the front stands; a baby zombie can't ride a stacked
+  chicken; wild animals in a natural hollow without a way out count as penned; a stack counts as one for natural animal spawns.
+
+## Fewer monsters per player: 50, not 70 (2026-12-27)
+- Bukkit's limit of 70 is made for monsters spread over the 17 x 17 chunks vanilla spawns in. Paper counts it per player, and with our
+  simulation distance of 6 they all stand in 13 x 13: 1.7 times as crowded. 41 would be vanilla's density, 50 stays 1.2 times above.
+- Measured on the owner's PC (`client/test/herd_bench.py mobs`: one player on the surface at night, a fresh server for each value,
+  one run each): see the table. Every player far from the others adds that much.
+
+| limit | monsters | under the sky | ms per tick (average) |
+|---|---|---|---|
+| 70 | 69-71 | 20-24 | 4.1 |
+| 50 | 51-52 | 17-18 | 2.6 |
+| 40 | 39-41 | 4-15 | 2.1 |
+| 0 | 0 | 0 | 1.7 |
+
+- Spawners, raids, patrols and trial chambers don't count and aren't touched. A dark-room farm makes at most as much less as the limit is
+  lower (-29 %), and only while monsters wait in it instead of dying; one that kills at once is held back by the spawn attempts, not the limit.

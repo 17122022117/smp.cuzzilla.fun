@@ -84,6 +84,9 @@ final class ActivityNet implements Listener {
         live = l;
     }
 
+    /** This player has a screen of their own open (chat, inventory, map, book...), as their client says. */
+    boolean screen(Player p) { return now.getOrDefault(p.getUniqueId(), 0) != 0; }
+
     /** What others see: away wins over the client's id. */
     int shown(Player p) {
         if (!on(p) || hidden(p) || live != null && live.silent(p)) return 0;

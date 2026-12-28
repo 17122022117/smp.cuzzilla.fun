@@ -299,6 +299,12 @@ final class RaceMenus {
         }
     }
 
+    /** Takes down a menu about the run they're in (the car menu, the vote): it ended, or the race has started. */
+    void closeRun(Player p) {
+        Shown s = shown.get(p.getUniqueId());
+        if (s != null && (s.kind().equals("vote") || s.kind().startsWith("car-"))) close(p);
+    }
+
     void quit(Player p) {
         shown.remove(p.getUniqueId());
         actions.remove(p.getUniqueId());
@@ -318,6 +324,14 @@ final class RaceMenus {
         return null;
     }
 
+    /** Where a quick race opens: their track, or when a race is on there, the first one without (null: races everywhere). */
+    private RaceWorld.Track quickRaceTrack(Player p) {
+        RaceWorld.Track t = quickTrack(p);
+        if (t == null || game.raceCopyFree(t)) return t;
+        for (RaceWorld.Track x : game.world.tracks().values()) if (x.ready && !x.proving() && game.raceCopyFree(x)) return x;
+        return null;
+    }
+
     void lobby(Player p) {
         boolean any = game.world.tracks().values().stream().anyMatch(t -> t.ready);
         if (!any) {
@@ -329,7 +343,8 @@ final class RaceMenus {
         List<Component> body = new ArrayList<>();
         // quick race: join the forming race, else open one on the last track in its one-make car
         RaceGame.Race forming = game.forming();
-        RaceWorld.Track qt = forming != null ? forming.track : quickTrack(p);
+        RaceWorld.Track qt = forming != null ? forming.track : quickRaceTrack(p);
+        boolean trialFirst = RaceMenuPlan.trialFirst(Bukkit.getOnlinePlayers().size(), forming != null);
         if (qt != null) {
             List<Component> tip = new ArrayList<>();
             if (forming != null) {
@@ -340,6 +355,7 @@ final class RaceMenus {
                 tip.add(m("race-menu-car", ph("car", game.carName(forming.car != null ? forming.car : firstOf(game.classCars(forming.cls))))));
             } else {
                 tip.add(m("race-menu-quick-open", ph("track", qt.name)));
+                if (trialFirst) tip.add(m("race-menu-quick-alone"));
                 tip.add(m("race-menu-car", ph("car", game.carName(game.oneMake(qt)))));
             }
             tip.add(m("race-menu-one-click"));
@@ -356,7 +372,7 @@ final class RaceMenus {
             tip.add(m("race-menu-car", ph("car", game.carName(car))));
             tip.addAll(bestLines(p, tt, car));
             tip.add(m("race-menu-one-click"));
-            c.add(choice(Button.TRIAL_LAST, m("race-menu-trial-last", ph("track", tt.name)), tip, pl -> game.trial(pl, ft, car)));
+            c.add(trialFirst ? 0 : c.size(), choice(Button.TRIAL_LAST, m("race-menu-trial-last", ph("track", tt.name)), tip, pl -> game.trial(pl, ft, car)));
         }
         // the proving ground
         for (RaceWorld.Track t : game.world.tracks().values()) {
@@ -404,7 +420,7 @@ final class RaceMenus {
             game.join(p, forming, car);
             return;
         }
-        RaceWorld.Track t = quickTrack(p);
+        RaceWorld.Track t = quickRaceTrack(p);
         if (t == null) return;
         String car = game.oneMake(t);
         RaceGame.Race r = game.open(p, t, car, null);
@@ -535,7 +551,7 @@ final class RaceMenus {
                 if (ph == RaceSession.Phase.FORMING && d != null) yield RaceMenuPlan.Where.FORMING;
                 if (ph == RaceSession.Phase.RESULTS) yield RaceMenuPlan.Where.RESULTS;
                 if (ph == RaceSession.Phase.GRID || ph == RaceSession.Phase.LIGHTS) yield RaceMenuPlan.Where.GRID;
-                if (ph == RaceSession.Phase.RACING && d != null && !d.finished && !d.dnf) yield RaceMenuPlan.Where.RACING;
+                if (ph == RaceSession.Phase.RACING && d != null && !d.done()) yield RaceMenuPlan.Where.RACING;
                 yield RaceMenuPlan.Where.DONE;
             }
         };
@@ -581,6 +597,8 @@ final class RaceMenus {
      * item 2: opened a few seconds after the results title and the chat table). {@code results}: the table's lines.
      */
     void vote(Player p, List<Component> results) {
+        List<Component> body = new ArrayList<>(results);
+        body.add(m("race-vote-note"));
         List<Choice> c = new ArrayList<>();
         for (Button b : RaceMenuPlan.vote()) {
             c.add(switch (b) {
@@ -593,7 +611,7 @@ final class RaceMenus {
             });
         }
         Choice later = choice("close", m("race-vote-later"), null, pl -> { });
-        show(p, "vote", m("race-vote-title"), m("race-vote-chest-title"), results, c, later, 1);
+        show(p, "vote", m("race-vote-title"), m("race-vote-chest-title"), body, c, later, 1);
     }
 
     /** The vote from the car menu (R) while the results are up. */

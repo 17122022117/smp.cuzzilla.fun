@@ -69,6 +69,19 @@ class ShopFilesTest {
     }
 
     @Test
+    void whetherTheOwnerWasToldIsInTheFile() throws Exception {
+        ShopState s = shop(null, null, null, 0, 0);
+        s.world = "w";
+        s.ended = true;
+        for (boolean tell : new boolean[] {true, false}) {
+            s.tellOwner = tell;
+            var y = new org.bukkit.configuration.file.YamlConfiguration();
+            y.loadFromString(ShopFiles.encode(s).saveToString());
+            assertEquals(tell, ShopFiles.decode(y).tellOwner);
+        }
+    }
+
+    @Test
     void wholeNumbersOnly() {
         assertEquals(5, ShopFiles.whole(5));
         assertEquals(5_000_000_000L, ShopFiles.whole(5_000_000_000L));

@@ -34,6 +34,12 @@ interface ShopsApi {
     /** The shops of one owner (not ended). */
     List<ShopView> of(UUID owner);
 
+    /** Shops of this owner that were sent back to them and that they haven't been told of, if that can be written down
+     *  now: say it, then {@link #told}. */
+    List<ShopView> untold(UUID owner);
+
+    void told(String shopId);
+
     /** A one-time nonce for this player's next request on this shop (per session; dropped on quit). */
     long issueNonce(Player p, String shopId);
 

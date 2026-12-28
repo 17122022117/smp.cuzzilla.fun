@@ -3,10 +3,10 @@ CS2 cases" (smp-polish LuckyBlocks + core/LuckyTable).
 
 Real crafting clicks and real breaking in the browser client. Every outcome is forced through the test hook
 (`state lucky-next`) and then opened by hand, so the whole path runs: the break, the opening (spin, ticks, near miss),
-the reveal (tier title, tier sound), the outcome itself, the log, the tally, and the announcement for jackpots and odd
+the reveal (tier, tier sound), the outcome itself, the log, the tally, and the announcement for jackpots and odd
 results (chat + the bot's /event). Then the protections: only a hand break opens it, nothing moves or dupes it, the
 cooldown, trap mobs that only hunt the opener and leave, the side servers that never have it, and the discovery hints
-(each once, at its moment). Pictures for the owner go to the stack's shots/ dir (and to SMP_SEND_DIR when set).
+(each once, at its moment). The openers here have the reel (the strip, test_reel*.py), so an opening takes 6.5 s. Pictures for the owner go to the stack's shots/ dir (and to SMP_SEND_DIR when set).
 """
 import os
 import re
@@ -98,7 +98,7 @@ def open_it(qol, p, bx, y, bz, pick=None, mid_spin=None, at_reveal=None):
     if mid_spin:
         p.page.wait_for_timeout(700)
         picture(p, mid_spin)
-    deadline = time.time() + 10
+    deadline = time.time() + 15
     while time.time() < deadline:
         logs = qol.con.logs("SMPLUCKY", mark)
         if at_reveal and any(l["event"] == "reveal" for l in logs):
@@ -230,8 +230,13 @@ def test_a_placed_block_wears_its_look_and_breaks_into_nothing_but_the_outcome(q
     qol.con.test("state", "lucky-next", "coal")
     qol.con.run(f"item replace entity {p.name} hotbar.0 with diamond_pickaxe[enchantments={{silk_touch:1}}]")
     p.aim(bx - 2, GROUND, bz, at=(bx, GROUND, bz), dy=0.5)
+    mark = qol.con.mark
     p.mine_until_gone((bx, GROUND, bz))
-    time.sleep(3)
+    deadline = time.time() + 15
+    while not any(l["event"] == "opened" for l in qol.con.logs("SMPLUCKY", mark)):
+        assert time.time() < deadline, "never opened"
+        time.sleep(0.1)
+    time.sleep(1)
     left = around(qol, bx, GROUND, bz, r=4, who=p.name)
     coal = left["items"].get("coal", 0) + left["inv"].get("coal", 0)
     assert "yellow_wool" not in left["items"] and "yellow_wool" not in left["inv"] and coal == 2, left
@@ -268,7 +273,7 @@ def test_every_outcome_opens_reveals_and_does_what_it_says(qol, opener, pick):
     assert all(s["sound"].endswith("hat") for s in spin[:-1])
     assert spin[-2]["tier"] == NEAR_MISS[tier], f"near miss for {tier}: {spin[-2]}"
     assert all(s["tier"] != "jackpot" for s in spin[:-1]), "gold only ever shows when it is gold"
-    assert 28 <= spin[-1]["tick"] <= 36, spin[-1]
+    assert 120 <= spin[-1]["tick"] <= 130, f"as long as the opener's strip: {spin[-1]}"
     rv = next(l for l in logs if l["event"] == "reveal")
     assert rv["tier"] == tier and rv["title"] == tier.upper() and rv["sound"] == SOUNDS[tier], rv
     assert (rv["heard"] >= 2) if tier == "jackpot" else rv["heard"] == 0, rv
@@ -381,7 +386,8 @@ def test_every_outcome_opens_reveals_and_does_what_it_says(qol, opener, pick):
         assert not lucky_events and not ann, (lucky_events, ann)
     tal = lucky(qol)["tally"][p.name]
     assert tal == {"opened": 1, "best": oid}, tal
-    qol.con.run(f"kill @e[type=!player,x={bx - 8},y={y - 12},z={bz - 8},dx=16,dy=40,dz=16]")
+    for _ in range(2):                                   # twice: the sheep, then the wool they drop (it went into the next scene's count)
+        qol.con.run(f"kill @e[type=!player,x={bx - 8},y={y - 12},z={bz - 8},dx=16,dy=40,dz=16]")
 
 
 # ------------------------------------------------------------------ rules + protections

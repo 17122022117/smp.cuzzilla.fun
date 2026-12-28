@@ -22,6 +22,10 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private final fun.cuzzilla.smp.polish.core.Clock clock = fun.cuzzilla.smp.polish.core.Clock.system();
     private final Messenger messenger = new Messenger(this);
     private final Hints hints = new Hints(this);
+    private final Quiet quiet = new Quiet(this);            // is this a moment to read something?
+    private ActivityNet activity;
+    private Elevators elevators;
+    private HowTo howTo;                                   // the how-it-works card
     private TestHooks testHooks = new TestHooks(this, false);
     private Afk afk;
     private Friends friends;
@@ -40,6 +44,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     // --- QoL batch 4 (worker B)
     private Sorting sorting;
     private QolNet qolNet;
+    private fun.cuzzilla.smp.polish.core.HandlerLog handlerLog;
     private ContainerAccess containerAccess;
     private InvButtons invButtons;
     private LookNet lookNet;
@@ -72,6 +77,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private ItemChat itemChat;                             // QoL batch 4 (worker A): look-at lines for QolNet
     private Shops shops;
     private Bases bases;
+    private Herds herds;                                   // animal stacking
     private Combat combat;                                 // 1.8 combat (its item patch is a per-holder view: shops see through it)                                   // chest shops (docs/CHEST-SHOPS-PLAN.md)
 
     @Override
@@ -93,6 +99,9 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         relay = new DiscordRelay(this);
         if (store.broken) relay.admin("data.yml: " + store.brokenNote);
         getServer().getPluginManager().registerEvents(relay, this);
+        getServer().getPluginManager().registerEvents(quiet, this);
+        howTo = new HowTo(this, quiet);                        // before the features: they add their cards
+        getServer().getPluginManager().registerEvents(howTo, this);
         getServer().getPluginManager().registerEvents(chat, this);
         getServer().getPluginManager().registerEvents(milestones, this);
         getServer().getPluginManager().registerEvents(this, this);
@@ -104,6 +113,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(combat, this);
         guns = new Guns(this);                                 // guns (docs/GUNS-PLAN.md): on where guns.enabled
         getServer().getPluginManager().registerEvents(guns, this);
+        handlerLog = new fun.cuzzilla.smp.polish.core.HandlerLog(getLogger());
         carNet = new CarNet(this);                             // cars (docs/CARS-PLAN.md § Netcode): off unless cars.enabled
         if (carNet.on()) getServer().getPluginManager().registerEvents(carNet, this);
         grenades = new Grenades(this);                         // frag / flash / smoke (no block damage)
@@ -176,7 +186,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         seats = new Seats(this);
         getServer().getPluginManager().registerEvents(seats, this);
         new HorseStats(this);
-        Elevators elevators = new Elevators(this);
+        elevators = new Elevators(this);
         HangGlider glider = new HangGlider(this);
         getServer().getPluginManager().registerEvents(elevators, this);
         getServer().getPluginManager().registerEvents(glider, this);
@@ -189,7 +199,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         // special items on vanilla bases never feed a vanilla recipe or the stonecutter (review MODS-14)
         getServer().getPluginManager().registerEvents(new SpecialItems(this, s -> elevators.isElevatorItem(s) || glider.isGlider(s) || radios.isRadio(s) || armored.isArmored(s) || guns.isGun(s) || guns.isAmmo(s) || gunsmith.isPart(s) || grenades.isGrenade(s)
                 || (loaders != null && loaders.isLoaderItem(s)) || lucky.isLuckyItem(s) || gunBench.isBenchItem(s) || carWorkshop.isWorkshopItem(s) || cars.parts().ours(s)
-                || (mailboxes != null && mailboxes.isMailboxItem(s)) || (shops != null && shops.isShopSign(s)) || (bases != null && bases.isBaseItem(s))), this);
+                || (mailboxes != null && mailboxes.isMailboxItem(s)) || (shops != null && shops.isShopSign(s)) || (bases != null && (bases.isBaseItem(s) || bases.items().ours(s)))), this);
         new LightOverlay(this);
         getServer().getPluginManager().registerEvents(new DynamicLights(this), this);
         drops = new SignalDrops(this);
@@ -219,6 +229,10 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(seasonGuard, this);
         lagWatch = new LagWatch(this, seasonGuard);
         museum = new Museum(this);
+        if (!sideServer()) {                                   // penned animals stand together as one (DECISIONS.md)
+            herds = new Herds(this);
+            getServer().getPluginManager().registerEvents(herds, this);
+        }
         season0 = new Season0(this);
         kitpvp = new KitPvp(this);
         deathmatch = new Deathmatch(this);
@@ -281,6 +295,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         if (friends != null) friends.shutdown();
         if (bases != null) bases.shutdown();
         if (mailboxes != null) mailboxes.shutdown();
+        if (herds != null) herds.shutdown();
         if (shops != null) shops.shutdown();             // arriving items back to their hoppers before the final save
         if (lucky != null) lucky.shutdown();
         if (images != null) images.shutdown();
@@ -433,6 +448,22 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     fun.cuzzilla.smp.polish.core.Clock clock() { return clock; }
     Messenger messenger() { return messenger; }
     Hints hints() { return hints; }
+    /** This block belongs to a feature with rules of its own (a shop, a mailbox, a grave...): bases leave it to that. */
+    boolean guarded(org.bukkit.block.Block b) {
+        return shops != null && shops.guarded(b) || mailboxes != null && mailboxes.guarded(b) || graves != null && graves.guarded(b) || loaders != null && loaders.guarded(b)
+                || elevators != null && elevators.guarded(b) || lucky != null && lucky.isLucky(b) || gunBench != null && gunBench.isBench(b)
+                || carWorkshop != null && carWorkshop.isWorkshop(b) || drops != null && drops.guarded(b);
+    }
+
+    /** ... and lets only its own owner break it: a stranger's mailbox in a base stays theirs to move. */
+    boolean keepsItself(org.bukkit.block.Block b) {
+        return shops != null && shops.guarded(b) || mailboxes != null && mailboxes.guarded(b) || graves != null && graves.guarded(b);
+    }
+
+    Quiet quiet() { return quiet; }
+    ActivityNet activity() { return activity; }
+    /** The how-it-works card: {@code add} one per feature, {@code offer} or {@code first} it once, {@code open} it from a menu. */
+    HowTo howTo() { return howTo; }
     TestHooks testHooks() { return testHooks; }
     Guns guns() { return guns; }
     Deathmatch deathmatch() { return deathmatch; }
@@ -449,7 +480,6 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     AttachMenu attachMenu() { return attachMenu; }
     Grenades grenades() { return grenades; }
     Afk afk() { return afk; }
-    private ActivityNet activity;
     InputBadges inputs() { return inputs; }
     VoiceTags voiceTags() { return voiceTags; }
     Radios radios() { return radios; }
@@ -466,6 +496,9 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     // --- QoL batch 4 (worker B)
     Sorting sorting() { return sorting; }
     QolNet qolNet() { return qolNet; }
+
+    /** For what throws while a client's message is handled. */
+    fun.cuzzilla.smp.polish.core.HandlerLog handlerLog() { return handlerLog; }
     ContainerAccess containerAccess() { return containerAccess; }
     /** Server lines in the look-at panel; A's LookInfo plugs in through {@code lookNet().entityLines}. */
     LookNet lookNet() { return lookNet; }
@@ -486,6 +519,9 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     ShopsApi shops() { return shops; }
     /** Bases: whose land it is ({@code baseAt}, {@code allowed}), what happens to it ({@code listen}). */
     Bases bases() { return bases; }
+    Herds herds() { return herds; }
+    /** How many animals this entity stands for (animal stacking): what every animal cap counts. */
+    int animals(org.bukkit.entity.Entity e) { return herds == null ? 1 : herds.size(e); }
     Shops shopsCore() { return shops; }
     Combat combat() { return combat; }
 

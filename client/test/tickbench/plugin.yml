@@ -1,0 +1,6 @@
+name: TickBench
+version: '1'
+main: TickBench
+api-version: '26.3'
+commands:
+  tickbench: {}

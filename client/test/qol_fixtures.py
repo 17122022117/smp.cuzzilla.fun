@@ -19,6 +19,7 @@ import shutil
 import time
 import uuid
 from dataclasses import dataclass
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import yaml
@@ -47,7 +48,7 @@ KITPVP_PLAYERS = [("555555555555555555", "smpfighter"), ("666666666666666666", "
 FPS_PLAYERS = [("777777777777777777", "smpgunner"), ("888888888888888888", "smpsniper")]
 # The racing server (docs/RACING-PLAN.md): started only when a test asks (start_race); a void world, the plugin builds
 # the lobby and the tracks. Two drivers of its own.
-RACE_PLAYERS = [("121212121212121212", "smpdriver"), ("343434343434343434", "smprivalcar")]
+RACE_PLAYERS = [("121212121212121212", "smpdriver"), ("343434343434343434", "smprivalcar"), ("565656565656565656", "smpthirdcar")]
 KITPVP_BOX = "-1026 -176 -854 -4"
 # flat world: bedrock y=-64, dirt -63..-62, grass -61, so players stand at y=-60
 GROUND = -60
@@ -457,9 +458,12 @@ class QolStack(stack_mod.Stack):
     def stop(self):
         if "realbot" in self.procs:
             self.procs.pop("realbot").stop()
-        for side in ("museum", "kitpvp", "fps"):           # Stack.stop only knows its own processes: a leaked side server held
-            if side in self.procs:                  # memory and the next stack's world lock
-                self.procs[side].stop("stop", timeout=60)
+        # Stack.stop only knows its own processes. Every other server we started goes too, whatever its name: a leaked one
+        # held memory and the next stack's world lock (12-27: the race server was missing from a list of names here).
+        own = ("velocity", "paper", "limbo", "web", "gateway", "discord")
+        side = [p for n, p in self.procs.items() if n not in own]
+        with ThreadPoolExecutor(max(1, len(side))) as pool:
+            list(pool.map(lambda p: p.stop("stop" if p.p.stdin else None, timeout=60), side))
         super().stop()
         plugins = stack_mod.STACK / "paper" / "plugins"
         for jar in QOL_JARS:
@@ -973,8 +977,11 @@ class Driver:
 # browser process: two game pages animating at full rate (a gun in hand animates every frame) outran it, the frame
 # backlog grew by ~15 MB/s and the browsers stopped answering input (found 2026-12-15, bisected with a rAF throttle).
 # Players never run two game pages on a software compositor, so this is a test-machine limit, not a game one.
+# Every loop on the page runs in the frames the cap lets through (t === last): with one shot per frame for all of them, a
+# second loop (a test's frame counter) took every frame once the game came back from its idle limit, and the game stood
+# still for good (12-27; test_harness_frame_cap.py).
 FRAME_CAP_JS = """(() => { const raf = window.requestAnimationFrame.bind(window); let last = 0;
-  const capped = cb => raf(t => { if (t - last < 30) { capped(cb); return; } last = t; cb(t); });
+  const capped = cb => raf(t => { if (t !== last && t - last < 30) { capped(cb); return; } last = t; cb(t); });
   window.requestAnimationFrame = capped; })();"""
 
 
@@ -1039,6 +1046,7 @@ class QolEnv:
         g.page.wait_for_timeout(2500)
         d = Driver(g, name, self.con)
         self._drivers[name] = d
+        self.con.test("state", "card", name, "known")   # no how-it-works card over an unrelated test (test_howto.py wants them)
         return d
 
     def _respawn(self, name: str) -> None:
@@ -1073,15 +1081,19 @@ class QolEnv:
         except Exception:
             pass
 
-    def restart_server(self, timeout=180, hard=False):
+    def restart_server(self, timeout=180, hard=False, between=None):
         """Stop and start Paper with the same world (persistence tests). Browser players fall back to the limbo and
         smp-return brings them back, like in production. Waits until every booted player is back.
-        hard=True: kill -9 instead of /stop (a power cut: no save on the way down)."""
+        hard=True: kill -9 instead of /stop (a power cut: no save on the way down).
+        between: called with the server's folder while it is down (a file as an older version left it)."""
         if hard:
             self.stack.procs["paper"].p.kill()
             self.stack.procs["paper"].p.wait(30)
         else:
             self.stack.procs["paper"].stop("stop", timeout=90)
+        if between:
+            from stack import STACK
+            between(STACK / "paper")
         self.stack.start_paper()
         self.con = Console(self.stack.procs["paper"])
         self.stack.console = self.con

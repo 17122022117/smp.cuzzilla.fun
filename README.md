@@ -26,9 +26,12 @@ Everything else is classified. Check [smp.cuzzilla.fun](https://smp.cuzzilla.fun
 
 <table>
 <tr>
-<td width="33%"><img src="docs/img/signal-acquired.jpg" alt="" width="100%"><br><sub><i>signal acquired</i></sub></td>
-<td width="33%"><img src="docs/img/feeling-lucky.jpg" alt="" width="100%"><br><sub><i>odds are posted. nobody reads them.</i></sub></td>
-<td width="33%"><img src="docs/img/youve-got-mail.jpg" alt="" width="100%"><br><sub><i>someone left you something.</i></sub></td>
+<td width="50%"><img src="docs/img/signal-acquired.jpg" alt="" width="100%"><br><sub><i>signal acquired</i></sub></td>
+<td width="50%"><img src="docs/img/feeling-lucky.jpg" alt="" width="100%"><br><sub><i>odds are posted. nobody reads them.</i></sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/img/youve-got-mail.jpg" alt="" width="100%"><br><sub><i>someone left you something.</i></sub></td>
+<td width="50%"><img src="docs/img/you-can-look.jpg" alt="" width="100%"><br><sub><i>you can look.</i></sub></td>
 </tr>
 </table>
 
@@ -75,11 +78,11 @@ TeaVM compiler were done by Claude.
 
 | Claude usage so far (from the Claude Code session logs) | |
 |---|---|
-| Tokens written (code, tests, docs, commands) | 24.1 million+ |
-| Tokens read (the context is re-read every step) | 7.5 billion+, ~98% of it from cache |
-| …of which subagents (research, reviews, parallel builders and testers) | ~19.7M written, ~5.4B read |
-| Model responses | 32,400+ |
-| Lines in the repo | ~61.4k Python · ~110.5k Java · ~3.0k JavaScript · ~1.2k Bash · ~0.5k CSS |
+| Tokens written (code, tests, docs, commands) | 34.1 million+ |
+| Tokens read (the context is re-read every step) | 9.4 billion+, ~96% of it from cache |
+| …of which subagents (research, reviews, parallel builders and testers) | ~29.0M written, ~7.1B read |
+| Model responses | 41,000+ |
+| Lines in the repo | ~82.3k Python · ~143.4k Java · ~3.3k JavaScript · ~1.6k Bash · ~0.5k CSS |
 
 _Updated as the project goes. The "+" is honest: a few days of session logs weren't kept, so those sessions aren't counted._
 

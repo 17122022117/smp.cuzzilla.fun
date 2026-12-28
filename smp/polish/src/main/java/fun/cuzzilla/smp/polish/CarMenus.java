@@ -115,6 +115,7 @@ final class CarMenus implements Listener {
     // ------------------------------------------------------------------ the trunk
 
     void trunk(Player p, Live l) {
+        if (cars.trunkShut(p, l)) return;                // (in somebody's base: a container like the chests there)
         if (l.trunk != null && p.getOpenInventory().getTopInventory() == l.trunk.inv) {
             return;                                      // (a second click with it open: reopening closed it under them)
         }
@@ -332,6 +333,7 @@ final class CarMenus implements Listener {
         int ch = l.e.radio;
         put(h, 6, button(Material.NOTE_BLOCK, ch == 0 ? "Radio off" : "Radio: channel " + ch, "click: −1 · right-click: +1", "shift: ∓10 · everyone inside hears it"), "radio");
         put(h, 7, button(Material.BARRIER, "Radio off", "turns the car radio off"), "radio-off");
+        if (plugin.howTo().get("car") != null) put(h, 8, button(Material.BOOK, "How it works", "seats, trunk, keys: click"), "how");
         for (int i = 0; i < l.b.normal && i < 9; i++) {        // (not the trunk place: that is the trunk menu's)
             Player r = l.b.riders[i];
             String name = i == 0 ? "Driver's seat" : "Seat " + (i + 1);
@@ -524,6 +526,13 @@ final class CarMenus implements Listener {
                 int step = (e.isShiftClick() ? 10 : 1) * (e.isRightClick() ? 1 : -1);
                 cars.tune(l, l.e.radio == 0 ? RadioRules.MIN : RadioRules.tune(l.e.radio, step));
                 plugin.messenger().send(p, "car-radio", Messenger.Channel.ACTIONBAR, Placeholder.unparsed("ch", String.valueOf(l.e.radio)));
+            }
+            case "how" -> {
+                plugin.howTo().open(p, "car", x -> {                 // (it takes the menu's place; back to it if they still sit in the car)
+                    HowTo.dismiss(x);
+                    if (plugin.carNet().ridden(x) == l.b) car(x, l);
+                });
+                return;
             }
             case "radio-off" -> {
                 cars.tune(l, 0);

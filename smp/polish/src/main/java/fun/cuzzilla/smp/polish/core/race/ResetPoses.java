@@ -1,5 +1,7 @@
 package fun.cuzzilla.smp.polish.core.race;
 
+import fun.cuzzilla.smp.cars.physics.CarState;
+
 /**
  * Where a race car is put back (docs/RACING-PLAN.md § Car-game review, "Reset placement in races"): the track's reset
  * pose moved sideways to the road's edge farthest from the racing line there, so the car is not in the way of the cars
@@ -11,6 +13,25 @@ public final class ResetPoses {
     public static final double MARGIN = 0.5;
 
     private ResetPoses() {
+    }
+
+    /**
+     * A race car's own state as it is put on a pose (CarNet.place; the pose and the motion go with the teleport): on the
+     * pose's springs, wheels stopped, in a forward gear with nothing armed. Whoever braked past standstill was in
+     * reverse with its idle creep armed, and rolled backwards off the start on their own (2026-12-27). A brake still
+     * held brakes first and finds reverse after the usual moment, like one just pressed. A car in first keeps all else.
+     */
+    public static void stand(CarState s, CarState pose) {
+        System.arraycopy(pose.compression, 0, s.compression, 0, Math.min(s.compression.length, pose.compression.length));
+        java.util.Arrays.fill(s.spin, 0);
+        s.offWheels = 0;
+        s.creep = false;
+        s.reverseTimer = 0;
+        if (s.gear != 1) {
+            s.gear = 1;
+            s.shiftTimer = 0;
+            s.clutchLocked = false;                     // (as every gear change does)
+        }
     }
 
     /** The reference line: its sideways offset from the centreline (blocks, + = left) at distance s along the track. */

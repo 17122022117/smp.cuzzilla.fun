@@ -114,6 +114,11 @@ public final class SmpLock {
 			System.out.println("[smp] hop: " + t);
 		}
 		try {
+			SmpMenu.frame(net.minecraft.client.Minecraft.getInstance());
+		} catch (Throwable t) {
+			System.out.println("[smp] menu background: " + t);
+		}
+		try {
 			SmpClouds.handLightFrame();
 		} catch (Throwable t) {
 			System.out.println("[smp] hand light: " + t);
@@ -150,6 +155,7 @@ public final class SmpLock {
 		}
 		try {
 			SmpFullscreen.frame();   // the Ctrl-sprint tip
+			SmpToasts.frame();       // our pop-ups, one at a time
 		} catch (Throwable t) {
 			System.out.println("[smp] ctrl tip: " + t);
 		}
@@ -167,6 +173,7 @@ public final class SmpLock {
 		installed = true;
 		early();
 		Gui.webScreenFilter = SmpLock::filter;
+		Gui.webScreenUnder = SmpMenu::under;
 		net.minecraft.client.gui.screens.LoadingOverlay.webLogo = SmpScreen::loadingWordmark;   // reload screen in our brand
 		com.mojang.renderpearl.backend.opengl.SmpFrameHook.install(SmpGallery::wantsFrame, SmpGallery::frame);   // F2 (gallery)
 		SmpClouds.install();   // no raw vanilla clouds under a shader pack (WebGL)

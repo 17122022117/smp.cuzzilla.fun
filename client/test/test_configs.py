@@ -239,6 +239,14 @@ def test_anti_lag_tuning_is_present():
 
 
 
+def test_monster_limit_fits_our_simulation_distance():
+    """DECISIONS § Fewer monsters per player: never emptier than vanilla (70 in 17 x 17 chunks), below Bukkit's 70."""
+    paper = yaml.safe_load((SMP / "smp" / "config" / "config" / "paper-world-defaults.yml").read_text())
+    env = yaml.safe_load((SMP / "docker-compose.yml").read_text())["services"]["smp"]["environment"]
+    side = 2 * int(env["SIMULATION_DISTANCE"]) + 1
+    assert 70 * side ** 2 / 17 ** 2 <= paper["entities"]["spawning"]["spawn-limits"]["monster"] < 70
+
+
 def test_dynamic_view_distance_is_shipped_sane():
     """docs/VIEW-DISTANCE-PLAN.md: per-player view distance on the smp only, floor <= normal <= ceiling, and the smp's
     server.properties value (used before smp-polish sets a player, or if it is off) is the normal one."""
@@ -786,7 +794,7 @@ def test_inlined_scripts_lose_their_comments_and_stay_valid(tmp_path):
     assert apply_smp.strip_js_comments('var a = "http://x"; // note\nvar r = /\\/\\//g; /* b */ var c = a / 2 / 1;') == \
         'var a = "http://x";\nvar r = /\\/\\//g;   var c = a / 2 / 1;'
     node = shutil.which("node")
-    for name in ("smp-guard.js", "smp-voice.js", "smp-touch.js", "smp-perf.js", "smp-signal.js", "smp-crash.js"):
+    for name in ("smp-guard.js", "smp-voice.js", "smp-touch.js", "smp-perf.js", "smp-signal.js", "smp-crash.js", "smp-menu.js"):
         out = apply_smp.strip_js_comments((SMP / "client" / name).read_text())
         assert "finale" not in out.lower() and "owner 20" not in out, name
         if node:
@@ -954,6 +962,22 @@ def test_apply_smp_patches_each_class_family_once():
     for family, edits in apply_smp.PATCH_EDITS:
         for e in edits:
             assert len(e) in (2, 3) and (len(e) == 2 or e[2].endswith("/")), (family, e[0][:60])
+
+
+def test_every_server_dialog_closes_with_escape():
+    """The client leaves out vanilla's warning button, the only way out of a dialog that can't be closed. (After a click
+    that waits for an answer the client has its own Back, after 5 s: qol/test_dialogs.py.)"""
+    import re
+    seen = 0
+    for f in sorted((SMP / "smp").rglob("src/main/java/**/*.java")):
+        src = f.read_text(encoding="utf-8")
+        for m in re.finditer(r"DialogBase\.(builder|create)\(", src):
+            seen += 1
+            chain = src[m.start():src.index(";", m.start())]
+            assert m[1] == "builder" and ".canCloseWithEscape(true)" in chain, f"{f.name}: {chain[:200]}"
+    assert seen >= 9, f"only {seen} dialogs found: does this still look in the right place?"
+    for f in (SMP / "smp").rglob("*.json"):
+        assert "can_close_with_escape" not in f.read_text(encoding="utf-8", errors="ignore"), f
 
 
 def test_apply_smp_refuses_a_tree_it_already_edited(tmp_path, monkeypatch):

@@ -1,6 +1,7 @@
 package fun.cuzzilla.smp.polish;
 
 import fun.cuzzilla.smp.polish.core.BaseBook.Base;
+import fun.cuzzilla.smp.polish.core.BaseShield;
 import io.papermc.paper.dialog.Dialog;
 import io.papermc.paper.registry.data.dialog.ActionButton;
 import io.papermc.paper.registry.data.dialog.DialogBase;
@@ -36,6 +37,8 @@ final class BaseMenu implements Listener {
     private final SmpPolish plugin;
     private final Bases bases;
     /** Each player's newest dialog: only its answer counts. */
+    /** Two buttons side by side: the whole main page stays on the screen without scrolling, on a phone and on a small window. */
+    static final int HALF = 148;
     private final Map<UUID, Object> current = new HashMap<>();
 
     BaseMenu(SmpPolish plugin, Bases bases) {
@@ -63,15 +66,34 @@ final class BaseMenu implements Listener {
         Bases.Level n = bases.next(b);
         int strange = bases.strangers(p).size();
         List<ActionButton> l = new ArrayList<>();
-        l.add(button("base-menu-border", 200, act(p, t, x -> { dismiss(x); border(x, x.getUniqueId()); })));
-        if (n != null) l.add(button("base-menu-grow", 200, act(p, t, x -> {
+        l.add(button("base-menu-border", HALF, act(p, t, x -> { dismiss(x); border(x, x.getUniqueId()); })));
+        if (n != null) l.add(button("base-menu-grow", HALF, act(p, t, x -> {
             Base now = bases.baseOf(x.getUniqueId());
             if (now == null) dismiss(x); else grow(x, now);
-        }), Bases.ph("side", n.side()), Bases.ph("cost", Bases.cost(n))));
-        l.add(button("base-menu-strangers", 200, act(p, t, x -> strangers(x, 0)), Bases.ph("count", strange)));
-        l.add(button("base-menu-down", 200, act(p, t, this::down)));
-        send(p, t, "base-menu-title", List.of(text(n == null ? "base-menu-size-max" : "base-menu-size", Bases.ph("side", bases.level(b.level()).side())),
-                text("base-menu-what")), l, "base-menu-close", BaseMenu::dismiss, "main");
+        }), Bases.ph("cost", Bases.cost(n))));
+        l.add(button("base-menu-strangers", HALF, act(p, t, x -> strangers(x, 0)), Bases.ph("count", strange)));
+        l.add(button("base-menu-how", HALF, act(p, t, x -> plugin.howTo().open(x, "base", this::main))));
+        l.add(button("base-menu-down", HALF, act(p, t, this::down)));
+        send(p, t, n == null ? "base-menu-title-max" : "base-menu-title", List.of(text("base-menu-what"), raids(p), next(p)), l, 2,
+                "base-menu-close", BaseMenu::dismiss, "main", Bases.ph("side", bases.level(b.level()).side()));
+    }
+
+    /** Can they be raided right now? */
+    private Component raids(Player p) {
+        BaseShield s = bases.book().get(p.getUniqueId()).shield();
+        long now = bases.now();
+        if (bases.raids().running(p.getUniqueId())) return text("base-menu-raids-now");
+        if (s.jamUntil() > now) return text("base-menu-raids-jammed", Bases.ph("time", Bases.time(s.jamUntil() - now)));
+        if (s.restUntil() > now) return text("base-menu-raids-rest", Bases.ph("time", Bases.time(s.restUntil() - now)));
+        return text("base-menu-raids");
+    }
+
+    /** What to do about it. */
+    private Component next(Player p) {
+        BaseShield s = bases.book().get(p.getUniqueId()).shield();
+        long now = bases.now();
+        if (bases.raids().running(p.getUniqueId())) return text("base-menu-next-now");
+        return s.jam(now) == BaseShield.Jam.OK ? text("base-menu-next") : text("base-menu-next-break", Bases.ph("time", Bases.time(s.jamFrom() - now)));
     }
 
     private void friend(Player p, Bases.Found f) {
@@ -97,7 +119,7 @@ final class BaseMenu implements Listener {
         int from = b.level();
         send(p, t, "base-grow-title", List.of(text("base-grow-body", Bases.ph("from", bases.level(from).side()), Bases.ph("side", n.side()),
                         Bases.ph("cost", Bases.cost(n)))),
-                List.of(button("base-grow-yes", 200, act(p, t, x -> { dismiss(x); bases.upgrade(x, from); }), Bases.ph("cost", Bases.cost(n)))),
+                List.of(button("base-grow-yes", 200, act(p, t, x -> { dismiss(x); bases.grow(x, from); }), Bases.ph("cost", Bases.cost(n)))),
                 "base-menu-back", this::main, "grow");
     }
 
@@ -165,11 +187,16 @@ final class BaseMenu implements Listener {
 
     private void send(Player p, Object turn, String title, List<Component> body, List<ActionButton> buttons, String exit,
                       Consumer<Player> onExit, String page, TagResolver... v) {
+        send(p, turn, title, body, buttons, 1, exit, onExit, page, v);
+    }
+
+    private void send(Player p, Object turn, String title, List<Component> body, List<ActionButton> buttons, int columns, String exit,
+                      Consumer<Player> onExit, String page, TagResolver... v) {
         ActionButton out = button(exit, 200, act(p, turn, onExit));
         DialogBase base = DialogBase.builder(text(title, v)).canCloseWithEscape(true).pause(false)
                 .afterAction(DialogBase.DialogAfterAction.WAIT_FOR_RESPONSE)
                 .body(body.stream().map(c -> (DialogBody) DialogBody.plainMessage(c, 300)).toList()).build();
-        p.showDialog(Dialog.create(f -> f.empty().base(base).type(buttons.isEmpty() ? DialogType.notice(out) : DialogType.multiAction(buttons, out, 1))));
+        p.showDialog(Dialog.create(f -> f.empty().base(base).type(buttons.isEmpty() ? DialogType.notice(out) : DialogType.multiAction(buttons, out, columns))));
         bases.log("menu", p, Map.of("page", page, "buttons", buttons.size()));
     }
 

@@ -10,6 +10,41 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
   phone). By hand: probe_live_gifs.py (GIFs + pictures), probe_live_cost.py, probe_live_car.py.
 - Found on the way and fixed: a controller's cursor was drawn on a slot when a menu opened, but the game's own mouse stood in the corner
   until the stick moved, so a first press missed the slot.
+## 2026-12-28 ~13:35: release 3 live (main 02a4fd29)
+- Owner's yes, 0 players on all five servers, backup world-20261228-093049. Jar, velocity-return, nginx (/plots/), gateway, bot, plot server (asleep,
+  closed), then the client `release3-prod`. Monster limit 50 set by hand in the live paper-world-defaults.yml.
+- `docker compose up -d` recreated all Paper servers at once: on the homelab they needed 86 to 140 s and showed "unhealthy" for a while. Nothing was wrong; next time
+  start smp first, then the others. After that: 0 errors in every log, watchdog ok, 1.4 ms a tick with nobody on.
+- Found after the deploy: `car-none-near` was twice in config.yml, so the car card says "within <n> blocks". Fixed on branch `card-text-fix`.
+## 2026-12-28: release 3 put together (branch release3, not deployed)
+- bases + server-fixes + reel + stacking (with friends and the plot server, off) + lucky-car-fix on one branch. New test file for where they
+  meet: qol/test_bases_pairs.py. It found, all fixed: a stranger's lucky trap dug inside a base; splashes, clouds and piercing arrows took a stack
+  apart; bait, boats, pushes, poison, called lightning and mace smashes reached a base's animals; empty cars there could be wrecked, opened, driven off.
+- **A bug that was live** (branch lucky-car-fix): a lucky cage near a parked car took 30 of its 40 health, a pit wrecked it. The trap's question to the
+  other features is an explosion event, and cars took it for a blast. It has its own type now (LuckyBlocks.MayChange); test_lucky_cars.py.
+- With map-save (the map is saved every 5 s), no-dialog-warning (no warning triangle on our cards and menus, no beginner pop-ups) and
+  horizon-fix (no black band at the horizon).
+- Tried and taken out: building the first how-it-works card at boot. The first base after a start still cost the slow PC one tick of 0.12 s.
+- QolNumbersTest: no two features may claim the same smp:qol number or bit. client/test/base_bench.py: what bases cost on a slow PC.
+## 2026-12-27: bases protect, raids, Signal Jammer (branch bases, not deployed)
+- docs/BASE-PROTECTION.md: BaseGuard (who may do what), BaseRaids (breach charge, digging, squeezing past, both sides' bars, where the dead come
+  back), BaseWalls (the list of dug blocks and putting them back), BaseJammer, BaseSpots (land nobody may claim, safe ground), three cards.
+  Two new items (icons in client/icons: a client build is needed). Tests: SiegeTest, qol/test_bases_guard.py, qol/test_bases_raid.py.
+- The owner of a shop or mailbox that was sent back is told for sure, also when the server dies right then (said first, then written down).
+- Gate: Java on pc2 1416 (0 failed, 2 skipped), browser: all six bases files, shops, mailboxes, friends, graves, warps, Signal Drops, new
+  player, configs, launch. Found on the way: a refusal was silent while a tip was on the action bar; Signal Drops could land in a base.
+## 2026-12-27: the lucky block reel (branch reel, not deployed)
+- A CS2-style strip for the opener (server LuckyReelNet + core/LuckyReel, client SmpReel), results owed in lucky.yml until paid
+  (core/LuckyDebts): leaving mid-opening no longer skips a trap, and loot waits for its opener. DECISIONS.md § Lucky block reel.
+- Second round (review + owner): 0.5 s still + 6 s roll, the whole result rolled at once (core/LuckyPick: the card showed a pickaxe, the block
+  paid a shovel), jackpot and epic cards, hazard tape on traps, soft lens edges, bigger on phones, the minimap makes room, loudness measured.
+- Tests: LuckyReelTest, LuckyPickTest, LuckyDebtsTest, qol/test_reel.py (items counted through quit, switch, death, stop, kill -9), test_reel_client.py.
+## 2026-12-27: animals that stand together (branch stacking, not deployed)
+- Penned cows, pigs, sheep and chickens of one kind are one entity with a "×12" tag; everybody else in it is kept whole in the front's
+  own data. Why, what counts as a pen, and every difference from vanilla: DECISIONS.md § Animals that stand together.
+- Monster limit 50 per player instead of 70 (measured; DECISIONS.md § Fewer monsters per player).
+- The world download lets them out in its copy (tools/unstack_herds.py). Bench: client/test/herd_bench.py.
+- Tests: HerdCoreTest, qol/test_herds.py (every action, counted), test_herds_crash.py (kill -9, no plugin, download), test_herds_client.py.
 
 ## 2026-12-27: bases built (branch bases, not deployed)
 - docs/FRIENDS-BASES-PLAN.md § 3-6: the base block (craft, place, grow, take down), its border, the menus, who may open shops and put up
@@ -20,6 +55,43 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
   (kill -9 at each step), bot test for the DM.
 - Gate on 7149a269: Java 1141 (0 failed, 2 skipped), fast suites green, browser 247 passed, 1 known red (test_test_plot_world
   no-nether when it runs after test_test_plot). The crash tests found one bug on the way: a place left during a crash kept its dead block.
+- Gaps closed afterwards: qol/test_bases_hard.py (a shop sent back in the same tick as a trade, changes during a backup, AFK defenders,
+  pistons, crystal, wither, dragon, the Nether and the End, a raid at its real 8 minutes), kill -9 inside a shop's send-back, raids by
+  touch and controller. No new bug. `state together <ticks> a ;; b` (test hook) runs two hooks in one tick.
+## 2026-12-28: the dark band at the horizon (branch `horizon-fix`, not live)
+- Since the TV spike (7a2317ad) the canvas is transparent. Vanilla clears the world with the fog colour at alpha 0, so whatever only that
+  clear paints let the page show through: the strip between the sky's edge and the end of the ground, most of the End's sky, blindness,
+  the view down from above the clouds. The copy to the canvas writes alpha 1 now; in a frame with a TV everything outside its screen (before, the translucent HUD parts let the page through there).
+
+## 2026-12-28 (morning): small server update LIVE
+- Deployed main 2ac26e47 ~06:40 with the owner's yes, nobody online: backup, pull, `gradlew jar`, smp, race, fps, kitpvp and museum restarted.
+  All healthy, plugin md5 37188e6e on all five, watchdog ok, site 200. No client push.
+- In it: a wheel that clips the road's edge for a tick no longer hides a cut; a bug while a player's message is handled is logged with the
+  player and the stack trace; GitHub names the failed Java tests.
+- Tests on the branch: Java 1,234, 0 failed, 2 skipped; 24 browser tests passed; the corner cut was caught in all 4 finished runs of 5.
+- GitHub's Java job is still expected red: it has no private car shapes, so four race tests fail there (since release 2).
+
+## 2026-12-27 (evening): menu backgrounds, first click, map saves, race again LIVE
+- Deployed main 8246129f ~18:40 with the owner's yes, nobody online: backup, pull, `gradlew jar`, smp, race, fps, kitpvp and museum
+  restarted, client `hotfix-prod2` pushed (index md5 08a49ebb). All healthy, no errors in the logs, checksums match, watchdog ok.
+- In it: three night scenes behind the menu (one at random), the click that takes the cursor does nothing else ("click to play"), no jump of the
+  view at the lock, an F5 keeps the last map changes, "race again" with 3+ players, slow drivers, grid order, no car in the air or creeping back.
+- Tests on the final build: 69 browser tests, 7 more on the production client with the real packs, 0 failed. Java 1,220, 0 failed, 2 skipped (before the map
+  merge, which touches only client code). Racing e2e 24 of 24, mouse set 157 of 157 on the build before it.
+- Not tried by anyone yet: the menu background in Safari (iPhone).
+- Correction: commit 130420bf says the map's F5 rounds also passed "on slow frames". Not proven: the helper didn't always slow the frames down. 60 of 60
+  at normal speed stands (old client 5 of 20). The slow rounds are being repeated.
+- Rollback: `smp/polish/build/rollback-e89fbc70.jar` on the homelab, client `wave2-next-prod`.
+
+## 2026-12-27 (late morning): typing bubble, GIFs, faster race cars, schematics LIVE
+- Deployed main e89fbc70 ~11:20 with the owner's yes, nobody online: backup, pull, `gradlew jar`, smp, race, fps, kitpvp and
+  museum restarted, client pushed, nginx synced, gateway rebuilt. Checksums match, watchdog ok.
+- Tests: Java 1161, 0 failed, 2 skipped. Browser gate 1,177 passed, 19 failed or errored: 15 from one test web server that didn't answer
+  (probably a port clash; ports are now reserved), 1 timeout in the same session, `test_cars_lean` (known, was red before), mace smash and
+  gear lever sound once each (cause not found). All but the known one passed when rerun; mace + gear lever 3 of 3 more times.
+- Harness: test stacks now stop their race server too (leftovers had filled the PC's swap).
+- Not tried by anyone yet: the new race speed by hand, the typing bubble between two real players on the live server.
+
 ## 2026-12-27 (morning): friends and the menu fixes LIVE
 - Deployed main 103909a5 ~09:50 with the owner's yes, nobody online: backup, pull, `gradlew jar`, `build-return`, velocity, smp,
   race, fps, kitpvp and museum restarted, client pushed. All healthy, no errors in the logs, checksums match, watchdog ok.

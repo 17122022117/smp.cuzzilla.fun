@@ -85,7 +85,7 @@ final class SmpFullscreen {
 			? new String[] {"sprinting with ctrl?", "ctrl+w closes the game. safe in fullscreen: "
 				+ (key.isEmpty() ? "options, video settings" : "press " + key)}
 			: new String[] {"sprinting with ctrl?", "ctrl+w closes the game. pick another sprint key: options, controls"};
-		mc.gui.toastManager().addToast(new SmpVoiceHud.HintToast(mc.font, lines, CORNERS, 9000));
+		SmpToasts.offer(lines, CORNERS, 9000, false);
 		shown(String.join("\n", lines));
 	}
 
