@@ -6,7 +6,6 @@ import fun.cuzzilla.smp.polish.core.BaseBook;
 import fun.cuzzilla.smp.polish.core.BaseBook.Base;
 import fun.cuzzilla.smp.polish.core.ShopItems.Stack;
 import com.destroystokyo.paper.event.server.ServerTickEndEvent;
-import io.papermc.paper.event.player.PlayerTrackEntityEvent;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -72,13 +71,11 @@ final class BaseAlarm implements Listener, Bases.Events {
     /** Somebody sees somebody: {@code as} is who they are on the maps (no real id: the maps don't say who it is). */
     private static final class Sight {
         final UUID owner, as = UUID.randomUUID();
-        int flags = -1, entity;
         Sight(UUID owner) { this.owner = owner; }
     }
     /** Viewer -> who they are shown. */
     private final Map<UUID, Map<UUID, Sight>> sights = new HashMap<>();
     private final PrivateGlow glow;
-    private int ticks;
     /** Every open shop's place, per world; null = look again. */
     private Map<String, List<int[]>> shops;
     private long shopsAt;
@@ -235,13 +232,13 @@ final class BaseAlarm implements Listener, Bases.Events {
     }
 
     /**
-     * After the server's own packets of this tick: whoever may not be shown any more goes dark at once, and where the server just sent
-     * the real flags (they sneaked, caught fire, came into view) the glow goes out again right behind them.
+     * After the server's own packets of this tick: whoever may not be shown any more goes dark at once, the others glow. Every tick, not
+     * only when the flags look different: a change made after the tracker ran (or made and undone within one tick) is sent to everybody
+     * a tick later, and would put the glow out until somebody noticed. It is one tiny packet for each pair in sight.
      */
     @EventHandler
     void atTickEnd(ServerTickEndEvent e) {
         if (sights.isEmpty()) return;
-        ticks++;
         for (UUID viewer : List.copyOf(sights.keySet())) {
             Player v = Bukkit.getPlayer(viewer);
             if (v == null) { sights.remove(viewer); continue; }
@@ -249,22 +246,10 @@ final class BaseAlarm implements Listener, Bases.Events {
                 Player p = Bukkit.getPlayer(x.getKey());
                 Sight s = x.getValue();
                 if (p == null || !sees(v, p, s.owner)) { end(viewer, x.getKey()); continue; }
-                int f = glow.flags(p);
-                if (f == s.flags && p.getEntityId() == s.entity && ticks % 20 != 0) continue;
-                s.flags = f;
-                s.entity = p.getEntityId();
-                glow.show(v, p, f, true);
+                if (p.getTrackedBy().contains(v)) glow.show(v, p, glow.flags(p), true);
             }
         }
         sights.values().removeIf(Map::isEmpty);
-    }
-
-    /** They came into this viewer's sight just now, with the flags everybody gets. */
-    @EventHandler
-    void onTrack(PlayerTrackEntityEvent e) {
-        Map<UUID, Sight> s = sights.get(e.getPlayer().getUniqueId());
-        Sight x = s == null ? null : s.get(e.getEntity().getUniqueId());
-        if (x != null) x.flags = -1;
     }
 
     /** For the maps: made-up id -> where. */

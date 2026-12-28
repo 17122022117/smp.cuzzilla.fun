@@ -14,7 +14,7 @@ import org.bukkit.entity.Player;
  * If a Minecraft update moves things, it switches itself off with one line in the log.
  * <p>
  * The server sends the real flags to everybody again whenever one of them changes (sneaking, sprinting, on fire), so whoever uses this
- * sends the glow again in the same tick (ServerTickEndEvent, after the server's own packets).
+ * sends the glow again at the end of every tick (ServerTickEndEvent, after the server's own packets).
  */
 final class PrivateGlow {
     private static final int GLOWING = 1 << 6;

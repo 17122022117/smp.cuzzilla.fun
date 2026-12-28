@@ -356,7 +356,7 @@ def test_the_mark_on_the_maps_comes_and_goes(qol, watched):
     t = time.time()
     go(qol)
     wait(lambda: (g := heads(a, t)) is not None and "intruder" not in g, "gone with them", 2)
-    assert all(x != OUT for x, *_ in (heads(a, t) or {}).values())
+    assert (OUT, Z + 4) not in [v[:2] for v in heads(a, t).values()], "nor where they went, under any name"
     # a friendship that ends, ends it
     come_in(qol)
     wait(lambda: "intruder" in (heads(b, t) or {}), "B again", 5)
@@ -445,13 +445,15 @@ def test_raiders_find_it_break_it_and_are_hidden_until_it_is_over(qol, watched, 
 def test_walled_in_it_shows_nobody(qol, watched):
     a, b, c = watched
     x, y, z = BELL
+    since = len(qol.stack.bot_events)
     around = [(x + 1, y, z), (x - 1, y, z), (x, y, z + 1), (x, y, z - 1), (x, y + 1, z)]
     try:
         for q in around:
             qol.scene.set(*q, "stone")
         come_in(qol)
-        n = wait(lambda: dms(qol), "the message still comes", 10)
-        assert n and not alarm(qol)["open"] and shows(qol) == {}
+        wait(lambda: dms(qol, since), "the message still comes", 10)
+        time.sleep(1.2)
+        assert not alarm(qol)["open"] and shows(qol) == {}
         qol.scene.set(*around[0], "air")
         qol.scene.set(around[0][0], y + 1, z, "air")
         wait(lambda: shows(qol).get(A) == [C], "a side open again", 3)

@@ -4,6 +4,7 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
 
 ## 2026-12-28: base alarm (branch base-alarm, not deployed)
 - A block for your own base: a stranger on the land = one private Discord message to its owner and one line in the game (docs/BASE-PROTECTION.md § 3b).
+  The owner and their friends see strangers in there through walls (PrivateGlow) and on their maps, until raiders break the alarm.
   BaseAlarm, core/Alarm, core/AlarmWatch; bot event `base-alarm`, awaited; `dm_player` now tells closed messages from a Discord that is down.
   New block pictures (client/icons/make_base.py): needs a client build. Tests: AlarmWatchTest, qol/test_bases_alarm.py.
 - docs/BASE-TURRETS.md: how turrets would fit in (design only) and what the owner has to decide.

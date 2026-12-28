@@ -113,12 +113,43 @@ charge is written as "owed to its owner" for as long as the raid runs, so a cras
 ## 3b. Base alarm (owner approved the idea, 2026-12-28; every row marked P is a choice made while building it)
 **Decided by the owner:** a craftable alarm placed in your own base; when somebody who isn't a friend comes in, the owner gets a private Discord message
 through the bot, at most one per intruder every 10 minutes, with an off switch; closed messages become a note in the game; off when the base falls.
+And, because messages alone were too little for a crafted block: while somebody of the owner's side is online, **strangers in the base glow through walls for
+the owner and their friends only**, and are on their maps. Raiders can break the alarm during a raid and are hidden from then on. Shop customers neither glow nor
+cause a message.
+
+**Showing them**
+| What | Choice (all **P**) | Why |
+|---|---|---|
+| Range | the whole base | a radius would have to be explained and shown; the land has a border everybody can see already |
+| When | the moment somebody would be reported (3 s, 15 s riding or gliding, 60 s in a base with a shop); a raider at once | one rule for the glow and the message |
+| Customers | next to an open shop nobody glows, also not who was reported before; a raider does | |
+| For whom | the owner and every friend of theirs in the same world, wherever they are | who comes to help needs it on the way there; the maps reach that far, the glow as far as players are drawn |
+| Invisibility potion, sneaking | don't help | else a cheap potion beats the alarm; the way out is breaking it |
+| Spectators, creative, hidden admins | never shown | |
+| In a car | shown like on foot, once they count | |
+| Who it is | the mark on the maps says "intruder", with no name and no face of theirs; up close the name tag is there as always | |
+| Do they know | outside a raid nothing tells them (hidden bases stay hidden). In a raid every raider is told once: "an alarm shows you to everyone who defends this base", and how to stop it | |
+| Finding it | in a raid it rings every 2 s, heard for 24 blocks and through walls, with a note over it; within those 24 blocks the raider's bar says how far it is, not where | sound gives the direction, the number helps who plays without sound |
+| Walls around it | one side must be open, wide enough to stand at. Walled in it shows nobody (messages still come); its menu says so, and it can't be placed that way | nobody can wall it into chests where no raider ever gets to it |
+| Breaking it | hold the mine button on it for 10 s; more raiders aren't faster; letting go starts anew | two or three walls' worth of digging, so it is a choice and not a must |
+| Afterwards | the block stays as a dark, cracked one and drops nothing. When the raid has failed, or after a restart, it is whole again | the item never leaves its owner's record, so nothing can be lost or doubled |
+| Switching it off and on, moving it | not during a raid | nobody can silence it just while raiders listen for it |
+
+**Does it decide raids?** SiegeTest already lets defenders wall at exactly the right place every time, so its raids were always played as if everybody were seen. New in it
+(`anAlarmDecidesNoRaid`): raiders who lose three to five minutes looking for the alarm still win with equal sides, four raiders beat one defender who sees them, and one
+raider loses against four with or without it.
+
+**How the glow works:** the server sends the entity's flags with the glowing bit to those players only (PrivateGlow, by reflection, no client change); nobody else's connection ever gets it.
+The server repeats the real flags to everybody when one changes, so the glow is sent again at the end of every tick, to whoever has them in sight. Whether somebody may be shown is asked again every tick, only for who is
+shown right now. The mark is the friends' heads channel (FriendNet), with a made-up id. If a Minecraft update breaks the glow, it switches itself off with a line in the log; the maps go on.
+
+**Messages and the block**
 
 | What | Choice (all **P**) | Why |
 |---|---|---|
 | How many | one per base, watching all of its land | nothing to work out about ranges, and one message per visit instead of one per alarm |
 | Price | 4 iron ingots, 3 gold ingots, 1 eye of ender, 1 redstone block | one trip to the Nether: after the base block, long before a jammer |
-| The block | a steel cube with a bell, lamps lit while it is on (bedrock underneath, like the base block) | nothing breaks, moves or burns it. It never blinks or sounds when it goes off: that would tell the intruder |
+| The block | a steel cube with a bell, lamps lit while it is on (bedrock underneath, like the base block) | nothing breaks, moves or burns it. Outside a raid it never blinks or sounds: that would tell the intruder |
 | Who handles it | only the owner puts it up, switches it and takes it down; not during a raid | the same as for the base block |
 | When somebody counts | 3 s on the land; 15 s in a car, on a horse, in a boat or gliding | driving through isn't visiting |
 | Who never counts | friends, spectators, players in creative, the dead | |
@@ -140,7 +171,7 @@ through the bot, at most one per intruder every 10 minutes, with an off switch; 
 | Taking the base down | the alarm comes along in the same step (room for both, or neither) | |
 | The base falls | the alarm goes back to the owner with the block, by mail or into their hands. Its settings are kept | the raid costs the base, not the belongings |
 
-**The intruder notices nothing:** no line, no sound, nothing at the block; clicking it gives a stranger the same refusal as any other block in there.
+**Outside a raid the intruder notices nothing:** no line, no sound, nothing at the block; clicking it gives a stranger the same refusal as any other block in there.
 **Restarts:** the block, its settings and what nobody was told yet are in bases.yml. Who is on a visit isn't: a stranger who still stands there after a restart is reported again.
 **Bot:** `/event` type `base-alarm` answers 204 (it is there), 409 (messages closed, or no Discord account known) or 502 (Discord failed), so the plugin knows
 when the game has to say it. Its limit is separate from the raids', so alarms can never use up the message that says "you are being raided".
@@ -175,7 +206,7 @@ Measured on a desktop PC in a generated world: a big square (169 chunks) takes 5
 - Breach Charge: "starts a raid on someone's base" / "right-click any block in their base while they're online"
 - Signal Jammer: "nobody can raid your base for 1 day" / "right-click your base block with it"
 
-- Base Alarm: "tells you when a stranger is in your base" / "on Discord too, while you're offline" / "place it anywhere in your own base"
+- Base Alarm: "strangers in your base glow for you + friends" / "away? it sends you a message on Discord" / "place it in your base, with one side open"
 
 **Cards** (the shared how-it-works card; once per player, again from the base menu and `/help cards`)
 - Placing a base, "this land is yours now": "others can't break, build or open chests here" / "they can raid you while you're online: guard this block" /
