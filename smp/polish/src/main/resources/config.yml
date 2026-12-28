@@ -783,6 +783,8 @@ bases:
     afk-minutes: 5            # going AFK closes a base to raids only after this long
     dig-slower: 2             # digging a wall takes this many times as long as normal ...
     dig-max-seconds: 4        # ... but no block longer than this
+    dig-warm-seconds: 90      # after this much digging, all raiders together ...
+    dig-fast-seconds: 1       # ... no block takes longer than this, except what defenders put back (always its full time)
     wall-times: 2.5           # a defender's next block has to wait this many times what digging this one takes
     past-seconds: 3           # squeezing past a block that can't be dug, for each block of thickness
     past-blocks: 16
@@ -1454,8 +1456,8 @@ messages:
   hint-base: "<glow>▚</glow> <text>this could be your base: craft a base block</text> <iron>· recipe book · /help base</iron>"
   hint-base-crafted: "<glow>▚</glow> <text>hold your base block to see its border</text> <iron>· then place it</iron>"
   hint-base-refused: "<glow>▚</glow> <text>this is <name>'s base: you can't break, build or open things here</text> <iron>· a breach charge starts a raid (recipe book) · locked in? hold the mine button and you get out</iron>"
-  hint-base-raid: "<glow>▚</glow> <text>dig your way to the base block and break it</text> <iron>· walls take longer than normal and drop nothing · chests stay shut until the block breaks (<minutes> minutes of hitting)</iron>"
-  hint-base-defend: "<glow>▚</glow> <text>keep them away from the base block until the time is up</text> <iron>· place any block into a hole and the wall comes back · then everything they dug comes back by itself</iron>"
+  hint-base-raid: "<glow>▚</glow> <text>dig your way to the base block and break it</text> <iron>· walls are slow at first and drop nothing · chests stay shut until the block breaks (<minutes> minutes of hitting)</iron>"
+  hint-base-defend: "<glow>▚</glow> <text>keep them away from the base block until the time is up</text> <iron>· place any block into a hole and the wall comes back, at full strength · then everything they dug comes back by itself</iron>"
   hint-base-past: "<glow>▚</glow> <text>this one can't be dug</text> <iron>· keep holding the button to squeeze past it</iron>"
   card-base-title: "<glow>this land is yours now</glow>"
   card-base-1: "<text>others can't break, build or open chests here</text>"
@@ -1464,7 +1466,7 @@ messages:
   card-base-next: "<text>show the border</text>"
   card-breach-charge-title: "<glow>raid a base</glow>"
   card-breach-charge-1: "<text>use it on any block in a base while its owner is online</text>"
-  card-breach-charge-2: "<text>dig in and break the base block within <minutes> minutes</text>"
+  card-breach-charge-2: "<text>dig in (slow at first) and break the base block within <minutes> minutes</text>"
   card-breach-charge-3: "<text>no luck? their walls come back and you wait a day</text>"
   card-jammer-title: "<glow>no raids for a while</glow>"
   card-jammer-1: "<text>use it on your base block</text>"
@@ -1484,6 +1486,8 @@ messages:
   base-charge-sure: "<ember>▚ this ends your own jammer</ember> <iron>· click again to raid</iron>"
   base-raid-not: "<iron>▚ that stays shut until the base block breaks</iron>"
   base-raid-build: "<iron>▚ in a raid you can only place plain blocks, ladders and torches</iron>"
+  base-dig-fast: "<glow>▚ the walls give way</glow> <text>no block takes longer than <seconds> s to dig now</text> <iron>· only blocks they put back hold longer</iron>"
+  base-dig-fast-ours: "<blood>▚ your walls give way</blood> <text>they dig <seconds> s a block now</text> <iron>· blocks you put back keep their full strength: fill the holes</iron>"
   base-raid-full: "<iron>▚ this raid has dug as much as it can · go for the base block</iron>"
   base-wall-wait: "<iron>▚ next block in <seconds> s</iron>"
   base-wall-block: "<iron>▚ the wall comes back here · place a block to bring it back now</iron>"
