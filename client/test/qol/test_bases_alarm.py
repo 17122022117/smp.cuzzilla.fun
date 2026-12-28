@@ -445,7 +445,7 @@ def test_raiders_find_it_break_it_and_are_hidden_until_it_is_over(qol, watched, 
 def test_walled_in_it_shows_nobody(qol, watched):
     a, b, c = watched
     x, y, z = BELL
-    since = len(qol.stack.bot_events)
+    since, mark = len(qol.stack.bot_events), qol.con.mark
     around = [(x + 1, y, z), (x - 1, y, z), (x, y, z + 1), (x, y, z - 1), (x, y + 1, z)]
     try:
         for q in around:
@@ -454,6 +454,7 @@ def test_walled_in_it_shows_nobody(qol, watched):
         wait(lambda: dms(qol, since), "the message still comes", 10)
         time.sleep(1.2)
         assert not alarm(qol)["open"] and shows(qol) == {}
+        assert said(qol, mark, A).count("alarm-walled-in") == 1, "A learns why nobody glows"
         qol.scene.set(*around[0], "air")
         qol.scene.set(around[0][0], y + 1, z, "air")
         wait(lambda: shows(qol).get(A) == [C], "a side open again", 3)
@@ -556,6 +557,41 @@ def test_a_restart_keeps_it_and_who_was_not_told_yet(qol, crew):
     wait(lambda: "alarm-missed" in said(qol, mark, A), "told now", 15)
     # C logged in inside: the same rules as walking in
     wait(lambda: [e for e in events(qol, mark, "alarm-seen") if e["player"] == C], "C stands in there", 15)
+
+
+def smash(qol, c):
+    """C, a raider, breaks A's alarm by hand."""
+    raid(qol, c)
+    tp(qol, C, BELL[0], BELL[2] + 2, facing=BELL)
+    c.hit(BELL, 11.5)
+    assert alarm(qol)["broken"]
+
+
+def test_kill_9_in_a_raid_with_the_alarm_broken(qol, crew):
+    n = crew()
+    place(qol, n[A], X, Z)
+    assert "alarm-placed" in put_alarm(qol, n[A])
+    qol.scene.clear_inv(A)
+    smash(qol, n[C])
+    qol.con.run("save-all flush", expect="Saved the game")
+    qol.restart_server(hard=True)
+    crew(again=True)
+    st = alarm(qol)
+    assert st["up"] and st["on"] and not st["broken"], "whole again: the raid ended with the server"
+    assert qol.con.block(*BELL)["type"] == "bedrock" and held(qol, A, "bedrock") + held(qol, C, "bedrock") == 0
+    assert not bases(qol)[A]["owed"]
+
+
+def test_a_broken_alarm_comes_home_when_the_base_falls(qol, watched):
+    a, b, c = watched
+    aim(qol, C)
+    with qol.override(FAST):
+        smash(qol, c)
+        tp(qol, C, X + 3, Z, facing=AT)
+        c.hit(AT, 8)
+    wait(lambda: base(qol, A) is None, "it fell")
+    wait(lambda: held(qol, A, "bedrock") == 2, "the block and its alarm, once each")
+    assert held(qol, C, "bedrock") == 0 and qol.con.block(*BELL)["type"] == "air" and not bases(qol)[A]["owed"]
 
 
 # ------------------------------------------------------------------ as players meet it (browsers)

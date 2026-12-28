@@ -65,6 +65,8 @@ final class BaseAlarm implements Listener, Bases.Events {
     private final Set<UUID> toldClosed = new HashSet<>();
     /** Broken by raiders (Alarm.key), until the raid is over. */
     private final Map<UUID, String> broken = new HashMap<>();
+    /** When an owner last heard that their alarm is walled in and shows nobody. */
+    private final Map<UUID, Long> walledTold = new HashMap<>();
     /** Raiders who were told that they are seen, per base, in this raid. */
     private final Map<UUID, Set<UUID>> warned = new HashMap<>();
 
@@ -199,7 +201,11 @@ final class BaseAlarm implements Listener, Bases.Events {
         Map<UUID, Boolean> works = new HashMap<>();
         for (Player p : Bukkit.getOnlinePlayers()) {
             UUID owner = in.get(p.getUniqueId());
-            if (owner == null || !watch.shows(owner, p.getUniqueId()) || !works.computeIfAbsent(owner, this::works)) { hide(p.getUniqueId()); continue; }
+            if (owner == null || !watch.shows(owner, p.getUniqueId()) || !works.computeIfAbsent(owner, this::works)) {
+                hide(p.getUniqueId());
+                if (owner != null && watch.shows(owner, p.getUniqueId())) walled(owner);
+                continue;
+            }
             boolean any = false;
             for (Player v : Bukkit.getOnlinePlayers()) {
                 if (!sees(v, p, owner)) continue;                      // (whoever was shown and isn't any more: atTickEnd)
@@ -214,6 +220,16 @@ final class BaseAlarm implements Listener, Bases.Events {
             if (any && bases.raids().raider(owner, p.getUniqueId()) && warned.computeIfAbsent(owner, k -> new HashSet<>()).add(p.getUniqueId()))
                 bases.chat(p, "alarm-seen", Bases.ph("seconds", bases.cfg("alarm.break-seconds", 10)));
         }
+    }
+
+    /** Somebody would be shown now if the alarm had room to ring: its owner learns why nobody glows. */
+    private void walled(UUID owner) {
+        Alarm a = of(owner);
+        Player o = Bukkit.getPlayer(owner);
+        long now = bases.now();
+        if (o == null || !bases.alarmsOn() || !a.watches() || broken.containsKey(owner) || open(a) || now - walledTold.getOrDefault(owner, 0L) < 600_000) return;
+        walledTold.put(owner, now);
+        bases.chat(o, "alarm-walled-in");
     }
 
     /** Nobody is shown this player any more. */
@@ -584,6 +600,7 @@ final class BaseAlarm implements Listener, Bases.Events {
         sights.clear();
         broken.clear();
         warned.clear();
+        walledTold.clear();
         watch.clear();
         where.clear();
         placedAt.clear();

@@ -130,7 +130,7 @@ cause a message.
 | Who it is | the mark on the maps says "intruder", with no name and no face of theirs; up close the name tag is there as always | |
 | Do they know | outside a raid nothing tells them (hidden bases stay hidden). In a raid every raider is told once: "an alarm shows you to everyone who defends this base", and how to stop it | |
 | Finding it | in a raid it rings every 2 s, heard for 24 blocks and through walls, with a note over it; within those 24 blocks the raider's bar says how far it is, not where | sound gives the direction, the number helps who plays without sound |
-| Walls around it | one side must be open, wide enough to stand at. Walled in it shows nobody (messages still come); its menu says so, and it can't be placed that way | nobody can wall it into chests where no raider ever gets to it |
+| Walls around it | one side must be open, wide enough to stand at. Walled in it shows nobody (messages still come); its menu says so, its owner gets a line when somebody would have been shown, and it can't be placed that way | nobody can wall it into chests where no raider ever gets to it |
 | Breaking it | hold the mine button on it for 10 s; more raiders aren't faster; letting go starts anew | two or three walls' worth of digging, so it is a choice and not a must |
 | Afterwards | the block stays as a dark, cracked one and drops nothing. When the raid has failed, or after a restart, it is whole again | the item never leaves its owner's record, so nothing can be lost or doubled |
 | Switching it off and on, moving it | not during a raid | nobody can silence it just while raiders listen for it |
@@ -153,7 +153,7 @@ shown right now. The mark is the friends' heads channel (FriendNet), with a made
 | Who handles it | only the owner puts it up, switches it and takes it down; not during a raid | the same as for the base block |
 | When somebody counts | 3 s on the land; 15 s in a car, on a horse, in a boat or gliding | driving through isn't visiting |
 | Who never counts | friends, spectators, players in creative, the dead | |
-| Invisible players | count, like anybody | the message names nobody, so it gives nothing away about who drank a potion |
+| Invisible players | count, like anybody | the message names nobody; they glow like anybody too (above) |
 | The message names the intruder | **no**: "someone", or how many | the owner couldn't know the name without being there; a name turns an alarm into a tracker. In the game they can go and look |
 | Once per visit | a visit ends after 10 minutes outside. Hopping over the border, logging off and on, or dying in there is the same visit | that is the "one per intruder every 10 minutes", also for somebody who stays for an hour |
 | Several people | at most one message every 2 minutes; who comes in between is in the next one, as a number | five raiders at the gate are one or two messages |
@@ -166,7 +166,7 @@ shown right now. The mark is the friends' heads channel (FriendNet), with a made
 | Discord | always (as approved) / only while offline or AFK / never; one button | |
 | Their messages are closed, or Discord is down | the game says it: at once when they are on, otherwise at their next login ("people were in your base while you were away: 3"), with how to open them | |
 | "Send a test" | a real message, once every 30 s | they know now whether it works, and not when it matters |
-| A raid | the alarm is silent while one runs, and everybody there counts as known | raids have their own line and message. The alarm's message may come minutes before the raid's: that is its point |
+| A raid | the alarm sends no message while one runs, and who came in meanwhile isn't reported afterwards | raids have their own line and message. The alarm's message may come minutes before the raid's: that is its point |
 | Signal Jammer | no effect on the alarm | a jammer stops raids, not visits |
 | Taking the base down | the alarm comes along in the same step (room for both, or neither) | |
 | The base falls | the alarm goes back to the owner with the block, by mail or into their hands. Its settings are kept | the raid costs the base, not the belongings |

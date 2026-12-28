@@ -1502,6 +1502,7 @@ messages:
   alarm-dm-closed: "<ember>▚ your alarm can't message you on Discord</ember> <iron>· allow direct messages in our Discord server's privacy settings, then press</iron> <text>send a test</text> <iron>on the alarm · until then it tells you here</iron>"
   alarm-placed: "<glow>▚ alarm on:</glow> <text>strangers in your base glow through walls for you and your friends, and you get a message</text>"
   alarm-walled: "<iron>▚ no room to ring there · leave one side of the alarm open</iron>"
+  alarm-walled-in: "<ember>▚ your alarm is walled in, so nobody in your base glows</ember> <iron>· free one side of it</iron>"
   alarm-seen: "<ember>▚ an alarm shows you to everyone who defends this base</ember> <iron>· it rings: find it and hold the mine button on it for <seconds> s</iron>"
   alarm-near: "<ember>▚ the alarm rings <way> blocks from you</ember> <iron>· break it to hide</iron>"
   alarm-breaking: "<glow>▚</glow> <text>breaking the alarm: <seconds> s</text> <iron>· keep holding</iron>"
