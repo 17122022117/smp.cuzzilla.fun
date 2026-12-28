@@ -11,6 +11,8 @@ from qol_fixtures import GROUND
 from .test_bases import (A, AT, B, C, FAST, X, Z, Hands, base, bases, held, nets, place, raid, said, three, tp)   # noqa: F401
 from .test_bases_crash import crew, kill_at           # noqa: F401
 from .test_friends import wait
+from .test_herds import SPECIES, calm, count, pen
+from .test_herds import summon as herd
 from .test_shops_core import sell_shop
 
 G = GROUND
@@ -605,10 +607,13 @@ def test_no_shot_through_a_stack_of_animals(qol, guarded):
     """The one cow that stands for many is in the way like any animal, and nobody loses one of them."""
     do(qol, A, "strangers")
     x, y, z = GUN
-    tp(qol, A, x, z + 6)
-    qol.con.run(W + "kill @e[type=cow]")
-    herd(qol, "cow", 6, SPECIES["cow"], x=x + 3, z=z)
+    pen(qol, X + 24, Z + 24)
+    tp(qol, A, X + 24, Z + 30)
+    herd(qol, "cow", 6, SPECIES["cow"], x=X + 24, z=Z + 24)
     calm(qol)
+    qol.con.run(W + "execute as @e[type=cow] run data merge entity @s {NoAI:1b}")
+    qol.con.run(W + f"tp @e[type=cow] {x + 3.5} {y} {z + 0.5} 0 0")
+    time.sleep(0.5)
     before = count(qol, x + 3, z)
     assert (before["entities"], before["total"]) == (1, 6), before
     tp(qol, C, x + 8, z)
