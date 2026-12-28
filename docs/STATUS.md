@@ -5,6 +5,13 @@ why things are the way they are: docs/DECISIONS.md._
 ## NEXT SESSION
 - **Local files moved 2026-12-24:** the repo, every smp-* worktree and all webcraft-* folders now live in one work folder
   (CLAUDE.md § Work folder; path in CLAUDE.local.md), no longer in `~`. Start Claude Code there.
+- **LIVE 2026-12-28 ~13:35: main 02a4fd29: RELEASE 3** (owner's yes, nobody online, backup first): bases that protect + raids + breach charge + Signal
+  Jammer, the lucky block reel, animal stacking, 50 monsters per player (set by hand in paper-world-defaults.yml), no black band at the horizon, no warning
+  triangle on our cards, the map saved before an F5, the plot server installed but closed (`PLOTS_LIVE` absent = 0). Plugin on the five Paper servers,
+  velocity-return, gateway, bot, nginx, client `release3-prod` (index md5 5c79f383). Open: the owner looks at the horizon on their PC; `card-text-fix` (a raw
+  `<n>` on the car card) goes with the next small update; our own resource packs become forced (branch `forced-packs`, next client).
+  Rollback on the homelab: `smp/polish/build/rollback-2ac26e47.jar`, `velocity-return/build/rollback-return-2ac26e47.jar`, `smp/polish/build/paper-world-defaults-2ac26e47.yml`;
+  client before: `hotfix-prod2`. NOT a plain jar swap: `animal-stacking.enabled: false` first, keep the new jar until every farm was loaded once, bases taken down first.
 - **LIVE 2026-12-28 ~06:40: main 2ac26e47: small server update** (nobody online, backup first; plugin only, on the five Paper
   servers, client unchanged): a race cut that clips the road's edge is caught, a failed player message leaves a log line. Rollback on
   the homelab: `smp/polish/build/rollback-8246129f.jar`.
@@ -21,10 +28,6 @@ why things are the way they are: docs/DECISIONS.md._
 - **LIVE 2026-12-27 ~04:00: main 07220af5: CHEST SHOPS** (plugin, gateway, bot, client and the backup container's shop
   pause). Hoppers feed shops (`disable-move-event: false`). The plugin before `fd00e536` doesn't know shops: empty them first
   if you ever roll back that far.
-- **Next release: branch `release3`** = bases that protect + raids + Signal Jammer, the lucky block reel, animal stacking + 50 monsters, the
-  corner-cut and log fixes, and the plot server switched off (`PLOTS_LIVE=0`). Merged and tested together; needs the owner's yes, then:
-  jar on every Paper server, velocity-return, gateway, bot, nginx, a production client (jar and client only together), and BY HAND
-  `entities.spawning.spawn-limits.monster: 50`. Order, checks and rollback: the coordinator's deploy note (wave1-notes/release3.md).
 - **In a base, new in `release3`:** an outsider's lucky trap waits until they are out; stacks don't come apart; an empty car there can't be hurt,
   entered or opened by outsiders (**P**, the owner hasn't been asked). Tests: qol/test_bases_pairs.py.
 - **Menu background, owner 12-27: all three (Harbour, Ruins, Skyline), a random one each time.** Branch `panorama`; only the chosen one is downloaded.
@@ -64,13 +67,13 @@ why things are the way they are: docs/DECISIONS.md._
 - **Slipstream (owner yes 12-27):** races only, about +6 % close behind a car; race records and time trial records become separate boards.
 - **Being built (branches):** `reel` (CS2 lucky reel, second round after the review), `stacking`, `panorama`, `activity` (menus and
   AFK shown live), `tv`, `drift`, `engage-design` (docs/ENGAGE-DESIGN.md with the owner's answers § 9a).
-- **Bases: in `release3`, not deployed** (FRIENDS-BASES-PLAN §§ 3-6; DECISIONS § Bases):
+- **Bases: live since release 3** (FRIENDS-BASES-PLAN §§ 3-6; DECISIONS § Bases):
   base block, 97 / 129 / 193 blocks, border, only you + friends put up shops and mailboxes, strangers' go back to them with everything,
   8-minute raids. A deploy needs the polish jar, `help.yml`, the client (the block's model) and the bot (the raid DM). Wave 4's
   alarm and turrets plug into `Bases.listen(Events)`, `baseAt`, `allowed`.
   Same branch, second part: a base protects (outsiders can't break, place or open), raids need a breach charge and put every wall back
   when they fail, the Signal Jammer stops raids for days: docs/BASE-PROTECTION.md. Needs a client build (two icons).
-- **Plot server: in `release3`, off until `PLOTS_LIVE=1`** (docs/PLOTWORLD-PLAN.md; how to open it: plots/README.md
+- **Plot server: installed with release 3, asleep and closed until `PLOTS_LIVE=1`** (docs/PLOTWORLD-PLAN.md; how to open it: plots/README.md
   "Order:"). Before that: a real client build and `./ops.sh plots-measure` on the homelab (owner's yes first).
 - **Resumed 2026-12-26.** Owner-approved order: **wave 1** race-fix leftovers (cars left outside a
   shrinking border, border + creative-copy e2e, full gate), chest shops (gate, owner review, deploy), 4-car pile cost (done),

@@ -2,6 +2,12 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-28 ~13:35: release 3 live (main 02a4fd29)
+- Owner's yes, 0 players on all five servers, backup world-20261228-093049. Jar, velocity-return, nginx (/plots/), gateway, bot, plot server (asleep,
+  closed), then the client `release3-prod`. Monster limit 50 set by hand in the live paper-world-defaults.yml.
+- `docker compose up -d` recreated all Paper servers at once: on the homelab they needed 86 to 140 s and showed "unhealthy" for a while. Nothing was wrong; next time
+  start smp first, then the others. After that: 0 errors in every log, watchdog ok, 1.4 ms a tick with nobody on.
+- Found after the deploy: `car-none-near` was twice in config.yml, so the car card says "within <n> blocks". Fixed on branch `card-text-fix`.
 ## 2026-12-28: release 3 put together (branch release3, not deployed)
 - bases + server-fixes + reel + stacking (with friends and the plot server, off) + lucky-car-fix on one branch. New test file for where they
   meet: qol/test_bases_pairs.py. It found, all fixed: a stranger's lucky trap dug inside a base; splashes, clouds and piercing arrows took a stack
