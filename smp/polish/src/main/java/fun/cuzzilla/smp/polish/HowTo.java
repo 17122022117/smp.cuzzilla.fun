@@ -90,7 +90,6 @@ final class HowTo implements Listener {
     HowTo(SmpPolish plugin, Quiet quiet) {
         this.plugin = plugin;
         quiet.onFight(this::hit);
-        Bukkit.getScheduler().runTask(plugin, this::warm);
         plugin.testHooks().state("card", a -> {
             String[] v = a.trim().split("\\s+");              // `state card <player> [known|new]`
             Player p = Bukkit.getPlayerExact(v[0]);
@@ -176,33 +175,11 @@ final class HowTo implements Listener {
         List<ActionButton> buttons = new ArrayList<>();
         if (c.next != null) buttons.add(button(p, "card-" + c.id + "-next", act(p, turn, x -> { dismiss(x); c.next.accept(x); }), v));
         ActionButton out = button(p, "card-close", act(p, turn, then), v);
-        p.showDialog(page(text(p, "card-" + c.id + "-title", v), body, buttons, out));
-        plugin.testHooks().log("SMPCARD", Map.of("player", p.getName(), "card", c.id, "event", "open", "self", byItself));
-    }
-
-    private static Dialog page(Component title, List<DialogBody> body, List<ActionButton> buttons, ActionButton out) {
-        DialogBase base = DialogBase.builder(title).canCloseWithEscape(true).pause(false)
+        DialogBase base = DialogBase.builder(text(p, "card-" + c.id + "-title", v)).canCloseWithEscape(true).pause(false)
                 .afterAction(DialogBase.DialogAfterAction.WAIT_FOR_RESPONSE).body(body).build();
-        return Dialog.create(f -> f.empty().base(base)
-                .type(buttons.isEmpty() ? DialogType.notice(out) : DialogType.multiAction(buttons, out, 1)));
-    }
-
-    /**
-     * Once after the server started, for nobody: every card's texts and a page of each kind. The first card ever built
-     * loads all of that, and on a slow server the player who got it (after putting up a base, a car) stood still for a
-     * tick of 0.1 s (client/test/base_bench.py).
-     */
-    private void warm() {
-        if (cards.isEmpty() || arena()) return;
-        List<DialogBody> body = new ArrayList<>();
-        body.add(DialogBody.item(new ItemStack(org.bukkit.Material.PAPER)).showTooltip(false).showDecorations(false).build());
-        for (Card c : cards.values()) for (String part : List.of("title", "1", "2", "3")) {
-            Component line = plugin.messenger().render("card-" + c.id + "-" + part, Messenger.Channel.ACTIONBAR);
-            if (line != null) body.add(DialogBody.plainMessage(line, WIDTH));
-        }
-        ActionButton b = ActionButton.builder(Component.text("-")).width(200).action(DialogAction.customClick((view, who) -> { }, ONCE)).build();
-        page(Component.text("-"), body, List.of(), b);
-        page(Component.text("-"), body, List.of(b), b);
+        p.showDialog(Dialog.create(f -> f.empty().base(base)
+                .type(buttons.isEmpty() ? DialogType.notice(out) : DialogType.multiAction(buttons, out, 1))));
+        plugin.testHooks().log("SMPCARD", Map.of("player", p.getName(), "card", c.id, "event", "open", "self", byItself));
     }
 
     private Component text(Player p, String key, TagResolver... v) {
