@@ -2,14 +2,20 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
-## 2026-12-28: the Signal Jammer's sign can be read (branch jammer-sign, not deployed)
+## 2026-12-28 ~21:20: small server update live (main 5a8bcaa7)
+- Owner's ok, 0 players on all five servers, backup world-20261228-171011. Plugin only (md5 9c5bfda8): the Signal Jammer's sign, the car card's text, the
+  block state table at the start. smp first (healthy after 69 s), then race + fps, then kitpvp + museum. 0 errors; the table takes 418-1090 ms there.
+- Rollback: `smp/polish/build/rollback-02a4fd29.jar` (homelab), a plain jar swap. Java 1527 tests, 0 failed, 2 skipped.
+- Next client release: forced-packs, activity, base-alarm. Then racing (race-release: all of it + explain).
+
+## 2026-12-28: the Signal Jammer's sign can be read (live, see above)
 - It was almost black with the antenna through its middle: both stood inside the solid block, where there is no light, at the same height. And it was
   gone from 4 blocks on: our default graphics preset halves how far entities are drawn. Now above the antenna, bright, drawn from 8 blocks with
   that preset (16 at 100 %). Displays aren't saved with the world, so signs that already stand get the new look with the restart.
 - With it: `card-text-fix` (the car card's "get in" text).
 - Found, not changed: water behind the border wall isn't drawn, with and without shaders. The wall is made of text displays, which the game draws before water
   and into the depth picture. A fix is a client edit: draw the border's walls after the water.
-## 2026-12-28: block state table at the start (branch `block-table-warmup`, plugin only, not live)
+## 2026-12-28: block state table at the start (plugin only, live, see above)
 - The first bullet that hit a block after a server start made Paper build its table of every block state on the main
   thread (`CraftBlockData`'s static block: any first use builds all of it). On a test server some 9 minutes old the server
   stood still 250-335 ms, and the shots of that time were refused as too fast. Found with a flight recording.
