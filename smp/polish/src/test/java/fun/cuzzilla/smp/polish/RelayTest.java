@@ -20,6 +20,33 @@ class RelayTest {
         assertEquals(3, o.size());
     }
 
+    /** A base alarm says how many, to whom and in whose base: never who it was. */
+    @Test void theAlarmNamesNoIntruder() {
+        var o = JsonParser.parseString(DiscordRelay.baseAlarmPayload("amy", null, 3, false)).getAsJsonObject();
+        assertEquals(java.util.Set.of("type", "player", "people"), o.keySet());
+        assertEquals("base-alarm", o.get("type").getAsString());
+        assertEquals("amy", o.get("player").getAsString());
+        assertEquals(3, o.get("people").getAsInt());
+        o = JsonParser.parseString(DiscordRelay.baseAlarmPayload("bob", "amy", 1, true)).getAsJsonObject();
+        assertEquals("amy", o.get("base").getAsString());
+        assertTrue(o.get("test").getAsBoolean());
+        assertEquals(DiscordRelay.Dm.SENT, DiscordRelay.dm(204));
+        assertEquals(DiscordRelay.Dm.CLOSED, DiscordRelay.dm(409));
+        for (int bad : new int[]{200, 400, 403, 429, 500, 502}) assertEquals(DiscordRelay.Dm.FAILED, DiscordRelay.dm(bad));
+    }
+
+    @Test void theAlarmSaysWhereFromTheBaseBlock() {
+        var b = new fun.cuzzilla.smp.polish.core.BaseBook.Base("world", 100, 64, -200, 0, 0);
+        java.util.function.BiFunction<Integer, Integer, String> at = (dx, dz) -> BaseAlarm.where(b, new org.bukkit.Location(null, 100.5 + dx, 70, -199.5 + dz));
+        assertEquals("48 blocks north of the base block", at.apply(0, -48));
+        assertEquals("48 blocks east of the base block", at.apply(48, 3));
+        assertEquals("20 blocks south of the base block", at.apply(0, 20));
+        assertEquals("20 blocks west of the base block", at.apply(-20, 0));
+        assertEquals("14 blocks north-east of the base block", at.apply(10, -10));
+        assertEquals("14 blocks south-west of the base block", at.apply(-10, 10));
+        assertEquals("right at the base block", at.apply(2, 2));
+    }
+
     /** Racing's track record line: who, where, which car and class, the lap to the millisecond (the bot words it). */
     @Test void recordPayloadCarriesTheLap() {
         var o = JsonParser.parseString(DiscordRelay.recordPayload("amy", "Harbour Loop", "vandal", "sport", 62.34567)).getAsJsonObject();

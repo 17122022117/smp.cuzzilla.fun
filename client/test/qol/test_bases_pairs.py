@@ -247,13 +247,13 @@ def test_an_empty_car_in_a_base(qol, crater, three, garage, war):
     time.sleep(2)                                      # (a refusal is said every 2 s at most)
     mark = qol.con.mark
     qol.con.test("state", "car-bot", C, "on")
-    qol.con.test("state", "car-bot", C, "in", car)
+    qol.con.test("state", "car-bot", C, "in", the_car(qol, car)["net"])
     time.sleep(0.5)
     assert not any(the_car(qol, car)["riders"])
     assert ("base-raid-not" if war else "base-not-yours") in said(qol, mark, C)
     # their own car is theirs in here too
     tp(qol, C, X + 14, Z + 11)
-    qol.con.test("state", "car-bot", C, "in", theirs)
+    qol.con.test("state", "car-bot", C, "in", the_car(qol, theirs)["net"])
     time.sleep(0.5)
     assert C in the_car(qol, theirs)["riders"]
     qol.con.test("state", "car-bot", C, "out")
@@ -280,12 +280,12 @@ def test_an_empty_car_in_a_base(qol, crater, three, garage, war):
     tp(qol, B, CX, CZ - 3)
     assert opened(B)
     qol.con.test("state", "car-bot", B, "on")
-    qol.con.test("state", "car-bot", B, "in", car)
+    qol.con.test("state", "car-bot", B, "in", the_car(qol, car)["net"])
     time.sleep(0.5)
     assert B in the_car(qol, car)["riders"]
     # with one of ours in it a guest may ride along, and in a fight it is a car like any other
     tp(qol, C, CX, CZ - 3)
-    qol.con.test("state", "car-bot", C, "in", car)
+    qol.con.test("state", "car-bot", C, "in", the_car(qol, car)["net"])
     time.sleep(0.5)
     assert C in the_car(qol, car)["riders"]
     qol.con.test("state", "car-bot", C, "out")

@@ -37,6 +37,16 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
   phone). By hand: probe_live_gifs.py (GIFs + pictures), probe_live_cost.py, probe_live_car.py.
 - Found on the way and fixed: a controller's cursor was drawn on a slot when a menu opened, but the game's own mouse stood in the corner
   until the stick moved, so a first press missed the slot.
+## 2026-12-28: base alarm (branch base-alarm, not deployed)
+- A block for your own base: a stranger on the land = one private Discord message to its owner and one line in the game (docs/BASE-PROTECTION.md § 3b).
+  The owner and their friends see strangers in there through walls (PrivateGlow) and on their maps, until raiders break the alarm.
+  BaseAlarm, core/Alarm, core/AlarmWatch; bot event `base-alarm`, awaited; `dm_player` now tells closed messages from a Discord that is down.
+  New block pictures (client/icons/make_base.py): needs a client build. Tests: AlarmWatchTest, qol/test_bases_alarm.py.
+  Intruders are a red diamond with a "!" on the maps, no face; an older client still shows a head (needs the client build for the diamond). Somebody in a car glows like on foot.
+- Seen once and never again: test_friends' bed-and-anchor test went red one time (15 of fire damage in the nether instead of the blast's). Ten runs alone were all green
+  and nobody burned in them, so the guess that the blast's fire did it is neither confirmed nor ruled out.
+- docs/BASE-TURRETS.md: how turrets would fit in (design only) and what the owner has to decide.
+
 ## 2026-12-28 ~13:35: release 3 live (main 02a4fd29)
 - Owner's yes, 0 players on all five servers, backup world-20261228-093049. Jar, velocity-return, nginx (/plots/), gateway, bot, plot server (asleep,
   closed), then the client `release3-prod`. Monster limit 50 set by hand in the live paper-world-defaults.yml.

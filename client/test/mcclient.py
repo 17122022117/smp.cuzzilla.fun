@@ -239,7 +239,7 @@ class McClient:
         elif pid == CB["system_chat"]:
             self.events.append((now, "chat", r.rest()))
         elif pid == CB["set_entity_data"]:
-            self.events.append((now, CB_NAMES[pid], r.varint()))
+            self.events.append((now, CB_NAMES[pid], r.varint(), r.rest()))
 
     # ------------------------------------------------------------ for tests
     def plugin(self, channel: str, data: bytes):
@@ -247,6 +247,15 @@ class McClient:
 
     def since(self, t: float, kind: str | None = None) -> list[tuple]:
         return [e for e in list(self.events) if e[0] >= t and (kind is None or e[1] == kind)]
+
+    def glows(self, eid: int, since: float = 0) -> list[tuple[float, bool]]:
+        """Every time the server told this client the entity's shared flags (sneaking, on fire...): when, and was it glowing."""
+        out = []
+        for e in list(self.events):
+            # (the flags are the first value, index 0 of type 0, one byte; where they aren't sent the packet starts with another index)
+            if e[1] == "set_entity_data" and e[2] == eid and e[0] >= since and e[3][:2] == b"\0\0":
+                out.append((e[0], bool(e[3][2] & 0x40)))
+        return out
 
     def where(self, eid: int):
         """Where a vanilla client has the entity now: its spawn position, absolute moves and relative moves, in order."""

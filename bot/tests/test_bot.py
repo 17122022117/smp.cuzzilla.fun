@@ -1110,6 +1110,80 @@ def test_a_raided_base_is_a_dm_to_its_owner_and_nothing_else():
     assert len(dms) == 9
 
 
+def test_a_base_alarm_is_a_dm_to_one_player_and_says_whether_it_got_there():
+    """The plugin tells the player in the game when the DM can't, so the answer has to be the truth; the channel hears nothing,
+    nobody is named, and no side server can send one."""
+    dms = []
+    async def post(m, everyone=False): raise AssertionError("posted")
+    async def dm(name, text):
+        dms.append((name, text))
+        if name == "down":
+            raise RuntimeError("Discord 500")
+        return name != "closed"
+
+    async def go():
+        box = Outbox(lambda m: None)
+        app = make_app(SECRET, box, post, side_secrets={"k" * 32: "kitpvp"}, dm_player=dm)
+        async with TestClient(TestServer(app)) as c:
+            async def say(secret=SECRET, **d):
+                return (await c.post("/event", json={"type": "base-alarm", **d}, headers={"X-SMP-Secret": secret})).status
+            assert await say(player="amy", people=1) == 204
+            assert await say(player="closed", people=1) == 409
+            assert await say(player="down", people=1) == 502
+            assert await say(player="bob", base="amy", people=4) == 204
+            assert await say(player="amy", people=1, test=True) == 204
+            assert await say(secret="k" * 32, player="amy", people=1) == 403
+            for bad in ({}, {"player": "amy"}, {"player": "amy", "people": 0}, {"player": "amy", "people": True}, {"player": "amy", "people": "2"},
+                        {"player": "@everyone", "people": 1}, {"player": "amy", "people": 1, "base": "a b"}, {"player": "amy", "people": 1, "base": 5}):
+                assert await say(**bad) == 400, bad
+            assert box.pending == []
+            # a flood of alarms stops, and leaves the raid's own message alone
+            codes = [await say(player="Amy", people=1) for _ in range(20)]
+            assert codes == [204] * 18 + [429] * 2
+            r = await c.post("/event", json={"type": "base-raid", "player": "amy"}, headers={"X-SMP-Secret": SECRET})
+            assert r.status == 204
+            await asyncio.sleep(0.05)
+    run(go())
+    text = dict(dms[:4])
+    assert "your base" in text["amy"].lower() and "smp.cuzzilla.fun" in text["amy"] and "someone" in text["amy"].lower()
+    assert "amy's base" in text["bob"] and "4 people" in text["bob"]
+    assert "TEST" in dms[4][1] and "raided" in dms[-1][1].lower()
+
+
+def test_a_bot_without_discord_says_the_alarm_failed():
+    async def go():
+        app = make_app(SECRET, Outbox(lambda m: None), lambda m: None)
+        async with TestClient(TestServer(app)) as c:
+            r = await c.post("/event", json={"type": "base-alarm", "player": "amy", "people": 1}, headers={"X-SMP-Secret": SECRET})
+            assert r.status == 502
+    run(go())
+
+
+@pytest.mark.parametrize("what,want", [("forbidden", False), ("notfound", False), ("down", "raises"), ("ok", True), ("nobody", False)])
+def test_a_player_dm_tells_closed_from_broken(monkeypatch, what, want):
+    import discord
+    from types import SimpleNamespace as NS
+    from smpbot import main, names
+    resp = NS(status=403, reason="x")
+    err = {"forbidden": discord.Forbidden(resp, "closed"), "notfound": discord.NotFound(resp, "gone"),
+           "down": discord.DiscordServerError(resp, "500")}.get(what)
+
+    async def send(text, allowed_mentions=None):
+        assert allowed_mentions is main.NONE
+        if err:
+            raise err
+
+    async def ready(): pass
+    monkeypatch.setattr(names, "discord_id_of", lambda db, n: None if what == "nobody" else 11)
+    bot = NS(cfg=NS(gateway_db="x"), wait_until_ready=ready, get_user=lambda uid: NS(send=send))
+    call = main.SmpBot.dm_player(bot, "amy", "hi")
+    if want == "raises":
+        with pytest.raises(discord.DiscordException):
+            run(call)
+    else:
+        assert run(call) is want
+
+
 def test_the_raid_dm_finds_the_player_by_minecraft_name(tmp_path):
     from smpbot import names
     db = str(tmp_path / "gateway.db")

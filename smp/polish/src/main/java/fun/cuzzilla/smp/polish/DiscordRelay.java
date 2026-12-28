@@ -120,6 +120,41 @@ final class DiscordRelay implements Listener {
         return o.toString();
     }
 
+    /** What became of a private message: it is there, their messages are closed (or no Discord account is known), or Discord or the
+     *  bot didn't take it. */
+    enum Dm { SENT, CLOSED, FAILED }
+
+    /** The bot tries for up to 20 s before it says how it went. */
+    private static final Duration DM_WAIT = Duration.ofSeconds(25);
+
+    /**
+     * A base alarm: a DM to one player (never the channel); the bot words it. {@code base}: whose base it is when that isn't
+     * {@code to}'s own, or null. {@code test}: they pressed the test button. {@code then} runs on the main thread.
+     */
+    void baseAlarm(String to, String base, int people, boolean test, java.util.function.Consumer<Dm> then) {
+        java.util.function.Consumer<Dm> back = r -> { if (plugin.isEnabled()) Bukkit.getScheduler().runTask(plugin, () -> then.accept(r)); };
+        if (!enabled() || !inFlight.tryAcquire()) { back.accept(Dm.FAILED); return; }
+        HttpRequest req = request(baseAlarmPayload(to, base, people, test), DM_WAIT);
+        http.sendAsync(req, HttpResponse.BodyHandlers.discarding()).whenComplete((res, err) -> {
+            inFlight.release();
+            Dm r = err != null ? Dm.FAILED : dm(res.statusCode());
+            if (r == Dm.FAILED) warn("discord relay: a base alarm didn't get through (" + (err != null ? err.getClass().getSimpleName() : "HTTP " + res.statusCode()) + ")");
+            back.accept(r);
+        });
+    }
+
+    static Dm dm(int status) { return status == 204 ? Dm.SENT : status == 409 ? Dm.CLOSED : Dm.FAILED; }
+
+    static String baseAlarmPayload(String to, String base, int people, boolean test) {
+        JsonObject o = new JsonObject();
+        o.addProperty("type", "base-alarm");
+        o.addProperty("player", to);
+        if (base != null) o.addProperty("base", base);
+        o.addProperty("people", people);
+        if (test) o.addProperty("test", true);
+        return o.toString();
+    }
+
     /** Racing: a new track record by the server's clock (records only, owner 12-23); the bot words it. */
     void record(String player, String track, String car, String cls, double lap) {
         if (enabled()) post(recordPayload(player, track, car, cls, lap));
@@ -202,12 +237,15 @@ final class DiscordRelay implements Listener {
         return o.toString();
     }
 
-    private void post(String json) {
-        if (!inFlight.tryAcquire()) { warn("discord relay: bot is slow, dropping a line"); return; }
-        HttpRequest req = HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(5))
+    private HttpRequest request(String json, Duration wait) {
+        return HttpRequest.newBuilder(endpoint).timeout(wait)
                 .header("Content-Type", "application/json").header("X-SMP-Secret", secret)
                 .POST(HttpRequest.BodyPublishers.ofString(json)).build();
-        http.sendAsync(req, HttpResponse.BodyHandlers.discarding()).whenComplete((res, err) -> {
+    }
+
+    private void post(String json) {
+        if (!inFlight.tryAcquire()) { warn("discord relay: bot is slow, dropping a line"); return; }
+        http.sendAsync(request(json, Duration.ofSeconds(5)), HttpResponse.BodyHandlers.discarding()).whenComplete((res, err) -> {
             inFlight.release();
             if (err != null) warn("discord relay: bot unreachable (" + err.getClass().getSimpleName() + ")");
             else if (res.statusCode() != 204) warn("discord relay: bot answered HTTP " + res.statusCode());

@@ -1,5 +1,6 @@
 package fun.cuzzilla.smp.polish;
 
+import fun.cuzzilla.smp.polish.core.Alarm;
 import fun.cuzzilla.smp.polish.core.BaseBook.Base;
 import fun.cuzzilla.smp.polish.core.BaseShield;
 import io.papermc.paper.dialog.Dialog;
@@ -72,6 +73,7 @@ final class BaseMenu implements Listener {
             if (now == null) dismiss(x); else grow(x, now);
         }), Bases.ph("cost", Bases.cost(n))));
         l.add(button("base-menu-strangers", HALF, act(p, t, x -> strangers(x, 0)), Bases.ph("count", strange)));
+        if (bases.alarmsOn()) l.add(button("base-menu-alarm", HALF, act(p, t, this::alarm), Bases.ph("state", word(bases.book().get(p.getUniqueId()).alarm()))));
         l.add(button("base-menu-how", HALF, act(p, t, x -> plugin.howTo().open(x, "base", this::main))));
         l.add(button("base-menu-down", HALF, act(p, t, this::down)));
         send(p, t, n == null ? "base-menu-title-max" : "base-menu-title", List.of(text("base-menu-what"), raids(p), next(p)), l, 2,
@@ -99,8 +101,54 @@ final class BaseMenu implements Listener {
     private void friend(Player p, Bases.Found f) {
         Object t = turn(p);
         send(p, t, "base-menu-title-friend", List.of(text("base-menu-friend", Bases.ph("side", bases.level(f.base().level()).side()))),
-                List.of(button("base-menu-border", 200, act(p, t, x -> { dismiss(x); border(x, f.owner()); }))), "base-menu-close",
+                friendButtons(p, t, f.owner()), "base-menu-close",
                 BaseMenu::dismiss, "friend", Bases.ph("name", bases.book().get(f.owner()).name()));
+    }
+
+    private List<ActionButton> friendButtons(Player p, Object t, UUID owner) {
+        List<ActionButton> l = new ArrayList<>();
+        l.add(button("base-menu-border", 200, act(p, t, x -> { dismiss(x); border(x, owner); })));
+        Alarm a = bases.book().get(owner).alarm();
+        if (bases.alarmsOn() && a.up()) l.add(button("base-menu-alarm", 200, act(p, t, x -> alarmFriend(x, owner)), Bases.ph("state", word(a))));
+        return l;
+    }
+
+    // ------------------------------------------------------------------ the alarm
+    private static String word(Alarm a) { return !a.up() ? "none yet" : a.on() ? "on" : "off"; }
+
+    /** The owner's page: from a click on the alarm, or from the base's menu. */
+    void alarm(Player p) {
+        UUID me = p.getUniqueId();
+        if (bases.baseOf(me) == null) { dismiss(p); return; }
+        Alarm a = bases.book().get(me).alarm();
+        Object t = turn(p);
+        ActionButton how = button("base-menu-how", HALF, act(p, t, x -> plugin.howTo().open(x, "alarm", this::alarm)));
+        if (!a.up()) {
+            send(p, t, "alarm-menu-title-none", List.of(text("alarm-menu-none"), text("alarm-menu-none-next")), List.of(how), "base-menu-back", this::main, "alarm-none");
+            return;
+        }
+        List<ActionButton> l = new ArrayList<>();
+        l.add(button(a.on() ? "alarm-menu-turn-off" : "alarm-menu-turn-on", HALF, act(p, t, x -> { bases.alarm().turn(x, !a.on()); alarm(x); })));
+        l.add(button("alarm-menu-dm-" + a.dm().name().toLowerCase(java.util.Locale.ROOT), HALF, act(p, t, x -> { bases.alarm().messages(x, a.dm().next()); alarm(x); })));
+        l.add(button("alarm-menu-test", HALF, act(p, t, x -> { dismiss(x); bases.alarm().test(x, x.getUniqueId()); })));
+        l.add(how);
+        l.add(button("base-menu-down", HALF, act(p, t, x -> { dismiss(x); bases.alarm().takeDown(x); })));
+        send(p, t, a.on() ? "alarm-menu-title" : "alarm-menu-title-off", List.of(text(!a.on() ? "alarm-menu-what-off" : bases.alarm().open(a) ? "alarm-menu-what" : "alarm-menu-what-walled"),
+                text("alarm-menu-says-" + a.dm().name().toLowerCase(java.util.Locale.ROOT))), l, 2, "base-menu-back", this::main, "alarm");
+    }
+
+    /** A friend's page: whether they want to be told too. */
+    void alarmFriend(Player p, UUID owner) {
+        UUID me = p.getUniqueId();
+        Alarm a = bases.book().get(owner).alarm();
+        if (!a.up() || !bases.ours(me, owner)) { dismiss(p); return; }
+        boolean in = a.friends().contains(me);
+        Object t = turn(p);
+        List<ActionButton> l = new ArrayList<>();
+        l.add(button(in ? "alarm-menu-me-off" : "alarm-menu-me-on", 200, act(p, t, x -> { bases.alarm().tellMe(x, owner, !in); alarmFriend(x, owner); })));
+        if (in) l.add(button("alarm-menu-test", 200, act(p, t, x -> { dismiss(x); bases.alarm().test(x, owner); })));
+        send(p, t, "alarm-menu-title-friend", List.of(text(in ? "alarm-menu-friend-in" : "alarm-menu-friend")), l, "base-menu-close", BaseMenu::dismiss, "alarm-friend",
+                Bases.ph("name", bases.book().get(owner).name()));
     }
 
     private void border(Player p, UUID owner) {
@@ -125,7 +173,7 @@ final class BaseMenu implements Listener {
 
     private void down(Player p) {
         Object t = turn(p);
-        send(p, t, "base-down-title", List.of(text("base-down-body")),
+        send(p, t, "base-down-title", List.of(text(bases.book().get(p.getUniqueId()).alarm().up() ? "base-down-body-alarm" : "base-down-body")),
                 List.of(button("base-down-yes", 200, act(p, t, x -> { dismiss(x); bases.takeDown(x); }))), "base-menu-back", this::main, "down");
     }
 
