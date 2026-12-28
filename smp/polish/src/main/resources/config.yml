@@ -774,7 +774,8 @@ bases:
     see: 8                    # blocks: who can read the time left on the block
   alarm:                      # the base alarm: one per base, watches all of its land
     enabled: true
-    shape: ["IGI", "GEG", "IRI"]
+    shape: ["DGD", "GEG", "IRI"]
+    D: DIAMOND
     I: IRON_INGOT
     G: GOLD_INGOT
     E: ENDER_EYE

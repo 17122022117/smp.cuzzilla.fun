@@ -504,6 +504,14 @@ def test_the_base_falls_and_the_alarm_comes_back_with_the_block(qol, watched):
     quiet(qol, n)
 
 
+def test_what_it_costs(qol):
+    """2 diamonds, 2 iron, 3 gold, an eye of ender, a redstone block (owner, 12-28), and no other recipe takes them."""
+    grid = "DIAMOND GOLD_INGOT DIAMOND GOLD_INGOT ENDER_EYE GOLD_INGOT IRON_INGOT REDSTONE_BLOCK IRON_INGOT"
+    assert qol.con.test("state", "base-crafts-to", grid)["recipe"] == "smp:base_alarm"
+    old = "IRON_INGOT GOLD_INGOT IRON_INGOT GOLD_INGOT ENDER_EYE GOLD_INGOT IRON_INGOT REDSTONE_BLOCK IRON_INGOT"
+    assert qol.con.test("state", "base-crafts-to", old)["recipe"] == "none"
+
+
 def test_where_it_goes_and_who_may(qol, three):
     a, b, c = three
     assert "alarm-no-base" in put_alarm(qol, a)

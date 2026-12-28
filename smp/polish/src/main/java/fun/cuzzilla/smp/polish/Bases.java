@@ -1281,6 +1281,10 @@ final class Bases implements Listener {
             });
             return out;
         });
+        t.state("base-crafts-to", a -> {                                // `<9 materials, "-" = empty>`: what a crafting table makes of them, everybody's recipes counted
+            ItemStack[] grid = java.util.Arrays.stream(a.trim().split("\\s+")).map(m -> m.equals("-") ? null : new ItemStack(Material.valueOf(m))).toArray(ItemStack[]::new);
+            return Map.of("recipe", Bukkit.getCraftingRecipe(grid, Bukkit.getWorlds().getFirst()) instanceof org.bukkit.Keyed k ? k.getKey().toString() : "none");
+        });
         t.state("base-craft", a -> {                                    // `<player> <recipe>`: the event of taking it out of a crafting table
             String[] v = a.trim().split("\\s+");
             Player p = Bukkit.getPlayerExact(v[0]);
