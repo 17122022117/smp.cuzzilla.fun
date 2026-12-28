@@ -60,12 +60,12 @@ class BasesFileTest {
                 name: somebody
                 base: {world: world, x: 1, y: 2, z: 3, level: 0, since: 77, roof: glass}
                 owed:
-                - {id: a, kind: TURRET, level: 64, box: '', ready: true}
+                - {id: a, kind: FROM_LATER, level: 64, box: '', ready: true}
                 - {id: b, kind: ALARM, level: 0, box: '', ready: true}
                 - {id: c, kind: BASE, level: 1, box: '', ready: true, paint: red}
                 shield: {jam-until: 5, jam-from: 6, free: true, rest-until: 0, wall: 3}
                 alarm: {world: world, x: 4, y: 5, z: 6, 'on': true, dm: ALWAYS, siren: {loud: 2}}
-                turrets:
+                later-things:
                   'on': true
                   all:
                   - {world: world, x: 7, y: 8, z: 9, rounds: 12}
@@ -122,19 +122,19 @@ class BasesFileTest {
         Map<UUID, Rec> disk = new LinkedHashMap<>();
         BaseBook book = new BaseBook(all -> { disk.clear(); disk.putAll(all); }, s -> { throw new AssertionError(s); });
         book.load(read(yaml(NEWER)), u -> 0);
-        Object turrets = player(book.all()).get("turrets");
+        Object things = player(book.all()).get("later-things");
         assertTrue(book.change(U, r -> r.withName("x").minus("b").plus(new Owed("d", Kind.CHARGE, 0, null, true)).withNoBaseUntil(5).tell("n")
                 .withShield(BaseShield.NONE).withAlarm(Alarm.NONE).withBase(r.base().withLevel(2))));
         Map<?, ?> now = player(disk);
         assertEquals(List.of("a", "c", "d"), ids(now));
-        assertEquals(turrets, now.get("turrets"));
+        assertEquals(things, now.get("later-things"));
         assertEquals("glass", ((Map<?, ?>) now.get("base")).get("roof"), "the same base, only bigger");
         assertEquals(Map.of("wall", 3), now.get("shield"));
         // the base falls, everything this version owed is handed over: the rest still waits for its own version
         assertTrue(book.change(U, r -> r.withBase(null).withOwed(List.of()).withNoBaseUntil(0).withNews(List.of())));
         now = player(disk);
         assertEquals(List.of("a", "c"), ids(now));
-        assertEquals(turrets, now.get("turrets"));
+        assertEquals(things, now.get("later-things"));
         assertFalse(now.containsKey("base"), "(half a base would make the file unreadable)");
         // and a new base has nothing of the old one
         assertTrue(book.change(U, r -> r.withBase(new Base("world", 1, 2, 3, 0, 99))));
@@ -149,20 +149,20 @@ class BasesFileTest {
             players:
               00000000-0000-0001-0000-000000000002:
                 name: somebody
-                turrets: {'on': true, all: [{world: world, x: 7, y: 8, z: 9, rounds: 12}]}
+                later-things: {'on': true, all: [{world: world, x: 7, y: 8, z: 9, rounds: 12}]}
                 journal:
                   pseq: 4
                   op: turret-place
                   before:
                     name: somebody
                     owed:
-                    - {id: a, kind: TURRET, level: 12, box: '', ready: true}
+                    - {id: a, kind: FROM_LATER, level: 12, box: '', ready: true}
             """;
         for (long saved : new long[]{4, 3}) {
             BaseBook book = new BaseBook(all -> {}, s -> { throw new AssertionError(s); });
             book.load(read(yaml(open)), u -> saved);
             Map<?, ?> now = player(book.all());
-            assertEquals(saved == 4, now.containsKey("turrets"));
+            assertEquals(saved == 4, now.containsKey("later-things"));
             assertEquals(saved == 4 ? List.of() : List.of("a"), ids(now), "one of the two, never both, never none");
         }
     }
@@ -170,7 +170,7 @@ class BasesFileTest {
     @Test
     void aDamagedFileIsStillRefused() {
         for (String bad : new String[]{"{id: a, level: 1, box: '', ready: true}", "{id: a, kind: '', level: 1, box: '', ready: true}", "{id: a, kind: 7, level: 1, box: '', ready: true}",
-                "{id: a, kind: '#!x', level: 1, box: '', ready: true}", "{kind: TURRET, level: 1, box: '', ready: true}", "{id: a, kind: BASE, box: '', ready: true}"})
+                "{id: a, kind: '#!x', level: 1, box: '', ready: true}", "{kind: FROM_LATER, level: 1, box: '', ready: true}", "{id: a, kind: BASE, box: '', ready: true}"})
             assertThrows(RuntimeException.class, () -> read(yaml("players:\n  " + U + ":\n    owed:\n    - " + bad + "\n")), bad);
         assertThrows(RuntimeException.class, () -> read(yaml("players:\n  " + U + ":\n    base: {x: 1, y: 2, z: 3, roof: glass}\n")), "a base in no world");
         assertThrows(RuntimeException.class, () -> read(yaml("players:\n  nobody:\n    name: x\n")));

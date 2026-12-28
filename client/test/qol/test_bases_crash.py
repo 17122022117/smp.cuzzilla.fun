@@ -270,8 +270,8 @@ def test_what_a_newer_version_wrote_waits_for_it(qol, crew):
     the rest is still there afterwards, as it was."""
     place(qol, crew()[A], X, Z)
     qol.scene.clear_inv(A)
-    turrets = {"on": True, "all": [{"world": "world", "x": X + 9, "y": GROUND, "z": Z, "rounds": 12}]}
-    owed = {"id": "11111111-2222-3333-4444-555555555555", "kind": "TURRET", "level": 64, "box": "", "ready": True}
+    things = {"on": True, "all": [{"world": "world", "x": X + 9, "y": GROUND, "z": Z, "rounds": 12}]}
+    owed = {"id": "11111111-2222-3333-4444-555555555555", "kind": "FROM_LATER", "level": 64, "box": "", "ready": True}
     file = STACK / "paper" / "plugins" / "SmpPolish" / "bases.yml"
 
     def mine():
@@ -280,21 +280,21 @@ def test_what_a_newer_version_wrote_waits_for_it(qol, crew):
     def newer(paper):
         y = yaml.safe_load(file.read_text())
         p = next(p for p in y["players"].values() if p["name"] == A)
-        p["turrets"], p["owed"], y["season"] = turrets, [owed], {"number": 3}
+        p["later-things"], p["owed"], y["season"] = things, [owed], {"number": 3}
         file.write_text(yaml.safe_dump(y))
     qol.restart_server(between=newer)
     warned = [l for l in qol.stack.procs["paper"].lines if "of a newer version are kept" in l]
-    assert len(warned) == 1 and "owed TURRET" in warned[0] and "turrets" in warned[0] and "season" in warned[0] and A not in warned[0]
+    assert len(warned) == 1 and "owed FROM_LATER" in warned[0] and "later-things" in warned[0] and "season" in warned[0] and A not in warned[0]
     n = crew(again=True)
-    assert base(qol, A)["x"] == X and bases(qol)[A]["owed"] == [] and bases(qol)[A]["kept"] == ["TURRET"]
+    assert base(qol, A)["x"] == X and bases(qol)[A]["owed"] == [] and bases(qol)[A]["kept"] == ["FROM_LATER"]
     time.sleep(7)                                      # (what is owed is handed over every three seconds)
     assert held(qol, A, "bedrock") == held(qol, A, "barrier") == 0
     # it writes: the base goes and comes again
     assert qol.con.test("state", "base-down", A)["ok"]
-    assert "base" not in mine() and mine()["turrets"] == turrets and mine()["owed"] == [owed]
+    assert "base" not in mine() and mine()["later-things"] == things and mine()["owed"] == [owed]
     place(qol, n[A], X, Z)
-    assert base(qol, A) and mine()["turrets"] == turrets and mine()["owed"] == [owed]
+    assert base(qol, A) and mine()["later-things"] == things and mine()["owed"] == [owed]
     qol.restart_server(hard=True)
     crew(again=True)
-    assert base(qol, A)["x"] == X and mine()["turrets"] == turrets and mine()["owed"] == [owed]
+    assert base(qol, A)["x"] == X and mine()["later-things"] == things and mine()["owed"] == [owed]
     assert yaml.safe_load(file.read_text())["season"] == {"number": 3}
