@@ -505,11 +505,52 @@ def test_the_base_falls_and_the_alarm_comes_back_with_the_block(qol, watched):
 
 
 def test_what_it_costs(qol):
-    """2 diamonds, 2 iron, 3 gold, an eye of ender, a redstone block (owner, 12-28), and no other recipe takes them."""
-    grid = "DIAMOND GOLD_INGOT DIAMOND GOLD_INGOT ENDER_EYE GOLD_INGOT IRON_INGOT REDSTONE_BLOCK IRON_INGOT"
+    """2 diamond blocks, 4 gold blocks, 2 eyes of ender, a redstone block (owner, 12-28), and no other recipe takes them."""
+    grid = "GOLD_BLOCK ENDER_EYE GOLD_BLOCK DIAMOND_BLOCK REDSTONE_BLOCK DIAMOND_BLOCK GOLD_BLOCK ENDER_EYE GOLD_BLOCK"
     assert qol.con.test("state", "base-crafts-to", grid)["recipe"] == "smp:base_alarm"
-    old = "IRON_INGOT GOLD_INGOT IRON_INGOT GOLD_INGOT ENDER_EYE GOLD_INGOT IRON_INGOT REDSTONE_BLOCK IRON_INGOT"
-    assert qol.con.test("state", "base-crafts-to", old)["recipe"] == "none"
+
+
+def test_it_waits_for_an_owner_who_was_away_and_has_no_room(qol, watched, nets):
+    a, b, c = watched
+    aim(qol, C)
+    fill = [f"hotbar.{i}" for i in range(9)] + [f"inventory.{i}" for i in range(27)]
+    for s in fill:
+        qol.con.run(f"item replace entity {A} {s} with stone 64")
+    with qol.override(FAST):
+        raid(qol, c)
+        a.c.close()
+        c.hit(AT, 8)
+    wait(lambda: base(qol, A) is None, "it fell, with a friend there")
+    owed = lambda: sorted(o["kind"] for o in bases(qol)[A]["owed"])
+    time.sleep(4)
+    assert owed() == ["ALARM", "BASE"], "they wait"
+    mark = qol.con.mark
+    nets[A] = Hands(qol, A)
+    wait(lambda: "base-back-room" in said(qol, mark, A), "no room: said so", 15)
+    assert owed() == ["ALARM", "BASE"] and held(qol, A, "bedrock") == 0
+    qol.con.run(f"item replace entity {A} hotbar.3 with air")
+    wait(lambda: held(qol, A, "bedrock") == 1, "room for one: one", 10)
+    assert len(owed()) == 1
+    qol.con.run(f"item replace entity {A} hotbar.5 with air")
+    wait(lambda: held(qol, A, "bedrock") == 2 and not owed(), "and the other", 10)
+
+
+def test_the_item_survives_lava(qol, watched):
+    x, z = X + 30, Z + 30
+    tp(qol, A, x + 2, z)
+    qol.scene.clear_inv(A)
+    qol.con.test("state", "alarm-item", A)
+    qol.scene.fill(x, G - 1, z, x, G - 1, z, "lava")
+    try:
+        qol.con.test("state", "base-drop", A, x, G, z)
+        qol.con.run(f"summon item {x + 0.5} {G} {z + 0.5} {{Item:{{id:\"stone\",count:1}}}}")
+        time.sleep(4)
+        near = f"@e[type=item,x={x},y={G},z={z},distance=..4]"
+        got = qol.con.run(f"execute in minecraft:overworld run execute if entity {near}", expect=r"Test (?:passed\D*(\d+)|failed)")[1]
+        assert int(got or 0) == 1, "the stone burned, the alarm didn't"
+    finally:
+        qol.con.run(f"execute in minecraft:overworld run kill @e[type=item,x={x},y={G},z={z},distance=..4]")
+        qol.scene.fill(x, G - 1, z, x, G - 1, z, "grass_block")
 
 
 def test_where_it_goes_and_who_may(qol, three):

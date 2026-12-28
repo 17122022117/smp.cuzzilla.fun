@@ -774,11 +774,10 @@ bases:
     see: 8                    # blocks: who can read the time left on the block
   alarm:                      # the base alarm: one per base, watches all of its land
     enabled: true
-    shape: ["DGD", "GEG", "IRI"]
-    D: DIAMOND
-    I: IRON_INGOT
-    G: GOLD_INGOT
+    shape: ["GEG", "DRD", "GEG"]
+    G: GOLD_BLOCK
     E: ENDER_EYE
+    D: DIAMOND_BLOCK
     R: REDSTONE_BLOCK
     foot-seconds: 3           # a stranger on foot counts after this long on the land ...
     ride-seconds: 15          # ... in a car, a boat, on a horse or gliding after this long (just passing through)

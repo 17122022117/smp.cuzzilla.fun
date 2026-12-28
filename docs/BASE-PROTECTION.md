@@ -149,7 +149,8 @@ shown right now. The mark is the friends' heads channel (FriendNet), with a made
 | What | Choice (all **P**) | Why |
 |---|---|---|
 | How many | one per base, watching all of its land | nothing to work out about ranges, and one message per visit instead of one per alarm |
-| Price (owner, 2026-12-28) | 2 diamonds, 2 iron ingots, 3 gold ingots, 1 eye of ender, 1 redstone block | one trip to the Nether: after the base block, long before a jammer |
+| Price (owner, 2026-12-28) | 2 diamond blocks, 4 gold blocks, 2 eyes of ender, 1 redstone block | expensive on purpose, but no netherite |
+| Never lost by accident | taking it down needs room, else it stays up. A fallen base sends it to its owner's mailbox, or it waits until they are there and have room, for as long as it takes. As an item it doesn't burn, not even in lava. The item says that it comes back | at this price |
 | The block | a steel cube with a bell, lamps lit while it is on (bedrock underneath, like the base block) | nothing breaks, moves or burns it. Outside a raid it never blinks or sounds: that would tell the intruder |
 | Who handles it | only the owner puts it up, switches it and takes it down; not during a raid | the same as for the base block |
 | When somebody counts | 3 s on the land; 15 s in a car, on a horse, in a boat or gliding | driving through isn't visiting |

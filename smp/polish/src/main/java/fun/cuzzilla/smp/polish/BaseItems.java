@@ -107,8 +107,10 @@ final class BaseItems implements Listener {
             m.displayName(line("Base Alarm", Brand.GLOW));
             m.lore(List.of(line("strangers in your base glow for you + friends", Brand.TEXT),
                     line("away? it sends you a message on Discord", Brand.IRON),
-                    line("place it in your base, with one side open", Brand.IRON)));
+                    line("place it in your base, with one side open", Brand.IRON),
+                    line("if your base falls, it comes back to you", Brand.IRON)));
             m.setItemModel(ALARM);
+            m.setDamageResistant(org.bukkit.tag.DamageTypeTags.IS_FIRE);      // (too dear to lose to lava)
             m.setMaxStackSize(1);
             m.getPersistentDataContainer().set(ALARM, PersistentDataType.BOOLEAN, true);
         });
