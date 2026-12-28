@@ -102,7 +102,7 @@ final class BaseJammer {
                 look.add(w.spawn(at.clone().add(0, signAt(room), 0), TextDisplay.class, d -> {
                     d.setBillboard(Display.Billboard.CENTER);
                     d.setTransformation(scaled(0, 0.85f));
-                    d.setBackgroundColor(Color.fromARGB(150, 10, 14, 12));
+                    d.setBackgroundColor(Color.fromARGB(200, 10, 14, 12));
                     d.setBrightness(new Display.Brightness(15, 15));
                     // (64 blocks at 100 % entity distance; our default graphics preset has half of that)
                     d.setViewRange((float) (bases.cfg("jammer.see", 8) / 32.0));     // (nobody reads it from outside a house)
