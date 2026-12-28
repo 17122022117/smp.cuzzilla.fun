@@ -4,6 +4,7 @@ import fun.cuzzilla.smp.polish.core.BaseBook;
 import fun.cuzzilla.smp.polish.core.BaseBook.Base;
 import fun.cuzzilla.smp.polish.core.BaseShield;
 import fun.cuzzilla.smp.polish.core.ShopItems.Stack;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -16,11 +17,17 @@ import org.bukkit.Location;
 import org.bukkit.Sound;
 import org.bukkit.SoundCategory;
 import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
 import org.bukkit.entity.Display;
 import org.bukkit.entity.ItemDisplay;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.TextDisplay;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.util.BoundingBox;
+import org.bukkit.util.Transformation;
+import org.joml.AxisAngle4f;
+import org.joml.Vector3f;
 
 /**
  * The Signal Jammer on a base block (docs/BASE-PROTECTION.md § 3): real days without raids. How long it still runs is kept with
@@ -31,6 +38,7 @@ final class BaseJammer {
     private final Bases bases;
     private final Map<UUID, List<Display>> looks = new HashMap<>();
     private final Map<UUID, String> shown = new HashMap<>();
+    private static final double ANTENNA = 0.5, SIGN = 0.24;             // how high each is, in blocks
 
     BaseJammer(SmpPolish plugin, Bases bases) {
         this.plugin = plugin;
@@ -75,7 +83,7 @@ final class BaseJammer {
         for (UUID u : List.copyOf(looks.keySet())) {
             Base b = bases.baseOf(u);
             if (b == null || bases.book().get(u).shield().jamUntil() <= now || looks.get(u).stream().anyMatch(d -> !d.isValid())
-                    || !looks.get(u).get(0).getLocation().getBlock().equals(block(b))) hide(u);
+                    || !stands(looks.get(u), block(b))) hide(u);
         }
         bases.book().all().forEach((u, r) -> {
             Base b = r.base();
@@ -87,32 +95,60 @@ final class BaseJammer {
             if (looks.containsKey(u) && time.equals(shown.get(u))) return;
             Component text = plugin.messenger().render("base-jam-sign", Messenger.Channel.ACTIONBAR, Bases.ph("time", time));
             if (!looks.containsKey(u)) {
-                Location at = new Location(w, b.x() + 0.5, b.y() + 0.99, b.z() + 0.5);
-                ItemStack model = bases.items().jammer(0);
-                ItemDisplay stand = w.spawn(at, ItemDisplay.class, d -> {
-                    d.setItemStack(model);
-                    d.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.HEAD);
-                    d.setTransformation(new org.bukkit.util.Transformation(new org.joml.Vector3f(0, 0.25f, 0), new org.joml.AxisAngle4f(),
-                            new org.joml.Vector3f(0.5f, 0.5f, 0.5f), new org.joml.AxisAngle4f()));
-                    d.setBrightness(new Display.Brightness(15, 15));
-                    d.setPersistent(false);
-                });
-                TextDisplay sign = w.spawn(at, TextDisplay.class, d -> {
+                // both stand in the air above the block: inside it there is no light, and the text was black there
+                double room = room(block(b));
+                Location at = new Location(w, b.x() + 0.5, b.y() + 1.01, b.z() + 0.5);
+                List<Display> look = new ArrayList<>();
+                look.add(w.spawn(at.clone().add(0, signAt(room), 0), TextDisplay.class, d -> {
                     d.setBillboard(Display.Billboard.CENTER);
-                    d.setTransformation(new org.bukkit.util.Transformation(new org.joml.Vector3f(0, 0.75f, 0), new org.joml.AxisAngle4f(),
-                            new org.joml.Vector3f(0.6f, 0.6f, 0.6f), new org.joml.AxisAngle4f()));
-                    d.setBackgroundColor(Color.fromARGB(110, 10, 14, 12));
-                    d.setViewRange((float) (bases.cfg("jammer.see", 8) / 64.0));     // (nobody reads it from outside a house)
+                    d.setTransformation(scaled(0, 0.85f));
+                    d.setBackgroundColor(Color.fromARGB(150, 10, 14, 12));
+                    d.setBrightness(new Display.Brightness(15, 15));
+                    // (64 blocks at 100 % entity distance; our default graphics preset has half of that)
+                    d.setViewRange((float) (bases.cfg("jammer.see", 8) / 32.0));     // (nobody reads it from outside a house)
                     d.setPersistent(false);
-                });
-                looks.put(u, List.of(stand, sign));
+                }));
+                if (antenna(room)) {
+                    ItemStack model = bases.items().jammer(0);
+                    look.add(w.spawn(at, ItemDisplay.class, d -> {
+                        d.setItemStack(model);
+                        d.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.FIXED);
+                        d.setTransformation(scaled((float) ANTENNA / 2, (float) ANTENNA));
+                        d.setBrightness(new Display.Brightness(15, 15));
+                        d.setPersistent(false);
+                    }));
+                }
+                looks.put(u, look);
             }
-            ((TextDisplay) looks.get(u).get(1)).text(text);
+            ((TextDisplay) looks.get(u).get(0)).text(text);
             shown.put(u, time);
         });
     }
 
-    private static org.bukkit.block.Block block(Base b) { return Bukkit.getWorld(b.world()).getBlockAt(b.x(), b.y(), b.z()); }
+    private static Transformation scaled(float up, float by) {
+        return new Transformation(new Vector3f(0, up, 0), new AxisAngle4f(), new Vector3f(by, by, by), new AxisAngle4f());
+    }
+
+    /** Free height above the block, up to one block: a roof right there is no room, a slab under the next ceiling half of it. */
+    private static double room(Block b) {
+        Block over = b.getRelative(BlockFace.UP);
+        return over.getCollisionShape().getBoundingBoxes().stream().mapToDouble(BoundingBox::getMinY).min().orElse(1);
+    }
+
+    /** Under a low roof the antenna makes way for the sign. */
+    private static boolean antenna(double room) { return room >= ANTENNA + SIGN + 0.1; }
+
+    private static double signAt(double room) { return antenna(room) ? ANTENNA + 0.06 : Math.max(0.02, (room - SIGN) / 2); }
+
+    /** Still on that block, and as the room above it wants it (somebody built or dug there)? */
+    private static boolean stands(List<Display> look, Block b) {
+        Location at = look.get(0).getLocation();
+        double room = room(b);
+        return at.getWorld().equals(b.getWorld()) && at.getBlockX() == b.getX() && at.getBlockZ() == b.getZ()
+                && Math.abs(at.getY() - (b.getY() + 1.01 + signAt(room))) < 0.01 && (look.size() == 2) == antenna(room);
+    }
+
+    private static Block block(Base b) { return Bukkit.getWorld(b.world()).getBlockAt(b.x(), b.y(), b.z()); }
 
     private void hide(UUID u) {
         List<Display> l = looks.remove(u);
