@@ -324,7 +324,9 @@ final class BaseRaids implements Listener {
         r.siege.act(bases.now());
         raider(r, owner, p);
         Dig at = r.digs.remove(p.getUniqueId());
-        if (!(r.put.remove(b) | o != null && r.put.remove(o)) && at != null && at.block.equals(b)) dug(r, owner, Siege.ms(r.cfg, at.normal, r.siege.fast()));
+        boolean theirs = r.put.remove(b);
+        if (o != null && r.put.remove(o)) theirs = true;
+        if (!theirs && at != null && at.block.equals(b)) dug(r, owner, Siege.ms(r.cfg, at.normal, r.siege.fast()));
         // the client starts on the next block a quarter second later, with the speed it knows then: that block's
         Bukkit.getScheduler().runTask(plugin, () -> {
             if (raids.get(owner) != r || !p.isOnline() || !mayRaid(p, owner)) return;
