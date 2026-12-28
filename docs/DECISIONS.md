@@ -1464,6 +1464,8 @@ page + map heads (smp:qol 9 in, 8 out, feature 2048); FriendFire = no damage. Ot
 ### Bases: what the owner settled (2026-12-27)
 - **No base on** strongholds, Nether fortresses, bastions, ocean monuments, ancient cities and trial chambers. Villages are allowed.
 - **Raiders who die** come back 400-500 blocks from the base too, like defenders.
+- **Logging off to dodge a raid** (2026-12-28): before the breach charge is used it works, with no grace period; a raider who is seen too early
+  has lost the chance. Once a raid runs, it runs to its end, whoever is offline. AFK still needs its 5 minutes.
 - **Signal Jammer prices:** 1 day = 8 diamonds + a redstone block; 3 days = 20 diamonds + 5 gold ingots; 5 days = 16 diamonds + 1 netherite ingot.
 - **What release 3 brings together, in a base** (found when the branches met; the owner's rule "no griefing until the block falls"):
   - An outsider's lucky block result waits until they are out of the base. Before, whoever opened one outside and walked in while it rolled

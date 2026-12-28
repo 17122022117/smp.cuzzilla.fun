@@ -78,6 +78,8 @@ tip is on the action bar the line goes to chat, so nobody is refused without a w
   1-4 on each side, walls 3 to 48 thick, stone and obsidian.
 - **AFK** protects exactly like being offline (no raid can start), never better, and only after 5 minutes of it: switching to AFK at the sight of a raider
   doesn't close the base, and going AFK or offline during a raid doesn't stop it.
+- **Logging off before the charge is used is a valid way out** (owner, 2026-12-28: "we should allow just that bit of cheese, raiders should be
+  cautious not to get caught"). A base closes to raids the moment its side is offline; there is no grace period after a logout.
 - **Nobody stays shut in:** when a raid fails, every raider still in the base is put just outside the border, whoever is offline at their next login. And at any
   time, a visitor who can't get out holds the mine button on any block for 10 s and is put outside too (only ever outside; not within 15 s of a fight). The first
   refusal tells them.
