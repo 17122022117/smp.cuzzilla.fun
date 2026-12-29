@@ -118,6 +118,8 @@
 				layoutHotbar();
 			}
 		},
+		/** a finger is on the glass now, or was since the last call (SmpPresent) */
+		finger: function () { var was = tapped; tapped = false; return was || glass > 0; },
 		settings: function () { return S; }
 	};
 	seal(window.__smpTouch);
@@ -296,10 +298,20 @@
 	}
 	function gripAt(node) { for (var i = 0; i < grips.length; i++) { if (grips[i].el.contains(node)) { return grips[i]; } } return null; }
 	var glass = 0;                                // fingers on the screen, by the last touch event
+	var tapped = false;                           // one came down since finger() was last asked
+	/** the end of a touch goes to the element it began on: when that left the page meanwhile, the document never hears of it */
+	function vanished(e) {
+		e.target.removeEventListener("touchend", vanished);
+		e.target.removeEventListener("touchcancel", vanished);
+		if (!e.target.isConnected) { glass = e.touches.length; }
+	}
 	function touches(e) {
 		var on = {}, i, t, f;
 		glass = e.touches.length;
 		if (e.type === "touchstart") {
+			tapped = true;
+			e.target.addEventListener("touchend", vanished, { passive: true });
+			e.target.addEventListener("touchcancel", vanished, { passive: true });
 			for (i = 0; i < e.changedTouches.length; i++) {                   // a number that is used again: the old finger is gone
 				f = byTouch(e.changedTouches[i].identifier);
 				if (f) { lift(f, "cancel"); }
@@ -934,7 +946,7 @@
 			var w = window.innerWidth > window.innerHeight;
 			if (w !== wide) { wide = w; note("rotated"); releaseWorld(); releaseMenu(); }
 		});
-		document.addEventListener("visibilitychange", function () { if (document.hidden) { note("hidden"); releaseWorld(); releaseMenu(); } });
+		document.addEventListener("visibilitychange", function () { if (document.hidden) { note("hidden"); glass = 0; releaseWorld(); releaseMenu(); } });
 	}
 	if (document.body) { build(); } else { document.addEventListener("DOMContentLoaded", build); }
 })();

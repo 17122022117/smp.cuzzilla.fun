@@ -83,7 +83,10 @@ html, body { touch-action: none; overscroll-behavior: none; -webkit-text-size-ad
 /* a button's name, on its lower edge (smp-touch.js showNames): never in the way of a finger */
 #smp-touch .st-b[data-name]::after { content: attr(data-name); position: absolute; left: 50%; bottom: -8px; transform: translateX(-50%);
   padding: 1px 4px; font: 10px/1.3 system-ui, sans-serif; color: #e9ecef; background: rgba(5, 6, 7, .85); white-space: nowrap; pointer-events: none; z-index: 1; }
+/* the top row's names stay inside their buttons, the icon moves up a little: what hangs below lies on the boss bars */
 #smp-touch .st-top .st-b[data-name] { position: relative; }
+#smp-touch .st-top .st-b[data-name]::after { bottom: -2px; }
+#smp-touch .st-top .st-b[data-name] svg { transform: translateY(-6px); }
 /* the pedals reach down over the speedometer: their names stand at the top */
 #smp-touch .st-gas[data-name]::after, #smp-touch .st-brake[data-name]::after { bottom: auto; top: 6px; }
 /* the talk button is the phone's voice badge: red rim when muted, glow while you're heard */

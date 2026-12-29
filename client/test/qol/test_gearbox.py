@@ -8,7 +8,7 @@ import time
 import pytest
 
 from .test_cars import A, X, Z, build, car, cars, events, msgs, park, wait   # noqa: F401
-from .test_gamepad import LB, RB, RT, STUB, Pad
+from .test_gamepad import DOWN, LB, LT, RB, RIGHT, RT, STUB, UP, X_BTN, Pad
 
 GEARBOX_SLOT = 3
 
@@ -182,6 +182,82 @@ def test_a_pad_changes_gear_with_its_bumpers_and_the_hotbar_stays(seated):
     finally:
         pad.neutral()
         p.g.js("() => { if (window.__smpRealPads) navigator.getGamepads = window.__smpRealPads; }")
+
+
+CHANGES = """([path, ms]) => new Promise(done => { const seen = []; const at = () => { const c = JSON.parse(window.__smpCar || 'null');
+    const v = c && path.reduce((o, k) => o && o[k], c); if (v !== undefined && v !== null && v !== seen[seen.length - 1]) seen.push(v); };
+  at(); const timer = setInterval(at, 8); setTimeout(() => { clearInterval(timer); done(seen); }, ms); })"""
+
+
+@pytest.fixture
+def held_pad(seated):
+    q, p, cid = seated
+    p.g.js(STUB)
+    pad = Pad(p)
+    yield q, p, cid, pad
+    pad.neutral()
+    p.page.keyboard.press("1")                                    # (parking the next test's car wants the first slot)
+    p.g.js("() => { if (window.__smpRealPads) navigator.getGamepads = window.__smpRealPads; }")
+
+
+@pytest.mark.parametrize("button,what,path", [(UP, "the headlights", ["input", "lights"]), (RIGHT, "the view", ["cam", "mode"])])
+def test_a_button_held_at_the_wheel_acts_once(held_pad, button, what, path):
+    """A press lasts many frames, and it is one press (12-29: the lights went on and off on every frame while d-pad up was held)."""
+    q, p, cid, pad = held_pad
+    p.page.wait_for_timeout(500)
+    for _ in range(2):                                            # (and the next press counts again)
+        pad.button(button, 1)
+        seen = p.g.js(CHANGES, [path, 1500])
+        pad.button(button, 0)
+        after = p.g.js(CHANGES, [path, 400])
+        print(f"HELD {what}: {seen}, let go: {after}")
+        assert len(seen) == 2, f"{what} while held: {seen}"
+        assert after == seen[-1:], f"letting go changed {what}: {after}"
+
+
+def test_the_car_menu_opens_once_while_its_button_is_held(held_pad):
+    q, p, cid, pad = held_pad
+    mark = q.con.mark
+    pad.button(X_BTN, 1)
+    p.page.wait_for_timeout(1500)
+    assert len(events(q, mark, "menu")) == 1 and q.con.player(A)["open"] == "CHEST", events(q, mark)
+    p.close_any_screen()                                          # still held: it doesn't come back
+    p.page.wait_for_timeout(1000)
+    assert len(events(q, mark, "menu")) == 1, events(q, mark)
+    pad.button(X_BTN, 0)
+    p.page.wait_for_timeout(300)
+    pad.tap(X_BTN)
+    wait(lambda: len(events(q, mark, "menu")) == 2, "the next press opens it again", 5)
+
+
+def test_the_hotbar_moves_one_slot_a_press_when_changing_gear_by_hand(held_pad):
+    q, p, cid, pad = held_pad
+    choose(q, p, True)
+    slot = q.con.inv(A)["held"]
+    for n in (1, 2):
+        pad.button(DOWN, 1)
+        p.page.wait_for_timeout(1200)
+        pad.button(DOWN, 0)
+        p.page.wait_for_timeout(300)
+        assert q.con.inv(A)["held"] == (slot + n) % 9, f"press {n}"
+
+
+def test_what_is_held_on_getting_out_belonged_to_the_car(held_pad):
+    """The brake is "use" on foot, X drops: neither happens to somebody who gets out with them held."""
+    q, p, cid, pad = held_pad
+    for i in range(9):
+        q.con.run(f"item replace entity {A} hotbar.{i} with snowball 16")
+    pad.button(LT, 1)
+    p.page.wait_for_timeout(500)
+    q.con.run(f"ride {A} dismount")
+    wait(lambda: car(q, cid)["riders"][0] != A, "A out")
+    p.page.wait_for_timeout(1200)
+    pad.button(LT, 0)
+    p.page.wait_for_timeout(500)
+    balls = lambda: sum(s["amount"] for s in q.con.inv(A)["slots"].values() if s["type"] == "snowball")
+    assert balls() == 144, "the brake threw snowballs"
+    pad.tap(LT)
+    wait(lambda: balls() < 144, "on foot it throws", 4)
 
 
 # Every 16 ms (the game keeps requestAnimationFrame to itself): gear, needle, lever sounds, and what really leaves the mixer (its spectrum, before the browser's mute).

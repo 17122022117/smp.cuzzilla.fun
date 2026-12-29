@@ -109,6 +109,11 @@ public final class SmpLock {
 			System.out.println("[smp] touch: " + t);
 		}
 		try {
+			SmpPresent.frame();
+		} catch (Throwable t) {
+			System.out.println("[smp] present: " + t);
+		}
+		try {
 			SmpHop.frame();
 		} catch (Throwable t) {
 			System.out.println("[smp] hop: " + t);

@@ -380,6 +380,11 @@ EDITS = [
      "\t\tif (kind == 5) {\n\t\t\tif (active) {\n"
      "\t\t\t\tSDLEventQueue.pushWheel(canvasWindowId(), 0f, (float) y, mouseX, mouseY, 0, (int) Math.signum(y));\n"
      "\t\t\t}\n\t\t\treturn;\n\t\t}\n\t\tonTouchInput(kind, x, y);\n\t}\n\n"
+     # (Caps Lock aside: a Mac says "down" when it is switched on and "up" only when it is switched off)
+     "\t/** A key or a mouse button is held right now. */\n"
+     "\tpublic static boolean smpHeld() { // SmpPresent\n\t\tif (buttonMask != 0) {\n\t\t\treturn true;\n\t\t}\n"
+     "\t\tfor (int scancode = 1; scancode < SDLKeymap.SCANCODE_COUNT; scancode++) {\n"
+     "\t\t\tif (scancode != SDLKeymap.SC_CAPSLOCK && held(scancode)) {\n\t\t\t\treturn true;\n\t\t\t}\n\t\t}\n\t\treturn false;\n\t}\n\n"
      "\tprivate static void onTouchInput(int kind, double x, double y) {\n"),
     # --- synthetic keys: upstream's GLFW → SDL table (built for its touch keys) has no arrows / Delete / Home / End /
     #     Page / F-keys, so smpInput dropped them silently: the gamepad's d-pad menu focus and chat cursor need arrows

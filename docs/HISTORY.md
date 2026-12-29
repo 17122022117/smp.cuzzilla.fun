@@ -2,6 +2,15 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-29: controllers and phones keep their frame rate (client only, built and tested, not deployed)
+- The game draws 30 frames a second after a minute without input and 10 after ten (pinned on in SmpOptions), and it only heard key and button events and
+  the mouse. Playing with a controller or on a phone, or holding one key down, counted as away. `SmpPresent` tells it every frame. Really away still
+  saves; so does a worn stick at rest or Caps Lock.
+- At the wheel d-pad up (lights), d-pad right (view) and, by hand, d-pad down (hotbar) acted on every frame while held: once a press now. What is still
+  held on getting out of the car does nothing on foot.
+- A phone's top button names stay inside their buttons; they hung over the first boss bar's text.
+- Tests: qol/test_present.py (puts the page's clock ahead instead of waiting), qol/test_gearbox.py (held buttons).
+
 ## 2026-12-29: the racing update passed its complete gate (one squashed commit, live 20:55)
 - Code of the gate = the released code; after it only tests, docs, a comment in docker-compose.yml and one line in tools/launch.py (the race server's medal times file is kept at
   a season start) changed.

@@ -504,6 +504,10 @@ public final class SmpTouch {
 	@JSBody(script = "return window.__smpTouch.state();")
 	private static native Float32Array state();
 
+	/** A finger is on the glass, anywhere, or was since the last time this was asked. */
+	@JSBody(script = "var t = window.__smpTouch; return !!(t && t.finger && t.finger());")
+	static native boolean finger();
+
 	@JSBody(script = "return window.__smpTouch.events();")
 	private static native String events();
 

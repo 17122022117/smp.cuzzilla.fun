@@ -39,6 +39,8 @@ public final class SmpGamepad {
 	static double DEADZONE = 0.18;                    // the player's setting (Controller page), see settings()
 	static double lookSpeed = 1.0;
 	static long lastActive;             // the last time a controller did something (SmpClick)
+	static boolean present;             // somebody holds this controller (SmpPresent)
+	private static final double[] was = new double[4];   // where each stick axis last really moved to
 	static boolean invertY;
 	private static long settingsAt;
 	static final double MOVE_THRESHOLD = 0.35;
@@ -48,8 +50,9 @@ public final class SmpGamepad {
 
 	private static final boolean[] prev = new boolean[BUTTONS];
 	private static final boolean[] now = new boolean[BUTTONS];
-	/** buttons still held from a screen that just closed: ignored until let go (review CIN-16) */
+	/** buttons that did their thing already and are still held (a screen just closed, CIN-16; the wheel's): ignored until let go */
 	private static final boolean[] suppress = new boolean[BUTTONS];
+	private static boolean atWheel;    // the last frame in the world was spent driving
 	/** where each stick axis rests (a slow average): a worn stick resting off-centre is not "using the pad" (CIN-17) */
 	private static final double[] rest = new double[4];
 	private static boolean restSet;
@@ -132,6 +135,7 @@ public final class SmpGamepad {
 			System.out.println("[smp] pad toast: " + t);
 		}
 		Float32Array pad = read();
+		present = pad != null && somebody(pad);
 		long t = System.nanoTime();
 		double dt = lastNanos == 0 ? 0 : Math.min(0.1, (t - lastNanos) / 1e9);
 		lastNanos = t;
@@ -162,7 +166,7 @@ public final class SmpGamepad {
 		for (int i = 0; i < BUTTONS; i++) {
 			if (!now[i]) {
 				suppress[i] = false;
-			} else if (suppress[i] && before == null) {
+			} else if (suppress[i]) {                    // (in a screen too: X still held from opening the car menu)
 				now[i] = false;
 			}
 		}
@@ -217,15 +221,16 @@ public final class SmpGamepad {
 			if (pressed(RIGHT)) {
 				SmpKeys.click(o.keyTogglePerspective);
 			}
-			now[LS] = false;
-			now[UP] = false;
-			now[RIGHT] = false;
-			now[LT] = false;
-			now[RT] = false;
+			taken(UP, true);
+			upAt = -1;                                   // (d-pad up went down before getting in: no view change on letting go)
+			taken(RIGHT, true);
+			taken(LS, false);
+			taken(LT, false);
+			taken(RT, false);
 			if (pressed(X)) {                            // the car menu (nothing to drop or reload at the wheel)
 				SmpCarNet.menu();
 			}
-			now[X] = false;
+			taken(X, true);
 			// by hand: RB changes up, LB down; the hotbar then moves on with d-pad down (nothing to pick at the wheel)
 			boolean byHand = SmpCarInput.manual();
 			SmpCarInput.padUp = byHand && now[RB];
@@ -234,9 +239,18 @@ public final class SmpGamepad {
 				if (pressed(DOWN)) {
 					SmpKeys.click(o.keyHotbarSlots[(mc.player.getInventory().getSelectedSlot() + 1) % 9]);
 				}
-				now[RB] = now[LB] = now[DOWN] = false;
+				taken(RB, false);
+				taken(LB, false);
+				taken(DOWN, true);
+			}
+		} else if (atWheel) {                            // just got out: what is still held there (the gas) doesn't act here
+			for (int b : new int[] {LS, UP, RIGHT, LT, RT, X, RB, LB, DOWN}) {
+				if (now[b]) {
+					taken(b, true);
+				}
 			}
 		}
+		atWheel = car;
 		boolean fwd = !car && ly < -MOVE_THRESHOLD, back = !car && ly > MOVE_THRESHOLD;
 		boolean left = !car && lx < -MOVE_THRESHOLD, right = !car && lx > MOVE_THRESHOLD;
 		if (pressed(LS)) {
@@ -339,6 +353,17 @@ public final class SmpGamepad {
 	}
 
 	private static final java.util.Set<KeyMapping> ours = new java.util.HashSet<>();
+
+	/**
+	 * The wheel used this button, the rest of the frame doesn't see it. once: neither does anything after, until it is
+	 * let go. Only setting `now` to false made a held button a new press every frame, since `prev` is copied from it.
+	 */
+	private static void taken(int b, boolean once) {
+		if (once && now[b]) {
+			suppress[b] = true;
+		}
+		now[b] = prev[b] = false;
+	}
 
 	/** Hold a binding while the pad says so; only ever release what we pressed (a real key stays untouched). */
 	private static void hold(KeyMapping m, boolean down) {
@@ -748,6 +773,26 @@ public final class SmpGamepad {
 			}
 		}
 		return fresh;
+	}
+
+	/**
+	 * Somebody is at the pad: a button is down, or a stick is out of its dead zone, held still too (a car held at full
+	 * lock). A worn stick can rest a little outside the dead zone: near it only a stick that moves counts.
+	 */
+	private static boolean somebody(Float32Array pad) {
+		boolean here = false;
+		for (int i = 0; i < 4; i++) {
+			double v = pad.get(i);
+			boolean moved = Math.abs(v - was[i]) > 0.1;
+			if (moved) {
+				was[i] = v;
+			}
+			here |= dz(v) != 0 && (moved || Math.abs(v) > 0.35);
+		}
+		for (int i = 0; i < BUTTONS; i++) {
+			here |= pad.get(4 + i) > (i == LT || i == RT ? 0.3f : 0.5f);   // (a trigger: a little gas is gas)
+		}
+		return here;
 	}
 
 	static double dz(double v) {
