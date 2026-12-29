@@ -2,6 +2,12 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-29 ~10:50: small server update 2 live (main 053f2c72)
+- Owner's ok, 0 players on all five servers, backup world-20261229-064235. Plugin e9dfe337 + help.yml only. smp healthy after 69 s, race + fps 84 s, kitpvp + museum
+  100 s; 0 errors, no test hooks.
+- Tests: Java 1564 (0 failed, 2 skipped), base/raid/alarm/friends + config reads 257 passed, 2 skipped, rollback with the real jars passed. Not repeated: herds, guns,
+  race, kitpvp, museum (only config-reread reaches them); they run with the turret release.
+
 ## 2026-12-29: small update 2 put together (branch small-update-2, not deployed)
 - On the live release 4: bases-keep-unknown + config-reread + raid-dig + base-pets. Plugin and help.yml only, no client, bot or gateway change.
 - Tests: Java 1564, 0 failed, 2 skipped; all base, raid, alarm and friends tests + config reads 257 passed, 0 failed, 2 skipped (one only takes pictures, one needs the real packs).
