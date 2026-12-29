@@ -7,6 +7,8 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
 - Rolled back to the live jar and forward again with the real jars: no turret, round or owed turret lost or doubled, bases stay on. Meanwhile turrets stand as invisible blocks, and
   a turret ITEM placed under the old jar is lost (it becomes a plain barrier): tell players, or use `bases.turret.enabled: false` instead of a rollback.
 - The 69 and 78 ms ticks of the big case didn't come back in three more pairs; what they were can't be said any more (docs/BASE-TURRETS.md § 6).
+- Tests: Java 1580 (0 failed, 2 skipped); browser 858 passed, 1 failed (the F5 one below), 12 skipped: turrets, bases, raids, alarm, friends, guns, herds, race, kitpvp, museum, fps,
+  client, and the production client with the real packs. test_configs 70.
 - Found, not new: an F5 within seconds of a change can still lose that change on the world map, 1 of 48 rounds on release 4's client and 1 of 48 on release 5's, on a busy PC
   (same map code). The game reads the spot again once you are near it. Not fixed here.
 
