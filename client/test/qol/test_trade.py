@@ -210,6 +210,13 @@ def test_hint_when_two_players_stand_together(qol, two):
     mark = qol.con.mark
     qol.con.run(f"tp {B} {X + 2.5} {GROUND} {Z + 0.5}")
     time.sleep(6)
+    assert not [m for m in qol.con.logs("SMPMSG", mark) if m["to"] == B and m["key"] == "hint-trade"], "how to be friends comes first"
+    qol.con.test("state", "nudges", B, 15)                     # a quarter of an hour in: friends-how, once they stood here 10 s
+    time.sleep(12)
+    qol.con.test("state", "nudges", B)
+    keys = [m["key"] for m in qol.con.logs("SMPMSG", mark) if m["to"] == B]
+    assert "hint-friends-how" in keys, keys
+    time.sleep(6)
     got = [m for m in qol.con.logs("SMPMSG", mark) if m["to"] == B and m["key"] == "hint-trade"]
     assert len(got) == 1 and A in got[0]["plain"], got
 

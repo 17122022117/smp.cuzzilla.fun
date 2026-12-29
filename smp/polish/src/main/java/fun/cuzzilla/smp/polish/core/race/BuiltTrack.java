@@ -4,7 +4,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 
@@ -136,8 +135,10 @@ public final class BuiltTrack {
 
     // the blocks
     final List<String> palette;
-    final int[] bx, by, bz, bid;
-    private HashMap<Long, Integer> lookup;
+    int[] bx, by, bz, bid;                    // null once {@link #dropBlocks} let them go
+    private int[] bounds;
+    private final int count;
+    private int[] lookup;                     // block index + 1 per hash place (open addressing), 0 = free
     private String hash;
 
     BuiltTrack(TrackSpec spec, double length, double startS, double finishS, List<Sample> samples, List<Gate> gates,
@@ -176,6 +177,7 @@ public final class BuiltTrack {
         this.by = by;
         this.bz = bz;
         this.bid = bid;
+        this.count = bid.length;
     }
 
     // ------------------------------------------------------------------ queries (timing)
@@ -243,7 +245,7 @@ public final class BuiltTrack {
 
     // ------------------------------------------------------------------ blocks
 
-    public int blockCount() { return bid.length; }
+    public int blockCount() { return count; }
 
     public interface BlockSink {
         void block(int x, int y, int z, String id);
@@ -251,31 +253,68 @@ public final class BuiltTrack {
 
     /** Every block, in a fixed order (by column, bottom up; decoration last). */
     public void forEachBlock(BlockSink sink) {
-        for (int i = 0; i < bid.length; i++) sink.block(bx[i], by[i], bz[i], palette.get(bid[i]));
+        for (int i = 0; i < count; i++) sink.block(bx[i], by[i], bz[i], palette.get(bid[i]));
+    }
+
+    /** Blocks {@code from} (in) to {@code to} (out) of the same order, by palette number: what the world is built from, a few ms a tick. */
+    public void blocks(int from, int to, IdSink sink) {
+        for (int i = from; i < to; i++) sink.block(bx[i], by[i], bz[i], bid[i]);
+    }
+
+    public interface IdSink {
+        void block(int x, int y, int z, int id);
+    }
+
+    public List<String> palette() { return palette; }
+
+    /**
+     * Lets the block list go (16 bytes a block: ~28 MB on a large circuit) once the world holds it. The cell map, gates,
+     * hash and bounds stay; {@link #blockAt}, {@link #forEachBlock} and {@link #blocks} no longer work.
+     */
+    public synchronized void dropBlocks() {
+        hash();
+        bounds();
+        bx = by = bz = bid = lookup = null;
     }
 
     private static long key(int x, int y, int z) {
         return ((long) x & 0x3FFFFFF) << 38 | ((long) z & 0x3FFFFFF) << 12 | ((long) y & 0xFFF);
     }
 
-    /** The block placed at a cell, or null (air). */
+    private static int spread(long k) {
+        k *= 0x9E3779B97F4A7C15L;
+        return (int) (k ^ k >>> 32);
+    }
+
+    /** The block placed at a cell (the last one placed there), or null (air). */
     public synchronized String blockAt(int x, int y, int z) {
         if (lookup == null) {
-            lookup = new HashMap<>(bid.length * 2);
-            for (int i = 0; i < bid.length; i++) lookup.put(key(bx[i], by[i], bz[i]), bid[i]);
+            int size = Integer.highestOneBit(Math.max(16, bid.length)) * 4;
+            int[] t = new int[size];
+            for (int i = 0; i < bid.length; i++) {
+                int h = spread(key(bx[i], by[i], bz[i])) & size - 1;
+                while (t[h] != 0 && !(bx[t[h] - 1] == bx[i] && by[t[h] - 1] == by[i] && bz[t[h] - 1] == bz[i])) h = h + 1 & size - 1;
+                t[h] = i + 1;
+            }
+            lookup = t;
         }
-        Integer i = lookup.get(key(x, y, z));
-        return i == null ? null : palette.get(i);
+        for (int h = spread(key(x, y, z)) & lookup.length - 1; lookup[h] != 0; h = h + 1 & lookup.length - 1) {
+            int i = lookup[h] - 1;
+            if (bx[i] == x && by[i] == y && bz[i] == z) return palette.get(bid[i]);
+        }
+        return null;
     }
 
     /** The cell bounding box: {minX, minY, minZ, maxX, maxY, maxZ} over every block. */
-    public int[] bounds() {
+    public synchronized int[] bounds() {
+        if (bounds != null) return bounds.clone();
         int[] b = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
         for (int i = 0; i < bid.length; i++) {
             b[0] = Math.min(b[0], bx[i]); b[1] = Math.min(b[1], by[i]); b[2] = Math.min(b[2], bz[i]);
             b[3] = Math.max(b[3], bx[i]); b[4] = Math.max(b[4], by[i]); b[5] = Math.max(b[5], bz[i]);
         }
-        return b;
+        bounds = b;
+        return b.clone();
     }
 
     /**
@@ -320,8 +359,10 @@ public final class BuiltTrack {
     public String toJson() {
         StringBuilder sb = new StringBuilder(sizeX * sizeZ + 100_000);
         sb.append("{\"id\":\"").append(spec.id).append("\",\"name\":\"").append(spec.name.replace("\"", "'"))
-                .append("\",\"kind\":\"").append(spec.kind.name().toLowerCase(Locale.ROOT)).append("\",\"length\":").append(f(length))
-                .append(",\"hash\":\"").append(hash()).append("\",\"blocks\":").append(bid.length)
+                .append("\",\"kind\":\"").append(spec.kind.name().toLowerCase(Locale.ROOT)).append("\",\"format\":\"").append(spec.format.name().toLowerCase(Locale.ROOT)).append("\",\"about\":\"").append(spec.about.replace("\"", "'"))
+                .append("\",\"classes\":[\"").append(String.join("\",\"", spec.classes)).append("\"],\"laps\":").append(spec.laps).append(",\"time\":").append(spec.time)
+                .append(",\"length\":").append(f(length))
+                .append(",\"hash\":\"").append(hash()).append("\",\"blocks\":").append(count)
                 .append(",\"minX\":").append(minX).append(",\"minZ\":").append(minZ)
                 .append(",\"sizeX\":").append(sizeX).append(",\"sizeZ\":").append(sizeZ).append(",\"rows\":[");
         for (int z = 0; z < sizeZ; z++) {

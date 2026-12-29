@@ -102,7 +102,8 @@ def test_a_phone_gets_in_drives_brakes_and_gets_out(scene):
     f.tap(use[0], use[1], ms=120)
     wait(lambda: state(d)["car"] == car and state(d)["driving"] == car, 5, why=lambda: f"one tap on Use did not seat the phone's player: {state(d)}")
     took = time.time() - t0
-    g.page.wait_for_timeout(700)
+    g.wait_until(lambda: box(g, ".st-gas[data-name=gas]") and box(g, ".st-sneak[data-name='get out']"),
+                 "the pedals say what they are, the first time", 8000)
     shot(d, SHOTS, "70-touch-02-seated")
     drive = {k: box(g, s) for k, s in (("throttle", ".st-gas"), ("brake", ".st-brake"), ("handbrake", ".st-handbrake"), ("horn", ".st-horn"),
                                         ("lights", ".st-lights"), ("car menu", ".st-carmenu"), ("sneak (get out)", ".st-sneak"),

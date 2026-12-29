@@ -1,0 +1,10 @@
+# The Cauldron (tools/race_track_layout.py): a four-corner bowl, every corner another radius; all walls along an axis
+S ? w=22 ro=8,4
+S 60 ro=12,4
+R 30 90 w=22 ro=12,4         # one: the only real braking
+S 60 ro=10,4
+R 60 90 ro=12,4              # two: flat with the right line
+S 270 w=22 ro=10,4
+R 48 90 ro=12,4              # three
+S ? ro=10,4
+R 48 90 ro=12,4              # four

@@ -1,0 +1,18 @@
+# Cedar Pass (tools/race_track_layout.py): x east, z south; down the hill, four linked hairpins, then three sweepers and a tunnel
+S 74 y=-3 w=16 ro=10,10
+R 22 180 w=18 ro=11,9        # one
+S 60 y=-5 ro=10,10
+L 22 180 ro=9,11             # two
+S 60 y=-7 ro=10,10
+R 22 180 ro=11,9             # three: the rail
+S 60 y=-9 ro=10,10
+L 22 180 ro=9,11             # four
+S 90 y=-13 ro=11,11
+R 26 90 ro=14,10             # the fast ones, a little wider
+S 74 y=-16 ro=11,11
+L 24 90 ro=10,14
+S 62 ro=9,9                  # the tunnel
+R 26 60 ro=14,10
+S 44 ro=11,11
+L 26 60 ro=10,14
+S 90 ro=11,11                # the finish, room to stop

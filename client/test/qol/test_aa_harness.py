@@ -69,13 +69,14 @@ def test_clock_moves_forward(qol):
 
 def test_messenger_and_brand_checker(qol):
     p = qol.player("smptester")
+    # (a text without values: the welcome names the racing server only while there is one)
     mark, n = qol.con.mark, len(p.g.console)
-    assert qol.con.test("msg", p.name, "welcome")["sent"] is True
+    assert qol.con.test("msg", p.name, "hint-warps")["sent"] is True
     msgs = qol.con.logs("SMPMSG", mark)
-    msgs = [m for m in msgs if m["key"] == "welcome"]      # other one-time hints may arrive meanwhile
+    msgs = [m for m in msgs if m["key"] == "hint-warps"]   # other one-time hints may arrive meanwhile
     assert len(msgs) == 1, msgs
     qol.brand.assert_ok(msgs)
-    p.g.wait_until(lambda: any("[SMP] ▚ signal acquired." in l for l in chat_lines(p.g, n)), "the welcome line in chat", 15000)
+    p.g.wait_until(lambda: any("[SMP] ▚ far from home?" in l for l in chat_lines(p.g, n)), "the line in chat", 15000)
     # a missing key is reported, never sent as raw text
     mark = qol.con.mark
     assert qol.con.test("msg", p.name, "no-such-key")["sent"] is False

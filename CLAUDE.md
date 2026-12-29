@@ -164,6 +164,7 @@ brand/               login + error pages (the gateway serves them)      .github/
   QoL e2e: `cd client/test && .venv/bin/python -m pytest -q qol` (harness: `qol_fixtures.py`; venv: requirements.txt).
   Player-facing QoL text goes through `Messenger` (config.yml `messages:`, brand colour tags only) and one-time hints
   through `Hints`; time through `plugin.clock()` (tests jump it). Test hooks (`TestHooks`) need SMP_POLISH_TEST=1.
+  A hint that can wait goes into config `hints.later` / `hints.tips` (they take turns); more than one line = a card (`HowTo`).
 - **No quality shortcuts (owner rule, 2026-12-20):** if a shortcut could make a feature feel worse or behave unpredictably,
   don't take it; build it fully, the way it was meant to be (ports: the original's whole behaviour, not an approximation).
 - Bases (`Bases`, `BaseRaids`, `BaseBorder`, `BaseMenu`, `BaseAlarm`, core `BaseBook`): new features hook in through `Bases.listen(Events)`/`baseAt`/`allowed`;

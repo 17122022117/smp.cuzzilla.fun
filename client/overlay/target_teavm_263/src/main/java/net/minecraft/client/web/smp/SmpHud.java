@@ -24,6 +24,8 @@ public final class SmpHud {
 	static boolean minimap = true, waypoints = true, lookAt = true, food = true, pickups = true;
 	/** Cars: the driver sees their own arms on the wheel in first person (off: vanilla's hand, as on foot). */
 	static boolean carArms = true;
+	/** Cars: the view trembles a little near top speed. */
+	static boolean carShake = true;
 	static int size = 64;
 	private static int frames, probe;
 
@@ -61,9 +63,24 @@ public final class SmpHud {
 		load();
 	}
 
+	/** Driving on a track, the server says (SmpQolNet HUD): the minimap would cover the windscreen. Its switch, its key
+	 *  and the world map stay as they are; out of the car, or on a server without racing, it is back whatever was said
+	 *  last. */
+	static boolean driving;
+
+	static boolean minimapShown() {
+		net.minecraft.client.player.LocalPlayer p = Minecraft.getInstance().player;
+		return minimap && !(driving && SmpQolNet.has(SmpQolNet.F_HUD) && p != null && p.isPassenger());
+	}
+
 	public static void install() {
 		Hud.webHudExtra = SmpHud::draw;
 		Hud.webBossBars = SmpLookAt::bossBar;
+		Hud.webBossDown = SmpTouch::bossDown;
+		Hud.webSidebar = SmpHud::sidebarBottom;
+		Hud.webSidebarRows = SmpHud::sidebarRows;
+		Hud.webOverlay = SmpActionBar::place;
+		net.minecraft.client.gui.Gui.webScreenOver = SmpActionBar::overChat;
 		// right of other players' name tags: first what they're busy with (it stays for a while), then the voice mic (it
 		// comes and goes with every word: last, so it never pushes the icon sideways); above the tag: what they're typing
 		SmpNameMarks.register(SmpActivity::mark);
@@ -76,17 +93,116 @@ public final class SmpHud {
 		Hud.webHudAlwaysRebuild = () -> waypoints && SmpWaypoints.anyShown() || SmpSchematics.arrow(Minecraft.getInstance()) != null;
 		Hud.webHudFingerprintExtra = () -> (lookAt ? SmpLookAt.hash() : 0L) ^ SmpGunFx.hash() ^ SmpVoiceHud.hash() ^ SmpSignal.hash() ^ SmpClick.hash()
 			^ (SmpPickupFeed.version * 0x9E3779B97F4A7C15L) ^ (SmpPings.version * 0xC2B2AE3D27D4EB4FL) ^ (SmpShopMarkers.version * 0x165667B19E3779F9L)
-			^ (SmpFriends.version * 0x27D4EB2F165667C5L) ^ (SmpReel.version * 0x85EBCA77C2B2AE63L)
+			^ (SmpFriends.version * 0x27D4EB2F165667C5L) ^ (minimapShown() ? 0L : 0x632BE59BD9B4E019L) ^ (SmpReel.version * 0x85EBCA77C2B2AE63L)
 			^ (SmpLive.hash() * 0xFF51AFD7ED558CCDL);
 		// after the chat: the finale's static over the whole picture, then your own voice badge + radio label (bottom left)
 		Hud.webHudLate = g -> SmpSignal.draw(g) | SmpVoiceHud.draw(g) | SmpLive.draw(g);
 	}
 
+	private static int sideTop, sideBottom, sideLeft, sideScale, sideTick = -99;
+	static final float SIDE_SMALLEST = 0.7F;       // smaller than this nobody reads it on a phone
+	private static String sideRows = "[]";
+
+	/** The room a phone has for the sidebar: from under one boss bar (its text and line end 17 down) to the buttons. */
+	private static int[] sideRoom(final int left, final int w, final int h) {
+		int buttons = SmpTouch.buttonsTop(left, w);
+		return buttons > h / 4 ? new int[] {SmpTouch.bossDown(w) + 19, buttons - 2} : null;   // (a menu's own buttons sit at the top)
+	}
+
+	/** The rows to show: all of them, or on a phone as many as fit at the smallest size. The race server ranks its rows
+	 *  ("row:7" as the team's name, RaceHud.Row): the highest go first, 0 never. Others lose the lower ones, and a last
+	 *  row says how many. */
+	private static java.util.List<net.minecraft.world.scores.PlayerScoreEntry> sidebarRows(final net.minecraft.world.scores.Scoreboard board,
+			final java.util.List<net.minecraft.world.scores.PlayerScoreEntry> rows) {
+		Minecraft mc = Minecraft.getInstance();
+		int w = mc.getWindow().getGuiScaledWidth();
+		int[] room = sideRoom(w / 2, w, mc.getWindow().getGuiScaledHeight());
+		int fit = room == null ? 15 : Math.max(3, (int) (((room[1] - room[0]) / SIDE_SMALLEST - 10) / 9));
+		java.util.List<net.minecraft.world.scores.PlayerScoreEntry> out = new java.util.ArrayList<>(rows);
+		if (rows.size() > fit) {
+			java.util.List<Integer> ranks = new java.util.ArrayList<>();
+			for (net.minecraft.world.scores.PlayerScoreEntry e : rows) {
+				net.minecraft.world.scores.PlayerTeam team = board.getPlayersTeam(e.owner());
+				String name = team == null ? "" : team.getDisplayName().getString();
+				ranks.add(name.matches("row:\\d{1,4}") ? Integer.parseInt(name.substring(4)) : -1);
+			}
+			if (ranks.contains(-1)) {
+				int more = rows.size() - (fit - 1);
+				out = new java.util.ArrayList<>(rows.subList(0, fit - 1));
+				out.add(new net.minecraft.world.scores.PlayerScoreEntry("", 0, net.minecraft.network.chat.Component.literal("+" + more + " more")
+					.withStyle(net.minecraft.ChatFormatting.GRAY), net.minecraft.network.chat.numbers.BlankFormat.INSTANCE));
+			} else {
+				while (out.size() > fit) {
+					int worst = ranks.lastIndexOf(java.util.Collections.max(ranks));
+					if (ranks.get(worst) == 0) {
+						break;
+					}
+					ranks.remove(worst);
+					out.remove(worst);
+				}
+			}
+		}
+		StringBuilder b = new StringBuilder("[");
+		for (net.minecraft.world.scores.PlayerScoreEntry e : out) {
+			b.append(b.length() > 1 ? "," : "").append(json(net.minecraft.world.scores.PlayerTeam.formatNameForTeam(board.getPlayersTeam(e.owner()), e.ownerName()).getString()));
+		}
+		sideRows = b.append(']').toString();
+		return out;
+	}
+
+	/** The sidebar's lower edge (vanilla's wish, its rows): the whole of it below the minimap and its coordinates. On a
+	 *  phone it lies between the boss bar and the round buttons, and rows that don't fit there make it smaller. */
+	private static int sidebarBottom(final GuiGraphicsExtractor g, final int left, final int bottom, final int rows) {
+		int w = g.guiWidth(), high = rows * 9 + 10;
+		int b = minimapShown() ? Math.max(bottom, mapSlot().y1() + high) : bottom;
+		int[] room = sideRoom(left, w, g.guiHeight());
+		float scale = 1;
+		if (room != null) {
+			int from = room[0], to = room[1];
+			scale = Math.clamp((to - from) / (float) high, SIDE_SMALLEST, 1);
+			b = Math.min(to, Math.max(b, from + high));
+			g.pose().translate(w * (1 - scale), b * (1 - scale));
+			g.pose().scale(scale, scale);
+		}
+		sideTop = Math.round(b - high * scale);
+		sideTick = Minecraft.getInstance().gui.hud.getGuiTicks();
+		sideScale = Math.round(scale * 100);
+		sideBottom = b;
+		sideLeft = Math.round(w - (w - left) * scale);
+		return b;
+	}
+
+	/** The sidebar drawn a moment ago: left, top, bottom; null without one. */
+	static int[] sidebar() {
+		return Math.abs(Minecraft.getInstance().gui.hud.getGuiTicks() - sideTick) <= 2 ? new int[] {sideLeft, sideTop, sideBottom} : null;
+	}
+
+	private static SmpHudKit.Rect mapSlot() {
+		com.mojang.blaze3d.platform.Window w = Minecraft.getInstance().getWindow();
+		return SmpHudKit.slot(SmpHudKit.Slot.MAP, w.getGuiScaledWidth(), w.getGuiScaledHeight());
+	}
+
+	/** The most the minimap may measure so that a sidebar fits between it and a car's gauges (small GUIs; on phones
+	 *  the gauges are at the top left, out of the way). */
+	static int minimapRoom(final int w, final int h) {
+		Minecraft mc = Minecraft.getInstance();
+		net.minecraft.world.scores.Objective side = mc.level == null || mc.player == null || !mc.player.isPassenger() ? null
+			: mc.level.getScoreboard().getDisplayObjective(net.minecraft.world.scores.DisplaySlot.SIDEBAR);
+		if (side == null) {
+			return h;
+		}
+		int rows = Math.min(15, mc.level.getScoreboard().listPlayerScores(side).size());
+		SmpHudKit.Rect car = SmpHudKit.slot(SmpHudKit.Slot.CAR, w, h);
+		return (car.x0() > w / 2 ? car.y0() : h) - 2 - (rows * 9 + 10) - 14 - 4 - effectRows(mc);
+	}
+
 	static boolean draw(final GuiGraphicsExtractor g) {
 		boolean moving = false;
 		try {
-			if (minimap) {
+			if (minimapShown()) {
 				moving |= SmpMinimap.draw(g);
+			} else if (driving) {
+				SmpMinimap.shown = false;
 			}
 			if (waypoints) {
 				moving |= SmpWaypoints.draw(g);
@@ -96,6 +212,7 @@ public final class SmpHud {
 			moving |= SmpGunFx.flashOverlay(g);     // a flashbang's white-out
 			moving |= SmpCarRiders.trunkDark(g);    // cars: lying in a closed trunk
 			moving |= SmpCarHud.draw(g);            // cars: speed, gear, revs, fuel
+			moving |= SmpDriftHud.draw(g);          // drift maps: the angle, the points, the combo
 			moving |= SmpSchematics.drawArrow(g);   // the way to the next missing block of a placed schematic (COVL-15)
 			if (lookAt) {
 				SmpLookAt.draw(g);                // its content is in the fingerprint (webHudFingerprintExtra): no per-tick rebuild
@@ -179,6 +296,11 @@ public final class SmpHud {
 		if (minimap) {
 			SmpMinimap.frame(mc);
 		}
+		if (watchFrames >= 0) {                                       // (both maps change only in their frame(): none is missed)
+			watchFrames++;
+			WATCH_MAP.add(SmpWorldMap.get(watchX, watchZ));
+			WATCH_MINI.add(SmpMinimap.at(watchX, watchZ));
+		}
 		if (lookAt) {
 			SmpLookAt.frame(mc);
 		}
@@ -211,6 +333,14 @@ public final class SmpHud {
 			case "probe" -> {                                            // tests: "probe x z" = the map's pixel for that column
 				String[] v = a[1].trim().split("\\s+");
 				probe = SmpMinimap.at(Integer.parseInt(v[0]), Integer.parseInt(v[1]));
+			}
+			case "watchcol" -> {                                         // tests: everything both maps show at x z from now on
+				String[] v = a[1].trim().split("\\s+");
+				watchX = Integer.parseInt(v[0]);
+				watchZ = Integer.parseInt(v[1]);
+				watchFrames = 0;
+				WATCH_MAP.clear();
+				WATCH_MINI.clear();
 			}
 			case "wp-share" -> SmpWaypoints.share(SmpWaypoints.list().get(Integer.parseInt(a[1].trim())));
 			case "wp-range" -> SmpWaypoints.nextRange(SmpWaypoints.list().get(Integer.parseInt(a[1].trim())));
@@ -265,6 +395,7 @@ public final class SmpHud {
 			lookAt = !o.has("lookat") || o.get("lookat").getAsBoolean();
 			food = !o.has("food") || o.get("food").getAsBoolean();
 			carArms = !o.has("carArms") || o.get("carArms").getAsBoolean();
+			carShake = !o.has("carShake") || o.get("carShake").getAsBoolean();
 			pickups = !o.has("pickups") || o.get("pickups").getAsBoolean();
 			SmpLive.mode = o.has("live") ? Math.max(0, java.util.Arrays.asList(SmpLive.MODES).indexOf(o.get("live").getAsString())) : 0;
 			SmpTyping.mode = o.has("typing") ? Math.max(0, java.util.Arrays.asList(SmpTyping.MODES).indexOf(o.get("typing").getAsString())) : 0;
@@ -276,7 +407,7 @@ public final class SmpHud {
 
 	static void save() {
 		lsSet("smp.hud", "{\"minimap\":" + minimap + ",\"waypoints\":" + waypoints + ",\"lookat\":" + lookAt + ",\"food\":" + food
-			+ ",\"pickups\":" + pickups + ",\"carArms\":" + carArms + ",\"reel\":" + SmpReel.on + ",\"live\":\"" + SmpLive.MODES[SmpLive.mode] + "\",\"typing\":\"" + SmpTyping.MODES[SmpTyping.mode] + "\",\"size\":" + size + "}");
+			+ ",\"pickups\":" + pickups + ",\"carArms\":" + carArms + ",\"carShake\":" + carShake + ",\"reel\":" + SmpReel.on + ",\"live\":\"" + SmpLive.MODES[SmpLive.mode] + "\",\"typing\":\"" + SmpTyping.MODES[SmpTyping.mode] + "\",\"size\":" + size + "}");
 	}
 
 	/** Tests: how far the open screen's list is scrolled (-1 = no list). */
@@ -373,14 +504,21 @@ public final class SmpHud {
 		}
 	}
 
+	private static int watchX, watchZ, watchFrames = -1;                // (-1: not watching)
+	private static final java.util.Set<Integer> WATCH_MAP = new java.util.TreeSet<>(), WATCH_MINI = new java.util.TreeSet<>();
+
 	private static void publish() {
 		Minecraft mc = Minecraft.getInstance();
 		String zoom = mc.options.keyZoom.saveString();
 		String map = mc.gui.screen() instanceof SmpMapScreen m ? m.state() : "{\"open\":false}";
 		publishState("{\"minimap\":" + SmpMinimap.state() + ",\"worldmap\":" + SmpWorldMap.state() + ",\"mapscreen\":" + map
 			+ ",\"waypoints\":" + SmpWaypoints.state() + ",\"shared\":" + SmpWaypoints.sharedState() + ",\"lookat\":" + SmpLookAt.state()
-			+ ",\"food\":" + SmpFood.state() + ",\"probe\":" + probe + ",\"zoomKey\":\"" + zoom + "\",\"settings\":{\"minimap\":" + minimap + ",\"waypoints\":" + waypoints
-			+ ",\"lookat\":" + lookAt + ",\"food\":" + food + ",\"pickups\":" + pickups + ",\"carArms\":" + carArms + "},\"pickupFeed\":" + SmpPickupFeed.state() + ",\"pings\":" + SmpPings.state() + ",\"shopMarkers\":" + SmpShopMarkers.state() + ",\"activity\":" + SmpActivity.state() + ",\"friends\":" + SmpFriends.state()
+			+ ",\"screen\":[" + mc.getWindow().getGuiScaledWidth() + "," + mc.getWindow().getGuiScaledHeight() + "," + SmpTouch.bossDown(mc.getWindow().getGuiScaledWidth()) + "]"
+			+ ",\"side\":[" + sideTop + "," + sideBottom + "," + mapSlot().y1() + "," + SmpHudKit.slot(SmpHudKit.Slot.CAR, mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight()).y0() + "," + sideLeft + "]"
+			+ ",\"sideRows\":" + sideRows + ",\"sideScale\":" + sideScale
+			+ ",\"overlay\":" + SmpActionBar.drawn
+			+ ",\"food\":" + SmpFood.state() + ",\"probe\":" + probe + ",\"watch\":{\"frames\":" + watchFrames + ",\"map\":" + WATCH_MAP + ",\"minimap\":" + WATCH_MINI + "}" + ",\"zoomKey\":\"" + zoom + "\",\"settings\":{\"minimap\":" + minimap + ",\"waypoints\":" + waypoints
+			+ ",\"lookat\":" + lookAt + ",\"food\":" + food + ",\"pickups\":" + pickups + ",\"carArms\":" + carArms + "},\"pickupFeed\":" + SmpPickupFeed.state() + ",\"feed\":" + SmpPickupFeed.box + ",\"pings\":" + SmpPings.state() + ",\"shopMarkers\":" + SmpShopMarkers.state() + ",\"activity\":" + SmpActivity.state() + ",\"friends\":" + SmpFriends.state()
 			+ ",\"reel\":" + SmpReel.state() + ",\"live\":" + SmpLive.state() + ",\"typing\":" + SmpTyping.state() + ",\"pictures\":" + SmpPictures.state()
 			+ ",\"debug\":" + debugShown(mc) + ",\"scroll\":" + listScroll(mc) + ",\"labels\":" + labels(mc) + ",\"rows\":" + rows(mc) + ",\"widgets\":" + widgets(mc) + "}");
 	}

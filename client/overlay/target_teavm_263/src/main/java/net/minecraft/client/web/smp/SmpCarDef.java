@@ -187,7 +187,7 @@ final class SmpCarDef {
 		SmpCarAnim.Dial[] dials;                      // drawn in this order, each over the one before
 	}
 
-	String id, display;
+	String id;
 	Gauge[] gauges;
 	String gaugesLitBy;                               // the variable that lights them, null = none
 	Obj[] body;
@@ -244,7 +244,6 @@ final class SmpCarDef {
 		SmpCarDef d = new SmpCarDef();
 		SmpCarAnim.Ids ids = new SmpCarAnim.Ids();
 		d.id = c.get("id").getAsString();
-		d.display = c.has("display") ? c.get("display").getAsString() : c.get("name").getAsString();
 		d.body = d.objects(c, files, ids);
 		for (Map.Entry<String, JsonElement> e : c.getAsJsonObject("parts").entrySet()) {
 			JsonObject j = e.getValue().getAsJsonObject();

@@ -205,6 +205,35 @@ def test_it_shoots_back_at_a_raider_far_away(qol, home):
     assert not hud(pc)["lookat"]["title"] or box()[:2] == [4, 4], hud(pc)["lookat"]
 
 
+@pytest.mark.parametrize("view", [(844, 390), (667, 375), (390, 844)])
+def test_what_it_looks_at_is_below_the_raids_bar_on_a_phone(qol, home, view):
+    """A phone's row of buttons pushes the boss bars down; the look-at box is clear of the bar, its name and the buttons there too."""
+    pa, pc = home
+    ui.put_up(qol, pa)
+    click_up(qol, pa)
+    qol.con.run(f"tp {A} {X}.5 {G} {Z + 14}.5 180 10")
+    ctx, g, p, f = phone(qol, C, view)
+    try:
+        ui.start_raid(qol, p, aim=False)
+        qol.con.run(f"effect give {C} resistance 90 4 true")
+        qol.con.run(f"tp {C} {SPOT[0] - 2}.5 {G} {SPOT[2]}.5 -90 32")
+        wait(lambda: hud(p)["lookat"]["title"] == "Base Turret", "it looks at the turret", 15)
+        p.page.wait_for_timeout(1500)
+        p.screenshot(f"turret-phone-raid-{view[0]}x{view[1]}")
+        gw, _, down = hud(p)["screen"]
+        x, y, w, h = [int(v) for v in hud(p)["lookat"]["box"].split(",")]
+        buttons = g.js("""gw => { const c = document.getElementById('game_frame').getBoundingClientRect(), k = gw / c.width;
+            return [...document.querySelectorAll('#smp-touch.st-on .st-b')].map(b => b.getBoundingClientRect()).filter(r => r.width > 0)
+                .map(r => [(r.left - c.left) * k, (r.top - c.top) * k, (r.right - c.left) * k, (r.bottom - c.top) * k]); }""", gw)
+        print(f"LOOK-AT {view}: GUI {gw} wide, box {x},{y} {w}x{h}, bars start {down} lower, {len(buttons)} buttons")
+        assert down > 0 and len(buttons) >= 5, "a phone's buttons, and the bars below them"
+        assert x + w <= gw / 2 - 91 or y >= down + 12 + 5, "on the raid's bar"        # vanilla: 182 wide, its name at 3, the bar at 12, 5 high
+        assert not [b for b in buttons if b[0] < x + w and b[2] > x and b[1] < y + h and b[3] > y], "under a button"
+    finally:
+        ctx.close()
+        time.sleep(1.5)
+
+
 def test_on_a_phone(qol, home):
     pa, pc = home
     ui.put_up(qol, pa)

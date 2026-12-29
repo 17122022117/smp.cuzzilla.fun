@@ -249,17 +249,16 @@ public final class SmpSkins {
 		return null;
 	}
 
-	private static String sanitize(final String filename) {
+	/** The name a picked file gets in the library (the list and the messages show the same one). */
+	static String sanitize(final String filename) {
 		StringBuilder out = new StringBuilder();
 		String base = filename.toLowerCase().endsWith(".png") ? filename.substring(0, filename.length() - 4) : filename;
 		for (int i = 0; i < base.length() && out.length() < 40; i++) {
 			char c = base.charAt(i);
-			out.append(Character.isLetterOrDigit(c) || c == '-' || c == '_' ? c : '_');
+			out.append(Character.isLetterOrDigit(c) || c == '-' || c == '_' || c == ' ' ? c : '_');
 		}
-		if (out.length() == 0) {
-			out.append("skin");
-		}
-		return out + ".png";
+		String name = out.toString().trim();
+		return (name.isEmpty() ? "skin" : name) + ".png";
 	}
 
 	private static Map<String, String> readIndex() {

@@ -205,8 +205,13 @@ def test_nothing_is_left_behind(qol, two, how):
     if how == "leave":
         qol.forget(A)
     else:
+        if how == "nether":                     # (a floor there: they fell into lava and burned to death once they were back)
+            n = "execute in minecraft:the_nether run "
+            qol.con.run(n + "forceload add -8 -8 8 8")
+            qol.con.run(n + "fill -2 120 -2 2 123 2 air")
+            qol.con.run(n + "fill -2 119 -2 2 119 2 netherrack", expect=r"Successfully filled|No blocks were filled")
         qol.con.run({"death": f"kill {A}", "teleport": f"tp {A} {X + 300} {GROUND} {Z}",
-                     "nether": f"execute in minecraft:the_nether run tp {A} 0 100 0"}[how])
+                     "nether": f"execute in minecraft:the_nether run tp {A} 0.5 120 0.5"}[how])
     wait(b, lambda: not live(b).get("bodies"), lambda: f"{live(b)}")
     if how != "leave":
         qol.player(A).close_any_screen()

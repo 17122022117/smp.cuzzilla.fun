@@ -121,3 +121,47 @@ def test_upload_a_schematic_place_it_and_build_along(qol):
     cmd(p, "remove")
     wait(lambda: state(p).get("ghosts") == 0 and not state(p).get("placed"), "removed")
     qol.scene.clear_inv(p.name)
+
+
+def test_grass_and_dirt_count_as_each_other_and_a_long_build_says_what_you_see(qol):
+    """Grass dies under a finished floor and grows back over open dirt: not the builder's mistake. A build that reaches
+    further than the ghosts are shown says so; a small one doesn't."""
+    p = qol.player("smptester")
+    p.close_any_screen()
+    qol.scene.clear_area(X, Z, r=8)
+    qol.scene.tp(p.name, X + 0.5, GROUND, Z - 1.5)
+    ids = {}
+    for name, length in (("Long Row", 40), ("Short Row", 4)):
+        blocks = {(x, 0, 0): ("minecraft:stone", {}) for x in range(2, length)}
+        blocks[(0, 0, 0)], blocks[(1, 0, 0)] = ("minecraft:grass_block", {"snowy": "false"}), ("minecraft:dirt", {})
+        r = p.page.request.post(qol.stack.base + "/schematics/upload", data=litematic(name, blocks), max_redirects=0,
+                                headers={"Origin": qol.stack.base, "X-Schem-Name": name.replace(" ", "_") + ".litematic",
+                                         "Content-Type": "application/octet-stream"})
+        assert r.status == 200 and r.json()["ok"], (r.status, r.text())
+        cmd(p, "list")
+        wait(lambda: any(name in e for e in state(p).get("list", [])), f"{name} in the list: {state(p)}")
+        ids[name] = next(e for e in state(p)["list"] if name in e).split("|")[0]
+    cmd(p, f"load {ids['Long Row']}")
+    wait(lambda: state(p).get("loaded") == "Long Row", f"loaded: {state(p)}")
+    cmd(p, "place")
+    wait(lambda: state(p).get("missing") == 40, f"all to build: {state(p)}")
+    ox, oy, oz = state(p)["origin"]
+    qol.scene.tp(p.name, ox + 0.5, GROUND, oz - 3.5)
+    qol.scene.set(ox, oy, oz, "dirt")                                    # where grass belongs
+    qol.scene.set(ox + 1, oy, oz, "grass_block")                         # where dirt belongs
+    qol.scene.set(ox + 2, oy, oz, "dirt")                                # where stone belongs: wrong as ever
+    wait(lambda: state(p).get("missing") == 37 and state(p).get("wrong") == 1, f"two right, one wrong: {state(p)}")
+    assert state(p)["cutOff"] is True, state(p)
+    cmd(p, "screen")
+    p.g.wait_screen(lambda s: s == "SmpSchematicScreen", 8000)
+    p.page.wait_for_timeout(800)
+    p.screenshot("mods-schematic-reach")
+    p.close_screen()
+    cmd(p, "remove")
+    cmd(p, f"load {ids['Short Row']}")
+    wait(lambda: state(p).get("loaded") == "Short Row", f"loaded: {state(p)}")
+    cmd(p, "place")
+    wait(lambda: state(p).get("placed"), f"placed: {state(p)}")
+    assert state(p)["cutOff"] is False, state(p)
+    cmd(p, "remove")
+    qol.scene.clear_area(X, Z, r=8)

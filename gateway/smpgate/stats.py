@@ -118,13 +118,14 @@ def clean(d: dict) -> dict | None:
 
 
 def _clean_tracks(raw) -> list:
-    """Racing's best-lap boards: [{name, boards: [{label, rows: [{name, car, lap}]}]}], capped and typed."""
+    """Racing's best-lap boards: [{name, boards: [{label, rows: [{name, car, lap, manual}]}]}], capped and typed.
+    manual = driven changing gear by hand: the time carries an "M"."""
     tracks = []
     for t in (raw if isinstance(raw, list) else [])[:20]:
         if not isinstance(t, dict) or not isinstance(t.get("name"), str):
             continue
         boards = []
-        for b in (t.get("boards") if isinstance(t.get("boards"), list) else [])[:12]:
+        for b in (t.get("boards") if isinstance(t.get("boards"), list) else [])[:36]:   # 3 kinds x classes
             if not isinstance(b, dict) or not isinstance(b.get("label"), str):
                 continue
             rows = []
@@ -133,7 +134,8 @@ def _clean_tracks(raw) -> list:
                 if not isinstance(r, dict) or not isinstance(r.get("name"), str) or not isinstance(lap, (int, float)) \
                         or isinstance(lap, bool) or not 0 < lap < 1e6:
                     continue
-                rows.append({"name": r["name"][:16], "car": str(r.get("car", ""))[:24], "lap": float(lap)})
+                rows.append({"name": r["name"][:16], "car": str(r.get("car", ""))[:24], "lap": float(lap),
+                             "manual": r.get("manual") is True})
             boards.append({"label": b["label"][:32], "rows": rows})
         tracks.append({"name": t["name"][:40], "boards": boards})
     return tracks
@@ -229,7 +231,7 @@ def laps(snap: dict, me: str) -> str:
                 cls = ' class="me"' if r["name"].lower() == me.lower() else ""
                 car = f' · {html.escape(r["car"])}' if r["car"] else ""
                 out.append(f'<li{cls}><span class="n">{i}. {html.escape(r["name"])}{car}</span>'
-                           f'<span class="v">{html.escape(lap_time(r["lap"]))}</span></li>')
+                           f'<span class="v">{html.escape(lap_time(r["lap"]))}{" M" if r.get("manual") else ""}</span></li>')
             out.append("</ol></section>")
         out.append("</div>")
     return "".join(out)
@@ -264,7 +266,8 @@ def render(app, me: str, which: str) -> str:
         body = '<p class="lead">Deathmatch, all time. Pause menu → Server Links → <a href="/fps/">fps deathmatch</a>.</p>' \
             + (boards(snap, me) if snap and snap["players"] else '<p class="lead">No fights yet.</p>')
     elif which == "race":
-        body = '<p class="lead">Racing, all time: best laps by the server\'s clock. Pause menu → Server Links → ' \
+        body = '<p class="lead">Racing, all time, by the server\'s clock. <b>time trial</b>: alone on the track. ' \
+               '<b>race lap</b>: the best lap in a race. <b>race time</b>: a whole race. Pause menu → Server Links → ' \
                '<a href="/race/">racing</a>.</p>'
         body += (laps(snap, me) + boards(snap, me)) if snap and (snap["players"] or snap.get("tracks")) \
             else '<p class="lead">No laps yet.</p>'

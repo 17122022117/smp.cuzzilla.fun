@@ -101,6 +101,13 @@ final class HangGlider implements Listener {
         if (on()) e.getPlayer().discoverRecipe(recipeKey);
     }
 
+    /** Not everyone crafts their own (a gift, a chest): the hand that holds one learns it too. */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void onHold(org.bukkit.event.player.PlayerItemHeldEvent e) {
+        Player p = e.getPlayer();
+        if (!plugin.hints().seen(p, "glider") && isGlider(p.getInventory().getItem(e.getNewSlot()))) plugin.hints().offer(p, "glider");
+    }
+
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     void onCraft(CraftItemEvent e) {
         if (isGlider(e.getRecipe().getResult()) && e.getWhoClicked() instanceof Player p) plugin.hints().offerAfterScreen(p, "glider");

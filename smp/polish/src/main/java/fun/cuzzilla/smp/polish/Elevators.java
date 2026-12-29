@@ -279,7 +279,10 @@ final class Elevators implements Listener {
             if (y != y0 && under.getWorld().getBlockAt(under.getX(), y, under.getZ()).getType() == Material.BEDROCK
                     && !plugin.bases().isOurs(under.getWorld().getBlockAt(under.getX(), y, under.getZ()))) walls.add(y);
         int to = ElevatorRules.next(column, y0, up, gap, walls);
-        if (to == Integer.MIN_VALUE) return false;
+        if (to == Integer.MIN_VALUE) {
+            if (up && column.size() == 1) alone(p, now);
+            return false;
+        }
         lastRide.put(p.getUniqueId(), now);
         lastTo = to;
         Location dest = p.getLocation().clone();
@@ -295,6 +298,17 @@ final class Elevators implements Listener {
         });
         plugin.testHooks().log("SMPELEVATOR", Map.of("event", up ? "up" : "down", "player", p.getName(), "from", under.getY(), "to", to));
         return true;
+    }
+
+    private final Map<UUID, long[]> toldAlone = new HashMap<>();             // {when, how often}
+
+    /** A jump on an elevator that has no partner: the usual first try. Said three times at most, and not on every hop. */
+    private void alone(Player p, long now) {
+        long[] t = toldAlone.computeIfAbsent(p.getUniqueId(), k -> new long[2]);
+        if (t[1] >= 3 || t[1] > 0 && now - t[0] < 10_000) return;
+        t[0] = now;
+        t[1]++;
+        plugin.messenger().send(p, "elevator-alone", Messenger.Channel.ACTIONBAR);
     }
 
     /** Two placers are friends now (docs/FRIENDS-BASES-PLAN.md § 2: asked at every ride, so a split counts at once). */

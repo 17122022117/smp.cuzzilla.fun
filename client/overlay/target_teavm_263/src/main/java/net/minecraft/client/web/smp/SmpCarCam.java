@@ -23,7 +23,8 @@ import org.joml.Vector3f;
  *
  * <ul>
  * <li>First person: the eyes of the seat (the renderer's seat point and height), turned with the seat in every axis; the
- * mouse looks around freely from there.</li>
+ * mouse looks around freely from there. A driver's look comes back to the road after a moment's driving without the
+ * mouse, like the chase camera's; a passenger looks where they like.</li>
  * <li>Third person (F5): a chase camera behind the car. It follows the heading on a spring, looks a little into a turn,
  * swings behind the tail when reversing, and the mouse orbits it (it comes back by itself after a moment's driving).
  * A block in the way pulls it in; it never comes closer than the car's own body (it rises over the roof instead, and
@@ -47,12 +48,26 @@ final class SmpCarCam {
 	static boolean oldChase;                         // the rigid view with a lead into the turn, kept for comparing pictures
 	private static double chaseVel, slipLow, boost, lastOff = Double.NaN;
 	static double slip, fovAdd, yawStepMax;          // (yawStepMax: the largest frame-to-frame move of the view about the car)
+	/** The fastest the view went round the car, degrees a second (tests): a jump shows whatever the frame rate, and a slow
+	 *  frame of a smooth swing doesn't look like one. Taken over at least 8 ms, so two frames close together can't fake it. */
+	static double yawRateMax;
+	private static double rateMove, rateTime;
+	/** Tests: the old fault back in (the 28 degree limit throws the view to the car's other end in one frame). */
+	static boolean faultJump;
+
+	/** Tests: measure from here on. */
+	static void measureAgain() {
+		yawStepMax = yawRateMax = rateMove = rateTime = 0;
+	}
 	private static java.util.function.DoubleUnaryOperator fovInner;
 	private static final java.util.function.DoubleUnaryOperator FOV = f -> {
 		double v = fovInner != null ? fovInner.applyAsDouble(f) : f;
 		return v + fovAdd * Minecraft.getInstance().options.fovEffectScale().get();
 	};
 	private static boolean enteredNow;
+	private static float lastSetPitch;               // (a look up or down is a look too)
+	/** For the tests: how far aside from straight ahead the player looks, degrees. */
+	static double lookOff;
 	private static final double[] AT = new double[3];
 	private static final Quaternionf TURN = new Quaternionf();
 	private static final Quaternionf Q = new Quaternionf();
@@ -61,6 +76,9 @@ final class SmpCarCam {
 	static final double[] REL = new double[3];
 	private static CameraType lastType;
 	static double relMoved, relMovedMax, distance;
+	/** 0 to 1: how much of the tremble at speed is on. */
+	static double shake;
+	private static final double SHAKE = 0.045;       // degrees
 	/** For the tests: how far round the car the chase camera stands from straight behind it, degrees. */
 	static double yawOff, height;                    // (height: the camera above the car's origin, blocks)
 	static String mode = "";
@@ -102,7 +120,8 @@ final class SmpCarCam {
 			return;
 		}
 		double now = SmpCarNet.now();
-		double dt = active ? Math.max(0, Math.min(0.1, now - lastAt)) : 0;
+		double sinceLast = active ? Math.max(0, now - lastAt) : 0;
+		double dt = Math.min(0.1, sinceLast);
 		lastAt = now;
 		// which way the seat faces, as a Minecraft yaw (0 = +z, 90 = -x)
 		TMP.set(0, 0, 1);
@@ -141,17 +160,20 @@ final class SmpCarCam {
 		}
 		// the mouse turned the player since we last set the yaw; the car turned the seat
 		float turned = p.getYRot() - lastSetYaw;
-		if (Math.abs(turned) > 0.01f) {
-			lastMouse = now;
+		if (Math.abs(turned) > 0.01f || Math.abs(p.getXRot() - lastSetPitch) > 0.01f || mc.gui.screen() != null) {
+			lastMouse = now;                         // looking around, or in a menu: the view is left where it is
 		}
+		lastSetPitch = p.getXRot();
 		float yaw = p.getYRot() + Mth.wrapDegrees(baseYaw - lastBaseYaw);
 		lastBaseYaw = baseYaw;
 		float rel = Mth.wrapDegrees(yaw - baseYaw);
 		double speed = view.speed();
-		if (!type.isFirstPerson() && seat != SmpCars.TRUNK && now - lastMouse > 1.5 && speed > 1.5) {     // the chase view comes back behind the car
+		boolean comesBack = type.isFirstPerson() ? client.driving() == seen.id : seat != SmpCars.TRUNK;
+		if (comesBack && now - lastMouse > 1.5 && speed > 1.5) {     // the chase view comes back behind the car, a driver's eyes to the road
 			rel *= (float) Math.exp(-dt * 2.5);
 			yaw = baseYaw + rel;
 		}
+		lookOff = rel;
 		p.setYRot(yaw);
 		p.yRotO = yaw;
 		p.yHeadRot = yaw;
@@ -168,8 +190,10 @@ final class SmpCarCam {
 			z = AT[2];
 			Q.set(TURN).rotateYXZ((float) Math.PI - rel * Mth.DEG_TO_RAD, -pitch * Mth.DEG_TO_RAD, 0);
 			distance = 0;
-			fovAdd = 0;
-			boost = 0;
+			// speed: a little wider here too, less than outside (the dashboard stays where it is)
+			double topIn = seen.spec != null && seen.spec.topSpeed > 0 ? seen.spec.topSpeed : 27;
+			boost += (Math.max(0, Math.min(1, (speed / topIn - 0.6) / 0.4)) - boost) * (1 - Math.exp(-dt / 0.5));
+			fovAdd = seat == SmpCars.TRUNK ? 0 : 3 * boost;
 			lastOff = Double.NaN;
 		} else {
 			mode = type.isMirrored() ? "front" : "chase";
@@ -230,7 +254,7 @@ final class SmpCarCam {
 				if (viewChanged) {
 					swinging = false;
 				} else if (Math.abs(off) > 90) {
-					swinging = true;
+					swinging = !faultJump;
 				}
 				double w = 2 / (swinging ? 0.5 : tau), e = Math.exp(-w * dt);
 				double t = (chaseVel + w * off) * dt;
@@ -249,7 +273,16 @@ final class SmpCarCam {
 			chaseYaw = Mth.wrapDegrees(chaseYaw);
 			double offNow = Mth.wrapDegrees(chaseYaw - carYaw);
 			if (!Double.isNaN(lastOff)) {
-				yawStepMax = Math.max(yawStepMax, Math.abs(Mth.wrapDegrees(offNow - lastOff)));
+				double step = Mth.wrapDegrees(offNow - lastOff);
+				yawStepMax = Math.max(yawStepMax, Math.abs(step));
+				rateMove += step;
+				rateTime += sinceLast;
+				if (rateTime >= 0.008) {
+					yawRateMax = Math.max(yawRateMax, Math.abs(rateMove) / rateTime);
+					rateMove = rateTime = 0;
+				}
+			} else {
+				rateMove = rateTime = 0;
 			}
 			lastOff = offNow;
 			// speed: a little further back and a little wider from 60 % of the car's top speed up (not in the old view)
@@ -308,6 +341,14 @@ final class SmpCarCam {
 			}
 		}
 		height = y - car.y;
+		// above 85 % of its top speed the view trembles very lightly: it turns by hundredths of a degree and stays in
+		// its place (off: the U screen's "Car shake")
+		double topNow = seen.spec != null && seen.spec.topSpeed > 0 ? seen.spec.topSpeed : 27;
+		shake = SmpHud.carShake && seat != SmpCars.TRUNK ? Math.max(0, Math.min(1, (speed / topNow - 0.85) / 0.15)) : 0;
+		if (shake > 0) {
+			Q.rotateX((float) (shake * SHAKE * (Math.sin(now * 71) + 0.6 * Math.sin(now * 113 + 1))) * Mth.DEG_TO_RAD)
+				.rotateZ((float) (shake * SHAKE * (Math.sin(now * 59 + 2) + 0.6 * Math.sin(now * 97))) * Mth.DEG_TO_RAD);
+		}
 		cam.webPlace(x, y, z, Q, yaw, pitch);
 		// the camera in the car's own axes: rigid in first person (the tests hold it to that)
 		double ox = REL[0], oy = REL[1], oz = REL[2];

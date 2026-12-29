@@ -21,7 +21,7 @@ import java.util.Map;
 /**
  * The proving ground, measured in every car: drag strip times (100 and 201 blocks, the quarter mile, the trap speed),
  * braking from 25 b/s in the braking box, the skidpad (lateral and the circle's time), and the slab climb (every car
- * over it, never climb-blocked). The numbers go to race/tracks/proving.ref.json with the pack geometry.
+ * over it, never climb-blocked). The numbers go to proving.ref.json (TrackLapTest.writeRef) with the pack geometry.
  */
 final class ProvingChecks {
     private ProvingChecks() {
@@ -40,7 +40,8 @@ final class ProvingChecks {
             double decel = n.brakeFrom() * n.brakeFrom() / (2 * n.brakeDist());
             // no more than its tyres give on the road (the race cars' grip factor included), no less than 8
             CarSpec cs = RaceRig.spec(car);
-            assertTrue(decel > 8 && decel < cs.mu * cs.gravity * 1.02, car + " braking from " + n.brakeFrom() + " in " + n.brakeDist());
+            double air = cs.drag * n.brakeFrom() * n.brakeFrom() / cs.mass / 2;   // (what the air takes, its mean over the stop)
+            assertTrue(decel > 8 && decel - air < cs.mu * cs.gravity * 1.02, car + " braking from " + n.brakeFrom() + " in " + n.brakeDist());
             assertTrue(n.brakeDist() < 30, car + ": braking from top under 30 blocks (CARS-PLAN)");
             assertTrue(n.climbTop() >= 3.9, car + " over the slab climb: top " + n.climbTop());
             all.put(car, n);
@@ -61,8 +62,7 @@ final class ProvingChecks {
                     e.getKey(), n.t100(), n.t201(), n.quarter(), n.trap(), n.brakeFrom(), n.brakeDist(), n.lateralG(), n.circle(), n.climbTop(), ++i < all.size() ? "," : ""));
         }
         sb.append("  }\n}\n");
-        var out = TrackLapTest.DIR.resolve("proving.ref.json");
-        if (!Files.isRegularFile(out) || !Files.readString(out).equals(sb.toString())) Files.writeString(out, sb.toString());
+        TrackLapTest.writeRef("proving.ref.json", sb.toString());
     }
 
     static Numbers measure(BuiltTrack t, String car) {

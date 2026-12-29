@@ -2,6 +2,7 @@ package fun.cuzzilla.smp.polish;
 
 import fun.cuzzilla.smp.cars.net.CarBlocks;
 import fun.cuzzilla.smp.cars.net.CarCodec;
+import fun.cuzzilla.smp.cars.net.CarInput;
 import fun.cuzzilla.smp.cars.net.CarServer;
 import fun.cuzzilla.smp.cars.net.CarView;
 import fun.cuzzilla.smp.cars.net.M;
@@ -97,6 +98,8 @@ final class CarNet implements Listener, PluginMessageListener {
         boolean moved = true;
         int wet;                                        // 0 dry, 1 water, 2 lava
         long stuckSince = -1;
+        fun.cuzzilla.smp.polish.core.WallHint wallHint = new fun.cuzzilla.smp.polish.core.WallHint();
+        Player wallDriver;                              // whose it is: the next driver starts fresh
         long savedMs = Long.MIN_VALUE / 2;              // when the exact state last went onto the root entity
         /** The seats players choose from: places from here on (the trunk place) are taken only through {@link #enterTrunk}. */
         int normal;
@@ -161,6 +164,11 @@ final class CarNet implements Listener, PluginMessageListener {
 
         /** Driven with the pedal down for 1.5 s and going nowhere; pitch in degrees (nose up positive): too steep, or stuck. */
         default void stuck(Body car, double pitchDegrees) {
+        }
+
+        /** May this car's driver move at all now (not held at a start or by a reset)? No hint about walls otherwise. */
+        default boolean free(Body car) {
+            return true;
         }
 
         /** The car went into or came out of water or lava. */
@@ -930,6 +938,17 @@ final class CarNet implements Listener, PluginMessageListener {
         return true;
     }
 
+    /** Does this car's driver change gear by hand (what their client last sent)? */
+    static boolean byHand(Body b) {
+        return b != null && CarInput.has(b.at.input, CarInput.MANUAL);
+    }
+
+    /** The car menu's gearbox button: their client keeps the choice on that device and sends it with the controls. */
+    void box(Player p, boolean manual) {
+        send(p, fun.cuzzilla.smp.cars.net.CarCodec.box(manual));
+        plugin.messenger().send(p, manual ? "car-box-manual" : "car-box-auto", Messenger.Channel.ACTIONBAR);
+    }
+
     /** Server-owned values changed (fuel, wear, flats, engine allowed): PhysCar.modsBlob(). */
     void mods(Body b, byte[] blob) {
         server.setMods(b.id, blob, now());
@@ -989,7 +1008,13 @@ final class CarNet implements Listener, PluginMessageListener {
             }
             try {
                 CarSpec cs = CarSpec.decode(spec);
-                CarState s = state != null ? CarState.decode(state) : CarState.spawn(cs, new Vec3(d.getX(), d.getY(), d.getZ()), d.getYaw(), cs.fuelCapacity);
+                CarState s = null;
+                try {
+                    if (state != null) s = CarState.decode(state);
+                } catch (IllegalArgumentException old) {
+                    plugin.getLogger().info("car at " + d.getLocation().toVector() + ": state of another version, it stands where it was");
+                }
+                if (s == null) s = CarState.spawn(cs, new Vec3(d.getX(), d.getY(), d.getZ()), d.getYaw(), cs.fuelCapacity);
                 s.running = false;
                 Body b = adopt(d, cs, model, 0, seatsOf(pdc.getOrDefault(keySeats, PersistentDataType.STRING, "")), s);
                 if (plugin.testHooks().active()) {       // what the car is right after it came back, before any step
@@ -1250,7 +1275,8 @@ final class CarNet implements Listener, PluginMessageListener {
                 rules.portal(b, m);
             }
         }
-        boolean pushing = b.riders.length > 0 && b.riders[0] != null && fun.cuzzilla.smp.cars.net.CarInput.throttle(v.input) > 0.5 && v.speed() < 0.5;
+        atWall(b, now);
+        boolean pushing = b.riders.length > 0 && b.riders[0] != null && CarInput.throttle(v.input) > 0.5 && v.speed() < 0.5;
         if (!pushing) {
             b.stuckSince = -1;
         } else if (b.stuckSince < 0) {
@@ -1260,6 +1286,50 @@ final class CarNet implements Listener, PluginMessageListener {
             M.rotate(v.qx, v.qy, v.qz, v.qw, 0, 0, 1, t3);
             rules.stuck(b, Math.toDegrees(Math.asin(M.clamp(t3[1], -1, 1))));
         }
+    }
+
+    /** "hold S to back out" for a driver who stands at a wall on the gas ({@link fun.cuzzilla.smp.polish.core.WallHint}). */
+    private void atWall(Body b, long now) {
+        Player p = b.riders.length > 0 ? b.riders[0] : null;
+        if (p != b.wallDriver) {
+            b.wallDriver = p;
+            b.wallHint = new fun.cuzzilla.smp.polish.core.WallHint();
+        }
+        if (p == null) return;
+        CarView v = b.at;
+        double gas = fun.cuzzilla.smp.cars.net.CarInput.throttle(v.input), speed = v.speed();
+        M.rotate(v.qx, v.qy, v.qz, v.qw, 0, 0, 1, t3);
+        double along = v.vx * t3[0] + v.vy * t3[1] + v.vz * t3[2];
+        boolean at = gas > 0.5 && speed < fun.cuzzilla.smp.polish.core.WallHint.STILL && rules.free(b) && wallAtNose(b);
+        switch (b.wallHint.step(now, at, gas, fun.cuzzilla.smp.cars.net.CarInput.brake(v.input), speed, along,
+                at && (plugin.hints().seen(p, WALL_KNOWN + 3) || plugin.hints().holdsActionBar(p)))) {
+            case SHOW -> {
+                String mode = plugin.inputs().mode(p);
+                plugin.hints().now(p, "car-wall", "pad".equals(mode) ? "hint-car-wall-pad" : "touch".equals(mode) ? "hint-car-wall-touch" : "hint-car-wall");
+            }
+            case CLEAR -> plugin.hints().over(p, "car-wall");
+            case BACKED_OUT -> {                             // three times by themselves: they know it
+                for (int i = 1; i <= 3; i++) if (plugin.hints().firstTime(p, WALL_KNOWN + i)) break;
+            }
+            case NOTHING -> { }
+        }
+    }
+
+    private static final String WALL_KNOWN = "car-wall-known-";
+
+    /** A solid block right in front of the bumper, at bumper or bonnet height, in the middle or at a corner. */
+    private static boolean wallAtNose(Body b) {
+        CarView v = b.at;
+        var n = PhysCar.bodySpec(b.spec);
+        double[] f = new double[3];
+        for (double up : new double[] {0.5, 1.1}) {
+            for (int side = -1; side <= 1; side++) {
+                M.rotate(v.qx, v.qy, v.qz, v.qw, n.cx + side * 0.95 * n.hx, n.cy - n.hy + up, n.cz + n.hz + 0.45, f);
+                int x = (int) Math.floor(v.px + f[0]), y = (int) Math.floor(v.py + f[1]), z = (int) Math.floor(v.pz + f[2]);
+                if (b.world.isChunkLoaded(x >> 4, z >> 4) && !b.world.getBlockAt(x, y, z).isPassable()) return true;
+            }
+        }
+        return false;
     }
 
     // ------------------------------------------------------------------ players

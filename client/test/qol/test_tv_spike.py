@@ -48,7 +48,19 @@ CHEAP = ("<!doctype html><style>html,body{margin:0;height:100%;overflow:hidden;b
          "<div></div><p>TV TEST</p><i></i>")
 
 
+def own_frame(p):
+    """The page's account protection refuses the player frame, so without this nothing shows and there is no hole at all (the
+    cost runs then compared "no TV" with "no TV"). The browser's own createElement, kept aside before the page's scripts run;
+    it stays kept through later reloads (reboot)."""
+    from .test_tv_skeptic import unblock
+    if not p.g.js("() => !!window.__ssNative"):
+        unblock(p)
+
+
 def tv(p, on=True):
+    if on and p.g.js("() => !!window.__ssNative"):
+        from .test_tv_skeptic import PLANT
+        p.g.js(PLANT, CHEAP)
     p.g.js("(s) => { window.__smpTvSpike = s; }", SCREEN if on else None)
     if on and os.environ.get("SMP_TV_DOC", "cheap") == "cheap":
         p.g.page.wait_for_timeout(300)
@@ -137,6 +149,7 @@ def test_looks(qol):
         qol.con.run(f"gamemode survival {name}")
         past_tutorial(p)
     build(qol)
+    own_frame(a)
     shader(a)
     page = a.g.page
     qol.scene.clear_inv(A)
@@ -272,6 +285,7 @@ def test_cost(qol):
     a = qol.player(A)
     a.close_any_screen()
     build(qol)
+    own_frame(a)
     page = a.g.page
     a.aim(X, GROUND, Z, at=(X, GROUND + 1, Z + 6), stand_y=GROUND, dy=1.0)
     shader(a)
@@ -284,6 +298,9 @@ def test_cost(qol):
             for on in (False, True):
                 tv(a, on)
                 page.wait_for_timeout(1500)
+                n0 = page.evaluate("() => window.__smpTv.shown")
+                page.wait_for_timeout(300)
+                assert (page.evaluate("() => window.__smpTv.shown") > n0) == on, f"the screen should be {'on' if on else 'off'}"
                 res["runs"].append({"canvas": label, "tv": on, "fps": round(fps(page, secs), 2)})
                 print("TVRUN", res["runs"][-1], flush=True)
 
@@ -334,6 +351,7 @@ def test_a_refused_player_frame_does_not_stop_the_game(qol):
     that way inside the world render: the error came out of every frame and the game stood still for as long as a screen
     was in view (skeptic ss, 2026-12-22). Whatever the page says, a screen in view must leave the game running: either
     the picture shows, or the screen stays as the world draws it and the console says why, once."""
+    qol.forget(A)                             # a page of its own: every page load says it once, and earlier tests reloaded theirs
     a = qol.player(A)
     a.close_any_screen()
     build(qol)
@@ -345,7 +363,7 @@ def test_a_refused_player_frame_does_not_stop_the_game(qol):
         page.wait_for_timeout(2500)
         st = page.evaluate("() => ({shown: window.__smpTv.shown, blocked: window.__smpTv.blocked || null})")
         failed = [c for c in a.g.console[mark:] if "frame attempt" in c and "failed" in c]
-        said = [c for c in a.g.console if "[smp] tv: no player frame" in c]   # once per page, whoever asked first
+        said = [c for c in a.g.console if "[smp] tv: no player frame" in c]
     finally:
         page.evaluate("() => { window.__smpTvSpike = null; }")
         page.wait_for_timeout(500)

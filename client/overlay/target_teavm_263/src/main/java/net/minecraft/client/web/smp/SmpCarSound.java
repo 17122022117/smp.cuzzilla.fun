@@ -465,10 +465,42 @@ final class SmpCarSound {
 		}
 	}
 
+	/** For the tests: how loud the wind is now. */
+	static double windGain;
+
+	/** The wind round the car (0 to 1, SmpCarWake.windAt): soft noise that opens up with speed, a little more of it inside the car. */
+	static void wind(final double k, final boolean inside) {
+		double g = k * (inside ? 0.11 : 0.08) * Minecraft.getInstance().options.getFinalSoundSourceVolume(SoundSource.NEUTRAL);
+		if (g < 0.0005) {
+			g = 0;
+		}
+		if (g > 0 || windGain > 0) {
+			rush(g, 260 + 900 * k);
+		}
+		windGain = g;
+	}
+
+	/** For the tests: how often a gear was refused out loud. */
+	static int grinds;
+	private static boolean refused;
+
+	/** Our own car's gearbox: a change down it refuses (the engine would turn over its limiter) grinds, once a refusal. */
+	static void gearbox(final boolean refusing) {
+		if (refusing && !refused) {
+			double g = 0.16 * Minecraft.getInstance().options.getFinalSoundSourceVolume(SoundSource.NEUTRAL);
+			if (g > 0) {
+				grind(g);
+			}
+			grinds++;
+		}
+		refused = refusing;
+	}
+
 	/** Leaving the world: everything quiet. */
 	static void silence() {
 		endAll();
 		loops = 0;
+		windGain = 0;
 	}
 
 	// ------------------------------------------------------------------------------------------------ the browser's audio
@@ -528,6 +560,25 @@ final class SmpCarSound {
 	@JSBody(script = "var A = window.__smpCarAudio; if (!A) { return; } for (var h in A.loops) { try { A.loops[h].src.stop(); } catch (e) { } }"
 		+ " A.loops = {};")
 	private static native void endAll();
+
+	/** The wind's loop: two seconds of noise through a low-pass, no file. */
+	@JSBody(params = {"gain", "cut"}, script = A
+		+ " var L = A.loops.wind, t = A.ctx.currentTime; if (!L) { if (gain <= 0) { return; }"
+		+ "  var n = A.ctx.sampleRate * 2, b = A.ctx.createBuffer(1, n, A.ctx.sampleRate), d = b.getChannelData(0);"
+		+ "  for (var i = 0; i < n; i++) { d[i] = Math.random() * 2 - 1; }"
+		+ "  var s = A.ctx.createBufferSource(), f = A.ctx.createBiquadFilter(), g = A.ctx.createGain(); s.buffer = b; s.loop = true;"
+		+ "  f.type = 'lowpass'; f.frequency.value = cut; g.gain.value = 0; s.connect(f); f.connect(g); g.connect(A.out); s.start();"
+		+ "  L = A.loops.wind = { src: s, gain: g, pan: null, cut: f, url: '' }; }"
+		+ " L.gain.gain.setTargetAtTime(gain, t, 0.12); L.cut.frequency.setTargetAtTime(cut, t, 0.12);")
+	private static native void rush(double gain, double cut);
+
+	/** Teeth that don't mesh: a fifth of a second of a rough 95 Hz buzz with noise in it, no file. */
+	@JSBody(params = "gain", script = A
+		+ " var r = A.ctx.sampleRate, n = Math.floor(r * 0.2), b = A.ctx.createBuffer(1, n, r), d = b.getChannelData(0);"
+		+ " for (var i = 0; i < n; i++) { var p = (i / r * 95) % 1; d[i] = ((p < 0.35 ? 1 : -0.4) * 0.6 + (Math.random() * 2 - 1) * 0.4) * Math.min(1, i / (r * 0.01), (n - i) / (r * 0.06)); }"
+		+ " var s = A.ctx.createBufferSource(), f = A.ctx.createBiquadFilter(), g = A.ctx.createGain(); s.buffer = b;"
+		+ " f.type = 'bandpass'; f.frequency.value = 900; f.Q.value = 0.6; g.gain.value = gain; s.connect(f); f.connect(g); g.connect(A.out); s.start();")
+	private static native void grind(double gain);
 
 	/** Plays a file once. Its length in seconds, or -1 when the file isn't here yet (asked for now) or can't be played. */
 	@JSBody(params = {"url", "gain", "rate", "pan"}, script = A

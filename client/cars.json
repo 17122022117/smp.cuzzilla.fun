@@ -73,6 +73,6 @@
       "name": "Longhauler"
     }
   ],
-  "_launch_comment": "Launch set (2026-12-21). `id` and `name` are ours and neutral: pack paths, protocol, server config, docs and tests use them. The game shows the pack's own name from the private pack (index.json `display`); `name` is the fallback. Every non-police colour ships, one texture file each, loaded on demand.",
+  "_launch_comment": "Launch set (2026-12-21). `id` and `name` are ours and neutral: pack paths, protocol, server config, docs and tests use them. `name` is what players see, everywhere (cars/physics CarNames has the same names, CarNamesTest compares); the pack's own names (index.json `display`) are shown nowhere. Every non-police colour ships, one texture file each, loaded on demand.",
   "budget_upfront_mb": 15
 }

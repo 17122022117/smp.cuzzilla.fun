@@ -91,7 +91,7 @@ class CarFitTest {
         }
     }
 
-    /** The survival table still holds on the real shape: top speeds and 0→top (15 %, as CarsTest). */
+    /** The survival table still holds on the real shape: top speeds and the time to 90 % of them (15 %, as CarsTest; the last tenth comes slowly, docs/GEARBOX-PLAN.md) with the engine as calibrated, and the top speeds with the pull players get (its times: PullTest, CalmFeelTest). */
     @Test
     void everyCarKeepsItsTunedDriving() throws Exception {
         List<String> off = new ArrayList<>();
@@ -100,18 +100,24 @@ class CarFitTest {
                 CarFit.Fitted f = e.getValue();
                 CarSim sim = new CarSim(f.spec(), Surfaces.standard());
                 World road = new GridWorld(Surfaces.ROAD), grass = new GridWorld(Surfaces.GRASS);
-                CarState s = at(f, 0.5, 0, 0.5);
+                CarSpec full = Pull.FULL.on(CarSpec.decode(f.spec().encode()), false);
+                CarSim strong = new CarSim(full, Surfaces.standard());
+                CarState q = CarState.spawn(full, new Vec3(0.5, 0, 0.5), 0, full.fuelCapacity);
                 double secs = -1, fast = 0;
-                for (int t = 0; t < 700; t++) {
+                for (int t = 0; t < 700 && secs < 0; t++) {
+                    strong.tick(q, CarInput.of(1, 0, 0, false), road);
+                    if (q.speed() >= 0.9 * full.topSpeed) secs = (t + 1) / 20.0;
+                }
+                CarState s = at(f, 0.5, 0, 0.5);
+                for (int t = 0; t < 1000; t++) {
                     sim.tick(s, CarInput.of(1, 0, 0, false), road);
-                    if (secs < 0 && s.speed() >= f.spec().topSpeed - 1) secs = (t + 1) / 20.0;
                     fast = Math.max(fast, s.speed());
                 }
-                double want = Cars.zeroToTop(e.getKey());
-                if (secs < 0 || Math.abs(secs - want) > want * 0.15) off.add(e.getKey() + " 0→top " + secs + " (target " + want + ")");
+                double want = Cars.zeroTo90(e.getKey());
+                if (secs < 0 || Math.abs(secs - want) > want * 0.15) off.add(e.getKey() + " to 90 % " + secs + " (target " + want + ")");
                 if (s.speed() < f.spec().topSpeed - 1.5 || fast > f.spec().topSpeed + 0.3) off.add(e.getKey() + " road " + s.speed());
                 CarState g = at(f, 0.5, 0, 0.5);
-                for (int t = 0; t < 700; t++) sim.tick(g, CarInput.of(1, 0, 0, false), grass);
+                for (int t = 0; t < 1000; t++) sim.tick(g, CarInput.of(1, 0, 0, false), grass);
                 if (Math.abs(g.speed() - f.spec().offRoadTopSpeed + 0.5) > 1) off.add(e.getKey() + " grass " + g.speed());
             }
         }

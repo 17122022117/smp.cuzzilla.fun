@@ -26,15 +26,15 @@ def _gone_far(q):
 
 
 def _drives_on(q, cid, what):
-    """Flat out for 2.5 s from a standstill (or near one): the server's car goes with the pedal."""
+    """Flat out for 3.5 s (the calm acceleration needs about 3) from a standstill (or near one): the server's car goes with the pedal."""
     a = car(q, cid)
     bot(q, C, "drive", 1, 0, 0)
-    time.sleep(2.5)
+    time.sleep(3.5)
     b = car(q, cid)
     bot(q, C, "drive", 0, 0, 1)
     way = math.hypot(b["x"] - a["x"], b["z"] - a["z"])
-    print(f"{what}: {way:.1f} blocks in 2.5 s, {b['speed']:.1f} m/s; bot {bot(q, C)}")
-    assert way > 10, f"{what}: the pedal moved the car {way:.1f} blocks in 2.5 s"
+    print(f"{what}: {way:.1f} blocks in 3.5 s, {b['speed']:.1f} m/s; bot {bot(q, C)}")
+    assert way > 10, f"{what}: the pedal moved the car {way:.1f} blocks in 3.5 s"
     wait(lambda: car(q, cid)["speed"] < 0.3, f"{what}: the car stops", timeout=10, step=0.05)
     bot(q, C, "drive", 0, 0, 0)                          # (a brake held at a standstill is reverse)
     time.sleep(0.5)

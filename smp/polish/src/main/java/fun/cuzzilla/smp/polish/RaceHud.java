@@ -42,13 +42,19 @@ final class RaceHud {
         run.bar = null;
     }
 
-    /** The sidebar: a title and up to 15 lines, top first. */
+    /** What the client reads from a row's team display name (no player ever sees it): its rank, see {@link Row}. */
+    static final String RANK = "row:";
+
+    /** A sidebar row; {@code rank}: how soon a phone leaves it out when they don't all fit (highest first, 0 never). */
+    record Row(Component text, int rank) {
+    }
+
     /**
      * The sidebar the long-standing way (as KitPvp's shows on every client): each row is a unique invisible entry (a
      * colour code and a reset) on a team whose prefix is the row's text, ordered by score; no score display names
      * (the e2e of 2026-12-23: rows set with Score.customName never showed on our client, only the title).
      */
-    static void sidebar(Player p, Component title, List<Component> lines) {
+    static void sidebar(Player p, Component title, List<Row> lines) {
         Scoreboard sb = p.getScoreboard();
         if (sb == Bukkit.getScoreboardManager().getMainScoreboard()) {
             sb = Bukkit.getScoreboardManager().getNewScoreboard();
@@ -69,7 +75,9 @@ final class RaceHud {
             if (i < n) {
                 if (team == null) team = sb.registerNewTeam(OBJECTIVE + i);
                 if (!team.hasEntry(entry)) team.addEntry(entry);
-                team.prefix(lines.get(i));
+                team.prefix(lines.get(i).text());
+                Component rank = Component.text(RANK + lines.get(i).rank());
+                if (!team.displayName().equals(rank)) team.displayName(rank);
                 o.getScore(entry).setScore(n - i);
             } else {
                 sb.resetScores(entry);

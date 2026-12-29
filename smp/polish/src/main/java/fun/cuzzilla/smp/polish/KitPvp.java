@@ -438,7 +438,8 @@ final class KitPvp implements Listener {
         reset(p, true);                                          // always spawn: never left outside the border
         p.showTitle(Title.title(Component.text("KITPVP", Brand.GLOW), Component.text("pick a kit · walk out · fight", Brand.IRON),
                 Title.Times.times(Duration.ofMillis(300), Duration.ofSeconds(2), Duration.ofMillis(800))));
-        plugin.messenger().send(p, "kitpvp-welcome", Messenger.Channel.CHAT, Placeholder.unparsed("credit", java.util.Objects.toString(cfg().getString("credit"), "")));
+        // the credit is in both: the map's licence asks for it (kitpvp/README.md)
+        plugin.messenger().send(p, plugin.hints().firstTime(p, "kitpvp-welcome") ? "kitpvp-welcome" : "kitpvp-welcome-short", Messenger.Channel.CHAT, Placeholder.unparsed("credit", java.util.Objects.toString(cfg().getString("credit"), "")));
     }
 
     /** Logging out mid-fight is a death, and the last hitter gets the kill. */

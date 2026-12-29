@@ -2,6 +2,7 @@
 
 package net.minecraft.client.web.smp;
 
+import fun.cuzzilla.smp.cars.physics.CarNames;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
@@ -170,11 +171,11 @@ public final class SmpLookAt {
 			below = false;
 			return 4;
 		}
-		int right = 4 + panelWidth(mc), left = width, y = 12;
+		int right = 4 + panelWidth(mc), left = width, down = SmpTouch.bossDown(width), y = 12 + down;     // (a phone's top row pushes the bars down)
 		for (net.minecraft.network.chat.Component name : bars.values()) {
 			left = Math.min(left, width / 2 - Math.max(91, (mc.font.width(name) + 1) / 2));
 			y += 19;                                              // (vanilla: name, bar, next; none below a third of the screen)
-			if (y >= height / 3) {
+			if (y - down >= height / 3) {
 				break;
 			}
 		}
@@ -263,9 +264,12 @@ public final class SmpLookAt {
 			&& !eh.getEntity().isInvisibleTo(mc.player)) {             // an invisible player or mob stays unnamed
 			Entity e = eh.getEntity();
 			if (e instanceof net.minecraft.world.entity.Interaction || hit instanceof SmpCarPick.CarHit) {    // a car's click box or picture: the car, not "Interaction"
-				String car = SmpCarNet.myCar != 0 ? null : SmpCarNet.nameAt(eh.getLocation().x, eh.getLocation().y, eh.getLocation().z);
+				String car = SmpCarNet.myCar != 0 ? null : SmpCarNet.modelAt(eh.getLocation().x, eh.getLocation().y, eh.getLocation().z);
 				if (car != null) {
-					title = car;
+					title = CarNames.name(car);
+					if (CarNames.kind(car) != null) {
+						add(CarNames.kind(car), GREY);
+					}
 					// (what the server does with that click: fuel in the hand goes into the tank, CarRules.fuelUnits)
 					ItemStack hand = mc.player.getMainHandItem();
 					boolean fuel = (hand.is(net.minecraft.world.item.Items.COAL) || hand.is(net.minecraft.world.item.Items.CHARCOAL)
@@ -351,7 +355,7 @@ public final class SmpLookAt {
 	static boolean draw(final GuiGraphicsExtractor g) {
 		Minecraft mc = Minecraft.getInstance();
 		box = "";
-		if (title.isEmpty() || covered(mc)) {
+		if (title.isEmpty() || covered(mc) || SmpTouch.barBottom >= 0 && SmpCarNet.myCar != 0) {   // (a phone's car panel is there)
 			return false;
 		}
 		int x = 4, y = top(mc, g.guiWidth(), g.guiHeight()), iconW = icon.isEmpty() ? 0 : 20, w = panelWidth(mc) - iconW - 8;

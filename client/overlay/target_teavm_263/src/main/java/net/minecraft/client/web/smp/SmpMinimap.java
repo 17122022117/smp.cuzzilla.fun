@@ -32,7 +32,8 @@ public final class SmpMinimap {
 	private static DynamicTexture tex;
 	private static int cx = Integer.MIN_VALUE, cz, row, painted;
 	private static String dim = "";
-	private static boolean ceiling, shown;
+	private static boolean ceiling;
+	static boolean shown;
 	private static int tick;
 
 	private SmpMinimap() {
@@ -156,7 +157,7 @@ public final class SmpMinimap {
 	static boolean draw(final GuiGraphicsExtractor g) {
 		Minecraft mc = Minecraft.getInstance();
 		// never more than a third of the screen's height: a 128 map on a phone's short GUI covered half of it (CMAP-15)
-		int s = Math.min(SmpHud.size, Math.max(32, g.guiHeight() / 3));
+		int s = Math.min(SmpHud.size, Math.max(32, Math.min(g.guiHeight() / 3, SmpHud.minimapRoom(g.guiWidth(), g.guiHeight()))));
 		shownSize = s;
 		int x0 = g.guiWidth() - s - 4, y0 = 4 + SmpHud.effectRows(mc);
 		x0 += (int) Math.round((s + 12) * SmpReel.mapAway(g.guiWidth(), x0, y0 + s + 14));   // a lucky block's strip needs the corner: it slides out and back

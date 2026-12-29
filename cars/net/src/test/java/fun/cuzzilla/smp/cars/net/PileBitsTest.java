@@ -18,22 +18,33 @@ import org.junit.jupiter.api.Test;
  * commit 46cc3def). The goldens of the physics core drive one car and the browser check two; the server and the
  * drivers' clients run piles, and a faster solver may not change one bit of them. A change that is meant to change the
  * physics records them again: run {@link #main} with "record".
+ *
+ * <p>2026-12-27, a car is no longer pushed far through a wall the way it already moves (CarSim.collide, StairWallTest):
+ * piles 0, 8, 11 and 13 recorded again. They hold the five scenes that differ (seeds 4, 208, 296, 334, 339), each with a car
+ * that starts inside a block; the other 395 scenes and every pair kept their bits.
+ *
+ * <p>2026-12-27, the gearbox (docs/GEARBOX-PLAN.md): all recorded again. The solver is the same: hashed by position and motion
+ * alone, all 16,000 pairs came out as before. The pairs' hashes hold the encoded state, which has new fields; in the piles the cars
+ * drive with the new gears and the calm acceleration.
+ *
+ * <p>2026-12-28, a body across a wall's top edge (CarSim, 925fa73f): one hash of the piles recorded again. Pile by pile, the new line
+ * acts in two of the 400 and changes one, number 38.
  */
 class PileBitsTest {
     private static final long FNV = 0xcbf29ce484222325L;
     /** One hash per {@link #BLOCK} seeds. */
     private static final int BLOCK = 25;
     private static final long[] PILES = {
-            0x7e30e9c190b7b634L, 0xc15c3a0c1d5b8254L, 0xc0703d23ec555d33L, 0xf24d7f847bd5c2bL,
-            0x9ac26e9279f5cfffL, 0xf27b3413c4eb164fL, 0xd30916b5cf5dfd73L, 0x9b60ae626facc5d4L,
-            0x2ae0586a5db19c89L, 0x36e949da22808b6cL, 0x8ace1768a8bb2045L, 0x32be57274b8aba44L,
-            0x1c91b4e9f9b1d9adL, 0xb626b2e624fe76efL, 0x1ada3408d9da489aL, 0x143fad2080bb88d1L
+            0xc4bbe1824db9bbdbL, 0x21e557a8e530be6fL, 0x909effe5130bcd13L, 0x656a10ba8a32ef5L,
+            0x55bba595f38d22f8L, 0xfb6e4890c15eff87L, 0x78b70fad15cd2fc4L, 0xe312c701a636832cL,
+            0x5b4a8d852d91378bL, 0x401b6d738b478e1L, 0xe5c6d3418affd21aL, 0x90fa1a5545d11a1dL,
+            0x9f9efcead0d9a232L, 0xd9ad6c7b4e6122ceL, 0x386e493ca8cf338eL, 0x1a5eab52638fdb7dL
     };
     private static final long[] PAIRS = {
-            0x646782458fc5638bL, 0xec21225db45a13ddL, 0x8500c513281ede53L, 0x834ce4143d66c87dL,
-            0x18329a2970b4453bL, 0x7908e96d9a34b3dbL, 0x65fa0054eec6980dL, 0xe21de9ff89845fabL,
-            0x98435c6213d5644aL, 0xec696fbc76a1abdaL, 0x8b691d927e221267L, 0x6904a669de02eb19L,
-            0xea0e14f75008ec97L, 0xaca03355e477971bL, 0x8396ee817f827c12L, 0xf23ebc7f1de5aea1L
+            0xf6a480a272ea48daL, 0xd5ef3c67cd7eeffL, 0x72efed627cc09e4fL, 0xfc3df3e047a41c4fL,
+            0x9b2ba87ae153d50fL, 0xad26772d43e6951cL, 0x311f3108846659dL, 0x567ce9164ea8676cL,
+            0x4f45174c6f884d38L, 0x330e85ed4cf3bc78L, 0x31c5dc9d5e8de759L, 0xdd325e9b0998f19eL,
+            0x818f2fe31b056c7bL, 0x81b141c771e67cb7L, 0x9513d2784feb04c5L, 0x3b69531f8126c4acL
     };
 
     /** What the scenes met, so equal hashes mean something. */

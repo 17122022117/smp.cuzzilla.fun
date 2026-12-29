@@ -59,19 +59,22 @@ class DeterminismTest {
      * Golden hashes (OpenJDK 25, x86-64). A change here means the physics changed: on purpose, update the value (the
      * failure prints it); by accident, find out why. The client (TeaVM → WebAssembly) must produce the same values:
      * the client worker runs this table in the browser (docs/CARS-PLAN.md § Client wiring).
+     *
+     * <p>2026-12-27, all recorded again: the gearbox uses every gear and accelerates calmly (docs/GEARBOX-PLAN.md), and the encoded
+     * state has new fields (gear lever, shoved car, a car rocking on a wall), so even a run that moved alike would hash differently.
      */
     static final Map<String, Long> GOLDEN = new HashMap<>();
     static {
         // recorded 2026-12-22 on HotSpot (JDK 25); any change to the step's arithmetic changes them: re-record on purpose
-        GOLDEN.put("launch", 0x6e04c07d086c9ca2L);
-        GOLDEN.put("slalom", 0x0c0d4e70875fc0f2L);
-        GOLDEN.put("drift", 0x0fea6335fb7748e3L);
-        GOLDEN.put("jump", 0x38d50eedcdc3cf87L);
-        GOLDEN.put("crash", 0xa465ddb2b2fa6d98L);
+        GOLDEN.put("launch", 0x705c63f635591107L);
+        GOLDEN.put("slalom", 0xc61dfebc1d1e28ecL);
+        GOLDEN.put("drift", 0xaa22d1c4b689922bL);
+        GOLDEN.put("jump", 0x0ace908e5655a7f0L);
+        GOLDEN.put("crash", 0xce6b35e948527c91L);
         // stairs re-recorded 2026-12-23 (cars physics P1+P2): the empty crocodile pauses between pulses, and an empty car
         // below 1 m/s is on its parking brake: its locked tyres now give one constant grip (parkGrip) plus the slope hold
-        GOLDEN.put("stairs", 0xa9e3d0cde159b660L);
-        GOLDEN.put("truck", 0xfc3a6fefadb53bc6L);   // (2026-12-23: the slab hill crosses pitch 0.3-0.45, where the widened ground window now fades out)
+        GOLDEN.put("stairs", 0xa16a47995f047713L);
+        GOLDEN.put("truck", 0x3153be0d2db87e45L);   // (2026-12-23: the slab hill crosses pitch 0.3-0.45, where the widened ground window now fades out)
     }
 
     @Test

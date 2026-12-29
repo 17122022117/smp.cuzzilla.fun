@@ -23,6 +23,13 @@ public final class TrackSpec {
     /** How height changes are built: slab steps (≤ 0.5 per block, every car) or full-block steps (the "best" climbers). */
     public enum Elevation { SLABS, BLOCKS }
 
+    /**
+     * What a circuit is built for ({@code format}, default club): which design rules it must meet (TrackRulesTest). CLUB: short and
+     * technical, 35-55 s; GRAND: 2000+ blocks for the ×1.2 cars, top speed held on long straights; STREET: between walls,
+     * one very long straight; OVAL: pack racing. A sprint's format is only shown.
+     */
+    public enum Format { CLUB, GRAND, STREET, OVAL }
+
     public static final Set<String> CLASSES = Set.of("sport", "road", "offroad", "heavy", "one-make");
 
     /**
@@ -57,6 +64,10 @@ public final class TrackSpec {
 
     /** Marker blocks (slalom cones) laid on the road: from/to along the centerline, every N blocks, alternately ±offset. */
     public record Markers(String name, double from, double to, double every, double offset, String block) {
+    }
+
+    /** A drift map's clipping zone: from/to along the centerline, the painted strip of the road along its {@code left} or right edge, that wide. */
+    public record Zone(double from, double to, boolean left, double depth) {
     }
 
     public record Grid(int slots, double spacing, double stagger, boolean poleLeft) {
@@ -95,13 +106,27 @@ public final class TrackSpec {
     public final List<Pad> pads;
     public final List<Ring> rings;
     public final List<Markers> markers;
+    public final List<Zone> zones;
     public final boolean gantry;
     /** Braking boards before every slow corner: their distances before the turn-in, farthest first (board 3, 2, 1). */
     public final List<Double> boards;
     /** Chevron walls (red/white barrier, a block higher) outside the tight corners. */
     public final boolean chevrons;
+    /** Braking boards before corners this tight, chevron walls outside corners this tight (measured radius, blocks). */
+    public final double boardRadius, chevronRadius;
+    /** One line about the track for its card and menu ("" = none), and what it was built for. */
+    public final String about;
+    public final Format format;
+    /** The time of day a driver sees on this track (ticks, 18000 = midnight); -1 = the server's. */
+    public final int time;
+    /** Everything beside the road that no car reaches, in the order it is built. */
+    public final List<Scenery.Item> scenery;
+
+    /** A drift map ({@code mode: drift}): its cars get the drift handling (DriftSpec); no races, no time trial. */
+    public final boolean drift;
 
     private TrackSpec(B b) {
+        drift = b.drift;
         id = b.id; name = b.name; file = b.file; kind = b.kind; classes = List.copyOf(b.classes); laps = b.laps;
         surface = b.surface; elevation = b.elevation; centerline = List.copyOf(b.centerline); kerbs = b.kerbs;
         runoffBlock = b.runoffBlock; barrierBlock = b.barrierBlock; barrierHeight = b.barrierHeight;
@@ -109,7 +134,9 @@ public final class TrackSpec {
         startAt = b.startAt; finishAt = b.finishAt; sectors = List.copyOf(b.sectors); checkpoints = b.checkpoints;
         grid = b.grid; pit = b.pit; limits = b.limits; resetEach = b.resetEach; surfaces = List.copyOf(b.surfaces);
         lines = List.copyOf(b.lines); pads = List.copyOf(b.pads); rings = List.copyOf(b.rings);
-        markers = List.copyOf(b.markers); gantry = b.gantry; boards = List.copyOf(b.boards); chevrons = b.chevrons;
+        markers = List.copyOf(b.markers); zones = List.copyOf(b.zones); gantry = b.gantry; boards = List.copyOf(b.boards); chevrons = b.chevrons;
+        boardRadius = b.boardRadius; chevronRadius = b.chevronRadius; about = b.about; format = b.format; time = b.time;
+        scenery = List.copyOf(b.scenery);
     }
 
     public boolean closed() { return kind == Kind.CIRCUIT; }
@@ -192,6 +219,7 @@ public final class TrackSpec {
     private static final class B {
         String id, name, file;
         Kind kind;
+        boolean drift;
         List<String> classes = new ArrayList<>();
         int laps = 1;
         String surface;
@@ -216,13 +244,19 @@ public final class TrackSpec {
         List<Pad> pads = new ArrayList<>();
         List<Ring> rings = new ArrayList<>();
         List<Markers> markers = new ArrayList<>();
+        List<Zone> zones = new ArrayList<>();
         boolean gantry = true;
         List<Double> boards = new ArrayList<>();
         boolean chevrons;
+        double boardRadius, chevronRadius;
+        String about;
+        Format format;
+        int time;
+        List<Scenery.Item> scenery = new ArrayList<>();
     }
 
     /** Reads checked keys of one map; every key not asked for is an error at {@link #done}. */
-    private static final class R {
+    static final class R {
         final String where;
         final Map<?, ?> m;
         final Set<Object> used = new java.util.HashSet<>();
@@ -319,6 +353,10 @@ public final class TrackSpec {
         } catch (IllegalArgumentException e) {
             throw r.bad("kind", "must be circuit, sprint or proving, not '" + kind + "'");
         }
+        String mode = r.str("mode", "race");
+        if (!mode.equals("race") && !mode.equals("drift")) throw r.bad("mode", "must be race or drift, not '" + mode + "'");
+        b.drift = mode.equals("drift");
+        if (b.drift && b.kind != Kind.PROVING) throw r.bad("mode", "a drift map is of kind proving (no laps, no boards) until the points are built");
         for (Object o : r.list("classes")) {
             String c = String.valueOf(o).toLowerCase(Locale.ROOT).replace("off-road", "offroad");
             if (!CLASSES.contains(c)) throw r.bad("classes", "'" + o + "' is not one of " + new java.util.TreeSet<>(CLASSES));
@@ -363,7 +401,7 @@ public final class TrackSpec {
             R g = new R(file + ".ground", r.raw("ground"));
             b.groundBlock = block(g, "block", b.groundBlock, false);
             b.fillBlock = block(g, "fill", b.fillBlock, false);
-            b.groundMargin = g.integer("margin", b.groundMargin, 0, 64);
+            b.groundMargin = g.integer("margin", b.groundMargin, 0, 96);
             b.groundHull = g.bool("hull", false);
             g.done();
         }
@@ -498,6 +536,16 @@ public final class TrackSpec {
             b.markers.add(new Markers(s.str("name", null), f, t, every, s.num("offset", 0.0, -20, 20), id));
             s.done();
         }
+        for (Object o : r.list("zones")) {
+            R s = new R(file + ".zones[" + b.zones.size() + "]", o);
+            if (!b.drift) throw r.bad("zones", "only a drift map has clipping zones");
+            double f = s.num("from", null, 0, 1e6), t = s.num("to", null, 0, 1e6);
+            String side = s.str("side", null);
+            if (!side.equals("left") && !side.equals("right")) throw s.bad("side", "must be left or right");
+            if (!(t > f)) throw s.bad("to", "must be after from");
+            b.zones.add(new Zone(f, t, side.equals("left"), s.num("depth", 4.0, 2, 12)));
+            s.done();
+        }
         b.gantry = r.bool("gantry", b.kind != Kind.PROVING);
         // readability (car-game review 12-23): 3/2/1 boards before the slow corners, chevrons outside the tight ones
         if (r.has("boards")) {
@@ -515,8 +563,19 @@ public final class TrackSpec {
             b.boards.addAll(List.of(60.0, 40.0, 20.0));
         }
         b.chevrons = r.bool("chevrons", b.kind != Kind.PROVING);
-        // free-form decoration list, kept for later (the generator ignores it for now)
-        r.list("scenery");
+        b.boardRadius = r.num("board-radius", TrackBuild.BOARD_RADIUS, 8, 60);
+        b.chevronRadius = r.num("chevron-radius", TrackBuild.CHEVRON_RADIUS, 8, 130);
+        b.about = r.str("about", "-").strip();
+        if (b.about.equals("-")) b.about = "";
+        if (b.about.length() > 40) throw r.bad("about", "one line of at most 40 characters, not " + b.about.length());
+        String format = r.str("format", "club");
+        try {
+            b.format = Format.valueOf(format.toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            throw r.bad("format", "must be club, grand, street or oval, not '" + format + "'");
+        }
+        b.time = r.integer("time", -1, -1, 23999);
+        for (Object o : r.list("scenery")) b.scenery.add(Scenery.parse(file + ".scenery[" + b.scenery.size() + "]", o));
         r.done();
         return new TrackSpec(b);
     }

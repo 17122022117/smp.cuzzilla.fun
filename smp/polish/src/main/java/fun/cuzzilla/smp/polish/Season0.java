@@ -378,7 +378,7 @@ final class Season0 implements Listener {
         if (!p.hasPlayedBefore()) p.teleport(spawn());
         p.showTitle(Title.title(Component.text("SEASON 0", Brand.GLOW), Component.text(dates.isEmpty() ? "last year" : dates, Brand.IRON),
                 Title.Times.times(Duration.ofMillis(400), Duration.ofSeconds(3), Duration.ofSeconds(1))));
-        plugin.messenger().send(p, "season0-welcome", Messenger.Channel.CHAT);
+        plugin.messenger().send(p, plugin.hints().firstTime(p, "season0-welcome") ? "season0-welcome" : "season0-welcome-short", Messenger.Channel.CHAT);
     }
 
     /** Spectator, always: nothing here is playable. */

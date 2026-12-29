@@ -1,5 +1,6 @@
 package fun.cuzzilla.smp.polish;
 
+import fun.cuzzilla.smp.cars.physics.Pull;
 import fun.cuzzilla.smp.polish.core.race.RaceCarPolicy;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -30,6 +31,7 @@ final class RaceCars implements CarNet.Rules {
     private final Map<CarNet.Body, UUID> driverOf = new HashMap<>();
     /** Handlers (Racing): a car wants a reset; its driver opened the menu; its driver got out. */
     BiConsumer<CarNet.Body, Reset> onReset = (b, r) -> { };
+    java.util.function.Predicate<CarNet.Body> free = b -> true;       // not held (RaceGame)
     BiConsumer<CarNet.Body, Player> onMenu = (b, p) -> { };
     BiConsumer<CarNet.Body, Player> onLeft = (b, p) -> { };
     /** Its driver took the wheel of a race car (each time: also after a placement re-seats them). */
@@ -105,10 +107,16 @@ final class RaceCars implements CarNet.Rules {
      * model is unknown here.
      */
     CarNet.Body spawn(Player driver, String model, org.bukkit.World w, double x, double y, double z, float yaw) {
+        return spawn(driver, model, w, x, y, z, yaw, false);
+    }
+
+    /** {@code drift}: with the drift handling on top (core.race.DriftSpec, tuned by race.tuning.drift; docs/DRIFT-PLAN.md). Needs a client that knows it. */
+    CarNet.Body spawn(Player driver, String model, org.bukkit.World w, double x, double y, double z, float yaw, boolean drift) {
         if (models == null) models = CarModels.load(CarModels.file(), new CarParts(plugin).section("cars.models"), plugin.getLogger());
         CarModels.Model m = models.all.get(model);
         if (m == null) return null;
-        var spec = fun.cuzzilla.smp.polish.core.race.RaceSpec.of(m.spec());
+        var spec = drift ? fun.cuzzilla.smp.polish.core.race.DriftSpec.of(m.spec(), driftTuning())
+                : tuning().on(fun.cuzzilla.smp.polish.core.race.RaceSpec.of(m.spec(), pull()));
         var s = fun.cuzzilla.smp.cars.physics.CarState.spawn(spec, new fun.cuzzilla.smp.cars.physics.Vec3(x, y, z), yaw, spec.fuelCapacity);
         s.running = true;
         CarNet.Body b = net.spawn(w, s, spec, m.id(), 0, m.fit().seats());
@@ -116,6 +124,23 @@ final class RaceCars implements CarNet.Rules {
         net.enter(driver, b, 0);
         note("spawn " + b.id + " " + model + " " + driver.getName());
         return b;
+    }
+
+    /** The drift values of the config as they are now: a new car after a reload has the new ones. */
+    fun.cuzzilla.smp.polish.core.race.DriftTuning driftTuning() {
+        var c = plugin.settings().merged();
+        return fun.cuzzilla.smp.polish.core.race.DriftTuning.read(k -> c.get("race.tuning.drift." + k), plugin.getLogger()::warning);
+    }
+
+    /** The race cars' values and the slipstream's, as they are in the config now. */
+    fun.cuzzilla.smp.polish.core.race.RaceTuning tuning() {
+        var c = plugin.settings().merged();
+        return fun.cuzzilla.smp.polish.core.race.RaceTuning.read(k -> c.get("race.tuning." + k), plugin.getLogger()::warning);
+    }
+
+    /** How strongly race cars accelerate: race.acceleration. */
+    Pull pull() {
+        return Pull.of(plugin.settings().merged().getString("race.acceleration"), Pull.CALM);
     }
 
     /** The car models (the geometry file), loaded on the first race car. */
@@ -187,6 +212,16 @@ final class RaceCars implements CarNet.Rules {
     public void crash(CarNet.Body a, CarNet.Body b, double impulse, double closing) {
         // contact is on (owner 12-23): the physics did it all; nothing breaks, nobody is hurt
         if (isRaceCar(a) || isRaceCar(b)) onContact.accept(a, b);
+        onHit.accept(a, closing);
+        onHit.accept(b, closing);
+    }
+
+    /** A race car hit blocks or another car, and how hard (m/s): the drift points lose their combo. */
+    java.util.function.BiConsumer<CarNet.Body, Double> onHit = (car, closing) -> { };
+
+    @Override
+    public void impact(CarNet.Body car, double closing, Vector normal) {
+        onHit.accept(car, closing);
     }
 
     @Override
@@ -197,6 +232,11 @@ final class RaceCars implements CarNet.Rules {
     @Override
     public void ram(CarNet.Body car, LivingEntity victim, Player driver, Vector velocity) {
         // race cars hurt nobody: never CarNet's placeholder damage
+    }
+
+    @Override
+    public boolean free(CarNet.Body car) {
+        return free.test(car);
     }
 
     @Override

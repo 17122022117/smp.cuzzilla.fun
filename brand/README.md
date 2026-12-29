@@ -5,6 +5,7 @@ Shared smp.cuzzilla.fun brand assets, one source for every surface (docs/BRANDIN
 | File | Used by |
 |---|---|
 | `fonts/anton.woff2`, `fonts/jetbrains-mono.woff2` (latin subsets, SIL OFL 1.1, licences beside them) | gateway pages, game client splash |
+| `fonts/arimo-bold.woff2` (latin), `fonts/noto-arabic-bold.woff2` (arabic), SIL OFL 1.1, licences beside them | the drift points in the game, where a device has no Arial; loaded only then |
 | `favicon.svg`, `favicon.png` (192 px, rendered from the SVG) | gateway pages, game client |
 | `gate.css` | gateway login / error pages (served at `/brand/gate.css`) |
 

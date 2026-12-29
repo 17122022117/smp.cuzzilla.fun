@@ -75,6 +75,8 @@ final class CarMenus implements Listener {
         final Block workshop;
         final Live car;
         String tab = "cars";
+        /** The car menu: does the driver change gear by hand (as this menu last set it)? */
+        boolean byHand;
         final Map<Integer, String> slots = new HashMap<>();
 
         Menu(String kind, Block workshop, Live car) {
@@ -311,6 +313,7 @@ final class CarMenus implements Listener {
 
     void car(Player p, Live l) {
         Menu h = new Menu("car", null, l);
+        h.byHand = CarNet.byHand(l.b);
         h.inv = Bukkit.createInventory(h, 27, Component.text(l.m.name()));
         fillCar(p, h);
         p.openInventory(h.inv);
@@ -332,6 +335,9 @@ final class CarMenus implements Listener {
         put(h, 4, button(Material.CHEST, "Trunk", "9 slots · anyone can open it"), "trunk");
         int ch = l.e.radio;
         put(h, 6, button(Material.NOTE_BLOCK, ch == 0 ? "Radio off" : "Radio: channel " + ch, "click: −1 · right-click: +1", "shift: ∓10 · everyone inside hears it"), "radio");
+        if (l.b.riders[0] == p)                                  // (the driver's own choice: their client sends it)
+            put(h, 3, button(h.byHand ? Material.LEVER : Material.COMPARATOR, "Gearbox: " + (h.byHand ? "manual" : "automatic"),
+                    h.byHand ? "you change gear · click: automatic" : "it changes gear for you · click: manual"), "gearbox");
         put(h, 7, button(Material.BARRIER, "Radio off", "turns the car radio off"), "radio-off");
         if (plugin.howTo().get("car") != null) put(h, 8, button(Material.BOOK, "How it works", "seats, trunk, keys: click"), "how");
         for (int i = 0; i < l.b.normal && i < 9; i++) {        // (not the trunk place: that is the trunk menu's)
@@ -526,6 +532,12 @@ final class CarMenus implements Listener {
                 int step = (e.isShiftClick() ? 10 : 1) * (e.isRightClick() ? 1 : -1);
                 cars.tune(l, l.e.radio == 0 ? RadioRules.MIN : RadioRules.tune(l.e.radio, step));
                 plugin.messenger().send(p, "car-radio", Messenger.Channel.ACTIONBAR, Placeholder.unparsed("ch", String.valueOf(l.e.radio)));
+            }
+            case "gearbox" -> {
+                if (l.b.riders[0] != p) break;
+                h.byHand = !h.byHand;
+                plugin.carNet().box(p, h.byHand);
+                log("gearbox", "car", l.e.id, "player", p.getName(), "manual", h.byHand);
             }
             case "how" -> {
                 plugin.howTo().open(p, "car", x -> {                 // (it takes the menu's place; back to it if they still sit in the car)

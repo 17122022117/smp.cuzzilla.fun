@@ -503,8 +503,8 @@ def test_race_stats_tab(tmp_path):
             {"name": "steve", "wins": 2, "podiums": 3, "races": 5, "raceKm": 12.34},
             {"name": "lucky", "wins": 0, "podiums": 1, "races": 1, "raceKm": 1.5}],
             "tracks": [{"name": "Harbour <Loop>", "boards": [
-                {"label": "sport", "rows": [{"name": "steve", "car": "vandal", "lap": 62.3456},
-                                            {"name": "lucky", "car": "thunderclap", "lap": 64.0},
+                {"label": "time trial · sport", "rows": [{"name": "steve", "car": "vandal", "lap": 62.3456, "manual": True},
+                                            {"name": "lucky", "car": "thunderclap", "lap": 64.0, "manual": "yes"},
                                             {"name": "bad", "car": "x", "lap": -1}, {"name": "bad2", "lap": True}]},
                 {"label": "road", "rows": []}]}, "not a track"]}
         assert (await client.post("/internal/stats", json=snap, headers={"X-SMP-Secret": cfg.fps_secret})).status == 403, \
@@ -512,7 +512,9 @@ def test_race_stats_tab(tmp_path):
         assert (await client.post("/internal/stats", json=snap, headers={"X-SMP-Secret": cfg.race_secret})).status == 204
         t = await (await client.get("/stats?s=race", headers=session_header("111"))).text()
         assert "Harbour &lt;Loop&gt;" in t, "escaped"
-        assert "1:02.346" in t and "1:04.000" in t and "steve · vandal" in t
+        assert "<h3>time trial · sport</h3>" in t and "<b>race lap</b>: the best lap in a race" in t
+        assert "1:02.346 M<" in t and "1:04.000<" in t, "a time driven changing gear by hand carries an M"
+        assert "steve · vandal" in t
         assert "bad" not in t, "a nonsense lap is dropped"
         for label in ("wins", "podiums", "races", "distance raced"):
             assert f"<h3>{label}</h3>" in t, label

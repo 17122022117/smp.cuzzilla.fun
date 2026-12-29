@@ -27,17 +27,19 @@ import java.util.UUID;
  *                  2 QUICK_STACK(int window) · 3 CRAFT(byte op: 0 rotate 1 spread 2 clear, int window, int state)
  *                  4 TRASH(int window, int state, int seq) · 5 LOOK (LookNet) · 6 PING (PingNet) · 7 ACTIVITY (ActivityNet)
  *                  8 TYPING (TypingNet) · 9 FRIENDS (FriendNet) · 10 PICTURES (PictureNet) · 11 REEL (LuckyReelNet)
- *                  12 LIVE (LiveNet: menu cursor, keystrokes, the player's switch; its own budget)
+ *                  12 LIVE (LiveNet: menu cursor, keystrokes, the player's switch; its own budget) · 22 CARDS (RaceCards) · 23 LINKS (LinkCards)
  * server → client: 0 FEATURES(int bits: 1 sort, 2 quick-stack, 4 crafting buttons, 8 trash, 16 faster ladders,
  *                  32 mouse tweaks, 64 chest peek, 128 pickup feed, 256 ping, 512 activity,
  *                  1024 typing bubble, 2048 friends, 4096 moving pictures, 8192 lucky block reel,
- *                  16384 live activity, 32768 AFK pose) · 1 VIEW(int window,
+ *                  16384 live activity, 32768 AFK pose, 262144 this server has 20 HUD: racing) · 1 VIEW(int window,
  *                  byte flags: 1 = the open container can be sorted, 2 = a button menu: no inventory buttons) · 2 TRASHED(int seq, byte result: 1 = the trash
  *                  slot now holds what that request deleted, 0 = it is empty, 2 = nothing changed; seq -1 = emptied by
  *                  a death) · 3 LINES (LookNet) · 4 PINGED (PingNet) · 5 ACTS (ActivityNet)
  *                  · 6 SHOPS (ShopDirectory: short n, n × (int x, int z, byte 1 = has stock, UTF label))
  *                  · 7 TYPED (TypingNet) · 8 FRIENDS (FriendNet) · 9 PICTURE (PictureNet) · 11 REEL (LuckyReelNet)
  *                  · 12 LIVE (LiveNet)
+ *                  · 20 HUD(byte: 1 = the minimap is away while this player drives on a track, 0 = as they like it)
+ *                  · 21 DRIFT (DriftRuns) · 22 CARDS (RaceCards, feature bit 1 << 19) · 23 LINKS (LinkCards, 1 << 20)
  * </pre>
  * The client is UX only: every request is checked again here. Each player has a budget (burst {@link #BURST}, refilled
  * {@link #PER_SECOND}/s) plus a minimum gap per type, and a size cap. A message that is too big, too fast, unknown, short
@@ -50,9 +52,11 @@ final class QolNet implements PluginMessageListener, Listener {
     static final int BURST = 20;
     static final double PER_SECOND = 10;
 
+    /** Server → client: RaceGame.clearForTheRoad. */
+    static final int HUD = 20;
     static final int HELLO = 0, SORT = 1, QUICK_STACK = 2, CRAFT = 3, TRASH = 4;
     static final int F_SORT = 1, F_QUICK = 2, F_CRAFT = 4, F_TRASH = 8, F_LADDER = 16, F_MOUSE = 32, F_PEEK = 64, F_FEED = 128, F_PING = 256, F_ACT = 512;
-    static final int F_TYPING = 1024, F_PICTURES = 4096;
+    static final int F_TYPING = 1024, F_PICTURES = 4096, F_HUD = 1 << 18;
     static final int F_LIVE = 16384, F_SLEEP = 32768;
     /** Minimum gap per message type (ms). The sort's own 250 ms gap (Sorting) applies on top. */
     private static final long[] GAP_MS = {500, 0, 400, 60, 60, 150, 0, 250};
@@ -63,14 +67,16 @@ final class QolNet implements PluginMessageListener, Listener {
     }
 
     private final SmpPolish plugin;
-    private final Handler[] handlers = new Handler[16];
+    /** Message numbers there is room for: every table below that is looked up by number has this size. */
+    static final int TYPES = 24;
+    private final Handler[] handlers = new Handler[TYPES];
     /** Payload length per type after the type byte (-1 = the handler checks it). */
-    private final int[] lengths = new int[16];
+    private final int[] lengths = new int[TYPES];
     /** Size cap per type (type byte included) where {@link #MAX_BYTES} is too small. */
-    private final int[] maxBytes = new int[16];
+    private final int[] maxBytes = new int[TYPES];
     private final Map<UUID, double[]> budget = new HashMap<>();          // {tokens, last refill ms}
     /** Types with a budget of their own ({burst, per second}): a steady stream (the menu cursor) must not eat the buttons'. */
-    private final double[][] ownBudget = new double[16][];
+    private final double[][] ownBudget = new double[TYPES][];
     private final Map<UUID, double[][]> own = new HashMap<>();
     private final Map<UUID, long[]> lastOf = new HashMap<>();            // per type: last accepted ms
     private final Map<UUID, Integer> hello = new HashMap<>();            // players whose client said hello: version

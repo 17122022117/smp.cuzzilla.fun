@@ -176,7 +176,6 @@ final class DeathRecaps implements Listener {
         Component body = plugin.messenger().render("recap-parts", Messenger.Channel.CHAT, Placeholder.unparsed("parts", parts));
         deliver(p, key, head);
         if (body != null) deliver(p, "recap-parts", body);
-        plugin.hints().offer(p, "death-recap");
     }
 
     private void deliver(Player p, String key, Component c) {

@@ -128,7 +128,7 @@ def test_how_far_the_click_boxes_lead_the_drawn_car(scene, n, link):
     b.g.js("() => { window.__smpCarTrace = []; window.__smpCarBoxes = []; }")
     b.page.wait_for_timeout(1000)                           # the car at rest: where the boxes' middle is on the drawn car
     a.page.keyboard.down("w")
-    a.page.wait_for_timeout(6500)
+    a.page.wait_for_timeout(10000)                          # (16 m/s, the fastest go, takes some 7 s)
     a.page.keyboard.up("w")
     rows, boxes = b.g.js("() => { const r = [window.__smpCarTrace, window.__smpCarBoxes]; window.__smpCarTrace = null; window.__smpCarBoxes = null; return r; }")
     stop(a, car)

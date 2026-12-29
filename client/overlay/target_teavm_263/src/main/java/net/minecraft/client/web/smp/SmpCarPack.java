@@ -68,7 +68,7 @@ final class SmpCarPack {
 		return t;
 	}
 
-	/** A plain white texture: lamps' light, flares, beams. */
+	/** A plain white texture: lamps' light, flares, beams, a base border's walls. */
 	static Identifier white() {
 		if (white == null) {
 			NativeImage img = new NativeImage(4, 4, false);
@@ -225,7 +225,7 @@ final class SmpCarPack {
 	@JSBody(params = {"url", "cb"}, script = "fetch(url, { credentials: 'same-origin' }).then(function (r) {"
 		+ " if (!r.ok) { throw new Error('HTTP ' + r.status); } return r.arrayBuffer(); })"
 		+ ".then(function (b) { cb(new Int8Array(b)); }, function () { cb(null); });")
-	private static native void fetch(String url, Got cb);
+	static native void fetch(String url, Got cb);
 
 	@JSBody(params = {"f", "ms"}, script = "setTimeout(f, ms);")
 	private static native void again(Later f, int ms);

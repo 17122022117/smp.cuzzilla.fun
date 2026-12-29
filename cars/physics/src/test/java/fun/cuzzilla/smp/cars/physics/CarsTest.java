@@ -334,12 +334,12 @@ class CarsTest {
     @Test
     void everyCarHitsItsTopSpeedsAndLaunchTime() {
         for (String id : Cars.IDS) {
-            CarSpec spec = spec(id);
+            CarSpec spec = Pull.FULL.on(spec(id), false);     // the engine as calibrated; how much of it speeds a car up: PullTest
             Rig road = at(spec, new GridWorld(R));
-            int ticks = road.until(600, k -> Rig.throttle(1), s -> s.speed() >= spec.topSpeed - 1.0);
+            int ticks = road.until(600, k -> Rig.throttle(1), s -> s.speed() >= 0.9 * spec.topSpeed);     // (the last tenth comes slowly: docs/GEARBOX-PLAN.md)
             road.run(300, Rig.throttle(1));
-            double secs = ticks / 20.0, target = Cars.zeroToTop(id);
-            assertTrue(ticks > 0 && Math.abs(secs - target) <= target * 0.15, id + " 0→top " + secs + " (target " + target + ")");
+            double secs = ticks / 20.0, target = Cars.zeroTo90(id);
+            assertTrue(ticks > 0 && Math.abs(secs - target) <= target * 0.15, id + " to 90 % " + secs + " (target " + target + ")");
             assertTrue(road.s.speed() > spec.topSpeed - 1.5 && road.maxSpeed <= spec.topSpeed + 0.3, id + " road " + road.s.speed());
             Rig grass = at(spec, new GridWorld(Surfaces.GRASS));
             grass.run(600, Rig.throttle(1));
@@ -837,5 +837,38 @@ class CarsTest {
                 System.out.printf("  %-16s along a slab edge at %.0f: yaw ≤ %.1f°, drift %.2f%n", id, v, yawMax, r.s.px - x0);
             }
         }
+    }
+
+    /**
+     * A quad that tipped over with the throttle still down stays where it fell: the one wheel that touches the road drove it
+     * along on its side at up to 5 blocks/s, and a car that never rests is never righted. (It may still rock on its side
+     * while its driver steers. The tests' invented quad is too wide to tip here; the pack's does, on the smp and in racing.)
+     */
+    @Test
+    void aTippedCarDoesntDriveOnItsSide() {
+        CarSpec c = spec("quad");
+        List<String> bad = new ArrayList<>();
+        int tipped = 0;
+        double farthest = 0;
+        for (int k = 0; k < 40; k++) {
+            double v = 4 + (k % 10) * 0.3;
+            GridWorld w = new GridWorld(R).fill(1, 0, 80, 20, 0, 160, Shapes.BOTTOM_SLAB, R);
+            Rig r = new Rig(c, w, new Vec3(0.9 + k / 10 * 0.05, 0, 0.5), 0);
+            r.until(1500, t -> TerrainTest.drive(r, v), st -> st.pz > 74);
+            int over = -1;
+            double way = 0;
+            for (int t = 0; t < 600; t++) {
+                r.run(1, TerrainTest.drive(r, v));
+                double up = r.s.rotation().rotate(Vec3.UP).y;
+                if (over < 0 && r.s.overturned()) over = t;
+                if (over >= 0 && (up > 0.6 || r.s.offItsWheels())) break;      // (back on its wheels, or ready to be righted)
+                if (over >= 0 && t > over + 60) way += r.s.speed() / 20;        // (three seconds to slide to a stop)
+            }
+            if (over >= 0) tipped++;
+            farthest = Math.max(farthest, way);
+            if (way > 10) bad.add("run " + k + ": " + Math.round(way) + " blocks");
+        }
+        System.out.printf("  quads tipped at the slab edge: %d, the farthest went %.1f blocks on its side%n", tipped, farthest);
+        assertTrue(bad.isEmpty(), bad.size() + " of " + tipped + " drove on: " + bad);
     }
 }

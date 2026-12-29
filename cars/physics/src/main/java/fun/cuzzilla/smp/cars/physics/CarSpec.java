@@ -70,6 +70,220 @@ public final class CarSpec {
         }
     }
 
+    /**
+     * A drift car's handling (docs/DRIFT-PLAN.md), only on cars the racing server spawns for its drift mode. The step
+     * reads it behind {@link CarSpec#drift} {@code != null} alone, so a car without it is simulated by exactly the
+     * arithmetic it always was, and its spec's bytes are the ones they always were ({@link #encode}).
+     *
+     * <p>The idea: a slide is held by the front wheels, as a real drift car's are, but the simulation points them, 120
+     * times a second, at whatever keeps the slide at the angle the driver asks for. The keys ask for an angle, not for a
+     * wheel position: that is what a whole key and a human's reaction time can steer. The tyres do most of the turning;
+     * a bounded turning moment ({@link #help}) does the rest, so a heavy or a long car answers like a light one.
+     */
+    public static final class Drift {
+        /** Grip of the front and the rear tyres (× {@link CarSpec#mu}): the rear lets go first, the front can always hold it. */
+        public double front = 1.15, rear = 0.85;
+        /**
+         * The rear's sideways grip over tan(slip angle): up to {@code bite} of it by {@code edge}, as a gripping tyre
+         * (straight on it is a stable car), then slowly up to all of it at {@code rearPeak} and never less after that:
+         * more angle pulls harder, so the angle steers the line, and there is no fall-off, so no snap.
+         */
+        public double bite = 0.6, edge = 0.15, rearPeak = 0.9;
+        /** How much of the rear's sideways grip full wheel drive costs (0 none .. 1 the friction ellipse). */
+        public double couple = 0.5;
+        /** The angle asked for (sine) with the throttle on: no key, the key into the slide, how far past straight against it. */
+        public double hold = 0.45, most = 0.68, against = 0.30;
+        /** The same with the throttle off: no key straightens; the key in holds this much. */
+        public double lifted = 0.62;
+        /** How fast the angle is brought there (1/s), and how hard the front is worked for a turn rate that is off (s). */
+        public double follow = 3.5, firm = 0.8;
+        /** The fastest the angle is swung (rad/s): a key held a moment too long moves it a little, not all the way round. */
+        public double swing = 2.0, back = 1.0;
+        /** Steering against the slide lingers between about 9 and 17 degrees (× back): time to let go before it swings over. */
+        public double linger = 0.4;
+        /** The speed (b/s) a slide settles at with the throttle down: above it, it only slows. Set per car (DriftSpec). */
+        public double pace = 20;
+        /** How much slower than that at the widest angle, and faster at a shallow one: the key in tightens the line, a tap against it opens it. */
+        public double tight = 0.25;
+        /** Share of the slide's own drag taken away with the throttle down (a slide keeps its speed). */
+        public double glide = 0.85;
+        /** The handbrake: the rear's sideways grip while pulled (×), and its brake as a share of what locks the wheels. */
+        public double handGrip = 0.45, handBrake = 0.15;
+        /** Lifting off with the wheel turned: the rear's sideways grip (×). */
+        public double liftGrip = 0.75;
+        /** The helping moment: how hard it follows the turn rate asked for (1/s) and the most of it (rad/s²). */
+        public double help = 5, helpMost = 6;
+        /**
+         * How much of the front's extra grip the wheel has before a slide: 0 = none (the car turns in like a gripping one), with
+         * the throttle down and the key held, and lifted off. The handbrake and the slide itself have all of it.
+         */
+        public double powerIn = 0.35, liftIn = 0.8;
+        /** The lock before a slide without the handbrake (× the car's own at that speed): a tap corrects, only a held key slides. */
+        public double turnIn = 0.6;
+        /** Lock (tan) and how fast the wheels turn while the simulation holds a slide. */
+        public double lock = 1.6, rate = 8;
+        /** By hand: the gear it pulls away in and the last one there is. Its few tall ones, shown as 1, 2, 3 ({@link CarSpec#shownGear}); the automatic has all. */
+        public int handLow = 1, handTop = 1;
+
+        void fields(Fields f) {
+            front = f.d("front", front); rear = f.d("rear", rear); rearPeak = f.d("rearPeak", rearPeak);
+            couple = f.d("couple", couple); hold = f.d("hold", hold); most = f.d("most", most);
+            against = f.d("against", against); lifted = f.d("lifted", lifted); follow = f.d("follow", follow);
+            firm = f.d("firm", firm); glide = f.d("glide", glide); handGrip = f.d("handGrip", handGrip);
+            handBrake = f.d("handBrake", handBrake); liftGrip = f.d("liftGrip", liftGrip); lock = f.d("lock", lock);
+            rate = f.d("rate", rate); swing = f.d("swing", swing); back = f.d("back", back);
+            powerIn = f.d("powerIn", powerIn); liftIn = f.d("liftIn", liftIn);
+            turnIn = f.d("turnIn", turnIn);
+            help = f.d("help", help); helpMost = f.d("helpMost", helpMost);
+            bite = f.d("bite", bite); edge = f.d("edge", edge); pace = f.d("pace", pace); tight = f.d("tight", tight); linger = f.d("linger", linger);
+            handLow = f.i("handLow", handLow); handTop = f.i("handTop", handTop);
+            boolean on = f.b("free", free != null);
+            if (!on) free = null;
+            else {
+                if (free == null) free = new Free();
+                free.fields(f);
+            }
+        }
+
+        /** The free handling instead of {@link CarSim}'s first one (which had a side it held on to); null: the first one. */
+        public Free free;
+    }
+
+    /**
+     * A drift car that swings freely (owner 2026-12-27: "like there's a magnet holding me, and then it goes suddenly"). A whole
+     * key asks for a swing, one line from full lock one way to full lock the other: no side is remembered, nothing is
+     * switched at straight ahead, and the wider the slide is the way the key points, the slower it widens. Without a key a
+     * slide on the throttle stays about as wide as it is, and a small angle settles straight.
+     */
+    public static final class Free {
+        /** How fast the driver's hands turn the wheel, and let it go back (1/s). */
+        public double hands = 8, home = 24;
+        /** The swing a whole key asks for (rad/s) and where that is limited softly. */
+        public double swing = 1.2, cap = 1.6;
+        /** The widest angle (sine) with the throttle down, and how hard the car is kept from going past it (1/s). */
+        public double wide = 0.68, wall = 5;
+        /** How much quicker it swings to the other side with the throttle let go, and with the handbrake (share). */
+        public double lift = 0.5, hand = 1;
+        /** How hard the turning follows the swing asked for: the helping moment (1/s), its most (rad/s²), the front wheels (s). */
+        public double help = 10, most = 12, firm = 0.8;
+        /** No key: under {@code zone} (sine) the angle goes to straight ({@code settle}, 1/s); over it the throttle leads it to {@code stay} ({@code keep}). */
+        public double zone = 0.26, settle = 3, stay = 0.5, keep = 0.6;
+        /** No key, no throttle: straight again (1/s). */
+        public double calm = 2.5;
+        /** The share of its own swing the car keeps when the key is let go. */
+        public double carry = 0;
+        /** Seconds: how far ahead the rear's pull is looked at, and how much a swing counts as a slide. */
+        public double ahead = 0.08, near = 0.35;
+        /** How much of the front's pull counts for the way the car goes; how much more than half a half key is. */
+        public double front = 0.7, curve = 0.5;
+        /** Off the throttle and slower than this (b/s; wholly from 0.6 of it) the help only holds the turning back and wheels nobody steers go straight: no car circles by itself. 0 = off. */
+        public double rest = 10;
+        /**
+         * When it is on at all: 0 = always. Otherwise the car drives with the first handling until the handbrake is pulled or the
+         * angle (sine) passes {@code start}; the change takes {@code rise} seconds. Under {@code end} for {@code over} seconds the slide is over, and
+         * the change back takes {@code fall}. The foot brake ends it at once ({@code brake} seconds) unless a held key swings it faster than {@code dying} (rad/s).
+         */
+        public double start = 0, end = 0.10, rise = 0.15, over = 0.5, fall = 0.3, brake = 0.02, dying = 0.3;
+
+        void fields(Fields f) {
+            hands = f.d("hands", hands); home = f.d("home", home); swing = f.d("freeSwing", swing); cap = f.d("cap", cap);
+            wide = f.d("wide", wide); wall = f.d("wall", wall); lift = f.d("lift", lift); hand = f.d("hand", hand);
+            help = f.d("freeHelp", help); most = f.d("freeMost", most); firm = f.d("freeFirm", firm);
+            zone = f.d("zone", zone); settle = f.d("settle", settle); stay = f.d("stay", stay); keep = f.d("keep", keep);
+            calm = f.d("calm", calm); carry = f.d("carry", carry); ahead = f.d("ahead", ahead); near = f.d("near", near);
+            front = f.d("freeFront", front); curve = f.d("curve", curve); rest = f.d("rest", rest);
+            start = f.d("start", start); end = f.d("end", end); rise = f.d("rise", rise); over = f.d("over", over); fall = f.d("fall", fall); brake = f.d("brake", brake); dying = f.d("dying", dying);
+        }
+    }
+
+    /** The drift handling, or null: every car but the racing server's drift cars. */
+    public Drift drift;
+
+    /** The number the driver sees for this gear. */
+    public int shownGear(int gear, boolean manual) { return manual && drift != null && gear > 0 ? Math.max(1, gear - drift.handLow + 1) : gear; }
+
+    /** The last gear there is to change up into. */
+    public int lastGear(boolean manual) { return manual && drift != null ? drift.handTop : gears.length; }
+
+    /**
+     * The spin catcher, only on the racing server's cars (docs/DECISIONS.md § Race cars: the spin catcher). A handbrake
+     * pull bites as on any car; once the slide it started ({@link CarState#pulled}) is wider than {@code from}, the car resists turning further, with at most
+     * {@code most}. It never turns the car back and never pushes it along: a turn that comes round too far just stops
+     * coming round. Without a pull it does nothing, on any ground. The step reads it behind {@link CarSpec#spinCatch} {@code != null} alone, so a car without it is
+     * simulated by exactly the arithmetic it always was, and its spec's bytes are the ones they always were.
+     */
+    public static final class SpinCatch {
+        /** The slide's angle (its sine: 35 and 55 degrees) where it starts, and where it is at its strongest. */
+        public double from = 0.57, full = 0.82;
+        /** The most it slows the turning (rad/s²). */
+        public double most = 16;
+        /** Under {@code slow} blocks a second it does nothing (turning round on the spot stays easy), from {@code fast} all. */
+        public double slow = 5, fast = 8;
+        /** How much less it holds on loose ground: a wheel on ground of grip g counts 1 - (1 - g) × loose, at least 0 (ice). */
+        public double loose = 1.5;
+
+        void fields(Fields f) {
+            from = f.d("from", from); full = f.d("full", full); most = f.d("most", most);
+            slow = f.d("slow", slow); fast = f.d("fast", fast); loose = f.d("loose", loose);
+        }
+    }
+
+    /** The spin catcher, or null: every car but the racing server's. */
+    public SpinCatch spinCatch;
+
+    /**
+     * Gears spread to the car's own top speed, and a pull that fades toward it (docs/GEARBOX-PLAN.md). A car without it
+     * (null) is simulated by exactly the arithmetic from before it: the governor over {@link #governorBand}, an upshift
+     * that keeps all of its drive. The drift cars are such cars.
+     */
+    public static final class Box {
+        /**
+         * The share of the engine's push that is gone at the allowed speed ({@link CarSpec#balance} solves it): push ×
+         * (1 − fade × x³), x = speed over the speed allowed on this ground. What is left there equals drag and rolling, so the
+         * car settles at its top speed without an edge. Past the allowed speed the rest fades out up to {@code past} times
+         * it: the governor, which nobody feels.
+         */
+        public double fade, past = 1.05;
+
+        /**
+         * How much of the push beyond what the road, the air, the slope and a car it shoves take speeds the car up, 0..1 ({@link Pull}):
+         * 1 = all of it. At a crawl against a step or up a slope it is always all.
+         */
+        public double pace = 1;
+        /** How much larger {@link #pace} is at the top speed, growing with the square of the speed: the push left over dies away there by itself. */
+        public double rise;
+
+        /** The share of the push left at x (speed over the speed allowed here), {@code left} of it at 1. */
+        static double share(double x, double left) {
+            return 1 - (1 - left) * x * x * x;
+        }
+
+        /** The share of the push an upshift under power keeps while it lasts. */
+        public double shiftPull = 0.5;
+        /** A well-timed shift by hand takes this share of {@link CarSpec#shiftTime}. */
+        public double handShift = 0.5;
+        /**
+         * What lifting off at top speed costs, air drag alone (blocks/s²): {@link CarSpec#balance} gives the drag that does it.
+         * Little on the smp (racing has more): real drag slowed a car in a handbrake turn so soon that it turned less.
+         */
+        public double lift = 0.6;
+        /** At a part throttle the automatic changes up from this share of {@link CarSpec#shiftUpRpm} (from 80 % throttle: all of it). */
+        public double partShift = 0.75;
+        /** The gear the car pulls away in on level ground, by itself or by hand: 2 leaves the first, a crawler, to hills, block steps and shoving. */
+        public double low = 1;
+        /** The automatic stays in its gear while the car slides or swings round (the drift cars': docs/GEARBOX-PLAN.md). */
+        public boolean slideHold;
+
+        void fields(Fields f) {
+            fade = f.d("fade", fade); past = f.d("past", past); shiftPull = f.d("shiftPull", shiftPull);
+            lift = f.d("lift", lift); partShift = f.d("partShift", partShift); slideHold = f.b("slideHold", slideHold);
+            handShift = f.d("handShift", handShift); pace = f.d("pace", pace); rise = f.d("rise", rise); low = f.d("low", low);
+        }
+    }
+
+    /** The gearbox's own numbers, or null: a car that shifts and is governed as before them. */
+    public Box box;
+
     public String id = "sedan";
 
     /**
@@ -293,6 +507,52 @@ public final class CarSpec {
         gears[0] = Math.max(designFirst, need);
     }
 
+    /** Drive-share weighted radius of the driven wheels. */
+    double driveRadius() {
+        double r = 0;
+        for (Wheel w : wheels) r += w.drive * w.radius;
+        return r;
+    }
+
+    /** The engine's braking torque (N·m at the crank): a light car's is limited to what 0.3 g at its wheels takes in first gear. */
+    double engineBrake() {
+        double first = gears.length > 0 ? gears[0] * finalDrive : 0, dr = driveRadius();
+        return first > 0 && dr > 0 ? Math.min(engineBrakeNm, 0.3 * (mass + seatMass) * gravity * dr / (first * efficiency)) : engineBrakeNm;
+    }
+
+    /** In the last gear the limiter comes at this many times the top speed: room for the slipstream's 8 % and a descent. */
+    static final double OVER_TOP = 1.10;
+
+    /**
+     * Spreads the gears to this car's top speed: {@code shares} are the upshifts at full throttle as shares of it, one
+     * gear more than shares. The first gear is fitted to the start grade again.
+     */
+    public void gearTo(double[] shares) {
+        double up = shiftUpRpm / redlineRpm;
+        gears = new double[shares.length + 1];
+        for (int i = 0; i < shares.length; i++) gears[i] = OVER_TOP * up / shares[i];
+        gears[shares.length] = 1;
+        finalDrive = redlineRpm * 6.283185307179586 / 60 * driveRadius() / (OVER_TOP * topSpeed);
+        designFirst = 0;
+        fitStartGear();
+    }
+
+    /**
+     * Solves the air drag and the fade ({@link Box}) for this engine, so that at top speed on a road, in the last gear, the
+     * push left is exactly drag and rolling: drag as {@link Box#lift} says, the fade takes the rest. An engine too weak
+     * for that much drag gets what it can carry, and no fade.
+     */
+    public void balance() {
+        if (box == null) return;
+        double r = driveRadius(), total = gears[gears.length - 1] * finalDrive, rpm = topSpeed / r * total * 60 / 6.283185307179586;
+        double friction = engineBrake() * (0.15 + 0.85 * Math.max(0, Math.min(1, (rpm - idleRpm) / (redlineRpm - idleRpm))));
+        double perNm = total * efficiency / r, roll = Surfaces.standard().get(Surfaces.ROAD).rolling * mass * gravity;
+        double push = torqueAt(rpm) * perNm, air = Math.min(box.lift * mass, push - friction * perNm - roll);
+        air = Math.max(air, 0.1 * box.lift * mass);
+        drag = air / (topSpeed * topSpeed);
+        box.fade = Math.max(0, Math.min(0.95, 1 - (air + roll + friction * perNm) / push));
+    }
+
     // --- limits for the server's cheap envelope check (the validator's re-simulation is the real check)
     /** Highest speed a car can reach on its own power (blocks/s): the road governor's cap. */
     public double maxSpeed() { return topSpeed; }
@@ -325,7 +585,7 @@ public final class CarSpec {
     public void validate() {
         // the door for specs: no NaN or infinity anywhere (the browser build compares NaN differently, CARS-PLAN
         // § Physics "Determinism"), checked with == only, before any other test compares a field
-        fields(new Fields() {
+        Fields finite = new Fields() {
             public double d(String name, double v) {
                 if (!M.finite(v)) throw new IllegalStateException("not a finite number: " + name);
                 return v;
@@ -337,7 +597,27 @@ public final class CarSpec {
             public int list(String name, int size) { return size; }
             public void enter(int index) { }
             public void exit() { }
-        });
+        };
+        fields(finite);
+        if (drift != null) {
+            drift.fields(finite);
+            if (!(drift.front > 0) || !(drift.rear > 0) || !(drift.rearPeak > 0) || !(drift.lock > 0) || !(drift.rate > 0)
+                    || !(drift.rear <= drift.front) || drift.handLow < 1 || drift.handTop < drift.handLow || drift.handTop > gears.length
+                    || drift.free != null && (!(drift.free.wide > 0) || !(drift.free.cap > 0) || !(drift.free.stay > 0)))
+                throw new IllegalStateException("bad drift handling");
+        }
+        if (spinCatch != null) {
+            SpinCatch c = spinCatch;
+            c.fields(finite);
+            if (!(c.from > 0) || !(c.full > c.from) || !(c.most > 0) || !(c.slow >= 0) || !(c.fast > c.slow))
+                throw new IllegalStateException("bad spin catcher");
+        }
+        if (drift != null && spinCatch != null) throw new IllegalStateException("a drift car catches its own slides");
+        if (box != null) {
+            box.fields(finite);
+            if (!(box.fade >= 0) || !(box.fade < 1) || !(box.pace > 0) || !(box.pace <= 1) || !(box.rise >= 0) || !(box.rise <= 100) || box.low != 1 && box.low != 2 || !(box.past > 1) || !(box.shiftPull > 0) || !(box.shiftPull <= 1)
+                    || !(box.lift >= 0) || !(box.partShift > 0) || !(box.partShift <= 1)) throw new IllegalStateException("bad gearbox");
+        }
         if (wheels.length < 2 || wheels.length > 16) throw new IllegalStateException("2..16 wheels");
         if (torqueRpm.length != torqueNm.length || torqueRpm.length < 2) throw new IllegalStateException("torque table");
         if (gears.length < 1) throw new IllegalStateException("gears");
@@ -460,19 +740,38 @@ public final class CarSpec {
         return s.finish();
     }
 
-    /** Exact bytes (doubles as raw bits) for sending the spec to a client. */
+    /**
+     * Exact bytes (doubles as raw bits) for sending the spec to a client. Format 1, 2 with the drift handling after it, or 3 with
+     * the spin catcher; 4 more when the gearbox's numbers come last. Every other car's bytes stay what they were (the race
+     * records are kept under a hash of them).
+     */
     public byte[] encode() {
         Bytes.Writer w = new Bytes.Writer();
-        w.i("format", 1);
+        w.i("format", (drift != null ? 2 : spinCatch != null ? 3 : 1) + (box == null ? 0 : 4));
         fields(w);
+        if (drift != null) drift.fields(w);
+        else if (spinCatch != null) spinCatch.fields(w);
+        if (box != null) box.fields(w);
         return w.toBytes();
     }
 
     public static CarSpec decode(byte[] b) {
         Bytes.Reader r = new Bytes.Reader(b);
-        if (r.i("format", 0) != 1) throw new IllegalArgumentException("not a car spec");
+        int format = r.i("format", 0);
+        if (format < 1 || format == 4 || format > 7) throw new IllegalArgumentException("not a car spec");
         CarSpec s = new CarSpec();
         s.fields(r);
+        if ((format & 3) == 2) {
+            s.drift = new Drift();
+            s.drift.fields(r);
+        } else if ((format & 3) == 3) {
+            s.spinCatch = new SpinCatch();
+            s.spinCatch.fields(r);
+        }
+        if ((format & 4) != 0) {
+            s.box = new Box();
+            s.box.fields(r);
+        }
         s.validate();
         return s;
     }

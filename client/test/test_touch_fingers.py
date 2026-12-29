@@ -138,6 +138,51 @@ def test_steering_throttle_and_looking_in_a_car(h):
     assert still(h.read())
 
 
+def seen(h, sel):
+    """Its box when it is on screen and the topmost thing at its middle (a finger there reaches it), else None."""
+    return h.page.evaluate("""(s) => { const e = document.querySelector(s), r = e.getBoundingClientRect();
+        return r.width > 0 && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest(s) === e
+            ? [r.left, r.top, r.right, r.bottom] : null; }""", sel)
+
+
+UP, DOWN = 15, 16
+
+
+def test_changing_gear_by_hand_with_the_throttle_held(h):
+    h.mode(True, "car")
+    assert seen(h, ".st-shiftup") is None and seen(h, ".st-shiftdown") is None, "an automatic has no shift buttons"
+    h.mode(True, "car man")
+    gas = seen(h, ".st-gas")
+    boxes = [seen(h, ".st-shiftup"), seen(h, ".st-shiftdown"), gas, seen(h, ".st-brake")]
+    assert None not in boxes, boxes
+    for a, b in itertools.combinations(boxes, 2):
+        assert a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1], ("two controls overlap", a, b)
+    h.f.start(1, *h.at(".st-gas"))
+    for sel, k in ((".st-shiftup", UP), (".st-shiftdown", DOWN)):
+        h.f.start(2, *h.at(sel))
+        s = h.read()
+        assert s[k] == 1 and s[GAS] == 1, s
+        h.f.end(2)
+        h.read()
+        s = h.read()
+        assert s[k] == 0 and s[GAS] == 1, s
+    h.f.end(1)
+    h.mode(False, "", container=True)
+    assert seen(h, ".st-shiftup") is None and seen(h, ".st-shiftdown") is None, "none in a chest"
+
+
+def test_the_drag_strip_has_one_big_shift_button(h):
+    h.mode(True, "car man strip")
+    up, gas = seen(h, ".st-shiftup"), seen(h, ".st-gas")
+    assert up and gas and seen(h, ".st-shiftdown") is None
+    assert up[2] - up[0] >= 150 and up[3] - up[1] >= 80 and up[2] < W / 2 < gas[0], (up, gas)
+    h.f.start(1, *h.at(".st-gas"))
+    h.f.tap(*h.at(".st-shiftup"), ms=10)                      # a tap shorter than a frame still counts
+    assert h.read()[UP] == 1
+    assert h.read()[UP] == 0
+    h.f.end(1)
+
+
 # ---- fingers the browser loses -------------------------------------------------------------------------------------------
 HELD = {"stick": (STICK, MY), "look": (LOOK, None), "attack": (".st-attack", ATTACK), "jump": (".st-jump", JUMP)}
 
@@ -441,6 +486,8 @@ def test_hand_made_webkit_shapes(made, order):
 def test_the_touch_test_is_off_until_asked_for_and_sends_nothing(h):
     h.mode(True)
     assert h.page.evaluate("() => !document.querySelector('.st-test')"), "it shows without being asked for"
+    # the buttons' names show themselves once and remember it, a second after the world is there: not the panel's doing
+    h.page.wait_for_function("() => localStorage.getItem('smp.touch.names.world') === '1'")
     asked = []
     h.page.on("request", lambda r: asked.append(r.url))
     before = h.page.evaluate("() => JSON.stringify(localStorage)")

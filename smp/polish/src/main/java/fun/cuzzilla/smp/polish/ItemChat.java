@@ -49,8 +49,15 @@ final class ItemChat implements Listener {
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
     void onChat(AsyncChatEvent e) {
         pending.remove(e.getPlayer().getUniqueId());
-        if (!plugin.settings().on("qol4-server.item-chat.enabled") || !TOKEN.matcher(PLAIN.serialize(e.message())).find()) return;
+        if (!plugin.settings().on("qol4-server.item-chat.enabled")) return;
         Player p = e.getPlayer();
+        if (!TOKEN.matcher(PLAIN.serialize(e.message())).find()) {
+            if (!plugin.hints().seen(p, "item-chat")) Bukkit.getScheduler().runTask(plugin, () -> {
+                if (p.isOnline() && plugin.settings().play(p.getWorld()) && worthShowing(p.getInventory().getItemInMainHand()))
+                    plugin.hints().offer(p, "item-chat");
+            });
+            return;
+        }
         ItemCard.Card card;
         try {   // the held item is read on the main thread (chat is async); a stalled server just leaves "[item]" as text
             card = Bukkit.isPrimaryThread() ? card(p.getInventory().getItemInMainHand())
@@ -68,7 +75,12 @@ final class ItemChat implements Listener {
         m.put("lines", card.lines());
         last = m;
         plugin.testHooks().log("SMPITEMCHAT", m);
-        Bukkit.getScheduler().runTask(plugin, () -> plugin.hints().offer(p, "item-chat"));
+        Bukkit.getScheduler().runTask(plugin, () -> plugin.hints().firstTime(p, "item-chat"));      // they know it: no hint
+    }
+
+    /** Something people talk about: named, enchanted, or with a story of its own (a gun, a car). */
+    private static boolean worthShowing(ItemStack it) {
+        return !it.isEmpty() && (it.hasData(DataComponentTypes.CUSTOM_NAME) || !it.getEnchantments().isEmpty());
     }
 
     /** DiscordRelay: the card of this player's chat line (once), or null. */

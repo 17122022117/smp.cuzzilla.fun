@@ -176,7 +176,7 @@ TEST_DATA = ["vaults.yml", "graves.yml", "friends.yml", "bases.yml", "raids", "w
               "drops.yml", "elevators.yml", "finale.yml", "loaders.yml", "lucky.yml", "mailboxes.yml", "portal-links.yml",
               "cars-testworld.yml", "cars.yml",                   # (cars: one registry per level; cars.yml = before that)
               "shops", "shops-ledger.log", "shops-away.yml"]     # chest shops: test-plot shops never reach the season
-KEPT_DATA = ["data.yml", "season0", "tracks", "plots.json"]   # tracks, plots.json: the race and plot servers' (never on the smp)
+KEPT_DATA = ["data.yml", "season0", "tracks", "plots.json", "race-medal-times.json"]   # the last three: the race and plot servers' (never on the smp)
 
 
 def step_wipe_test_data(c: Ctx, t0: float) -> None:

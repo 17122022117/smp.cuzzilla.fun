@@ -1,0 +1,79 @@
+# The Lot: where everybody's first drift happens (smp.cuzzilla.fun, our own design; docs/DRIFT-PLAN.md).
+# An open car park, 140 x 190, with nothing to hit, right beside the start: a circle of radius 26 (every drift car's own, with no key held), one of 14
+# (the key held in) and an eight. Beside it a short road to try a slide in bends: a right, a left, a long hairpin right, all
+# radius 24 and 16 wide with 12 of level run-off and no wall inside the hairpin, coming out on the lot again.
+id: the_lot
+name: "The Lot"
+kind: proving
+mode: drift
+classes: [one-make, sport, road, offroad, heavy]
+surface: gray_concrete
+kerbs: 1
+runoff: {width: 12, block: light_gray_concrete}
+barrier: {block: white_concrete, height: 2}
+ground: {block: grass_block, fill: stone, margin: 10}
+gantry: false
+start: {at: 12}
+finish: {at: 466}
+grid: {slots: 2, spacing: 10, stagger: 0, pole: left}
+checkpoints: 0
+pads:
+  - {name: lot, rect: [-130, -20, 9, 169], block: gray_concrete}
+  - {name: way back, rect: [10, 108, 170, 161], block: gray_concrete}
+rings:
+  - {name: circle, x: -85, z: 62, r: 26, w: 1, block: yellow_concrete}
+  - {name: circle tight, x: -85, z: 62, r: 14, w: 1, block: white_concrete}
+  - {name: eight west, x: -85, z: 132, r: 24, w: 1, block: light_blue_concrete}
+  - {name: eight east, x: -37, z: 132, r: 24, w: 1, block: light_blue_concrete}
+
+centerline:
+  - {x: -110, z: 0, w: 16, ro: 12}
+  - {x: -106, z: 0}
+  - {x: 62, z: 0}
+  - {x: 66, z: 0}
+  - {x: 70.17, z: 0.36}
+  - {x: 74.21, z: 1.45}
+  - {x: 78, z: 3.22}
+  - {x: 81.43, z: 5.61}
+  - {x: 84.39, z: 8.57}
+  - {x: 86.78, z: 12}
+  - {x: 88.55, z: 15.79}
+  - {x: 89.64, z: 19.83}
+  - {x: 90, z: 24}
+  - {x: 90, z: 28}
+  - {x: 90, z: 66}
+  - {x: 90, z: 70}
+  - {x: 90.36, z: 74.17}
+  - {x: 91.45, z: 78.21}
+  - {x: 93.22, z: 82}
+  - {x: 95.61, z: 85.43}
+  - {x: 98.57, z: 88.39}
+  - {x: 102, z: 90.78}
+  - {x: 105.79, z: 92.55}
+  - {x: 109.83, z: 93.64}
+  - {x: 114, z: 94}
+  - {x: 118, z: 94}
+  - {x: 160, z: 94}
+  - {x: 164, z: 94}
+  - {x: 167.95, z: 94.33}
+  - {x: 171.79, z: 95.3}
+  - {x: 175.42, z: 96.89}
+  - {x: 178.74, z: 99.06}
+  - {x: 181.66, z: 101.75}
+  - {x: 184.09, z: 104.87}
+  - {x: 185.98, z: 108.36}
+  - {x: 187.27, z: 112.11}
+  - {x: 187.92, z: 116.02}
+  - {x: 187.92, z: 119.98}
+  - {x: 187.27, z: 123.89}
+  - {x: 185.98, z: 127.64}
+  - {x: 184.09, z: 131.13}
+  - {x: 181.66, z: 134.25}
+  - {x: 178.74, z: 136.94}
+  - {x: 175.42, z: 139.11}
+  - {x: 171.79, z: 140.7}
+  - {x: 167.95, z: 141.67}
+  - {x: 164, z: 142}
+  - {x: 160, z: 142}
+  - {x: 98, z: 142}
+  - {x: 94, z: 142}

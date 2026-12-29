@@ -67,13 +67,14 @@ class EngineTest {
             if (spec.tcsSlip > 0) {
                 CarSim sim = new CarSim(spec, Surfaces.standard());
                 CarState s = CarState.spawn(spec, new Vec3(0.5, 0, 0.5), 0, spec.fuelCapacity);
-                double least = 99;
+                double least = 99, entry = 0;
                 for (int k = 0; k < 9 * 120; k++) {
                     double t = k / 120.0;
                     sim.substep(s, t < 1 ? CarInput.NONE : CarInput.of(1, 0, t > 3 ? 0.8 * Math.sin(2 * Math.PI * (t - 3) / 3) : 0, false), new GridWorld(Surfaces.ROAD));
+                    if (t <= 3) entry = s.speed();
                     if (t > 3) least = Math.min(least, s.velocity().dot(s.rotation().rotate(Vec3.FORWARD)));
                 }
-                assertTrue(least > 8, id + " spun in the full-throttle slalom: forward speed down to " + least);
+                assertTrue(least > Math.min(8, 0.95 * entry), id + " (in at " + entry + ")" + " spun in the full-throttle slalom: forward speed down to " + least);
             }
         }
     }
@@ -134,9 +135,11 @@ class EngineTest {
     @Test
     void upshiftsUnderPowerKeepTheDriveAndDownshiftsMatchTheRevs() {
         // an upshift at full throttle hands the torque from one gear to the next (a dual-clutch's or an automatic's
-        // overlap): across the shift, the car's acceleration (50 ms average) never drops under 0.6 of the mean of the
-        // gears either side (the open clutch it had gave 0.2-0.25 s at zero or below on every car, -2 to -21 %), the
-        // revs never overshoot the redline, and the driven tyres don't chirp (slip under 1 m/s). Kick-down from a
+        // overlap): across the shift, the car's drive (its acceleration, 50 ms average, and what the air takes) never
+        // drops under 0.4 of the mean of the gears either side: since the gearbox of 2026-12-27 a shift is felt, half
+        // the engine's pull for its time ({@link CarSpec.Box#shiftPull}; before, all of it and a bound of 0.6). (The open clutch it had gave 0.2-0.25 s at zero or below on every car, -2 to -21 %), the
+        // revs never overshoot the redline, and the driven tyres don't chirp (slip under 1 m/s, or no more than 1.1 × what the pull in the gears either side gives,
+        // and always under the slip they grip best at). Kick-down from a
         // part-throttle cruise and the downshifts of a full stop from top speed keep the revs under the redline
         // too, and the kick-down (from third, where second fits under 85 % of the upshift point) pulls harder than
         // the cruise within half a second
@@ -163,16 +166,20 @@ class EngineTest {
             out.append(String.format("  %-11s shift %.2f s:", id, spec.shiftTime));
             for (int k = w + 1; k + span + 12 + w <= n; k++) {
                 if (gear[k] <= gear[k - 1] || gear[k - 1] < 1) continue;
-                double before = (v[k - 1] - v[k - 1 - w]) * 120 / w, after = (v[k + span + 12 + w] - v[k + span + 12]) * 120 / w;
+                double air = spec.drag / (spec.mass + spec.seatMass);
+                double before = (v[k - 1] - v[k - 1 - w]) * 120 / w + air * v[k - w / 2] * v[k - w / 2];
+                double after = (v[k + span + 12 + w] - v[k + span + 12]) * 120 / w + air * v[k + span + 12 + w / 2] * v[k + span + 12 + w / 2];
                 double mean = (before + after) / 2, low = 1e9, top = 0, chirp = 0, pre = 0;
                 for (int j = k - w; j < k; j++) pre = Math.max(pre, slip[j]);
+                for (int j = k + span + 12; j < k + span + 12 + w; j++) pre = Math.max(pre, slip[j]);
+                double peak = spec.kappaPeak * v[k];             // (the slip the tyres grip best at: past it they'd break loose)
                 for (int j = k; j <= k + span + 6; j++) {
-                    low = Math.min(low, (v[j + 3] - v[j - 3]) * 20);
+                    low = Math.min(low, (v[j + 3] - v[j - 3]) * 20 + air * v[j] * v[j]);
                     top = Math.max(top, rpm[j]);
                     chirp = Math.max(chirp, slip[j]);
                 }
-                out.append(String.format(" %d>%d %.1f/%.1f min %.1f (%.0f%%) rpm %.0f slip %.2f (%.2f before);", gear[k - 1], gear[k], before, after, low, 100 * low / mean, top, chirp, pre));
-                if (low < 0.6 * mean || top > spec.redlineRpm || chirp > Math.max(1, 1.1 * pre)) bad.add(id + " " + gear[k - 1] + ">" + gear[k]);
+                out.append(String.format(" %d>%d %.1f/%.1f min %.1f (%.0f%%) rpm %.0f slip %.2f (%.2f either side, peak %.2f);", gear[k - 1], gear[k], before, after, low, 100 * low / mean, top, chirp, pre, peak));
+                if (low < 0.4 * mean || top > spec.redlineRpm || chirp > Math.max(1, 1.1 * pre) || chirp >= peak) bad.add(id + " " + gear[k - 1] + ">" + gear[k]);
             }
             // kick-down: cruise at a light throttle in a high gear, then floor it
             CarState c = CarState.spawn(spec, new Vec3(0.5, 0, 0.5), 0, spec.fuelCapacity);
@@ -216,33 +223,43 @@ class EngineTest {
         assertTrue(bad.isEmpty(), "shifts: " + bad + "\n" + out);
     }
 
+    /** What first gear puts down at the wheels as its clutch takes up, N. */
+    private static double crawl(CarSpec s) {
+        double radius = 0;
+        for (CarSpec.Wheel w : s.wheels) radius += w.drive * w.radius;
+        return s.torqueAt(s.clutchEngageRpm) * s.gears[0] * s.finalDrive * s.efficiency / radius;
+    }
+
     @Test
     void theFourByFoursKeepTheirCrawlerGearAndPullThroughEveryShift() {
-        // the 4×4s' small engines need their 11:1 first gear for a 45° flight; the box above it closes the gaps
-        // (eight speeds, no step over 1.5: it was 11 → 5.2 → 2.6, a weak engine dropped to 2800 rpm after each of the
-        // first two shifts): flat out on a road, every upshift lands at 60 % of the upshift point or more, and 10 b/s
-        // comes no later than with the old box (quad 2.00, crocodile 1.80, prospector 0.95 s; now 1.85, 1.65, 0.90)
+        // the 4×4s need the push of their old 11:1 first gear for a 45° flight (the engines are stronger since the
+        // gearbox of 2026-12-27, so the ratio itself is a longer one now); the box above it closes the gaps
+        // (no step over 1.5: it was 11 → 5.2 → 2.6, a weak engine dropped to 2800 rpm after each of the first two shifts): flat out on a road, every upshift lands at 60 % of the upshift point or more, and 10 b/s
+        // comes no later than with the old box (quad 2.00, crocodile 1.80, prospector 0.95 s; now 1.85, 1.65, 0.90): at the
+        // engine's full strength, before the owner's calmer acceleration (Pull, 2026-12-27) takes its share
         double[] old = {1.80, 0.95, 2.00};
         for (int c = 0; c < CarsTest.OFF_ROADERS.length; c++) {
             String id = CarsTest.OFF_ROADERS[c];
             CarSpec spec = Cars.spec(id);
-            assertTrue(spec.gears[0] >= 11, id + ": the crawler first gear stays (" + spec.gears[0] + ")");
+            double crawl = crawl(spec), was = crawl(CarGeometry.classic(spec));
+            assertTrue(crawl >= 0.9 * was, id + ": the crawler first gear pushes as before (" + crawl + " N, was " + was + ")");
             for (int g = 1; g < spec.gears.length; g++)
                 assertTrue(spec.gears[g - 1] / spec.gears[g] <= 1.5, id + ": gear " + g + "-" + (g + 1) + " step " + spec.gears[g - 1] / spec.gears[g]);
             Rig r = new Rig(spec, new GridWorld(Surfaces.ROAD), new Vec3(0.5, 0, 0.5), 0);
             int gear = r.s.gear, t10 = -1;
+            Rig strong = new Rig(Pull.FULL.on(Cars.spec(id), false), new GridWorld(Surfaces.ROAD), new Vec3(0.5, 0, 0.5), 0);
+            t10 = strong.until(200, k -> Rig.throttle(1), s -> s.speed() >= 10);
             double low = 1e9;
             for (int t = 1; t <= 200; t++) {
                 r.run(1, Rig.throttle(1));
-                if (t10 < 0 && r.s.speed() >= 10) t10 = t;
-                if (r.s.gear > gear && gear >= 1) {
+                if (r.s.gear > gear && gear >= 1 && r.s.speed() > 1) {      // (standing, it takes second without a shift)
                     r.run((int) Math.ceil(spec.shiftTime * 20), Rig.throttle(1));       // the handover's end
                     t += (int) Math.ceil(spec.shiftTime * 20);
                     low = Math.min(low, r.s.rpm());
                 }
                 gear = r.s.gear;
             }
-            System.out.printf("  %-10s 10 b/s in %.2f s (old box %.2f), lowest rpm after an upshift %.0f%n", id, t10 / 20.0, old[c], low);
+            System.out.printf("  %-10s 10 b/s in %.2f s (old box %.2f), lowest rpm after an upshift %.0f, first gear %.0f N (was %.0f)%n", id, t10 / 20.0, old[c], low, crawl, was);
             assertTrue(t10 > 0 && t10 / 20.0 <= old[c], id + ": 10 b/s in " + t10 / 20.0 + " s");
             assertTrue(low >= 0.6 * spec.shiftUpRpm, id + ": " + low + " rpm after an upshift");
         }

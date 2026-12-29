@@ -371,10 +371,12 @@ public final class SmpMapScreen extends Screen {
 		}
 		g.fill(0, this.height - 28, this.width, this.height, 0xA0050607);
 		g.text(this.font, hover, 4, this.height - 24, -1);
-		String help = "drag: move · scroll: zoom · right-click: waypoint · space: back to you · "
-			+ SmpHud.keyName(SmpHud.keyWorldMap) + ": close";
+		String help = SmpInput.text("drag: move · scroll: zoom · right-click: waypoint · space: back to you · "
+			+ SmpHud.keyName(SmpHud.keyWorldMap) + ": close",
+			"drag: move · + and −: zoom · hold a spot: waypoint", "A + stick: move · right stick: zoom · Y: waypoint · B: close");
 		if (this.font.width(help) > this.width - 144) {
-			help = "drag · scroll · right-click: waypoint · J";
+			help = SmpInput.text("drag · scroll · right-click: waypoint · " + SmpHud.keyName(SmpHud.keyWorldMap),
+				"drag · hold: waypoint", "Y: waypoint · B: close");
 		}
 		g.text(this.font, help, 4, this.height - 12, GREY);
 		super.extractRenderState(g, mouseX, mouseY, a);

@@ -19,6 +19,10 @@ final class SmpCarTexture extends AbstractTexture {
 	static final int MIPS = 4;
 
 	SmpCarTexture(final String label, final NativeImage img) {
+		this(label, img, FilterMode.NEAREST);
+	}
+
+	SmpCarTexture(final String label, final NativeImage img, final FilterMode filter) {
 		int w = img.getWidth(), h = img.getHeight(), levels = 1;
 		while (levels <= MIPS && (w >> levels) > 0 && (h >> levels) > 0) {
 			levels++;
@@ -26,7 +30,7 @@ final class SmpCarTexture extends AbstractTexture {
 		GpuDevice dev = RenderSystem.getDevice();
 		this.texture = dev.createTexture(() -> label, 5, GpuFormat.RGBA8_UNORM, w, h, 1, levels);
 		this.textureView = dev.createTextureView(this.texture);
-		this.sampler = RenderSystem.getSamplerCache().getRepeat(FilterMode.NEAREST, true);
+		this.sampler = RenderSystem.getSamplerCache().getRepeat(filter, true);
 		var enc = dev.createCommandEncoder();
 		NativeImage cur = img;
 		enc.writeToTexture(this.texture, cur, 0, 0, 0, 0);

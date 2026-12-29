@@ -37,6 +37,7 @@ def home(qol):
         qol.con.food(n, 20)
         qol.con.run(f"gamemode survival {n}")
         qol.con.test("hints", n)
+        qol.con.test("state", "card", n, "new")
     qol.con.run(f"tp {C} {X + 8}.5 {GROUND} {Z + 8}.5")
     yield pa, pc
     for n in (A, C):

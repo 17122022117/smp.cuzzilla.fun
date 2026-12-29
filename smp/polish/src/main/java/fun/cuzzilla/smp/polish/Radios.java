@@ -122,7 +122,8 @@ final class Radios implements Listener {
             m.displayName(Component.text("Radio", Brand.GLOW).append(Component.text(" · CH " + ch, Brand.TEXT))
                     .decoration(TextDecoration.ITALIC, false));
             m.lore(List.of(Component.text("hold it + push-to-talk: everyone on CH " + ch + " hears you", Brand.IRON).decoration(TextDecoration.ITALIC, false),
-                    Component.text("carried, you hear CH " + ch + " · right-click to tune", Brand.IRON).decoration(TextDecoration.ITALIC, false)));
+                    Component.text("carried, you hear CH " + ch + " · right-click to tune", Brand.IRON).decoration(TextDecoration.ITALIC, false),
+                    Component.text("needs voice chat on: Options, SMP Settings, Voice", Brand.IRON).decoration(TextDecoration.ITALIC, false)));
         });
     }
 

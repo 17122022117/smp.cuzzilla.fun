@@ -33,6 +33,19 @@ public final class SmpRenderTypes {
 
 	public static final String SmpStencil_HOLE = "smp_tv/hole";
 
+	/** A base border's wall (SmpWalls): vanilla's text pipeline without writing depth. */
+	public static RenderType wall(final Identifier white) {
+		return CACHE.computeIfAbsent("smp_text_wall", k -> RenderType.create(k, RenderSetup.builder(RenderPipeline.builder()
+				.withBindGroupLayout(BindGroupLayouts.GLOBALS).withBindGroupLayout(BindGroupLayouts.PROJECTION)
+				.withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS).withBindGroupLayout(BindGroupLayouts.SAMPLER0)
+				.withBindGroupLayout(BindGroupLayouts.FOG).withBindGroupLayout(BindGroupLayouts.SAMPLER2)
+				.withVertexShader("core/text").withFragmentShader("core/text")
+				.withVertexBinding(0, DefaultVertexFormat.POSITION_TEX_LIGHTMAP_COLOR).withPrimitiveTopology(PrimitiveTopology.QUADS)
+				.withLocation("pipeline/" + k).withDepthStencilState(new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, false))
+				.withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT)).build())
+			.withTexture("Sampler0", white).useLightmap().createRenderSetup()));
+	}
+
 	/** step: mark, circle, equal, always. */
 	public static RenderType stencil(final String step, final int ref, final Identifier texture) {
 		String name = "smp_stencil/" + step + "/" + ref;

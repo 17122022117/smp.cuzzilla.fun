@@ -19,8 +19,8 @@ class RaceCarsTest extends RealCarsTest {
         return RaceSpec.of(super.spec(id));
     }
 
-    /** One car on a flat road: its steady top speed, the time to 97 % of it, the way from there to a stop, off-road top. */
-    record Drive(double top, double launch, double brake, double grass) {
+    /** One car on a flat road: its steady top speed, the time to 90 % and to 97 % of it, the way from there to a stop, off-road top. */
+    record Drive(double top, double launch, double last, double brake, double grass) {
         static Drive of(CarSpec spec) {
             Rig r = at(spec, new GridWorld(R));
             r.s.occupied = true;
@@ -31,13 +31,15 @@ class RaceCarsTest extends RealCarsTest {
             }
             double top = v[v.length - 1];
             int t = 0;
-            while (v[t] < 0.97 * top) t++;
+            while (v[t] < 0.9 * top) t++;
+            int last = t;
+            while (v[last] < 0.97 * top) last++;
             double z = r.s.pz;
             assertTrue(r.until(600, k -> Rig.brake(1), s -> s.speed() < 0.2) > 0, spec.id + " stops");
             Rig g = at(spec, new GridWorld(Surfaces.GRASS));
             g.s.occupied = true;
             g.run(20 * 60, Rig.throttle(1));
-            return new Drive(top, (t + 1) / 20.0, r.s.pz - z, g.s.speed());
+            return new Drive(top, (t + 1) / 20.0, (last + 1) / 20.0, r.s.pz - z, g.s.speed());
         }
     }
 
@@ -54,11 +56,12 @@ class RaceCarsTest extends RealCarsTest {
             Drive a = Drive.of(model), b = Drive.of(race);
             fastest = Math.max(fastest, b.top * 3.6);
             double grip = race.mu / model.mu;
-            System.out.printf(Locale.ROOT, "  race car %-16s top %5.1f -> %5.1f km/h (x%.3f)  0-top %4.2f -> %4.2f s  brake from top %4.1f -> %4.1f blocks  grass %5.1f -> %5.1f km/h  grip x%.2f%n",
-                    id, a.top * 3.6, b.top * 3.6, b.top / a.top, a.launch, b.launch, a.brake, b.brake, a.grass * 3.6, b.grass * 3.6, grip);
+            System.out.printf(Locale.ROOT, "  race car %-16s top %5.1f -> %5.1f km/h (x%.3f)  0-90%% %4.2f -> %4.2f s  0-97%% %4.2f -> %4.2f s  brake from top %4.1f -> %4.1f blocks  grass %5.1f -> %5.1f km/h  grip x%.2f%n",
+                    id, a.top * 3.6, b.top * 3.6, b.top / a.top, a.launch, b.launch, a.last, b.last, a.brake, b.brake, a.grass * 3.6, b.grass * 3.6, grip);
             if (Math.abs(b.top / a.top - 1.2) > 0.012) bad.add(id + ": top speed x" + b.top / a.top);
             if (Math.abs(b.grass / a.grass - 1.2) > 0.03) bad.add(id + ": top speed on grass x" + b.grass / a.grass);
-            if (b.launch > a.launch * 1.2) bad.add(id + ": 0-top " + a.launch + " -> " + b.launch);
+            if (b.launch > a.launch * 1.2) bad.add(id + ": 0-90% " + a.launch + " -> " + b.launch);
+            if (b.last > a.last * 1.3) bad.add(id + ": 0-97% " + a.last + " -> " + b.last);
             if (b.brake > a.brake * 1.44 / grip * 1.05) bad.add(id + ": brakes worse than its speed and grip explain: " + a.brake + " -> " + b.brake);
         }
         assertTrue(bad.isEmpty(), bad.toString());
@@ -86,4 +89,7 @@ class RaceCarsTest extends RealCarsTest {
     void theRearHandbrakePackCarsTurnAndRecover() {
         HandlingTest.handbrakePin(this::spec, "race cars", 14 * RaceSpec.SPEED, 0.1);
     }
+
+    @Test
+    void aStartWithTheRevsHeldBeatsTheFlooredOneAndNoRevsAtAll() { GearboxTest.aStartWithTheRevsHeldBeats(this::spec); }
 }

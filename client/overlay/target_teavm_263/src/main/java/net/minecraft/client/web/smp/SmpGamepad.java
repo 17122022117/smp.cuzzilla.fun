@@ -73,7 +73,9 @@ public final class SmpGamepad {
 	private static double oskRepeat;
 	static final double SLOT_STICKY = 9, SLOT_SNAP = 14;   // GUI px from a slot centre: slow down / settle on it
 	private static int shiftClick;     // 0 idle, 1 Shift is down (click next frame), 2 clicked (release Shift)
-	private static boolean greeted;
+	private static boolean greeted, greetDue;
+	private static long standsSince;                  // ns: the car I'm in stands since then, 0 = it moves
+	private static final long STANDS_NS = 3_000_000_000L;
 	private static long xDownAt, downAt, ctrlUntil;   // ms: X held (drop stack), d-pad down held (player list)
 	private static boolean xStack;                    // this X press already dropped the whole stack
 	private static int ctrlStage;                     // drop stack: 1 Ctrl is down (press drop next), 2 wait, release
@@ -170,6 +172,11 @@ public final class SmpGamepad {
 			markPad();                                       // input badge (smp-guard.js section 11)
 		}
 		if (active && !greeted && mc.player != null) {     // not from a loading or connect screen: it'd never show
+			greeted = true;
+			greetDue = !"1".equals(flag());
+		}
+		if (greetDue && mc.player != null && roadIsClear(t)) {
+			greetDue = false;
 			greet(mc);
 		}
 		Screen screen = mc.gui.screen();
@@ -219,6 +226,16 @@ public final class SmpGamepad {
 				SmpCarNet.menu();
 			}
 			now[X] = false;
+			// by hand: RB changes up, LB down; the hotbar then moves on with d-pad down (nothing to pick at the wheel)
+			boolean byHand = SmpCarInput.manual();
+			SmpCarInput.padUp = byHand && now[RB];
+			SmpCarInput.padDown = byHand && now[LB];
+			if (byHand) {
+				if (pressed(DOWN)) {
+					SmpKeys.click(o.keyHotbarSlots[(mc.player.getInventory().getSelectedSlot() + 1) % 9]);
+				}
+				now[RB] = now[LB] = now[DOWN] = false;
+			}
 		}
 		boolean fwd = !car && ly < -MOVE_THRESHOLD, back = !car && ly > MOVE_THRESHOLD;
 		boolean left = !car && lx < -MOVE_THRESHOLD, right = !car && lx > MOVE_THRESHOLD;
@@ -359,6 +376,12 @@ public final class SmpGamepad {
 	}
 
 	// -------------------------------------------------------------------------------------------------- screens
+	/** The d-pad is choosing on this screen and (x, y), GUI pixels, is only where its own cursor is parked: the mouse was not moved by hand. */
+	static boolean parked(double x, double y) {
+		double f = Minecraft.getInstance().getWindow().getGuiScaledWidth() / Math.max(1.0, canvasWidth());
+		return navMode && Math.abs(x - cursorX * f) <= 2 && Math.abs(y - cursorY * f) <= 2;
+	}
+
 	private static void screen(Minecraft mc, Screen screen, Float32Array pad, double dt, boolean active) {
 		if (screen instanceof net.minecraft.client.gui.screens.ChatScreen) {
 			if (screen != lastScreen) {
@@ -439,6 +462,9 @@ public final class SmpGamepad {
 		int[] tabs = net.minecraft.client.gui.screens.inventory.SmpSlots.creativeTabs(screen);
 		if (tabs != null && tabs.length > 0 && (pressed(LB) || pressed(RB))) {
 			int n = tabs.length / 2;                        // creative tabs: click the next / previous one
+			if (screen instanceof SmpCards cards) {
+				tabIdx = cards.tabNow();
+			}
 			tabIdx = ((tabIdx < 0 ? 0 : tabIdx) + (pressed(RB) ? 1 : n - 1)) % n;
 			org.lwjgl.sdl.SDLBrowser.smpInput(2, tabs[tabIdx * 2] / f, tabs[tabIdx * 2 + 1] / f);
 			org.lwjgl.sdl.SDLBrowser.smpInput(1, 0, 1);
@@ -737,18 +763,29 @@ public final class SmpGamepad {
 		return v < lo ? lo : v > hi ? hi : v;
 	}
 
+	/** The greeting is long and would lie over the road and the race's own hints: in a race car (one that burns no fuel,
+	 *  SmpCarHud's sign too) it waits until I'm out, in any other until it has stood for a moment (an
+	 *  automatic with no pedal pressed never quite stands: it creeps at walking pace, and that counts as standing). */
+	private static boolean roadIsClear(long now) {
+		if (SmpCarNet.myCar == 0) {
+			standsSince = 0;
+			return true;
+		}
+		var client = SmpCarNet.client();
+		var seen = SmpCarNet.seen(SmpCarNet.myCar);
+		var view = seen != null && client != null ? client.view(seen.id) : null;
+		if (view == null || seen.spec == null || seen.spec.fuelIdle <= 0 && seen.spec.fuelPerBlock <= 0
+				|| Math.abs(view.speed()) > seen.spec.creepSpeed + 0.5) {
+			standsSince = 0;
+			return false;
+		}
+		if (standsSince == 0) {
+			standsSince = now;
+		}
+		return now - standsSince > STANDS_NS;
+	}
+
 	private static void greet(Minecraft mc) {
-		greeted = true;
-		try {                                         // vanilla's "use your mouse / WASD" tutorial toasts: wrong here
-			if (mc.options.tutorialStep != net.minecraft.client.tutorial.TutorialSteps.NONE) {
-				mc.getTutorial().setStep(net.minecraft.client.tutorial.TutorialSteps.NONE);
-			}
-		} catch (RuntimeException e) {
-			System.out.println("[smp] pad tutorial: " + e);
-		}
-		if (mc.player == null || "1".equals(flag())) {
-			return;
-		}
 		setFlag();
 		mc.gui.hud.getChat().addClientSystemMessage(Component.literal("▚ ").withColor(0x8fd19e)
 			.append(Component.literal("Controller connected. ").withColor(0xffffff))

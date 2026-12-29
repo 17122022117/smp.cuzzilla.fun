@@ -44,6 +44,9 @@ public final class CarState {
     // bookkeeping
     public boolean asleep;
     public double sleepTimer;
+    /** Seconds a car left alone has rocked on the spot, and how far it has moved (3) and turned (3) in all since then (CarSim.rocks). */
+    public double rockTimer;
+    public final double[] rock = new double[6];
     /** Seconds it has rested without a wheel carrying ground load on each side (on its side, roof, belly; any angle). */
     public double offWheels;
     /**
@@ -64,6 +67,35 @@ public final class CarState {
      * the car doesn't creep on into the wall it was stopped short of, nor back once holding S has found reverse).
      */
     public boolean creep;
+    /**
+     * The handbrake was pulled and the slide it started is not over yet: what the spin catcher waits for
+     * ({@link CarSpec.SpinCatch}). Only a car that has one ever sets it.
+     */
+    public boolean pulled;
+    /**
+     * A drift car whose handling changes in a slide ({@link CarSpec.Free#start}): 0 driving, up to 1 while it changes, above 1
+     * the time a slide goes on after the car went straight. Encoded only when it isn't 0: no other car's record has it.
+     */
+    public double slide;
+    /** The two shift controls as they were held in the last step: a held one shifts once. */
+    public boolean heldUp, heldDown;
+    /**
+     * Manual: the shift asked for and not done yet (1 up, -1 down, 0 none), and how long it is still remembered. Negative:
+     * a downshift was refused (it would have over-revved the engine), counting up to 0: what the driver hears and sees.
+     */
+    public int ask;
+    public double askTimer;
+    /** Manual: the limiter has cut the fuel, for so long still (s). */
+    public double cutTimer;
+    /** Seconds the automatic still stays in its gear after a slide or a swing ({@link CarSpec.Box#slideHold}). */
+    public double holdTimer;
+    /** What another car it shoves (or that shoves it) holds against its nose, smoothed (N, forward positive = against it): the engine answers it in full ({@link CarSpec.Box#pace}). */
+    public double against;
+    /** Held at a top speed of 0 (racing's grid) in the last step, and how long the wheels still spin after a start with too many revs (s). */
+    public boolean held;
+    public double launchTimer;
+    /** Only a driver may change gear here (the drag strip), whatever the input says. Server-owned. */
+    public boolean manualOnly;
     /** Steps (1/120 s) simulated since spawn: the car's clock (the net layer's sequence numbers count these). */
     public long steps;
 
@@ -81,6 +113,8 @@ public final class CarState {
     /** Pedals as applied (after reverse swap / governor), the clutch's slip (0 locked .. 1 open), in a shift. */
     public transient double appliedThrottle, appliedBrake, clutchSlip;
     public transient boolean shifting, airborne;
+    /** The driver changes gear this step (their choice, or {@link #manualOnly}). */
+    public transient boolean manual;
     /**
      * Full throttle in a forward gear, engine running, slower than 1 block/s (stalled or sliding back), and either pitched up more than 14° or pressed
      * against a step or high-centred on one: "this slope or step is too much for this car". Not against a wall: anything
@@ -149,7 +183,7 @@ public final class CarState {
     public boolean atTick() { return steps % CarSim.SUBSTEPS == 0; }
 
     /** Wakes a sleeping car (a block changed near it, a player pushes it, someone gets in). */
-    public void wake() { asleep = false; sleepTimer = 0; }
+    public void wake() { asleep = false; sleepTimer = rockTimer = 0; }
 
     /**
      * A parked car standing on a world point (the ground right below its model origin), facing a yaw (Minecraft
@@ -186,18 +220,23 @@ public final class CarState {
         System.arraycopy(o.spinAngle, 0, spinAngle, 0, wheels);
         System.arraycopy(o.surface, 0, surface, 0, wheels);
         appliedThrottle = o.appliedThrottle; appliedBrake = o.appliedBrake; clutchSlip = o.clutchSlip;
-        shifting = o.shifting; airborne = o.airborne; climbBlocked = o.climbBlocked; rollCapped = o.rollCapped;
+        shifting = o.shifting; manual = o.manual; airborne = o.airborne; climbBlocked = o.climbBlocked; rollCapped = o.rollCapped;
         fluidKind = o.fluidKind; fluidDepth = o.fluidDepth; inLava = o.inLava;
     }
 
     // ------------------------------------------------------------------ exact encoding
-    private static final int FORMAT = 2;
+    private static final int FORMAT = 3;
 
-    public static int exactBytes(int wheels) { return 1 + 1 + (13 + 3 * wheels + 11) * 8 + 4 + 4 + 1 + 8; }
+    public static int exactBytes(int wheels) { return 1 + 1 + (13 + 3 * wheels + 11) * 8 + 4 + 4 + 1 + 8 + GEARBOX_BYTES + ROCK_BYTES; }
+
+    /** The gearbox's part, last in the record: flags, then askTimer, cutTimer, holdTimer, launchTimer, against. */
+    static final int GEARBOX_BYTES = 1 + 5 * 8;
+    /** rockTimer and rock, right after the gearbox's. */
+    static final int ROCK_BYTES = 7 * 8;
 
     /** Exact state (every bit), for corrections and for saving a car. */
     public byte[] encode() {
-        byte[] b = new byte[exactBytes(wheels)];
+        byte[] b = new byte[exactBytes(wheels) + (slide != 0 ? 8 : 0)];
         int[] at = {0};
         b[at[0]++] = FORMAT;
         b[at[0]++] = (byte) wheels;
@@ -211,9 +250,14 @@ public final class CarState {
         for (double v : e) putD(b, at, v);
         putInt(b, at, gear);
         putInt(b, at, flatMask);
+        b[at[0]++] = (byte) ((heldUp ? 1 : 0) | (heldDown ? 2 : 0) | (ask > 0 ? 4 : 0) | (ask < 0 ? 8 : 0) | (manualOnly ? 16 : 0) | (held ? 32 : 0));
+        putD(b, at, askTimer); putD(b, at, cutTimer); putD(b, at, holdTimer); putD(b, at, launchTimer); putD(b, at, against);
+        putD(b, at, rockTimer);
+        for (double v : rock) putD(b, at, v);
         b[at[0]++] = (byte) ((running ? 1 : 0) | (engineEnabled ? 2 : 0) | (asleep ? 4 : 0) | (clutchLocked ? 8 : 0)
-                | (occupied ? 16 : 0) | (parked ? 32 : 0) | (creep ? 64 : 0));
-        putLong(b, at, steps);
+                | (occupied ? 16 : 0) | (parked ? 32 : 0) | (creep ? 64 : 0) | (pulled ? 128 : 0));
+        putLong(b, at, steps);                                   // last: it runs on while the rest of a sleeping car stands still
+        if (slide != 0) putD(b, at, slide);
         return b;
     }
 
@@ -227,7 +271,7 @@ public final class CarState {
     public static CarState decode(byte[] b) {
         if (b.length < 2 || b[0] != FORMAT) throw new IllegalArgumentException("not a car state");
         int wheels = b[1] & 0xff;
-        if (wheels < 2 || wheels > 16 || b.length != exactBytes(wheels)) throw new IllegalArgumentException("not a car state");
+        if (wheels < 2 || wheels > 16 || b.length != exactBytes(wheels) && b.length != exactBytes(wheels) + 8) throw new IllegalArgumentException("not a car state");
         CarState s = new CarState(wheels);
         decodeInto(b, s);
         return s;
@@ -247,6 +291,15 @@ public final class CarState {
         s.sleepTimer = getD(b, at); s.offWheels = getD(b, at); s.rollLearn = getD(b, at);
         s.gear = getInt(b, at);
         s.flatMask = getInt(b, at);
+        int box = b[at[0]++] & 0xff;
+        s.heldUp = (box & 1) != 0;
+        s.heldDown = (box & 2) != 0;
+        s.ask = (box & 4) != 0 ? 1 : (box & 8) != 0 ? -1 : 0;
+        s.manualOnly = (box & 16) != 0;
+        s.held = (box & 32) != 0;
+        s.askTimer = getD(b, at); s.cutTimer = getD(b, at); s.holdTimer = getD(b, at); s.launchTimer = getD(b, at); s.against = getD(b, at);
+        s.rockTimer = getD(b, at);
+        for (int i = 0; i < s.rock.length; i++) s.rock[i] = getD(b, at);
         int flags = b[at[0]++] & 0xff;
         s.running = (flags & 1) != 0;
         s.engineEnabled = (flags & 2) != 0;
@@ -255,7 +308,9 @@ public final class CarState {
         s.occupied = (flags & 16) != 0;
         s.parked = (flags & 32) != 0;
         s.creep = (flags & 64) != 0;
+        s.pulled = (flags & 128) != 0;
         s.steps = getLong(b, at);
+        s.slide = at[0] < b.length ? getD(b, at) : 0;
     }
 
     /** True when every encoded field is bit-identical (the determinism check). */
@@ -267,10 +322,15 @@ public final class CarState {
      * the step itself also bounds any state it is given, so even an unchecked one costs a fixed time.
      */
     public boolean sane(CarSpec spec) {
-        if (wheels != spec.wheelCount()) return false;
+        if (wheels != spec.wheelCount() || pulled && spec.spinCatch == null) return false;
+        CarSpec.Free free = spec.drift == null ? null : spec.drift.free;
+        if (!(slide >= 0 && slide <= (free == null || free.start <= 0 ? 0 : 1 + free.over / free.fall))) return false;
         double[] all = {px, py, pz, vx, vy, vz, qw, qx, qy, qz, wx, wy, wz, steer, engineSpeed, shiftTimer,
-                reverseTimer, fuel, crankTimer, powerScale, topSpeedScale, sleepTimer, offWheels, rollLearn};
+                reverseTimer, fuel, crankTimer, powerScale, topSpeedScale, sleepTimer, offWheels, rollLearn,
+                askTimer, cutTimer, holdTimer, launchTimer, against};
         for (double d : all) if (!(d == d && d != Double.POSITIVE_INFINITY && d != Double.NEGATIVE_INFINITY)) return false;
+        if (!(rockTimer >= 0 && rockTimer <= 60)) return false;
+        for (double d : rock) if (!(Math.abs(d) <= 1)) return false;    // (a turn or a step beyond that starts it anew)
         double qn = qw * qw + qx * qx + qy * qy + qz * qz;
         if (qn < 0.98 || qn > 1.02) return false;
         if (Math.abs(px) > 3.0001e7 || Math.abs(pz) > 3.0001e7 || Math.abs(py) > 1.01e4) return false;
@@ -278,8 +338,12 @@ public final class CarState {
         if (wx * wx + wy * wy + wz * wz > 64 * spec.maxAngularSpeed * spec.maxAngularSpeed) return false;   // the step clamps to 4×, contacts add some
         if (engineSpeed < 0 || engineSpeed > 2 * spec.redlineRpm * 6.283185307179586 / 60) return false;
         if (gear < -1 || gear == 0 || gear > spec.forwardGears()) return false;
+        if (Math.abs(askTimer) > CarSim.ASK_SECONDS || cutTimer < 0 || cutTimer > CarSim.CUT_SECONDS
+                || holdTimer < 0 || holdTimer > CarSim.HOLD_SECONDS
+                || against < 0 || against > CarSim.AGAINST * spec.mass * spec.gravity
+                || launchTimer < 0 || launchTimer > CarSim.SPIN_SECONDS) return false;
         if (fuel < 0 || fuel > Math.max(spec.fuelCapacity * 4, 1000)) return false;
-        if (Math.abs(steer) > spec.maxSteerTan + 1e-9 || powerScale < 0 || powerScale > 4 || topSpeedScale < 0 || topSpeedScale > 4)
+        if (Math.abs(steer) > (spec.drift != null ? Math.max(spec.maxSteerTan, spec.drift.lock) : spec.maxSteerTan) + 1e-9 || powerScale < 0 || powerScale > 4 || topSpeedScale < 0 || topSpeedScale > 4)
             return false;
         for (int i = 0; i < wheels; i++) {
             CarSpec.Wheel w = spec.wheels[i];

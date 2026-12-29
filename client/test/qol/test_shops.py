@@ -672,10 +672,10 @@ def test_hints_show_once_and_help_has_a_shops_page(qol, shops):
     qol.con.test("state", "shops-hint-clock", C, 0)
     qol.con.test("hints", C)
     mark = qol.con.mark
-    qol.con.test("state", "shops-hint-clock", C, 29)
-    assert not msgs(qol, mark, C, "hint-shops"), "before half an hour"
-    qol.con.test("state", "shops-hint-clock", C, 31)
+    qol.con.test("state", "shops-hint-clock", C, 59)
+    assert not msgs(qol, mark, C, "hint-shops"), "before an hour"
     qol.con.test("state", "shops-hint-clock", C, 61)
+    qol.con.test("state", "shops-hint-clock", C, 62)
     wait(lambda: msgs(qol, mark, C, "hint-shops"), "the shops hint (3 s later when another one is up)")
     time.sleep(3.5)                                       # (a second one would have waited its turn)
     got = msgs(qol, mark, C, "hint-shops")

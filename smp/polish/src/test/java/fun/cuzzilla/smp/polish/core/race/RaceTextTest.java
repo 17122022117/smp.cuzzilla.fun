@@ -22,4 +22,14 @@ class RaceTextTest {
         assertEquals("blood", RaceText.tag(RaceText.Tone.BAD));
         assertEquals("P2", RaceText.place(2));
     }
+
+    @Test void aPhoneNeverLosesTheLeaderOrYourOwnRow() {
+        assertEquals(0, RaceText.rowRank(false, 1), "the leader");
+        assertEquals(0, RaceText.rowRank(true, 7), "you, wherever you are");
+        for (int place = 2; place < 8; place++) {
+            assertTrue(RaceText.rowRank(false, place) > 0);
+            assertTrue(RaceText.rowRank(false, place) < RaceText.rowRank(false, place + 1), "the last one goes first");
+        }
+        assertTrue(RaceText.rowRank(false, 15) < RaceText.ROW_BEST, "the race lap bests go before any driver");
+    }
 }

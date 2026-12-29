@@ -290,6 +290,7 @@ public final class CarPair {
             wx += rax[k]; wy += ray[k]; wz += raz[k];
         }
         double each = 1.0 / count;
+        a.rockTimer = b.rockTimer = 0;                           // moved from outside its own step: not "rocking on the spot"
         if (velocities) sweeps();
         double dvx = vax - a.vx, dvy = vay - a.vy, dvz = vaz - a.vz;
         boolean pushed = dvx * dvx + dvy * dvy + dvz * dvz > 0;
@@ -302,6 +303,8 @@ public final class CarPair {
             Vec3 hitVb = b.velocity().add(b.angularVelocity().cross(arm.add(new Vec3(dx, dy, dz))));
             if (a.asleep) a.wake();
             if (b.asleep) b.wake();
+            CarSim.against(sa, a, dvx, dvy, dvz);
+            CarSim.against(sb, b, vbx - b.vx, vby - b.vy, vbz - b.vz);
             a.vx = vax; a.vy = vay; a.vz = vaz; a.wx = wax; a.wy = way; a.wz = waz;
             b.vx = vbx; b.vy = vby; b.vz = vbz; b.wx = wbx; b.wy = wby; b.wz = wbz;
             record(a, out, p, hitVa);

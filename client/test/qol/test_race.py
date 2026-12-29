@@ -237,7 +237,7 @@ def seated(race, who):
 
 @pytest.fixture(scope="module")
 def built(race):
-    wait_for(lambda: game(race)["built"], "every track built", 300)
+    wait_for(lambda: game(race)["built"], "every track built", 900)
     return game(race)
 
 
@@ -269,7 +269,7 @@ def test_the_menus_are_dialogs_with_text_buttons(race, driver, trialist):
     resets the car. On foot the lobby is a vanilla dialog with text buttons (car-nerd review G4 item 1), the last
     track's time trial and quick race first (alone: a race needs somebody else, 12-27); a real click on a track opens the track dialog (a second dialog: its delay is
     noted too), its footer goes back."""
-    deadline = time.time() + 2                      # the game fills it twice a second: a look right after getting in can be early
+    deadline = time.time() + 4                      # it comes back once the car has stood for 1.75 s, and is filled twice a second
     while len(side := run_of(race, D)["sidebar"]) < 3 and time.time() < deadline:
         time.sleep(0.1)
     assert len(side) >= 3, f"the time-trial sidebar: car, best, record (+ medals): {side}"
@@ -277,7 +277,7 @@ def test_the_menus_are_dialogs_with_text_buttons(race, driver, trialist):
     act(race, D, "carmenu")
     car = menu_shown(race, driver, since, csince, "car-trial")
     assert not car.get("chest"), f"seated: a dialog (race.menus.seated-dialogs) {car}"
-    assert car["buttons"] == ["restart_flying", "reset", "restart_standing", "change_car", "other_track", "lobby"], car
+    assert car["buttons"] == ["restart_flying", "reset", "restart_standing", "gearbox", "change_car", "other_track", "lobby"], car
     assert car["exit"] == "drive", car
     shot(driver, "menu-car")
     since = mark(race)
@@ -321,6 +321,33 @@ def test_the_boss_bar_carries_the_lap_clock_and_seating_says_what_shift_does(rac
     assert re.search(r"lap \d", bar), f"the lap in the boss bar: {bar}"
 
 
+def test_the_long_controller_greeting_waits_until_the_race_is_over(race, driver, built):
+    """Standing in a race car isn't a break (the grid, a reset): the greeting would lie over the road when it goes."""
+    import json
+    from qol.test_gamepad import RS, STUB, Pad
+    from qol_fixtures import chat_lines
+    g = driver.g
+    greeted = lambda: [l for l in chat_lines(g, n) if "Controller connected." in l]
+    n = len(g.console)
+    assert not g.js("() => localStorage.getItem('smp.gamepad.greeted')"), "no pad used in this browser before"
+    bot_off(race, D)                                              # (CarBot would stand in for the real client)
+    act(race, D, "trial", TRACK)
+    driving_real(race, D)
+    g.wait_until(lambda: json.loads(g.js("() => window.__smpCar || '{}'")).get("car"), "the client is in the race car", 10000)
+    pad = Pad(driver)
+    g.js(STUB)
+    try:
+        pad.tap(RS)
+        g.page.wait_for_timeout(6000)                             # (an ordinary car standing: 3 s)
+        assert greeted() == []
+        act(race, D, "lobby")
+        g.wait_until(lambda: greeted(), "the greeting, out of the car", 20000)
+        assert len(greeted()) == 1
+    finally:
+        pad.neutral()
+        g.js("() => { if (window.__smpRealPads) navigator.getGamepads = window.__smpRealPads; }")
+
+
 def test_a_bot_lap_in_time_trial_gives_a_valid_time(race, trialist):
     since = mark(race)
     pts = path(race, game(race)["runs"][D]["copy"])["points"]
@@ -354,7 +381,7 @@ def test_a_corner_cut_over_the_runoff_is_caught(race, trialist):
     span = [p for p in pts if CUT_FROM <= p[3] <= CUT_TO]
     side = 1 if sum(p[4] for p in span) >= 0 else -1
     deep = [p for p in span if CUT_FROM + 20 <= p[3] <= CUT_TO - 20]
-    INSIDE = 6.0                                                  # blocks inside the centreline, eased in and out over 20
+    INSIDE = 7.0                                                  # blocks inside the centreline, eased in and out over 20
     assert deep and all(p[5] + 1 <= INSIDE <= p[6] - 1.5 for p in deep), \
         f"the bend's inside run-off no longer has room for the line: {[(p[3], p[5], p[6]) for p in deep]}"
 
@@ -449,9 +476,10 @@ def dialog_xy(p, scr, button):
     i, cols = scr["buttons"].index(button), scr["columns"]
     rows = (len(scr["buttons"]) + cols - 1) // cols
     body = scr["bodyLines"] * 9 + 4 + 10 if scr["bodyLines"] else 0
-    top = min(DIALOG_HEADER + 30, h - DIALOG_FOOTER - (body + rows * 22 - 2))
+    top = max(DIALOG_HEADER, min(DIALOG_HEADER + 30, h - DIALOG_FOOTER - (body + rows * 22 - 2)))      # (longer than the screen: it scrolls, from the header down)
     y = top + body + (i // cols) * 22 + 10
-    x = cx if cols == 1 else cx - (cols * 150 + (cols - 1) * 2) / 2 + (i % cols) * 152 + 75
+    alone = i == len(scr["buttons"]) - 1 and i % cols == 0         # (a last row of one button is centred)
+    x = cx if cols == 1 or alone else cx - (cols * 150 + (cols - 1) * 2) / 2 + (i % cols) * 152 + 75
     return p.gui_xy(x, y)
 
 
@@ -589,17 +617,23 @@ def test_a_two_player_race_counts_down_and_gives_results(race, driver, rival, bu
     bot_off(race, D)                                              # D: our real client drives (keys); R: CarBot
     bot(race, R, "on")
     act(race, D, "open", TRACK, built["tracks"][TRACK]["oneMake"], 1)
+    # (after a one-time hint when one comes with the seat: the line follows it, RaceGame.seatedLine)
+    def line(who):
+        return wait_for(lambda: [e for e in events(race, since, "seated-line") if e.get("player") == who], f"{who}'s seated line", 12)[0]["key"]
+    assert line(D) == "race-seated-warm-up", "alone in the race: a warm-up"
     act(race, R, "open", TRACK)
     driving_real(race, D)
     seated(race, R)
     driver.grab()
     driver.page.wait_for_timeout(1500)
     shot(driver, "race-forming")
-    # (after the one-time forming hint when one comes with the seat: the line follows it, RaceGame.seatedLine)
-    lines = wait_for(lambda: [e for e in events(race, since, "seated-line") if e.get("player") == D], "the seated line", 12)
-    assert lines[0]["key"] == "race-seated-forming", f"after seating in a forming race: {lines}"
+    assert line(R) == "race-seated-forming", "seated in a forming race"
+    told = [m["to"] for m in race.logs("SMPMSG", since) if m["key"] == "race-gather"]
+    assert told == [D], f"the one who warmed up is told why they are back on the grid: {told}"
     bar = run_of(race, D)["bar"]
     assert bar.startswith("forming · ") and " ready · " in bar, f"the forming boss bar, short (item 4): {bar}"
+    side = run_of(race, D)["sidebar"]
+    assert len(side) >= 2 and any(D in l for l in side) and any(R in l for l in side), f"on the grid the sidebar lists both drivers: {side}"
     for who in (D, R):
         act(race, who, "ready")
     wait_for(lambda: events(race, since, "grid"), "the grid", 40)
@@ -633,8 +667,7 @@ def test_a_two_player_race_counts_down_and_gives_results(race, driver, rival, bu
             d.step()
         mine = run_of(race, D) or {}
         if not shotted and mine.get("passed", 0) >= 3:               # (along wraps: ~1070 on the grid before the line)
-            side = mine["sidebar"]
-            assert len(side) == 2 and any(D in l for l in side), f"the race sidebar lists both drivers: {side}"
+            assert mine["sidebar"] == [], f"nothing over the windscreen while driving (owner 12-27, option D): {mine['sidebar']}"
             bar = mine["bar"]
             assert __import__("re").match(r"(Lap \d+/\d+|FINAL LAP) · P\d · \d+:\d\d\.\d", bar), f"the per-frame boss bar (item 3): {bar}"
             shot(driver, "race-hud-mid-lap")
@@ -1098,3 +1131,22 @@ def test_every_item_a_racer_holds_works_in_every_phase(race, driver, rival, buil
             if run_of(race, who):
                 act(race, who, "lobby")
         bot_off(race, R)
+
+
+def test_a_driver_at_a_wall_reads_how_to_get_off_it(race, driver, trialist):
+    """The gas held with the nose at a barrier: "hold S to back out", before the 3 s after which a stuck car is reset.
+    Never at the drag strip's start, however long the gas is held."""
+    said = lambda since: [m for m in race.logs("SMPMSG", since) if m["key"].startswith("hint-car-wall") and m["to"] == D]
+    since = mark(race)
+    bot(race, D, "drive", 0.6, 1.0, 0)                            # hard to one side, into the barrier
+    wait_for(lambda: said(since), "the hint at the barrier", 25)
+    shot(driver, "hint-wall-race")
+    bot(race, D, "drive", 0, 0, 0)
+    act(race, D, "lobby")
+    wait_for(lambda: not run_of(race, D), "in the lobby", 20)
+    since = mark(race)
+    act(race, D, "trial", "proving")
+    seated(race, D)
+    bot(race, D, "drive", 1.0, 0, 0)
+    time.sleep(5)
+    assert not said(since), said(since)

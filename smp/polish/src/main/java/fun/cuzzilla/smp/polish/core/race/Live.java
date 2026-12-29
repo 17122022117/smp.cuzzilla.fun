@@ -12,8 +12,8 @@ import java.util.regex.Pattern;
  * race/README.md, plots/README.md). Until one is on, nothing outside that server points at it: no Server Link, no /help line. Pure, so the off and on cases are unit-tested.
  */
 public final class Live {
-    /** {@code [[race:text]]}, {@code [[plots:text]]} in a help line: the text only while that server is live. */
-    private static final Pattern PART = Pattern.compile("\\[\\[(race|plots):(.*?)]]");
+    /** {@code [[race:text]]}, {@code [[plots:text]]} in a help line: the text only while that server is live; {@code [[medals:text]]}: while race.medals is on. */
+    private static final Pattern PART = Pattern.compile("\\[\\[(race|plots|medals):(.*?)]]");
 
     private Live() {
     }

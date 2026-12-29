@@ -2,8 +2,11 @@ package fun.cuzzilla.smp.polish;
 
 import com.google.gson.Gson;
 import fun.cuzzilla.smp.cars.physics.CarSpec;
+import fun.cuzzilla.smp.cars.physics.Pull;
 import fun.cuzzilla.smp.cars.physics.CarGeometry;
+import fun.cuzzilla.smp.cars.physics.CarNames;
 import fun.cuzzilla.smp.polish.core.CarFit;
+import fun.cuzzilla.smp.polish.core.SmpHandbrake;
 import java.io.File;
 import java.io.IOException;
 import java.io.Reader;
@@ -23,6 +26,7 @@ final class CarModels {
     record Model(String id, String name, String kind, int tier, double health, double ram, boolean open,
                  Map<String, Integer> cost, CarFit.Fitted fit) {
         CarSpec spec() { return fit.spec(); }
+
         int seats() { return fit.seats().length; }
         double tank() { return fit.spec().fuelCapacity; }
     }
@@ -58,9 +62,12 @@ final class CarModels {
             return out;
         }
         Map<String, String> errors = new TreeMap<>();
+        Pull pull = Pull.of(models.getParent() == null ? null : models.getParent().getString("acceleration"), Pull.CALM);
+        double hold = SmpHandbrake.read(models.getParent() == null ? null : models.getParent().get("handbrake-hold"), log::warning);
         Map<String, CarFit.Fitted> fits = CarFit.all(json, (id, pack) -> {
             ConfigurationSection over = models.getConfigurationSection(id + ".physics");
-            return CarGeometry.forCar(id, pack, over == null ? Map.of() : over.getValues(false));
+            var spec = CarGeometry.forCar(id, pack, over == null ? Map.of() : over.getValues(false), pull);
+            return SmpHandbrake.on(spec, hold);
         }, errors);
         for (String id : models.getKeys(false)) {
             ConfigurationSection c = models.getConfigurationSection(id);
@@ -72,9 +79,8 @@ final class CarModels {
             Map<String, Integer> cost = new LinkedHashMap<>();
             ConfigurationSection cs = c.getConfigurationSection("cost");
             if (cs != null) for (String k : cs.getKeys(false)) cost.put(k, cs.getInt(k));
-            String name = c.getString("name");                 // a private override, else the private file's, else the kind
-            if (name == null) name = f.display() != null ? f.display() : c.getString("kind", id);
-            out.all.put(id, new Model(id, name, c.getString("kind", id), c.getInt("tier", 1), c.getDouble("health", 40), c.getDouble("ram", 1),
+            String kind = CarNames.kind(id);
+            out.all.put(id, new Model(id, CarNames.name(id), kind == null ? id : kind, c.getInt("tier", 1), c.getDouble("health", 40), c.getDouble("ram", 1),
                     c.getBoolean("open"), cost, f));
         }
         errors.forEach((id, why) -> log.warning("cars: " + id + " left out: " + why));

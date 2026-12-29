@@ -49,10 +49,20 @@ tasks.withType<Test>().configureEach {
     maxParallelForks = testForks
     // read through a provider: with the configuration cache on, a changed path must not run with the old one
     providers.environmentVariable("SMP_CARS_GEOMETRY").orNull?.let { environment("SMP_CARS_GEOMETRY", it) }
+    // What the tests read outside this module. Gradle must know it: otherwise a green run stays "up to date" when only the
+    // car shapes or a track changed, and says BUILD SUCCESSFUL without having tested them. The shapes: the environment's
+    // file and every place the tests look (upwards from here); whether there is one counts too.
+    val shapes = listOfNotNull(providers.environmentVariable("SMP_CARS_GEOMETRY").orNull?.let { File(it) }) +
+        generateSequence(projectDir) { it.parentFile }.map { it.resolve("smp/private/cars-geometry.json") }
+    inputs.files(shapes).withPropertyName("carShapes").withPathSensitivity(PathSensitivity.NONE)
+    inputs.files(fileTree("../../race"), fileTree("../config"), "../../client/cars/smp-cars.zip")
+        .withPropertyName("filesReadByTests").withPathSensitivity(PathSensitivity.RELATIVE)
 }
 tasks.test {
     useJUnitPlatform()
     systemProperty("shops.measure", System.getProperty("shops.measure") ?: "false")   // ShopFilesTest's write timing
+    listOf("drift.map", "drift.all", "drift.cars", "drift.seeds", "drift.aims", "drift.threads").forEach { k -> System.getProperty(k)?.let { systemProperty(k, it) } }   // DriftMapTest, DriftPointsTest: which maps and cars
+    systemProperty("race.record", System.getProperty("race.record") ?: "false")   // true: TrackLapTest writes race/tracks/*.ref.json
     finalizedBy(tasks.jacocoTestReport)
 }
 

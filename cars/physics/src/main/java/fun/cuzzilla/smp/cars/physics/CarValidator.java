@@ -82,11 +82,14 @@ public final class CarValidator {
         ok.occupied = re.occupied;
         ok.crankTimer = re.crankTimer;
         ok.engineEnabled = re.engineEnabled;
+        ok.manualOnly = re.manualOnly;
         ok.powerScale = re.powerScale;
         ok.topSpeedScale = re.topSpeedScale;
         ok.flatMask = re.flatMask;
         ok.asleep = re.asleep;
         ok.sleepTimer = re.sleepTimer;
+        ok.rockTimer = re.rockTimer;
+        System.arraycopy(re.rock, 0, ok.rock, 0, re.rock.length);
         ok.offWheels = re.offWheels;
         ok.steps = re.steps;
         ok.clutchLocked = claimed.clutchLocked;

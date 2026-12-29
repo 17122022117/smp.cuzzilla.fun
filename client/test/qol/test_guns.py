@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from qol_fixtures import GROUND, PLAYERS
+from qol_fixtures import GROUND, PLAYERS, slow_frames
 
 A, B = PLAYERS[0][1], PLAYERS[1][1]   # shooter, target
 X, Z = 600, 400
@@ -322,17 +322,20 @@ def test_firing_and_reloading_with_the_sprint_key_held(duo):
     a.aim(X - 10, GROUND, Z, at=(X + 8, GROUND + 1, Z), stand_y=GROUND, dy=0.6)
     a.grab()
     kb, mouse = a.page.keyboard, a.page.mouse
+    slow_frames(a.page, 0)                                   # (counts the frames: below about 6 a second shots go missing)
     mark = qol.con.mark
     kb.down("Control")                                       # the sprint key (Ctrl, like vanilla)
     kb.down("w")
     a.page.wait_for_timeout(500)
     x0 = qol.con.player(A)
+    frames = a.page.evaluate("() => window.__slowFrames")
     mouse.down()
     a.page.wait_for_timeout(1300)
     mouse.up()
+    frames = a.page.evaluate("() => window.__slowFrames") - frames
     a.screenshot("guns-impact")
     n = len([s for s in shots(qol, mark) if s["event"] != "refused"])
-    assert n >= 10, f"only {n} shots in 1.3 s with the sprint key held: {x0}"
+    assert n >= 10, f"only {n} shots in 1.3 s with the sprint key held, {frames} frames drawn: {x0}"
     kb.press("r")                                            # still running: the reload goes through and finishes
     wait_for(lambda: [l for l in qol.con.logs("SMPGUN", mark) if l["event"] == "reloaded"], "reloaded while moving", 8)
     kb.up("w")

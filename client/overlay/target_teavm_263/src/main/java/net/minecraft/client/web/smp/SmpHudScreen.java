@@ -73,11 +73,14 @@ public final class SmpHudScreen extends Screen {
 		}).bounds(sx(210), y, sw(210, 100), 20).build());
 		y += 22;
 		this.addRenderableWidget(Button.builder(Component.literal(onOff("Look-at panel", SmpHud.lookAt)), b -> { SmpHud.lookAt = !SmpHud.lookAt; done(); })
-			.bounds(sx(0), y, sw(0, 152), 20).build());
-		this.addRenderableWidget(Button.builder(Component.literal(onOff("Food bar extras", SmpHud.food)), b -> { SmpHud.food = !SmpHud.food; done(); })
-			.bounds(sx(158), y, sw(158, 152), 20).build());
-		y += 22;
+			.bounds(sx(0), y, sw(0, 100), 20).build());
 		this.addRenderableWidget(Button.builder(Component.literal(onOff("Pickup feed", SmpHud.pickups)), b -> { SmpHud.pickups = !SmpHud.pickups; done(); })
+			.bounds(sx(105), y, sw(105, 100), 20).build());
+		this.addRenderableWidget(Button.builder(Component.literal(onOff("Car shake", SmpHud.carShake)), b -> { SmpHud.carShake = !SmpHud.carShake; done(); })
+			.tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("The view trembles a little when a car nears its top speed.")))
+			.bounds(sx(210), y, sw(210, 100), 20).build());
+		y += 22;
+		this.addRenderableWidget(Button.builder(Component.literal(onOff("Food bar extras", SmpHud.food)), b -> { SmpHud.food = !SmpHud.food; done(); })
 			.bounds(sx(0), y, sw(0, 152), 20).build());
 		// one switch for both directions: whoever reads along can be read, or only reads, or neither
 		this.addRenderableWidget(Button.builder(Component.literal("Typing bubbles: " + new String[] {"ON", "READ", "OFF"}[SmpTyping.mode]),
@@ -160,16 +163,17 @@ public final class SmpHudScreen extends Screen {
 		}).bounds(sx(160), this.height - 74, sw(160, 150), 20).build());
 		this.addRenderableWidget(Button.builder(Component.literal("Add a waypoint here"), b -> { SmpWaypoints.addHere(null); this.rebuild(); })
 			.bounds(sx(0), this.height - 50, sw(0, 150), 20).build());
-		this.addRenderableWidget(Button.builder(Component.literal("Open the world map (J)"), b -> this.minecraft.gui.setScreen(new SmpMapScreen(this)))
+		this.addRenderableWidget(Button.builder(Component.literal("Open the world map" + SmpInput.text(" (" + SmpHud.keyName(SmpHud.keyWorldMap) + ")", "", "")), b -> this.minecraft.gui.setScreen(new SmpMapScreen(this)))
 			.bounds(sx(160), this.height - 50, sw(160, 150), 20).build());
 		this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose())
 			.bounds(this.width / 2 - Math.min(100, rowW() / 2), this.height - 26, Math.min(200, rowW()), 20).build());
 	}
 
 	private String hints() {
-		return "keys: " + SmpHud.keyName(SmpHud.keyWaypoint) + " add waypoint · " + SmpHud.keyName(SmpHud.keyScreen)
+		return SmpInput.text("keys: " + SmpHud.keyName(SmpHud.keyWaypoint) + " add waypoint · " + SmpHud.keyName(SmpHud.keyScreen)
 			+ " this screen · " + SmpHud.keyName(SmpHud.keyMinimap) + " minimap · " + SmpHud.keyName(SmpHud.keyWorldMap)
-			+ " world map · " + SmpHud.keyName(this.minecraft.options.keyZoom) + " zoom";
+			+ " world map · " + SmpHud.keyName(this.minecraft.options.keyZoom) + " zoom",
+			"world map and new waypoints: the … button in the game", "world map and new waypoints: hold Back in the game");
 	}
 
 	private static String dist(final double d) {
@@ -206,15 +210,21 @@ public final class SmpHudScreen extends Screen {
 		super.extractRenderState(g, mouseX, mouseY, a);
 		g.centeredText(this.font, this.title, this.width / 2, 10, -1);
 		if (twoLineHints()) {
-			g.centeredText(this.font, Component.literal("keys: " + SmpHud.keyName(SmpHud.keyWaypoint) + " add waypoint · "
-				+ SmpHud.keyName(SmpHud.keyScreen) + " this screen"), this.width / 2, 19, GREY);
-			g.centeredText(this.font, Component.literal(SmpHud.keyName(SmpHud.keyMinimap) + " minimap · " + SmpHud.keyName(SmpHud.keyWorldMap)
-				+ " world map · " + SmpHud.keyName(this.minecraft.options.keyZoom) + " zoom"), this.width / 2, 28, GREY);
+			String all = hints();                                      // cut at the dot nearest the middle
+			int cut = -1;
+			for (int i = all.indexOf(" · "); i >= 0; i = all.indexOf(" · ", i + 1)) {
+				if (cut < 0 || Math.abs(i - all.length() / 2) < Math.abs(cut - all.length() / 2)) {
+					cut = i;
+				}
+			}
+			g.centeredText(this.font, Component.literal(cut < 0 ? all : all.substring(0, cut)), this.width / 2, 19, GREY);
+			g.centeredText(this.font, Component.literal(cut < 0 ? "" : all.substring(cut + 3)), this.width / 2, 28, GREY);
 		} else {
 			g.centeredText(this.font, Component.literal(hints()), this.width / 2, 19, GREY);
 		}
 		if (SmpWaypoints.list().isEmpty()) {
-			g.centeredText(this.font, Component.literal("no waypoints here yet: press B where you want one"), this.width / 2, this.listTop + 6, GREY);
+			g.centeredText(this.font, Component.literal("no waypoints here yet: " + SmpInput.text(
+				"press " + SmpHud.keyName(SmpHud.keyWaypoint) + " where you want one", "the … button, Waypoint here", "hold Back, Waypoint here")), this.width / 2, this.listTop + 6, GREY);
 		}
 		for (int i = 0; i < this.rows.size(); i++) {               // each row's distance, between the name and the buttons
 			String d = dist(SmpWaypoints.distance(this.minecraft, this.rows.get(i)));

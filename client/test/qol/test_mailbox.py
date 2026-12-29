@@ -227,7 +227,7 @@ def test_placed_it_wears_its_look_a_label_and_hints_once(qol, mb):
     assert len(st) == 1 and st[0]["look"] == "smp:mailbox" and st[0]["label"] == f"✉ {A}'s mailbox", st
     assert qol.con.block(*BOX)["type"] == "smooth_stone"
     hint = msgs(qol, mark, A, "hint-mailbox-placed")
-    assert len(hint) == 1 and msgs(qol, mark, A, "mailbox-placed"), msgs(qol, mark, A)
+    assert len(hint) == 1 and not msgs(qol, mark, A, "mailbox-placed"), msgs(qol, mark, A)        # one line, not two
     qol.brand.assert_ok(msgs(qol, mark))
     # someone else can't take it down
     stock(qol, B, "hotbar.0", "diamond_pickaxe")
@@ -256,6 +256,7 @@ def test_placed_it_wears_its_look_a_label_and_hints_once(qol, mb):
     mark = qol.con.mark
     place_box(qol, pa, (X, GROUND, Z + 3))
     assert len(boxes(qol)) == 1 and not msgs(qol, mark, A, "hint-mailbox-placed")
+    assert len(msgs(qol, mark, A, "mailbox-placed")) == 1, "the short line from the second time on"
     # a second one is refused (one per player), with where the first one is
     mark = qol.con.mark
     log = place_box(qol, pa, (X, GROUND, Z - 3))
@@ -505,10 +506,10 @@ def test_the_first_day_hint_fires_once_and_not_for_mailbox_owners(qol, mb):
     qol.con.test("hints", C)
     qol.con.run(f"tp {C} {X - 30.5} {GROUND} {Z + 0.5}")
     mark = qol.con.mark
-    qol.con.test("state", "mail-playtime", C, 5)                     # too early
+    qol.con.test("state", "mail-playtime", C, 40)                     # too early
     assert not msgs(qol, mark, C, "hint-mailbox")
-    qol.con.test("state", "mail-playtime", C, 25)
-    qol.con.test("state", "mail-playtime", C, 26)
+    qol.con.test("state", "mail-playtime", C, 46)
+    qol.con.test("state", "mail-playtime", C, 47)
     got = msgs(qol, mark, C, "hint-mailbox")
     assert len(got) == 1, msgs(qol, mark, C)
     qol.brand.assert_ok(got)
@@ -516,7 +517,7 @@ def test_the_first_day_hint_fires_once_and_not_for_mailbox_owners(qol, mb):
     place_box(qol, pa)
     qol.con.test("hints", A)
     mark = qol.con.mark
-    qol.con.test("state", "mail-playtime", A, 30)
+    qol.con.test("state", "mail-playtime", A, 60)
     assert not msgs(qol, mark, A, "hint-mailbox")
 
 

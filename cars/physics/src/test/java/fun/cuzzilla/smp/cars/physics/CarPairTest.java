@@ -293,7 +293,9 @@ class CarPairTest {
                 if (t.b.position().sub(b0).dot(fwd0) > 3 && t.pair.overlap <= 0) out = k;
             }
             String what = p[0] + " idle on " + p[1] + "'s door at " + off + "°";
-            assertTrue(started >= 0 && out >= 0 && out - started <= 20, what + ": engine at " + started + ", out at " + out);
+            // (alone on the road the same car needs so long for the 3 blocks: a second at most, before the calmer acceleration of 2026-12-27)
+            int free = alone(cb);
+            assertTrue(started >= 0 && out >= 0 && out - started <= Math.max(20, free + 4), what + ": engine at " + started + ", out at " + out);
         }
     }
 
@@ -438,6 +440,15 @@ class CarPairTest {
         assertTrue(Math.abs(moved) < 0.1, "the quad isn't at rest: moved " + moved);
     }
 
+    /** Ticks a car needs from standstill for 3 blocks with nobody near. */
+    private static int alone(CarSpec c) {
+        Rig r = new Rig(c, FLAT, new Vec3(0.5, 0, 0.5), 0);
+        r.s.occupied = true;
+        r.until(100, k -> Rig.throttle(1), s -> s.running);
+        double z = r.s.pz;
+        return r.until(100, k -> Rig.throttle(1), s -> s.pz - z > 3);
+    }
+
     @Test
     void aCarDrivesOutFromANoseLeaningOnItsDoor() {
         // from standstill, A's nose 0.1 off B's door between B's axles (square, 30° either way), both occupied, both on
@@ -478,7 +489,9 @@ class CarPairTest {
             System.out.printf("  %-44s %-50s longest held once running %.2f s%n", what, out >= 0 ? "drives out in " + (out + 1) / 20.0 + " s"
                     : String.format("carried off %.1f blocks in 8 s (B %.1f m/s)", carried, t.b.speed()), longest / 20.0);
             if (longest > 10) bad.add(what + ": held " + longest / 20.0 + " s");
-            if (out >= 0 ? out >= 140 : carried < 10) bad.add(what);
+            // (7 s with the engine's full pull; the calmer acceleration of 2026-12-27 adds what B needs longer for the 3 blocks alone)
+            int limit = 140 + alone(cb) - alone(Pull.FULL.on(Cars.spec(p[1]), false));
+            if (out >= 0 ? out >= limit : carried < 10) bad.add(what + ": " + out + " ticks, limit " + limit);
             if (!t.a.sane(ca) || !t.b.sane(cb)) bad.add(what + ": not sane");
         }
         assertTrue(bad.isEmpty(), "caught: " + bad);

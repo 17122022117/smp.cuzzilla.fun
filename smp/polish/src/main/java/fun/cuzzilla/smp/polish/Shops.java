@@ -129,7 +129,7 @@ final class Shops implements ShopsApi, Listener {
         this.plugin = plugin;
         this.files = new ShopFiles(new File(plugin.getDataFolder(), "shops"), plugin.getLogger());
         // the same item is the same item whoever holds it: 1.8 combat's per-holder sword patch is not part of identity
-        ShopFiles.canonical = it -> plugin.combat() == null ? it : plugin.combat().canonical(it);
+        ShopFiles.canonical = it -> CarItemNames.fresh(plugin.combat() == null ? it : plugin.combat().canonical(it));   // (a car item too, whichever name it was made under)
         ShopTxn.Config cfg = new ShopTxn.Config(
                 Math.max(1, Math.min(ShopFiles.STACKS_CAP, cfgInt("stacks-cap", 9))), cfgInt("per-tick", 20), cfgInt("per-second", 8),
                 cfgInt("feed-cap", 256), cfgInt("feed-window-seconds", 300) * 1000L, cfgInt("max-stack-kb", 64) * 1024,

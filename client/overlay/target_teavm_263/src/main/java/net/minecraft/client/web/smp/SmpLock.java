@@ -196,6 +196,7 @@ public final class SmpLock {
 		SmpSkins.startPolling();
 		// Options: "Skins..." replaces "Online..." (server-list toggles are pointless here)
 		net.minecraft.client.sounds.SoundEngine.webBeforePlay = SmpSounds::rank;
+		net.minecraft.client.renderer.SubmitNodeCollection.webWall = SmpWalls::draw;
 		net.minecraft.client.player.LocalPlayer.webNoSprint = SmpGuns::noSprint;
 		OptionsScreen.webOnlineButtonOverride = SmpVoice::optionsButton;   // "SMP Settings..." hub
 	}
@@ -259,6 +260,9 @@ public final class SmpLock {
 			// Options → Controls gets a "Controller..." entry (the controller page)
 			return new net.minecraft.client.gui.screens.options.controls.SmpControls(
 				net.minecraft.client.gui.screens.options.SmpOptionsAccess.parent(c), mc.options);
+		}
+		if (screen instanceof net.minecraft.client.gui.screens.dialog.ServerLinksDialogScreen links) {
+			return SmpLinks.instead(links);                     // Esc → Server Links…: picture cards
 		}
 		return screen;
 	}
@@ -345,16 +349,19 @@ public final class SmpLock {
 	 * client/test/test_configs.py reads this table (no default key collides).
 	 */
 	static final String[][] UNBIND_VANILLA = {{"key.friends", "key.keyboard.o"}, {"key.quickActions", "key.keyboard.g"},
-		{"key.saveToolbarActivator", "key.keyboard.c"}};
+		{"key.saveToolbarActivator", "key.keyboard.c"}, {"key.loadToolbarActivator", "key.keyboard.x"}};
+	/** How many of these were there when a player's client last did it: only what came since is unbound, a player's own choice stays. */
+	private static final int UNBOUND_FIRST = 3;
 
 	static boolean unbindVanilla(final Minecraft mc) {
-		if (vanillaUnbound()) {
+		int done = Math.min(vanillaUnbound(UNBOUND_FIRST), UNBIND_VANILLA.length);
+		if (done == UNBIND_VANILLA.length) {
 			return false;
 		}
 		boolean changed = false;
 		for (net.minecraft.client.KeyMapping k : new net.minecraft.client.KeyMapping[] {mc.options.keyFriends, mc.options.keyQuickActions,
-			mc.options.keySaveHotbarActivator}) {
-			for (String[] u : UNBIND_VANILLA) {
+			mc.options.keySaveHotbarActivator, mc.options.keyLoadHotbarActivator}) {
+			for (String[] u : java.util.Arrays.copyOfRange(UNBIND_VANILLA, done, UNBIND_VANILLA.length)) {
 				if (k.getName().equals(u[0]) && k.saveString().equals(u[1])) {
 					k.setDown(false);
 					k.setKey(com.mojang.blaze3d.platform.InputConstants.UNKNOWN);
@@ -365,15 +372,16 @@ public final class SmpLock {
 		if (changed) {
 			net.minecraft.client.KeyMapping.resetMapping();
 		}
-		setVanillaUnbound();
+		setVanillaUnbound(UNBIND_VANILLA.length);
 		return changed;
 	}
 
-	@JSBody(script = "try { return window.localStorage.getItem('smp.vanilla-keys-unbound') === '1'; } catch (e) { return true; }")
-	private static native boolean vanillaUnbound();
+	/** "1" is from before the count was kept. */
+	@JSBody(params = "first", script = "try { var v = window.localStorage.getItem('smp.vanilla-keys-unbound'); return v === null ? 0 : v === '1' ? first : +v || 0; } catch (e) { return 1000; }")
+	private static native int vanillaUnbound(int first);
 
-	@JSBody(script = "try { window.localStorage.setItem('smp.vanilla-keys-unbound', '1'); } catch (e) {}")
-	private static native void setVanillaUnbound();
+	@JSBody(params = "n", script = "try { window.localStorage.setItem('smp.vanilla-keys-unbound', '' + n); } catch (e) {}")
+	private static native void setVanillaUnbound(int n);
 
 	/**
 	 * Values we force whatever the player picks (V-Sync: with it off and the game faster than the monitor, mouse input

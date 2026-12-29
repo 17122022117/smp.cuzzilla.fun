@@ -10,7 +10,9 @@ click that surely arrived proves the refusal.
 The side-server tests run when the stack has that server (its fixture folder under the stack's fixtures/, see
 qol_fixtures.SEASON0_FIXTURE / KITPVP_FIXTURE); on a machine short of memory run them one server at a time.
 """
+import json
 import math
+import os
 import re
 import struct
 import time
@@ -20,10 +22,11 @@ import pytest
 import yaml
 
 from conftest import Game
-from qol_fixtures import GROUND, KITPVP_PLAYERS, MUSEUM_PLAYER, PLAYERS, VIEW, Driver, HarnessError, cap_frames
+from qol_fixtures import GROUND, KITPVP_PLAYERS, MUSEUM_PLAYER, PLAYERS, VIEW, Driver, HarnessError, cap_frames, chat_lines
 
 from .test_cars import (A, B, C, X, Z, aim_exact, bot, build, car, cars, events, garage, held_car,   # noqa: F401 (cars: the fixture)
                         look_at_car, msgs, park, seat_in, settled, wait)
+from .test_gamepad import RS, STUB, Pad
 
 SMP = Path(__file__).resolve().parents[3]
 CONFIG = yaml.safe_load((SMP / "smp" / "polish" / "src" / "main" / "resources" / "config.yml").read_text())
@@ -646,8 +649,9 @@ def hints(q, mark, who, hint):
     return msgs(q, mark, who, "hint-" + hint)
 
 
-def first(q, mark, who, hint, timeout=8):
-    """Once, with its own text. On whichever channel the Hints class picks (the action bar, or chat for a hint wider
+def first(q, mark, who, hint, timeout=20):
+    """Once, with its own text. (Hints share the action bar, 3 s each, and `test hints` lets the ones that would take turns come too: four can
+    be in line before this one, and the gearbox's starts 5 s into the drive.) On whichever channel the Hints class picks (the action bar, or chat for a hint wider
     than the action bar: the owner's decision, on `integrate`)."""
     got = wait(lambda: hints(q, mark, who, hint), f"hint-{hint} for {who}", timeout)
     assert len(got) == 1 and got[0]["channel"] in ("ACTIONBAR", "CHAT"), got
@@ -658,6 +662,22 @@ def first(q, mark, who, hint, timeout=8):
             plain = plain.removeprefix("[SMP] ")
         assert plain.split() == mm.split(), (got[0]["plain"], mm)
     return got[0]
+
+
+def in_line(q, mark, who, hint, after):
+    """The long wait in first() must not hide a hint that is simply late: by the server's own clock it came `after`
+    seconds after `who` last took the wheel, and only the hints shown just before it (3 s each) made it later."""
+    at = lambda l: sum(int(n) * k for n, k in zip(re.search(r"\[(\d\d):(\d\d):(\d\d)", l).groups(), (3600, 60, 1)))
+    lines = q.con.proc.lines[mark:]
+    end = next(i for i, l in enumerate(lines) if "SMPMSG" in l and f'"to":"{who}"' in l and f'"key":"hint-{hint}"' in l)
+    seat = max(at(l) for l in lines[:end] if "SMPCAR" in l and '"event":"seat"' in l and '"seat":0' in l
+               and f'"player":"{who}"' in l and '"in":true' in l)
+    due = seat + after
+    line = [l for l in lines[:end] if "SMPMSG" in l and f'"to":"{who}"' in l and '"key":"hint-' in l
+            and '"ACTIONBAR"' in l and at(l) > due - 3]
+    late = at(lines[end]) - due
+    print(f"hint-{hint}: {late} s after it was due, {len(line)} hints in line before it")
+    assert -1 <= late <= 3 * len(line) + 1, (late, line)
 
 
 def never_again(q, mark, who, hint, seconds=1.0):
@@ -764,6 +784,78 @@ def test_hint_car_keys_on_taking_the_wheel_once(cars):
     never_again(q, mark, A, "car-keys")
     seat_in(q, B, cid, 1)                                    # a passenger is not told the driving keys
     assert hints(q, mark, B, "car-keys") == []
+
+
+def test_hint_car_gearbox_on_the_next_drive_once(cars):
+    """The first drive has the keys; the next one says that you can change gear yourself; then nothing more."""
+    q = cars
+    cid = spawn(q)
+    fresh(q, A)
+    mark = q.con.mark
+    for i in (1, 2, 3):
+        seat_in(q, A, cid, 0)
+        if i == 1:
+            first(q, mark, A, "car-keys")
+            assert hints(q, mark, A, "car-gearbox") == [], "one hint a drive"
+        else:
+            first(q, mark, A, "car-gearbox")
+            if i == 2:
+                in_line(q, mark, A, "car-gearbox", after=5)
+        bot(q, A, "out")
+        wait(lambda: car(q, cid)["riders"][0] == "", "out")
+    never_again(q, mark, A, "car-gearbox")
+
+
+GREETING = "Controller connected."
+
+
+def greeted(g, since):
+    return [l for l in chat_lines(g, since) if GREETING in l]
+
+
+def test_the_long_controller_greeting_waits_until_the_car_stands(cars):
+    """Its four lines lay over the road (seen in a race). The first press of a pad in a moving car: nothing yet; it
+    comes once, when the car has stood for a few seconds. (The race car's half is in test_race.py.)"""
+    q = cars
+    cid = spawn(q, at=(X - 30, Z))
+    p = q.player(B)
+    p.page.evaluate("() => localStorage.removeItem('smp.gamepad.greeted')")
+    p.page.reload(wait_until="commit")                       # (greeted or not is asked once a page)
+    p.page.wait_for_timeout(1000)
+    p.g.wait_until(lambda: p.g.in_world, "B back in the world", 180000)
+    seat_in(q, A, cid, 0)
+    q.con.test("state", "garage-seat", B, cid, 1)            # (not CarBot: it would stand in for B's own client)
+    inside = lambda: json.loads(p.g.js("() => window.__smpCar || '{}'"))
+    p.g.wait_until(lambda: inside().get("car"), "B's own client is in the car", 10000)
+    pad = Pad(p)
+    p.g.js(STUB)
+    n = len(p.g.console)
+    try:
+        bot(q, A, "drive", 0.4, 0, 0)
+        p.g.wait_until(lambda: inside()["hud"]["speed"] > 10, "B sees the car moving", 10000)
+        pad.tap(RS)
+        t0 = time.time()
+        while time.time() - t0 < 4:
+            p.page.wait_for_timeout(200)
+            assert inside()["hud"]["speed"] > 5, "still driving, or this proves nothing"
+            assert greeted(p.g, n) == []
+        p.screenshot("controller-greeting-driving")
+        bot(q, A, "drive", 0, 0, 1)
+        p.g.wait_until(lambda: inside()["hud"]["speed"] == 0, "the car stands", 10000)
+        bot(q, A, "drive", 0, 0, 0)
+        trail, t0 = [], time.time()
+        while time.time() - t0 < 15 and not greeted(p.g, n):
+            c = inside()
+            trail.append((round(time.time() - t0, 1), c["hud"]["speed"], [k.get("speed") for k in c["cars"] if k["id"] == c["car"]]))
+            p.page.wait_for_timeout(300)
+        assert greeted(p.g, n), f"the greeting, once the car stands; km/h shown and the car's speed since: {trail}"
+        p.screenshot("controller-greeting-standing")
+        pad.tap(RS)
+        p.page.wait_for_timeout(2000)
+        assert len(greeted(p.g, n)) == 1
+    finally:
+        pad.neutral()
+        p.g.js("() => { if (window.__smpRealPads) navigator.getGamepads = window.__smpRealPads; }")
 
 
 def test_hint_car_fuel_when_the_tank_runs_low_once(cars):
@@ -880,6 +972,99 @@ def test_hint_car_steep_never_for_a_wall(cars):
     finally:
         bot(q, A, "drive", 0, 0, 1)
         q.scene.fill(wx, GROUND, Z - 4, wx, GROUND + 4, Z + 4, "air")
+
+
+def test_hint_back_out_of_a_wall_until_they_know_it(cars):
+    """Nose at a wall, gas held: "hold S to back out" (the action bar, vanilla's name of the bound key), gone as soon as
+    the car moves, at most every 10 s; whoever backed out unasked three times never reads it again."""
+    q = cars
+    wx = X + 12
+    q.scene.fill(wx, GROUND, Z - 4, wx, GROUND + 4, Z + 4, "stone")
+    cid = spawn(q)
+    seat_in(q, A, cid, 0)
+    fresh(q, A)
+    mark = q.con.mark
+    page = q.player(A).page
+    bar = lambda: (json.loads(page.evaluate("() => window.__smpHud || '{}'")).get("overlay") or {})
+
+    def to_the_wall():
+        bot(q, A, "drive", 1.0, 0)
+        wait(lambda: car(q, cid)["x"] > wx - 5 and car(q, cid)["speed"] < 0.4, "at the wall", timeout=20)
+
+    def back():
+        x = car(q, cid)["x"]
+        bot(q, A, "drive", 0, 0, 1)
+        wait(lambda: car(q, cid)["x"] < x - 1.5, "backing out", timeout=10)
+
+    said = lambda: hints(q, mark, A, "car-wall")
+    try:
+        to_the_wall()
+        wait(said, "the hint at the wall", timeout=6)
+        shown = time.time()
+        assert said()[0]["channel"] == "ACTIONBAR" and "to back out" in said()[0]["plain"], said()
+        wait(lambda: bar().get("text") == "▚ hold S to back out", "drawn, with the key's own name", timeout=2)
+        if os.environ.get("RACE_SHOTS"):
+            page.screenshot(path=os.path.join(os.environ["RACE_SHOTS"], "hint-wall-smp.png"))
+        back()
+        tick = bar()["tick"]
+        page.wait_for_timeout(600)
+        assert bar()["text"] != "▚ hold S to back out" or bar()["tick"] <= tick + 6, f"gone with the car moving: {bar()}"
+        to_the_wall()                                         # at once again: not a second time within 10 s
+        while time.time() < shown + 9:
+            assert len(said()) == 1, said()
+            time.sleep(0.25)
+        wait(lambda: len(said()) == 2, "still at the wall after 10 s: again", timeout=6)
+        back()
+        n = len(said())
+        for i in range(3):                                    # out by themselves, before the hint is due
+            to_the_wall()
+            time.sleep(0.7)
+            back()
+        assert len(said()) == n, said()
+        time.sleep(10)
+        to_the_wall()
+        watch(q, 5.0, lambda: len(said()) - n, "the hint for someone who knows", most=0)
+    finally:
+        bot(q, A, "drive", 0, 0, 0)
+        q.scene.fill(wx, GROUND, Z - 4, wx, GROUND + 4, Z + 4, "air")
+
+
+@pytest.mark.parametrize("mode,hint,says", [("pad", "car-wall-pad", "hold LT"), ("touch", "car-wall-touch", "hold the brake pedal")])
+def test_the_back_out_hint_names_what_they_drive_with(cars, mode, hint, says):
+    q = cars
+    wx = X + 12
+    q.scene.fill(wx, GROUND, Z - 4, wx, GROUND + 4, Z + 4, "stone")
+    cid = spawn(q)
+    seat_in(q, A, cid, 0)
+    fresh(q, A)
+    p = q.player(A).page
+    # the page keeps saying what they use (its real detection: test_input_badges); the gateway hands it to the server
+    p.evaluate("(m) => { window.__wallMode = setInterval(() => window.__smpInputUsed(m), 200); }", mode)
+    try:
+        time.sleep(12)                                        # the report's spacing and the way back (positions post)
+        mark = q.con.mark
+        bot(q, A, "drive", 1.0, 0)
+        got = wait(lambda: hints(q, mark, A, hint), f"the hint for {mode}", timeout=20)
+        assert says + " to back out" in got[0]["plain"], got
+        assert not hints(q, mark, A, "car-wall"), "only their own"
+    finally:
+        p.evaluate("() => { clearInterval(window.__wallMode); window.__smpInputUsed('kbm'); }")
+        bot(q, A, "drive", 0, 0, 0)
+        q.scene.fill(wx, GROUND, Z - 4, wx, GROUND + 4, Z + 4, "air")
+
+
+def test_no_back_out_hint_behind_a_parked_car(cars):
+    q = cars
+    cid = spawn(q)
+    seat_in(q, A, cid, 0)
+    fresh(q, A)
+    mark = q.con.mark
+    spawn(q, owner=B, at=(X + 9, Z))
+    try:
+        bot(q, A, "drive", 0.55, 0)                           # (they may push it: no wall in front either way)
+        watch(q, 6.0, lambda: len(msgs(q, mark, A, "hint-car-wall")), "the wall hint at another car", most=0)
+    finally:
+        bot(q, A, "drive", 0, 0, 0)
 
 
 def test_hint_car_overturned_on_clicking_a_car_on_its_roof_once(cars):
@@ -1031,7 +1216,7 @@ def test_hint_car_new_land_when_the_world_is_not_made_ahead_once(cars):
 
 # what the client's keys are (docs/CARS-PLAN.md § Driving controls): the word after the key, as the texts put it
 KEYS = {"horn": "H", "lights": "K", "car menu": "R"}
-CAR_HINTS = {k: v for k, v in CONFIG["messages"].items() if k == "hint-cars" or k.startswith("hint-car-")}
+CAR_HINTS = {k: v for k, v in CONFIG["messages"].items() if (k == "hint-cars" or k.startswith("hint-car-")) and not k.endswith(("-touch", "-pad"))}   # (the keyboard's)
 HELP_CARS = HELP["general-topics"]["Cars"]["fullText"].strip().split("\n")
 
 
@@ -1071,7 +1256,7 @@ def test_no_car_hint_names_a_wrong_key():
     bad = {k: v for k, v in bad.items() if v}
     assert not bad, f"hints naming a wrong key: {bad}"
     keys = plain(CAR_HINTS["hint-car-keys"])
-    for needle in ("H horn", "K lights", "R car menu", "Shift gets out"):
+    for needle in ("W/S drive", "R car menu", "Shift gets out"):          # (H, K and F5: the card and /help driving)
         assert needle in keys, f"hint-car-keys names '{needle}': {keys}"
     # the get-in wording (supervisor ruling 2026-12-22: a click drives unless it is on a door)
     assert "right-click a car to drive it" in plain(CAR_HINTS["hint-car-enter"])

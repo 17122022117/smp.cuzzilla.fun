@@ -42,6 +42,20 @@ public final class SmpControlsScreen extends Screen {
 		{"Right stick", "scroll"},
 		{"In chat", "keyboard on screen"},
 	};
+	static final String[][] CAR_AND_GUN = {
+		{"At the wheel", null},
+		{"RT / LT", "throttle / brake, reverse"},
+		{"Left stick", "steer (click: horn)"},
+		{"A / B", "handbrake / get out"},
+		{"RB / LB", "gear up / down (manual)"},
+		{"X", "car menu"},
+		{"D-pad up", "headlights"},
+		{"D-pad right", "camera view"},
+		{"", ""},
+		{"With a gun", null},
+		{"RT / LT", "fire / aim"},
+		{"X", "reload (hold: drop)"},
+	};
 	private static final int ROW = 11, GAP = 6, SPLIT = 18;
 
 	private final Screen parent;
@@ -107,9 +121,9 @@ public final class SmpControlsScreen extends Screen {
 	public void extractRenderState(final GuiGraphicsExtractor graphics, final int mouseX, final int mouseY, final float a) {
 		super.extractRenderState(graphics, mouseX, mouseY, a);
 		graphics.centeredText(this.font, this.title, this.width / 2, 10, -1);
-		int lw = Math.max(this.labelWidth(WORLD), this.labelWidth(MENUS));
-		int cw = lw + GAP + Math.max(this.actionWidth(WORLD), this.actionWidth(MENUS));
-		int blockW = cw * 2 + SPLIT, blockH = WORLD.length * ROW + 2 * ROW;     // + the "plug it in" line
+		int lw = Math.max(this.labelWidth(WORLD), Math.max(this.labelWidth(MENUS), this.labelWidth(CAR_AND_GUN)));
+		int w1 = lw + GAP + this.actionWidth(WORLD), w2 = lw + GAP + this.actionWidth(MENUS), w3 = lw + GAP + this.actionWidth(CAR_AND_GUN);
+		int blockW = w1 + w2 + w3 + SPLIT * 2, blockH = WORLD.length * ROW + 2 * ROW;     // + the "plug it in" line
 		int top = 24, bottom = this.height - 58;                                 // under the title, above the settings
 		float scale = Math.min(1.0F, Math.min((this.width - 20) / (float) blockW, (bottom - top) / (float) blockH));
 		int pw = (int) Math.ceil(blockW * scale) + 16, ph = (int) Math.ceil(blockH * scale) + 12;
@@ -121,7 +135,8 @@ public final class SmpControlsScreen extends Screen {
 		graphics.pose().scale(scale, scale);
 		graphics.text(this.font, "Xbox, PlayStation and most pads: plug in, press a button.", 0, 0, GREY);
 		this.column(graphics, WORLD, 0, 2 * ROW, lw);
-		this.column(graphics, MENUS, cw + SPLIT, 2 * ROW, lw);
+		this.column(graphics, MENUS, w1 + SPLIT, 2 * ROW, lw);
+		this.column(graphics, CAR_AND_GUN, w1 + w2 + SPLIT * 2, 2 * ROW, lw);
 		graphics.pose().popMatrix();
 	}
 

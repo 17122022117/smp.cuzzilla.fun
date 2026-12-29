@@ -123,7 +123,7 @@ public final class SmpWaypoints {
 		}
 		addAt(name, mc.player.getBlockX(), mc.player.getBlockY(), mc.player.getBlockZ());
 		mc.gui.hud.setOverlayMessage(net.minecraft.network.chat.Component.literal("waypoint added · "
-			+ SmpHud.keyName(SmpHud.keyScreen) + " to manage"), false);
+			+ SmpInput.text(SmpHud.keyName(SmpHud.keyScreen) + " to manage", "all of them: Options, SMP Settings", "all of them: Options, SMP Settings")), false);
 	}
 
 	/** A new waypoint at a spot (the world map's right-click). */
@@ -383,7 +383,7 @@ public final class SmpWaypoints {
 			shared.remove(shared.size() - 1);
 		}
 		mc.gui.hud.setOverlayMessage(net.minecraft.network.chat.Component.literal("waypoint shared: " + w.name + " · "
-			+ SmpHud.keyName(SmpHud.keyScreen) + " to add it"), false);
+			+ SmpInput.text(SmpHud.keyName(SmpHud.keyScreen) + " to add it", "add it: Options, SMP Settings", "add it: Options, SMP Settings")), false);
 	}
 
 	/** Adds a shared waypoint here (same dimension only) and takes it off the shared list. */

@@ -1,6 +1,7 @@
 """The pop-ups at the top right (overlay SmpToasts): a new player on a keyboard used to get "Move with W, A, S and D",
 "Social Interactions" and "hold V to talk" stacked over the right half of the screen, menus included. Vanilla's are off,
-ours come one at a time and never over a menu. Advancements still pop up.
+ours come one at a time and never over a menu. Advancements still pop up. And what a phone shows instead: names on
+its buttons, once per group.
 
 Read off the picture itself (a toast's title is the only thing drawn in exactly this purple), so the same test runs
 against a client from before the change."""
@@ -12,7 +13,9 @@ from PIL import Image
 
 from qol_fixtures import VIEW
 
-A = "smptester"
+from .test_shops_inputs import phone
+
+A, B = "smptester", "smpthird"
 TITLE = (80, 0, 80)
 YELLOW = (255, 255, 0)
 
@@ -109,3 +112,42 @@ def test_an_advancement_still_pops_up(qol):
         most = max(most, yellow(p))
     p.screenshot("popups-advancement")
     assert most >= 40, f"the advancement's title: {most} yellow pixels"
+
+
+def names(g) -> dict:
+    return g.js("""() => Object.fromEntries([...document.querySelectorAll('#smp-touch [data-name]')]
+        .filter(e => e.getBoundingClientRect().width > 0).map(e => [e.getAttribute('aria-label'), e.dataset.name]))""")
+
+
+def test_a_phones_buttons_say_their_names_once(qol):
+    qol.con.run(f"clear {B}")
+    ctx, g, p, f = phone(qol, B, (740, 360))
+    try:
+        g.wait_until(lambda: names(g), "the names", 8000)
+        got = names(g)
+        p.screenshot("names-phone-world")
+        assert got["Jump"] == "jump" and got["Sneak"] == "sneak" and got["Ping this spot"] == "ping" and len(got) >= 10, got
+        g.wait_until(lambda: not names(g), "they go again", 12000)
+        qol.con.run(f"clear {B}")
+        g.page.wait_for_timeout(2500)
+        assert names(g) == {}, "once"
+        # again from the "…" menu
+        at = lambda s: g.js("(s) => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }", s)
+        f.tap(*at(".st-more"))
+        g.page.wait_for_timeout(400)
+        xy = g.js("""() => { const b = [...document.querySelectorAll('.st-menu .st-item')].find(e => e.textContent === 'Button names');
+            b.scrollIntoView({ block: 'nearest' }); const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }""")
+        p.screenshot("names-phone-menu")
+        f.tap(*xy)
+        g.page.wait_for_timeout(400)
+        assert names(g).get("Jump") == "jump", names(g)
+        assert g.js("() => window.__smpInputUsed()") == "touch"
+        # the pages that used to name a key
+        for cmd, shot in (("waypoints", "device-phone-waypoints"), ("worldmap", "device-phone-map")):
+            g.js("(c) => { window.__smpHudCmd = c; }", "screen" if cmd == "waypoints" else cmd)
+            g.page.wait_for_timeout(1500)
+            p.screenshot(shot)
+            g.page.keyboard.press("Escape")
+            g.page.wait_for_timeout(600)
+    finally:
+        ctx.close()

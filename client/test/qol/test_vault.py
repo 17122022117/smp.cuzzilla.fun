@@ -168,9 +168,12 @@ def test_hint_after_the_first_death(qol, vp):
     qol.con.run("gamerule immediate_respawn true")
     try:
         qol.con.run(f"kill {OWNER}")
-        time.sleep(5)
+        time.sleep(3)
     finally:
         qol.con.run("gamerule immediate_respawn false")
+    for _ in range(4):                                       # (a round every 10 s: here at once, until the grave's line is through)
+        qol.con.test("state", "nudges", OWNER)
+        time.sleep(2)
     got = [m for m in qol.con.logs("SMPMSG", mark) if m["to"] == OWNER and m["key"] == "hint-vault"]
     assert len(got) == 1, qol.con.logs("SMPMSG", mark)
     qol.brand.assert_ok(got)

@@ -1,6 +1,6 @@
-"""Server dialogs (shops, bases, races, letters, cards) and the Server Links page: vanilla's "this is a custom screen"
-button beside the title is gone (owner 2026-12-27), and every way out works without it, also when the answer to a click
-never comes. And their text can be read: a dark ground lies over the world and the chat."""
+"""Server dialogs (shops, bases, races, letters, cards): vanilla's "this is a custom screen" button beside the title is gone
+(owner 2026-12-27), and every way out works without it, also when the answer to a click never comes. And their text can be
+read: a dark ground lies over the world and the chat. (The Server Links page is cards of its own: test_links_page.py.)"""
 import io
 
 import pytest
@@ -63,16 +63,6 @@ def only_the_title(p, title):
     assert abs(t["x"] + t["w"] / 2 - gw / 2) <= 1, f"the title in the middle of {gw}: {t}"
 
 
-def links_page(p):
-    p.page.keyboard.press("Escape")
-    wait(lambda: p.page.wait_for_timeout(100) or top(p) == "PauseScreen", "the pause menu")
-    n = len(p.g.screens)
-    w = find(p, lambda s: s.startswith("server links"))
-    p.click(p.gui_xy(w["x"] + w["w"] / 2, w["y"] + w["h"] / 2))
-    wait_screen(p, "Dialog", n)
-    p.page.wait_for_timeout(500)
-
-
 def test_the_title_row_has_only_the_title(qol, desk):
     p = desk
     dialog(qol, p)
@@ -80,9 +70,6 @@ def test_the_title_row_has_only_the_title(qol, desk):
     only_the_title(p, "a test dialog")
     p.close_screen()
     closed(p, "Esc")
-    links_page(p)
-    p.screenshot("dialog-links-desk")
-    only_the_title(p, next(w["label"] for w in widgets(p) if w["label"].lower().startswith("server links")))
 
 
 def light(p):
@@ -116,8 +103,6 @@ def test_a_dark_ground_lies_under_every_dialog(qol, desk):
     closed(p, "Esc after 5 s")
     p.page.wait_for_timeout(500)
     assert light(p) > world * 0.8, "bright again"
-    links_page(p)
-    on_a_dark_ground(p, world)
 
 
 def test_a_dark_ground_on_a_phone(qol):
@@ -202,9 +187,6 @@ def test_a_phone_gets_out(qol):
         p.page.wait_for_timeout(6000)
         f.tap(*widget_xy(p, "back"))                           # its own button
         closed(p, "Back after 5 s")
-        links_page(p)
-        p.screenshot("dialog-links-phone")
-        only_the_title(p, next(w["label"] for w in widgets(p) if w["label"].lower().startswith("server links")))
     finally:
         ctx.close()
         qol.forget(B)

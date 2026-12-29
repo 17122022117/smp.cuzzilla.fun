@@ -1,0 +1,35 @@
+# Night Shift (tools/race_track_layout.py): x east, z south; a grid of city blocks, the long straight along the north
+S 60 w=16 ro=3,3
+S ?
+S 75 w=16 ro=12,3            # T1's braking zone
+R 17 180 w=15 ro=12,3        # T1: the hairpin round the end of the avenue
+S 80 w=14 ro=3,10             # back along the avenue; the wide side is the braking zone's
+L 15 90 w=14 ro=3,8
+S 45 w=12 ro=3,8
+L 22 90 ro=3,8
+S 150 w=14 ro=12,3
+R 21 90 w=13 ro=10,3
+S 110 ro=3,3
+L 48 35 ro=3,7               # the kink between two towers: flat, or a lift
+S 20 ro=5,5
+R 48 35 ro=7,3
+S 60 w=14 ro=12,3
+R 21 90 w=14 ro=10,3
+S 150 y=5 ro=3,3             # up on the deck
+S 60 ro=6,3
+R 40 45 ro=8,3               # the long one: it tightens
+R 24 45 ro=8,3
+S 60 ro=3,6
+L 22 90 ro=3,6
+S 150 y=0 ro=12,3
+S 72 w=16 ro=12,3
+R 11 122 w=15 ro=10,3        # a tight street corner at its end: it closes past square, and so does the left after it
+S 38 w=13 ro=3,6
+L 22 122 w=13 ro=3,6
+S 103 w=14 ro=12,3
+R 21 90 ro=10,3
+S ? w=14 ro=3,6
+L 40 45 ro=3,8               # wide out to the left, still flat
+S 60 w=14 ro=12,3             # the braking zone
+R 11 135 w=12 ro=8,3        # the last corner closes past square too, on to the long straight
+S 20 w=16 ro=3,3

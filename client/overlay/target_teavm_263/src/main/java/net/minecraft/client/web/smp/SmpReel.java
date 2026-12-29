@@ -523,6 +523,11 @@ public final class SmpReel {
 
 	// ------------------------------------------------------------------ touch: a tap on it skips (client/smp-touch.js)
 
+	/** Its place on screen while it runs (left, top, right, bottom; strip or card), or null: SmpActionBar keeps off it. */
+	static int[] standing() {
+		return tiles == null ? null : box;
+	}
+
 	/** Where it is, for the page's fingers: parts of the screen in per mille, "x0,y0,x1,y1" ("" = nothing there). */
 	private static void where(final GuiGraphicsExtractor g, final int x0, final int y0, final int x1, final int y1) {
 		box = new int[] {x0, y0, x1, y1};

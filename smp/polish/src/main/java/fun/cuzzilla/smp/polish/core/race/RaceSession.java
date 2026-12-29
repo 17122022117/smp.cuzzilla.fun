@@ -18,6 +18,11 @@ import java.util.function.DoubleSupplier;
  * laps of their own car where that is longer, is placed by the distance they drove; leaving = DNF. Track
  * limits in a race: {@code warnings} free warnings, then each further cut costs {@code cutPenalty} s.
  *
+ * <p>With too few drivers for a race the forming clock stands still and whoever is there drives on the track (a warm-up,
+ * owner's audit 12-27: opening a race alone was 30 s of waiting in a held car, then the lobby). With the next driver
+ * everyone goes to their box and it forms from the start. A rematch forms for {@code hold} seconds although everyone in
+ * it is ready, so a friend who is late still gets in.
+ *
  * <p>The results stay up for the "race again" vote ({@link RaceVote}), {@code resultsSeconds} at most. The vote is part of
  * the session on purpose: one clock decides (12-27: the session closed itself a moment before the vote's own time was
  * looked at, so one friend not answering left everybody behind on the finished track).
@@ -45,7 +50,7 @@ public final class RaceSession {
     }
 
     public enum Kind {
-        JOINED, LEFT, READY, FORMING_LEFT, CANCELLED, GRID, GET_READY, LIGHT, GO, WARNING, PENALTY, LAP, POSITIONS,
+        JOINED, LEFT, READY, FORMING_LEFT, WARM_UP, GATHER, CANCELLED, GRID, GET_READY, LIGHT, GO, WARNING, PENALTY, LAP, POSITIONS,
         FINISHED, TIMED_OUT, DNF, RESULTS, AGAIN, CLOSED
     }
 
@@ -109,18 +114,25 @@ public final class RaceSession {
     private final DoubleSupplier random;          // 0..1, the lights' hold
     private final Map<String, Driver> drivers = new LinkedHashMap<>();
     private Phase phase = Phase.FORMING;
-    private final double opened;
+    private final double hold0;
+    private double opened, alive;
     private double phaseAt, start = Double.NaN, hold, winnerAt = Double.NaN, lastGate = Double.NaN;
     private RaceVote vote;
     private int lights, joins, countdown;
     private List<String> lastPositions = List.of();
 
     public RaceSession(Rules rules, double now, DoubleSupplier random) {
+        this(rules, now, random, 0);
+    }
+
+    /** {@code hold} &gt; 0: a rematch. Everyone is ready as they join, and it waits this long for whoever is late. */
+    public RaceSession(Rules rules, double now, DoubleSupplier random, double hold) {
         if (rules.laps() < 1 || rules.minPlayers() < 1 || rules.maxPlayers() < rules.minPlayers())
             throw new IllegalArgumentException("bad race rules: " + rules);
         this.rules = rules;
         this.random = random;
-        this.opened = now;
+        this.opened = this.alive = now;
+        this.hold0 = Math.min(hold, rules.forming());
         this.phaseAt = now;
     }
 
@@ -144,12 +156,37 @@ public final class RaceSession {
         return List.copyOf(drivers.values());
     }
 
-    /** Seconds of forming left (0 when not forming). */
+    /** Seconds of forming left as things stand (0 when not forming, all of them in a warm-up). */
     public double formingLeft(double now) {
-        return phase == Phase.FORMING ? Math.max(0, opened + rules.forming() - now) : 0;
+        if (phase != Phase.FORMING) return 0;
+        if (warmUp()) return rules.forming();
+        return Math.max(0, opened + (allReady() ? hold0 : rules.forming()) - now);
+    }
+
+    /** Forming with too few drivers for a race: whoever is there drives on the track until the next one joins. */
+    public boolean warmUp() {
+        return phase == Phase.FORMING && !drivers.isEmpty() && drivers.size() < rules.minPlayers();
+    }
+
+    /** Somebody drives in the warm-up (without this for {@link #STALL} s the race is off: they walked away). */
+    public void alive(double now) {
+        alive = now;
+    }
+
+    private boolean allReady() {
+        return drivers.values().stream().allMatch(x -> x.ready);
+    }
+
+    private void startIfReady(double now, List<Out> out) {
+        if (drivers.size() >= rules.minPlayers() && allReady() && now >= opened + hold0) toGrid(now, out);
     }
 
     // ------------------------------------------------------------------ forming
+
+    /** {@link #join(String, String, double, double, double)} at the time it opened (tests). */
+    public List<Out> join(String id, String name, double qualifying, double reference) {
+        return join(id, name, qualifying, reference, opened);
+    }
 
     /** Join while it forms; {@code qualifying} = their best lap on this track in this car (NaN = none). */
     public List<Out> join(String id, String name, double qualifying) {
@@ -157,15 +194,23 @@ public final class RaceSession {
     }
 
     /** {@code reference}: the reference lap of the car they drive (NaN = none known). */
-    public List<Out> join(String id, String name, double qualifying, double reference) {
+    public List<Out> join(String id, String name, double qualifying, double reference, double now) {
         List<Out> out = new ArrayList<>();
         if (phase != Phase.FORMING || drivers.containsKey(id) || drivers.size() >= rules.maxPlayers()) return out;
         Driver d = new Driver(id, name, joins++);
         d.qualifying = qualifying;
         d.reference = reference;
         while (drivers.values().stream().anyMatch(x -> x.box == d.box)) d.box++;
+        d.ready = hold0 > 0;
+        boolean alone = warmUp();
         drivers.put(id, d);
         out.add(new Out(Kind.JOINED, id, drivers.size(), List.of()));
+        if (alone && !warmUp()) {                                    // enough for a race now: it forms from here
+            opened = now;
+            out.add(Out.all(Kind.GATHER, drivers.size()));
+        } else if (!alone && warmUp()) {
+            alive = now;
+        }
         return out;
     }
 
@@ -179,7 +224,7 @@ public final class RaceSession {
         if (d == null || phase != Phase.FORMING) return out;
         d.ready = ready;
         out.add(new Out(Kind.READY, id, ready ? 1 : 0, List.of()));
-        if (drivers.size() >= rules.minPlayers() && drivers.values().stream().allMatch(x -> x.ready)) toGrid(now, out);
+        startIfReady(now, out);
         return out;
     }
 
@@ -189,9 +234,14 @@ public final class RaceSession {
         Driver d = drivers.get(id);
         if (d == null) return out;
         if (phase == Phase.FORMING) {
+            boolean alone = warmUp();
             drivers.remove(id);
             out.add(new Out(Kind.LEFT, id, drivers.size(), List.of()));
-            if (drivers.size() >= rules.minPlayers() && drivers.values().stream().allMatch(x -> x.ready)) toGrid(now, out);
+            if (!alone && warmUp()) {
+                alive = now;
+                out.add(Out.all(Kind.WARM_UP, drivers.size()));
+            }
+            startIfReady(now, out);
             return out;
         }
         d.gone = true;
@@ -245,12 +295,12 @@ public final class RaceSession {
         List<Out> out = new ArrayList<>();
         switch (phase) {
             case FORMING -> {
-                if (now >= opened + rules.forming()) {
-                    if (drivers.size() >= rules.minPlayers()) toGrid(now, out);
-                    else {
-                        out.add(Out.all(Kind.CANCELLED, drivers.size()));
-                        close(now, out);
-                    }
+                if (drivers.isEmpty() ? now >= opened + rules.forming() : warmUp() && now >= alive + STALL) {
+                    out.add(Out.all(Kind.CANCELLED, drivers.size()));
+                    close(now, out);
+                } else if (!warmUp() && !drivers.isEmpty()) {
+                    if (now >= opened + rules.forming()) toGrid(now, out);
+                    else startIfReady(now, out);
                 }
             }
             case GRID -> {

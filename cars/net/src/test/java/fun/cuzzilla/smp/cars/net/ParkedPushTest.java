@@ -85,9 +85,10 @@ class ParkedPushTest {
     }
 
     /**
-     * The pusher's mean speed 20 to 21.9 s, once steady (NetSimCarsTest.push's scene, 60 % from 1 s, held on), the pedal
+     * The pusher's mean speed 38 to 39.9 s, once steady (NetSimCarsTest.push's scene, 60 % from 1 s, held on), the pedal
      * off for dip steps from 2.5 s. (With parkGrip 0.71 the pair is still gaining speed at 10 s: 9-10.9 s measured
-     * how soon it got there, not where it settles.) What is left, 1.7 %, is the driven tyres' slip at the rev limiter.
+     * how soon it got there, not where it settles; so did 20 s once the cars accelerated calmly: 2.43-2.73 at 15 s, 3.208
+     * from 40 s on whatever the pedal did.) What is left, 1.7 %, is the driven tyres' slip at the rev limiter.
      */
     static double settled(fun.cuzzilla.smp.cars.physics.CarSpec spec, double pedal, int dip) {
         CarSpec s = PhysCar.netSpec(spec);
@@ -99,11 +100,11 @@ class ParkedPushTest {
         int from = (int) (2.5 * Net.STEP_HZ);
         double sum = 0;
         int count = 0;
-        for (int i = 1; i <= 22 * Net.STEP_HZ; i++) {
+        for (int i = 1; i <= 40 * Net.STEP_HZ; i++) {
             boolean on = i > Net.STEP_HZ && !(i > from && i <= from + dip);
             int ia = on ? CarInput.pack(pedal, 0, 0, 0) : 0;
             push.step(new CarSim[] {a, b}, new CarSpec[] {s, s}, new int[] {ia, 0}, 2, ia);
-            if (i >= 20 * Net.STEP_HZ) {
+            if (i >= 38 * Net.STEP_HZ) {
                 sum += a.state().vz;
                 count++;
             }

@@ -110,7 +110,7 @@ def first_difference(g: Game, jvm: Jvm, request: str, window: int) -> str:
     here = browser_ask(g, [f"{request} {end} 1"])[0]["answer"].split()
     there = jvm.ask(f"{request} {end} 1").split()
     step = next(i for i, (a, b) in enumerate(zip(here, there)) if a != b)
-    state = request.replace("drive ", "drivestate ", 1)
+    state = request.replace("drive ", "drivestate ", 1).replace("slide ", "slidestate ", 1)
     a = bytes.fromhex(browser_ask(g, [f"{state} {step}"])[0]["answer"])
     b = bytes.fromhex(jvm.ask(f"{state} {step}"))
     diff = [i for i in range(min(len(a), len(b))) if a[i] != b[i]]
@@ -257,28 +257,37 @@ RACE_SPEC_MAIN = """
 import fun.cuzzilla.smp.cars.physics.CarSpec;
 public class RaceSpecMain {
     public static void main(String[] a) {
-        for (String s : a) System.out.println(java.util.HexFormat.of().formatHex(
-                fun.cuzzilla.smp.polish.core.race.RaceSpec.of(CarSpec.decode(java.util.HexFormat.of().parseHex(s))).encode()));
+        for (String s : a) for (int k = 0; k < 3; k++) {
+            CarSpec m = CarSpec.decode(java.util.HexFormat.of().parseHex(s));
+            System.out.println(java.util.HexFormat.of().formatHex((k == 0 ? fun.cuzzilla.smp.polish.core.race.RaceSpec.of(m)
+                : fun.cuzzilla.smp.polish.core.race.DriftSpec.of(m, k == 1 ? fun.cuzzilla.smp.polish.core.race.DriftTuning.SHIPPED
+                : fun.cuzzilla.smp.polish.core.race.DriftTuning.read(java.util.Map.<String, Object>of("swing-speed", 1.5, "help", 9, "turn-in", 0.8, "rear-grip", 0.75)::get, w -> { throw new Error(w); }))).encode()));
+        }
     }
 }
 """
 
 
-def test_the_race_servers_faster_cars_hash_the_same(page, jvm, tmp_path):
-    """The same drive with the specs the racing server sends (RaceSpec: 1.2 times the top speed, more grip): the client
-    takes any spec from the server, so the browser must follow them bit for bit too, with no new client build."""
-    real = GEOMETRY.exists()
+@pytest.fixture(scope="module")
+def race_specs(jvm, tmp_path_factory):
+    """What the racing server sends for every car: [race cars, then the drift cars as shipped and with other values in the config], exact bytes as hex."""
+    real, tmp = GEOMETRY.exists(), tmp_path_factory.mktemp("racespec")
     specs = [jvm.ask(f"realspec {GEOMETRY} {c}" if real else f"spec {c}") for c in CARS]
-    (tmp_path / "RaceSpecMain.java").write_text(RACE_SPEC_MAIN)
+    (tmp / "RaceSpecMain.java").write_text(RACE_SPEC_MAIN)
     src = [str(p) for p in (SMP / "cars/physics/src/main/java").rglob("*.java")]
-    src += [str(SMP / "smp/polish/src/main/java/fun/cuzzilla/smp/polish/core/race/RaceSpec.java"), str(tmp_path / "RaceSpecMain.java")]
-    subprocess.run([f"{JAVA_HOME}/bin/javac", "--release", "17", "-nowarn", "-d", str(tmp_path / "out"), *src], check=True)
-    race = subprocess.run([f"{JAVA_HOME}/bin/java", "-cp", str(tmp_path / "out"), "RaceSpecMain", *specs],
-                          check=True, capture_output=True, text=True).stdout.split()
-    assert len(race) == len(CARS) and all(a != b for a, b in zip(race, specs))
+    src += [str(SMP / f"smp/polish/src/main/java/fun/cuzzilla/smp/polish/core/race/{n}.java") for n in ("RaceSpec", "RaceTuning", "Slipstream", "DriftSpec", "DriftTuning")]
+    subprocess.run([f"{JAVA_HOME}/bin/javac", "--release", "17", "-nowarn", "-d", str(tmp / "out"), *src, str(tmp / "RaceSpecMain.java")], check=True)
+    out = subprocess.run([f"{JAVA_HOME}/bin/java", "-cp", str(tmp / "out"), "RaceSpecMain", *specs],
+                         check=True, capture_output=True, text=True).stdout.split()
+    assert len(out) == 3 * len(CARS) and len(set(out + specs)) == 4 * len(CARS)
+    return [out[k::3] for k in range(3)]
+
+
+def same_in_the_browser(page, jvm, name, specs, request, seed):
+    """Every car through {request} for 5 minutes, a hash every 5 s: equal here and on the JVM."""
     table, failures = {}, []
-    for n, (car, spec) in enumerate(zip(CARS, race)):
-        req = f"drive {spec} {2000 + n}"
+    for n, (car, spec) in enumerate(zip(CARS, specs)):
+        req = f"{request} {spec} {seed + n}"
         here = browser_ask(page, [f"{req} {STEPS} {EVERY}"])[0]["answer"].split()
         there = jvm.ask(f"{req} {STEPS} {EVERY}").split()
         assert len(here) == len(there) == STEPS // EVERY + 1
@@ -286,8 +295,26 @@ def test_the_race_servers_faster_cars_hash_the_same(page, jvm, tmp_path):
         table[car] = {"hashes compared": len(here), "equal": bad is None, "last": here[-1]}
         if bad is not None:
             failures.append(f"{car}: window {bad}: " + (first_difference(page, jvm, req, bad) if bad else "the spawned state"))
-    REPORT["race cars"] = table
-    assert not failures, "a race car differs between this browser and the JVM:\n" + "\n".join(failures)
+    REPORT[name] = table
+    assert not failures, f"{name} differ between this browser and the JVM:\n" + "\n".join(failures)
+
+
+def test_the_race_servers_faster_cars_hash_the_same(page, jvm, race_specs):
+    """The same drive with the specs the racing server sends (RaceSpec: 1.2 times the top speed, more grip, the spin
+    catcher): the client takes any spec from the server, so the browser must follow them bit for bit too."""
+    same_in_the_browser(page, jvm, "race cars", race_specs[0], "drive", 2000)
+
+
+def test_the_race_cars_spin_catcher_hashes_the_same(page, jvm, race_specs):
+    """Handbrake slide after handbrake slide (the checker's slides): the spin catcher at work most of the time."""
+    same_in_the_browser(page, jvm, "race cars, handbrake slides", race_specs[0], "slide", 3000)
+
+
+@pytest.mark.parametrize("which", [1, 2], ids=["as shipped", "other values in the config"])
+def test_the_drift_cars_hash_the_same(page, jvm, race_specs, which):
+    """The drift handling (DriftSpec), and with race.tuning.drift changed on the server only: long held slides and links, then the mixed drive over every kind of ground."""
+    same_in_the_browser(page, jvm, f"drift cars {which}, slides", race_specs[which], "slide", 4000)
+    same_in_the_browser(page, jvm, f"drift cars {which}, mixed drive", race_specs[which], "drive", 5000)
 
 
 def test_two_cars_pushing_hash_the_same(page, jvm):

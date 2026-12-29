@@ -131,7 +131,10 @@ def look_at_car(qol, who, cid, side=-1, back=False, sneaking=False):
     c = car(qol, cid)
     x, y, z = c["x"], c["y"], c["z"]
     if back:
-        sx, sz = x - 3.6, z                  # placed facing +x (yaw -90): its back is towards -x
+        # placed facing +x (yaw -90): its back is towards -x. A block's middle 0.1 to 1.1 behind the tail, never on its line:
+        # at x - 3.6 the parked cagouille's tail and the player were both at 1400.5, and rounding chose trunk or wheel
+        cx, _, _, _, hz, _ = c["outline"]
+        sx, sz = cx - hz - 0.6, z
     else:
         sx, sz = x, z + side * 2.4
     p = qol.player(who)

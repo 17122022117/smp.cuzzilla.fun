@@ -24,7 +24,7 @@ general-topics:
       /help rules: laps, track limits, resets, leaving a race
       /help modes: time trial, races, the proving ground
       /help driving: the keys
-      your best laps and the track records: the stats page
+      records: the stats page · races and time trials apart
       back to the smp: pause menu, Server Links, smp.cuzzilla.fun
   Rules:
     shortText: laps, track limits, resets
@@ -43,19 +43,21 @@ general-topics:
     permission: bukkit.command.help
     fullText: |
       time trial: your own copy of the track, laps until you stop
-      medals per track and car: bronze, silver, gold
-      race: join while it forms (30 s, less when all are ready)
-      grid: reverse order of best laps, no time yet: the middle
-      sprint: from A to B, one run
+      [[medals:medals per track and car: bronze, silver, gold]]
+      race: join while it forms · alone: drive until someone joins
+      grid: reverse of time trial bests, no time yet: the middle
+      sprint: from A to B, one run; slipstream: close behind, faster
       races: one-make or a class (Sport, Road, Off-road, Heavy)
       after a race: same track or next, no answer: you come along
-      proving ground: drag strip, braking, slalom; numbers in chat
+      proving ground: drag strip (manual), braking, slalom
   Driving:
     shortText: the keys
     permission: bukkit.command.help
     fullText: |
-      W/S drive, A/D steer, Space handbrake
+      W/S drive, A/D steer, Space handbrake; at a wall? hold S
+      tap the handbrake to turn in; driving hides map and standings
       R car menu (reset to track), F5 view, H horn, K lights
-      Left Shift gets out (in a race it asks first)
-      phones and controllers: the same as on the smp (/help devices there)
+      gearbox: R car menu, automatic or manual (M on its times)
+      manual: click or X shifts up, right click or Z down; pad RB, LB
+      Left Shift gets out · phones, pads: /help devices on the smp
       models: Immersive Vehicles by DonBruce64 and Mr_Mulle, used with permission

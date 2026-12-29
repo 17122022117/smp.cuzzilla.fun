@@ -134,7 +134,8 @@ final class ChunkLoaders implements Listener {
         s.editMeta(m -> {
             m.displayName(Component.text("Chunk Loader", Brand.GLOW).decoration(TextDecoration.ITALIC, false));
             m.lore(List.of(
-                    Component.text("keeps its chunk loaded while you're away", Brand.IRON).decoration(TextDecoration.ITALIC, false),
+                    Component.text("your farm keeps running while you're away", Brand.IRON).decoration(TextDecoration.ITALIC, false),
+                    Component.text("furnaces, hoppers, animals · not crops", Brand.IRON).decoration(TextDecoration.ITALIC, false),
                     Component.text(perPlayer() + " per player · break it to take it back", Brand.IRON).decoration(TextDecoration.ITALIC, false)));
             m.setItemModel(MODEL);                                // client/icons: the glowing-rune look
             m.setEnchantmentGlintOverride(true);

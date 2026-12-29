@@ -15,7 +15,7 @@ import org.teavm.jso.typedarrays.Int8Array;
 public final class SmpSkinScreen extends Screen {
 	private static final int GREY = -6250336;
 	private static final int RED = -43691;
-	private static final int GREEN = -11141291;
+	private static final int GREEN = -7351906;    // brand glow #8fd19e
 	private static final int ROWS = 8, TOP = 34, LIST = 200, VIEW = 100;
 
 	private final Screen parent;
@@ -163,7 +163,7 @@ public final class SmpSkinScreen extends Screen {
 				List<SmpSkins.Entry> now = SmpSkins.list();
 				now.stream().map(SmpSkins.Entry::file).filter(f -> before.stream().noneMatch(e -> e.file().equals(f))).findFirst().ifPresent(this::pick);
 			}
-			this.setStatus(problem == null ? "Added " + name : "Can't add " + name + ": " + problem, problem != null);
+			this.setStatus(problem == null ? "Added " + SmpSkins.sanitize(name).replace(".png", "") : "Can't add " + name + ": " + problem, problem != null);
 			this.rebuildWidgets();
 		});
 	}

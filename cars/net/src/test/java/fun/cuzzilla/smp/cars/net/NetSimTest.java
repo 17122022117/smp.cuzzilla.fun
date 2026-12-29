@@ -108,7 +108,11 @@ class NetSimTest {
     }
 
     static Result honest(Cond c, long seed) {
-        Rig rig = new Rig(seed, arena());
+        return honest(c, seed, arena(), NetSimTest::drive, 25);
+    }
+
+    static Result honest(Cond c, long seed, Bench.World world, java.util.function.DoubleToIntFunction script, double seconds) {
+        Rig rig = new Rig(seed, world);
         rig.onTicksOnly = c.ticksOnly;
         if (c.serverStall >= 0) {
             rig.stallAt = c.serverStall;
@@ -127,7 +131,7 @@ class NetSimTest {
         d.hitchLen = 0.5;
         w.hitchAt = c.watcherHitch;
         w.hitchLen = 0.5;
-        d.script = NetSimTest::drive;
+        d.script = script;
         rig.car(1, 0, 0, 0);
         d.start();
         w.start();
@@ -136,7 +140,7 @@ class NetSimTest {
             rig.server.watch(2, 1);
             rig.server.setDriver(1, 1, rig.ms());
         });
-        rig.net.run(25);
+        rig.net.run(seconds);
         Result r = new Result();
         r.rig = rig;
         r.driver = d;

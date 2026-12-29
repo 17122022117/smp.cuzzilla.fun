@@ -121,24 +121,81 @@ final class RaceRig {
 
     // ------------------------------------------------------------------ the world
 
-    /** The track's blocks as the cars see them (void elsewhere): full cubes, bottom slabs and carpets. */
+    /**
+     * The track's blocks as the cars see them (void elsewhere): full cubes, bottom slabs and carpets. Read once into
+     * arrays (a lap asks for a few hundred thousand cells, and BuiltTrack.blockAt is a synchronized table); shared by
+     * every world of the same track, from any thread.
+     */
     static final class TrackWorld implements World {
-        final BuiltTrack t;
+        private static final Map<BuiltTrack, TrackWorld> ALL = new java.util.WeakHashMap<>();
+        private static final double[][] SHAPES = {Shapes.EMPTY, Shapes.BOTTOM_SLAB, Shapes.CARPET, Shapes.FULL};
+        private final int x0, y0, z0, nx, ny, nz;
+        /**
+         * A byte a cell, the shape in the low two bits, the surface above them; in cubes of 16 a side, null where all is air
+         * (as one array the tracks together took 200 MB of a test process's 512).
+         */
+        private final byte[][] cubes;
+        private final int cx, cy, cz;
 
-        TrackWorld(BuiltTrack t) { this.t = t; }
+        TrackWorld(BuiltTrack t) { this(once(t)); }
+
+        private TrackWorld(TrackWorld had) {
+            x0 = had.x0; y0 = had.y0; z0 = had.z0; nx = had.nx; ny = had.ny; nz = had.nz;
+            cubes = had.cubes; cx = had.cx; cy = had.cy; cz = had.cz;
+        }
+
+        /** Read by the first thread that asks, the others wait: a parallel stream of worlds had every thread read its own copy (out of memory, 12-28). */
+        private static TrackWorld once(BuiltTrack t) {
+            synchronized (ALL) {
+                TrackWorld w = ALL.get(t);
+                if (w == null) ALL.put(t, w = new TrackWorld(t, t.bounds()));
+                return w;
+            }
+        }
+
+        private TrackWorld(BuiltTrack t, int[] b) {
+            x0 = b[0]; y0 = b[1]; z0 = b[2];
+            nx = b[3] - x0 + 1; ny = b[4] - y0 + 1; nz = b[5] - z0 + 1;
+            cx = (nx + 15) >> 4; cy = (ny + 15) >> 4; cz = (nz + 15) >> 4;
+            cubes = new byte[cx * cy * cz][];
+            for (int x = 0; x < nx; x++) {
+                for (int z = 0; z < nz; z++) {
+                    for (int y = 0; y < ny; y++) {
+                        String id = t.blockAt(x0 + x, y0 + y, z0 + z);
+                        if (id == null) continue;
+                        int f = CarBlocks.surface(id);
+                        if (f < 0 || f > 31) throw new IllegalStateException("surface " + f);
+                        int c = cube(x, y, z);
+                        if (cubes[c] == null) cubes[c] = new byte[4096];
+                        cubes[c][in(x, y, z)] = (byte) (f << 2 | (id.endsWith("_slab") ? 1 : id.endsWith("_carpet") ? 2 : 3));
+                    }
+                }
+            }
+        }
+
+        private int cube(int x, int y, int z) { return ((x >> 4) * cz + (z >> 4)) * cy + (y >> 4); }
+
+        private static int in(int x, int y, int z) { return (x & 15) << 8 | (z & 15) << 4 | y & 15; }
+
+        /** The cell's byte, 0 for air and outside the track. */
+        private int cell(int x, int y, int z) {
+            x -= x0; y -= y0; z -= z0;
+            if (x < 0 || y < 0 || z < 0 || x >= nx || y >= ny || z >= nz) return 0;
+            byte[] c = cubes[cube(x, y, z)];
+            return c == null ? 0 : c[in(x, y, z)];
+        }
 
         @Override
         public int shape(int x, int y, int z, double[] out) {
-            String id = t.blockAt(x, y, z);
-            double[] sh = id == null ? Shapes.EMPTY : id.endsWith("_slab") ? Shapes.BOTTOM_SLAB : id.endsWith("_carpet") ? Shapes.CARPET : Shapes.FULL;
+            double[] sh = SHAPES[cell(x, y, z) & 3];
             System.arraycopy(sh, 0, out, 0, sh.length);
             return sh.length / 6;
         }
 
         @Override
         public int surface(int x, int y, int z) {
-            String id = t.blockAt(x, y, z);
-            return id == null ? Surfaces.GROUND : CarBlocks.surface(id);
+            int c = cell(x, y, z);
+            return (c & 3) == 0 ? Surfaces.GROUND : c >> 2;
         }
 
         @Override
@@ -210,6 +267,7 @@ final class RaceRig {
                 sim.tick(s, pursue(spec, s, o, f, tx, tz, tick < 20 * 6 ? Math.min(v, 4 + tick * 0.3) : v), flat);
                 if (tick > 20 * 8 && Math.abs(Math.hypot(o.x, o.z) - radius) > 1.5) return best;
             }
+            if (s.speed() < v - 1) return best;                     // out of push it stays on the circle, but slower: not a speed it keeps
             best = v;
         }
         return best;

@@ -51,12 +51,13 @@ final class SmpCarDebug {
 					case "menu" -> SmpCarNet.menu();
 					case "pitch" -> Minecraft.getInstance().player.setXRot(Float.parseFloat(a[1]));   // the outside views' angle
 					case "skins" -> Minecraft.getInstance().gui.setScreen(new SmpSkinScreen(null));   // the Skins screen (tests)
-					case "cam" -> {                              // "cam old" | "cam <tau seconds>": which chase view (pictures)
-						SmpCarCam.oldChase = "old".equals(a[1]);
-						if (!SmpCarCam.oldChase) {
+					case "cam" -> {                              // "cam old" | "cam <tau seconds>": which chase view (pictures);
+						SmpCarCam.oldChase = "old".equals(a[1]);     // "cam fault": the spring with its old jump back in
+						SmpCarCam.faultJump = "fault".equals(a[1]);
+						if (!SmpCarCam.oldChase && !SmpCarCam.faultJump) {
 							SmpCarCam.tau = Double.parseDouble(a[1]);
 						}
-						SmpCarCam.yawStepMax = 0;
+						SmpCarCam.measureAgain();
 					}
 					case "useat", "usebefore" -> {               // "useat <car> <z>": one use click on the frame that car is drawn past z;
 						useCar = Integer.parseInt(a[1]);         // "usebefore <car> <z>": on the last frame before it (the next frame,
@@ -89,22 +90,25 @@ final class SmpCarDebug {
 			.append(",\"stepMs\":").append(SmpCarNet.stepMs).append(",\"maxStepMs\":").append(SmpCarNet.maxStepMs)
 			.append(",\"asked\":").append(SmpCarWorld.asked)
 			.append(",\"cam\":{\"mode\":\"").append(SmpCarCam.mode).append("\",\"distance\":").append(num(SmpCarCam.distance))
-			.append(",\"yawOff\":").append(num(SmpCarCam.yawOff)).append(",\"slip\":").append(num(SmpCarCam.slip))
-			.append(",\"fovAdd\":").append(num(SmpCarCam.fovAdd)).append(",\"yawStepMax\":").append(num(SmpCarCam.yawStepMax))
+			.append(",\"yawOff\":").append(num(SmpCarCam.yawOff)).append(",\"lookOff\":").append(num(SmpCarCam.lookOff)).append(",\"slip\":").append(num(SmpCarCam.slip))
+			.append(",\"fovAdd\":").append(num(SmpCarCam.fovAdd)).append(",\"yawStepMax\":").append(num(SmpCarCam.yawStepMax)).append(",\"yawRateMax\":").append(num(SmpCarCam.yawRateMax))
 			.append(",\"tau\":").append(SmpCarCam.oldChase ? "\"old\"" : num(SmpCarCam.tau)).append(",\"height\":").append(num(SmpCarCam.height))
 			.append(",\"seatOff\":").append(num(SmpCarCam.seatOff)).append(",\"seatOffMax\":").append(num(SmpCarCam.seatOffMax))
-			.append(",\"relMoved\":").append(num(SmpCarCam.relMoved)).append(",\"relMovedMax\":").append(num(SmpCarCam.relMovedMax))
+			.append(",\"shake\":").append(num(SmpCarCam.shake)).append(",\"relMoved\":").append(num(SmpCarCam.relMoved)).append(",\"relMovedMax\":").append(num(SmpCarCam.relMovedMax))
 			.append(",\"rel\":[").append(num(SmpCarCam.REL[0])).append(',').append(num(SmpCarCam.REL[1])).append(',').append(num(SmpCarCam.REL[2])).append("]}")
 			.append(",\"self\":{\"drawn\":").append(SmpCarNet.frames - selfFrame <= 1).append(",\"armsOnly\":").append(selfArms)
 			.append(",\"posed\":").append(posedJson())
 			.append(",\"offSeat\":").append(num(selfOff)).append(",\"belowSeat\":").append(num(selfBelow)).append(",\"times\":").append(selfTimes).append('}')
 			.append(",\"input\":{\"throttle\":").append(SmpCarInput.throttle).append(",\"brake\":").append(SmpCarInput.brake)
 			.append(",\"steer\":").append(SmpCarInput.steer).append(",\"handbrake\":").append(SmpCarInput.handbrake)
-			.append(",\"lights\":").append(SmpCarInput.lights()).append("}");
+			.append(",\"lights\":").append(SmpCarInput.lights())
+			.append(",\"manual\":").append(SmpCarInput.manual()).append(",\"forced\":").append(SmpCarInput.forced())
+			.append(",\"ups\":").append(SmpCarInput.ups).append(",\"downs\":").append(SmpCarInput.downs).append("}");
 		sb.append(",\"hud\":{\"speed\":").append(SmpCarHud.shownSpeed).append(",\"gear\":\"").append(SmpCarHud.shownGear)
 			.append("\",\"revs\":").append(num(SmpCarHud.shownRevs)).append(",\"fuel\":").append(num(SmpCarHud.shownFuel))
 			.append(",\"health\":").append(num(SmpCarHud.shownHealth)).append(",\"tyres\":\"").append(SmpCarHud.shownTyres)
-			.append("\",\"radio\":").append(SmpCarHud.shownRadio).append(",\"note\":\"").append(SmpCarHud.shownNote).append("\",\"rects\":").append(SmpCarHud.shownRects)
+			.append("\",\"radio\":").append(SmpCarHud.shownRadio).append(",\"note\":\"").append(SmpCarHud.shownNote).append("\",\"light\":").append(SmpCarHud.shownLight).append(",\"start\":").append(SmpCarHud.shownStart).append(",\"rects\":").append(SmpCarHud.shownRects)
+			.append(",\"unitEnd\":").append(SmpCarHud.shownUnitEnd).append(",\"gearAt\":").append(SmpCarHud.shownGearAt)
 			.append(",\"slots\":").append(slots()).append("}");
 		sb.append(",\"fx\":{\"capRumbles\":").append(SmpCarInput.capRumbles).append(",\"crash\":").append(SmpCarNet.fxCrash).append(",\"horn\":").append(SmpCarNet.fxHorn).append(",\"ram\":").append(SmpCarNet.fxRam)
 			.append(",\"armedClicks\":").append(SmpCarNet.armedClicks).append(",\"ownCrashes\":").append(SmpCarNet.ownCrashes).append(",\"rumbles\":").append(SmpCarInput.rumbles)
@@ -113,19 +117,24 @@ final class SmpCarDebug {
 			.append(",\"notes\":").append(SmpCarPick.notes).append(",\"notesWithCar\":").append(SmpCarPick.notesWithCar)
 			.append(",\"refusedLate\":").append(SmpCarPick.refusedLate)
 			.append(",\"last\":").append(SmpCarPick.lastSent.isEmpty() ? "null" : SmpCarPick.lastSent).append('}');
+		sb.append(",\"cards\":").append(SmpCards.drawn);
 		sb.append(",\"menus\":").append(SmpCarNet.menus).append(",\"mine\":").append(SmpCarOwn.state()).append(",\"unloaded\":").append(SmpCarWorld.unloaded);
 		sb.append(",\"sound\":{\"loops\":").append(SmpCarSound.loops).append(",\"shifts\":").append(SmpCarSound.shifts()).append(",\"shots\":").append(SmpCarSound.shots)
 			.append(",\"asked\":").append(SmpCarSound.asked).append(",\"crashes\":").append(SmpCarSound.crashes)
 			.append(",\"lastCrash\":\"").append(SmpCarSound.lastCrash).append("\",\"engine\":\"").append(SmpCarSound.loudest)
-			.append("\",\"gain\":").append(num(SmpCarSound.loudestGain)).append(",\"rate\":").append(num(SmpCarSound.loudestRate)).append("}");
+			.append("\",\"grinds\":").append(SmpCarSound.grinds).append(",\"wind\":").append(num(SmpCarSound.windGain)).append(",\"gain\":").append(num(SmpCarSound.loudestGain)).append(",\"rate\":").append(num(SmpCarSound.loudestRate)).append("}");
 		CarState own = c.ownState();
 		if (own != null) {
 			sb.append(",\"own\":{\"fuel\":").append(num(own.fuel)).append(",\"gear\":").append(own.gear).append(",\"rpm\":").append(num(own.rpm()))
-				.append(",\"steps\":").append(own.steps).append(",\"running\":").append(own.running).append("}");
+				.append(",\"speed\":").append(num(own.speed())).append(",\"steps\":").append(own.steps).append(",\"running\":").append(own.running)
+				.append(",\"top\":").append(num(own.topSpeedScale)).append(",\"lines\":").append(SmpCarWake.lines).append(",\"wake\":").append(num(SmpCarWake.level)).append(",\"drift\":").append(SmpDriftHud.drawn).append(",\"mark\":").append(SmpCarHud.shownWake).append("}");
 		}
 		if (c.predictor() != null) {
 			sb.append(",\"blend\":").append(num(c.predictor().blend.size()));
 		}
+		sb.append(",\"skid\":{\"marks\":").append(SmpCarSkid.marks()).append(",\"puffs\":").append(SmpCarSkid.puffs())
+			.append(",\"laid\":").append(SmpCarSkid.laid).append(",\"puffed\":").append(SmpCarSkid.puffed)
+			.append(",\"hardest\":").append(num(SmpCarSkid.hardest)).append("}");
 		sb.append(",\"cars\":[");
 		boolean first = true;
 		boolean trace = tracing();

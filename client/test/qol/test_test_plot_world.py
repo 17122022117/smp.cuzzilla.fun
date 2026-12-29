@@ -47,7 +47,10 @@ def spot(qol, me):
 
 
 def test_no_test_nether_without_a_loaded_test_plot(qol):
-    """The season case: the stack's test-guard world ("testworld") isn't loaded, so nothing is created."""
+    """The season case: the stack's test-guard world ("testworld") isn't loaded, so nothing is created. On a
+    server started for it: test_test_plot.py makes a loaded world the plot, and the nether of that stays until a stop."""
+    qol.restart_server()
+    time.sleep(6)                                     # (it is made by a check every 100 ticks)
     st = qol.con.test("state", "test-nether")
     assert st["active"] is False and st["loaded"] is False, st
 

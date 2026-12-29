@@ -118,7 +118,8 @@ heartbeat/ outside uptime probe (Cloudflare Worker)         docs/   plan, decisi
   Pack by Mr_Mulle and the Immersive Vehicles team. Used with the authors' permission on this private server only
   (none of their files are in this repo).
 - Gateway + bot: [aiohttp](https://github.com/aio-libs/aiohttp) (Apache-2.0), [Pillow](https://github.com/python-pillow/Pillow) (MIT-CMU), [discord.py](https://github.com/Rapptz/discord.py) (MIT).
-- Fonts: [Anton](https://github.com/googlefonts/AntonFont) and [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono), SIL Open Font License 1.1 (licences in `brand/fonts/`).
+- Fonts: [Anton](https://github.com/googlefonts/AntonFont) and [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono), SIL Open Font License 1.1 (licences in `brand/fonts/`). The drift points
+  use [Arimo](https://github.com/googlefonts/arimo) and [Noto Sans Arabic](https://github.com/notofonts/arabic) where a device has no Arial (same licence).
 - The game client is only served behind a Discord login, to people who own Minecraft: Java Edition. This repo ships no game files: the client is built locally from your own copy of the game.
 - Not affiliated with Mojang or Microsoft. Minecraft is a trademark of Mojang Studios.
 

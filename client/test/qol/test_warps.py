@@ -210,9 +210,9 @@ def test_far_from_spawn_hint_once(qol, ps):
     visitor = ps[VISITOR]
     qol.con.test("hints", VISITOR)
     mark = qol.con.mark
-    qol.scene.clear_area(400, 0, r=4)
+    qol.scene.clear_area(640, 0, r=4)
     for _ in range(2):
-        qol.con.run(f"tp {VISITOR} 400.5 {GROUND} 0.5")
+        qol.con.run(f"tp {VISITOR} 640.5 {GROUND} 0.5")
         time.sleep(0.5)
         visitor.walk("w", 400)
         visitor.walk("s", 400)

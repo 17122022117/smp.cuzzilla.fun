@@ -73,11 +73,19 @@ html, body { touch-action: none; overscroll-behavior: none; -webkit-text-size-ad
 #smp-touch.st-playing .st-m, #smp-touch.st-playing .st-screen { display: none; }
 #smp-touch .st-shift { display: none; }
 #smp-touch.st-container:not(.st-playing) .st-shift { display: flex; }
+/* a menu of picture cards (SmpCards) has its own buttons along the bottom, no text and no stacks: these two lay on them */
+#smp-touch.st-cards .st-kb, #smp-touch.st-cards.st-container:not(.st-playing) .st-shift { display: none; }
 #smp-touch .st-b { position: absolute; box-sizing: border-box; display: flex; align-items: center; justify-content: center;
   margin: 0; padding: 0; width: var(--st-u); height: var(--st-u); opacity: var(--st-o); color: #fff;
   background: rgba(10, 14, 15, .5); border: 2px solid rgba(233, 236, 239, .45); border-radius: 0; touch-action: none; }
 #smp-touch .st-b svg { width: 48%; height: 48%; fill: #e9ecef; pointer-events: none; }
 #smp-touch .st-b.on, #smp-touch .st-b.latched { background: rgba(143, 209, 158, .45); border-color: #8fd19e; }
+/* a button's name, on its lower edge (smp-touch.js showNames): never in the way of a finger */
+#smp-touch .st-b[data-name]::after { content: attr(data-name); position: absolute; left: 50%; bottom: -8px; transform: translateX(-50%);
+  padding: 1px 4px; font: 10px/1.3 system-ui, sans-serif; color: #e9ecef; background: rgba(5, 6, 7, .85); white-space: nowrap; pointer-events: none; z-index: 1; }
+#smp-touch .st-top .st-b[data-name] { position: relative; }
+/* the pedals reach down over the speedometer: their names stand at the top */
+#smp-touch .st-gas[data-name]::after, #smp-touch .st-brake[data-name]::after { bottom: auto; top: 6px; }
 /* the talk button is the phone's voice badge: red rim when muted, glow while you're heard */
 #smp-touch .st-talk.muted { border-color: #c0504d; }
 #smp-touch .st-talk.talking { background: rgba(143, 209, 158, .6); border-color: #8fd19e; box-shadow: 0 0 10px rgba(143, 209, 158, .7); }
@@ -124,6 +132,17 @@ html, body { touch-action: none; overscroll-behavior: none; -webkit-text-size-ad
 #smp-touch.st-playing.st-car .st-drive { display: flex; }
 #smp-touch.st-playing.st-car .st-jump, #smp-touch.st-playing.st-car:not(.st-eat) .st-use, #smp-touch.st-playing.st-car .st-attack,
 #smp-touch.st-playing.st-car .st-gun { display: none; }
+/* changing gear by hand: above the throttle; the drag strip: one big button for the other thumb (the strip is straight) */
+#smp-touch .st-gear { display: none; }
+#smp-touch.st-playing.st-car.st-man .st-gear { display: flex; }
+#smp-touch.st-playing.st-car.st-man.st-strip .st-shiftdown { display: none; }
+#smp-touch .st-shiftup, #smp-touch .st-shiftdown { width: calc(var(--st-u) * 1.6); height: calc(var(--st-u) * 1.05); border-radius: 18px; bottom: calc(10px + var(--st-u) * 3.9 + env(safe-area-inset-bottom)); }
+#smp-touch .st-shiftup { right: calc(14px + env(safe-area-inset-right)); }
+#smp-touch .st-shiftdown { right: calc(24px + var(--st-u) * 1.6 + env(safe-area-inset-right)); }
+#smp-touch.st-left .st-shiftup { right: auto; left: calc(14px + env(safe-area-inset-left)); }
+#smp-touch.st-left .st-shiftdown { right: auto; left: calc(24px + var(--st-u) * 1.6 + env(safe-area-inset-left)); }
+#smp-touch.st-strip .st-shiftup { right: auto; left: calc(14px + env(safe-area-inset-left)); width: calc(var(--st-u) * 3.3); height: calc(var(--st-u) * 1.75); }
+#smp-touch.st-strip.st-left .st-shiftup { left: auto; right: calc(14px + env(safe-area-inset-right)); }
 /* food or a drink in a hand at the wheel: Use, left of the brake (the brake lies between it and the throttle thumb) */
 #smp-touch.st-car.st-eat .st-use { right: calc(34px + var(--st-u) * 3.5 + env(safe-area-inset-right)); bottom: calc(var(--st-u) * 1.3 + env(safe-area-inset-bottom)); }
 #smp-touch .st-gas { right: calc(14px + env(safe-area-inset-right)); bottom: calc(var(--st-u) * 1.3 + env(safe-area-inset-bottom)); width: calc(var(--st-u) * 1.6); height: calc(var(--st-u) * 2.6); border-radius: 18px; }

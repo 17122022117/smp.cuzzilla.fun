@@ -920,25 +920,30 @@ def test_track_records_come_from_the_racing_server_only():
         race, kit = "r" * 40, "k" * 40
         app = make_app(SECRET, Outbox(lambda m: None), post, side_secrets={race: "racing", kit: "kitpvp"})
         async with TestClient(TestServer(app)) as c:
-            rec = {"type": "record", "player": "b*b", "track": "Harbour Loop", "car": "diplomat_estate", "class": "road", "lap": 62.3456}
+            rec = {"type": "record", "player": "b*b", "track": "Harbour Loop", "car": "diplomat_estate", "carName": "Diplomat Estate (station wagon)",
+                   "class": "road", "lap": 62.3456}
             assert (await c.post("/event", json=rec, headers={"X-SMP-Secret": race})).status == 204
             assert (await c.post("/event", json={**rec, "class": None, "lap": 59}, headers={"X-SMP-Secret": race})).status == 204
             assert (await c.post("/event", json=rec, headers={"X-SMP-Secret": kit})).status == 403
             assert (await c.post("/event", json=rec, headers={"X-SMP-Secret": SECRET})).status == 403
             assert (await c.post("/event", json={"type": "announce", "text": "x"}, headers={"X-SMP-Secret": race})).status == 403
             for bad in ({**rec, "lap": 0}, {**rec, "lap": True}, {**rec, "lap": "1"}, {**rec, "car": "Diplomat Estate"},
-                        {**rec, "player": ""}, {**rec, "track": 5}, {**rec, "class": "Road!"}):
+                        {**rec, "player": ""}, {**rec, "track": 5}, {**rec, "class": "Road!"},
+                        {**rec, "board": "distance"}, {**rec, "board": 1}, {**rec, "carName": 5}, {**rec, "carName": "a\nb"}, {**rec, "carName": "x" * 49}):
                 assert (await c.post("/event", json=bad, headers={"X-SMP-Secret": race})).status == 400, bad
             for i in range(4):
                 await c.post("/event", json={**rec, "lap": 50 - i}, headers={"X-SMP-Secret": race})
             assert (await c.post("/event", json={**rec, "lap": 40}, headers={"X-SMP-Secret": race})).status == 429, "6 an hour each"
             await asyncio.sleep(0.05)
     run(go())
-    assert posted[0] == (False, "▚ **b\\*b** set the road record on **Harbour Loop** · diplomat estate · **1:02.346**")
-    assert posted[1][1] == "▚ **b\\*b** set the track record on **Harbour Loop** · diplomat estate · **59.000**"
+    assert posted[0] == (False, "▚ **b\\*b** set the road record on **Harbour Loop** · Diplomat Estate \\(station wagon\\) · **1:02.346**")
+    assert posted[1][1] == "▚ **b\\*b** set the track record on **Harbour Loop** · Diplomat Estate \\(station wagon\\) · **59.000**"
     assert len(posted) == 6
     from smpbot import voice
+    assert "· Diplomat Estate ·" in voice.track_record("amy", "Dunes", "diplomat_estate", 75.5), "a racing server that sends no name yet: capitals all the same"
     assert "the off-road record" in voice.track_record("amy", "Dunes", "quad", 75.5, "off-road")
+    assert "set the time trial record on" in voice.track_record("amy", "Dunes", "quad", 75.5, None, "trial")
+    assert "set the off-road race lap record on" in voice.track_record("amy", "Dunes", "quad", 75.5, "off-road", "race")
 
 
 async def stuck_rcon(password, seen, stuck):

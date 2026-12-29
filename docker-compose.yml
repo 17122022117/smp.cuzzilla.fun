@@ -400,6 +400,7 @@ services:
       CFG_FORWARDING_SECRET_FILE: /run/secrets/forwarding
       SMP_POLISH_PRIVATE: /private/polish.yml
       SMP_CARS_GEOMETRY: /cars/cars-geometry.json    # the private car geometry (gitignored, the smp's own copy)
+      SMP_RACE_SHARED: /smp-private/polish.yml       # read for race.drift-points.lines (the private hype line) and race.medal-times
       SMP_RACE_TRACKS: /tracks                       # race/tracks/*.yml, built into the world on start
       SMP_VOICE_URL: http://gateway:8080/internal/voice/positions   # voice (positions keyed by world)
       SMP_STATS_URL: http://gateway:8080/internal/stats              # race records on /stats
@@ -413,6 +414,7 @@ services:
       - ./race/polish.yml:/private/polish.yml:ro          # race.server: true (racing mode), cars on
       - ./race/tracks:/tracks:ro                          # the track files (tracked: our own designs)
       - ./smp/private/cars-geometry.json:/cars/cars-geometry.json:ro
+      - ./smp/private/polish.yml:/smp-private/polish.yml:ro
 
   # The plot server (docs/PLOTWORLD-PLAN.md, plots/README.md): everyone's own creative plot, with WorldEdit. The container is
   # always up but mostly asleep: plots/run.sh waits until somebody opens /plots/ (the gateway touches a file), starts

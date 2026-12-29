@@ -1,0 +1,39 @@
+# Rust Canyon (tools/race_track_layout.py): x east, z south; three legs of a canyon, each its own floor
+S 150 w=13 ro=5,5            # room for six cars to sort themselves out
+R 45 40 w=12 ro=7,4
+L 45 40 ro=4,7
+S 130 y=8 ro=5,5             # the first climb
+S 46
+L 55 50 w=11 ro=4,8
+R 40 50 ro=8,4
+S 95 y=2 ro=5,5
+S 40 w=13 ro=10,4
+R 34 90 w=12 ro=10,4
+S 60 ro=6,6
+R 28 90 ro=10,4
+S 128 w=11 ro=5,5 hump=4     # the second leg, back west: the first jump
+L 36 60 ro=4,8
+R 36 60 ro=8,4
+S 125 y=12 w=12 ro=5,5       # the big climb
+S 46
+R 26 45 w=13 ro=10,4         # tight, then fast
+S 14 ro=6,6
+L 62 45 ro=4,8
+S 105 y=4 ro=5,5
+R 45 32 w=14 ro=8,4           # wide out to the right, still flat
+S 45 w=14 ro=4,10            # the braking zone
+L 12 122 w=12 ro=4,10        # the stage's one hard stop: it closes past square
+S 111 ro=5,8
+L 22 90 ro=4,10
+S 27 w=12 ro=6,5             # the third leg, home
+R 34 60 ro=10,4              # the long one: it opens
+L 34 20 ro=4,9
+L 60 20 ro=4,9
+L 95 20 ro=4,8
+S 115 y=10 ro=5,5
+S 46
+L 30 60 w=11 ro=4,8
+R 30 60 ro=8,4
+S 100 y=2 ro=5,5
+S 96 w=13 ro=6,6 hump=4      # the second jump, toward the arch
+S 133                        # under it to the finish

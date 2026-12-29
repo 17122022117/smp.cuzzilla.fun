@@ -446,6 +446,89 @@ public final class CarCheck {
         return new int[] {Integer.bitCount(surfaces), impacts, air, fluid, reverse, Integer.bitCount(gears), (int) dist};
     }
 
+    /** Where the slides are driven: a wide road with a patch of grass, sand and ice, two kerbs and a wall. */
+    private static GridWorld pan() {
+        return new GridWorld(Surfaces.ROAD).fill(-150, -1, 60, -100, -1, 110, Shapes.FULL, Surfaces.GRASS)
+                .fill(100, -1, 60, 150, -1, 110, Shapes.FULL, Surfaces.SAND).fill(-20, -1, 130, 20, -1, 150, Shapes.FULL, Surfaces.ICE)
+                .fill(-60, 0, -40, 60, 0, -40, Shapes.BOTTOM_SLAB, Surfaces.STONE).fill(-60, 0, 90, -30, 0, 90, Shapes.CARPET, Surfaces.WOOD)
+                .fill(-160, 0, 160, 160, 2, 160, Shapes.FULL, Surfaces.STONE);
+    }
+
+    /**
+     * Slides, on and on ({@link #drive}'s script seldom holds one): up to speed, a flick with the handbrake, a lift or
+     * the key alone, then the key in, let go or against it for a moment at a time, over to the other side now and then,
+     * and at last everything let go. out[0] = the spawned state's hash, out[k] = after k × every steps; {@code seen}
+     * (or null): steps with the car more than 15 degrees sideways at speed, to each side, and with the handbrake.
+     */
+    public static long[] slide(byte[] specBytes, long seed, int steps, int every, byte[][] end, int[] seen) {
+        CarSpec spec = CarSpec.decode(specBytes);
+        GridWorld world = pan();
+        CarSim sim = new CarSim(spec, Surfaces.standard());
+        CarState s = place(spec, new Vec3(0.5, 0, 0.5), Quat.IDENTITY);
+        s.occupied = true;
+        Script pick = new Script(seed);
+        long[] out = new long[1 + steps / every];
+        long h = hash(FNV, s.encode());
+        out[0] = h;
+        int phase = 0, left = 0, side = 1, more = 0;
+        CarInput in = CarInput.NONE;
+        for (int t = 1; t <= steps; t++) {
+            if (t % 1200 == 0 && (s.px > 140 || s.px < -140 || s.pz > 150 || s.pz < -200 || s.offItsWheels() || s.speed() < 0.5)) {
+                CarState fresh = place(spec, new Vec3(0.5, 0, 0.5), Quat.IDENTITY);
+                fresh.occupied = true;
+                s = fresh;
+                phase = 0;
+                left = 0;
+            }
+            if (left-- <= 0) {
+                switch (phase) {
+                    case 0:                                      // up to speed (5 s at most: W alone can hold a slide for ever)
+                        in = new CarInput(255, 0, 0, false);
+                        left = s.speed() < 0.6 * spec.topSpeed && more++ < 25 ? 24 : 0;
+                        if (left == 0) phase = 1;
+                        break;
+                    case 1:                                      // in
+                        side = pick.next(2) == 0 ? 1 : -1;
+                        int how = pick.next(3);
+                        in = new CarInput(how == 1 ? 0 : 255, 0, 127 * side, how == 0);
+                        left = 24 + pick.next(50);
+                        more = 6 + pick.next(14);
+                        phase = 2;
+                        break;
+                    case 2:                                      // held, by keys or a stick, and over to the other side
+                        int k = pick.next(8);
+                        if (k == 7) side = -side;
+                        int steer = k < 3 ? 0 : k < 5 ? 127 * side : k == 5 ? -127 * side : k == 6 ? (pick.next(255) - 127) : 127 * side;
+                        in = new CarInput(pick.next(9) == 0 ? pick.next(256) : 255, 0, steer, pick.next(12) == 0);
+                        left = k == 5 ? 12 + pick.next(24) : k == 7 ? 90 + pick.next(60) : 20 + pick.next(70);
+                        if (--more <= 0) phase = 3;
+                        break;
+                    default:                                     // out
+                        in = pick.next(3) == 0 ? new CarInput(0, 200, 0, false) : CarInput.NONE;
+                        left = 120;
+                        more = 0;
+                        phase = 0;
+                        break;
+                }
+            }
+            sim.substep(s, in, world);
+            h = hash(h, s.encode());
+            if (t % every == 0) {
+                out[t / every] = h;
+            }
+            if (seen != null && s.speed() > 5) {
+                double left2 = s.velocity().dot(s.rotation().rotate(Vec3.LEFT));
+                if (left2 > 0.26 * s.speed()) seen[0]++;
+                if (left2 < -0.26 * s.speed()) seen[1]++;
+                if (in.handbrake) seen[2]++;
+            }
+        }
+        if (end != null) {
+            end[0] = s.encode();
+        }
+        return out;
+    }
+
     /**
      * Two cars in the net layer's own loop (PhysCar + Push, the core's CarPair inside): car A is driven by the script
      * and starts behind car B, which stands with nothing pressed; hashed like {@link #drive}, both cars' bytes.
@@ -767,7 +850,7 @@ public final class CarCheck {
     }
 
     /** One request line → its answer: "golden i every", "spec id", "drive spechex seed steps every", "drivestate spechex
-     * seed steps", "pair spechexA spechexB seed steps every" (the browser hook and the JVM runner both call this). */
+     * seed steps", "slide" and "slidestate" like the drives, "pair spechexA spechexB seed steps every" (the browser hook and the JVM runner both call this). */
     public static String answer(String line) {
         String[] p = line.split(" ");
         switch (p[0]) {
@@ -779,6 +862,13 @@ public final class CarCheck {
                 return join(drive(unhex(p[1]), Long.parseLong(p[2]), Integer.parseInt(p[3]), Integer.parseInt(p[4])));
             case "drivestate":
                 return hex(driveState(unhex(p[1]), Long.parseLong(p[2]), Integer.parseInt(p[3])));
+            case "slide":
+                return join(slide(unhex(p[1]), Long.parseLong(p[2]), Integer.parseInt(p[3]), Integer.parseInt(p[4]), null, null));
+            case "slidestate": {
+                byte[][] end = new byte[1][];
+                slide(unhex(p[1]), Long.parseLong(p[2]), Integer.parseInt(p[3]), Integer.parseInt(p[3]), end, null);
+                return hex(end[0]);
+            }
             case "ops":
                 return join(ops());
             case "bits":

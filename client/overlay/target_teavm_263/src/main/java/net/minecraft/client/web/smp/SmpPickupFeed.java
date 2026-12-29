@@ -60,9 +60,8 @@ public final class SmpPickupFeed {
 		}
 	}
 
-	/** Lines end here at the latest: vanilla's action bar (h - 72 .. h - 63) is centred and long hints reach the FEED
-	 *  slot's left side; seen in the first screenshot (a hint over the second line). */
-	static final int ACTION_BAR_TOP = 74;
+	/** Where the lines were drawn last (tests): x0, y0, x1, y1. */
+	static String box = "null";
 
 	/** Draws the lines in SmpHudKit's FEED slot, newest at the bottom; true while any shows (they fade). */
 	static boolean draw(final GuiGraphicsExtractor g) {
@@ -73,10 +72,12 @@ public final class SmpPickupFeed {
 		}
 		Minecraft mc = Minecraft.getInstance();
 		SmpHudKit.Rect r = SmpHudKit.slot(SmpHudKit.Slot.FEED, g.guiWidth(), g.guiHeight());
-		int y = Math.min(r.y1(), g.guiHeight() - ACTION_BAR_TOP);
+		// they end above the action bar at the latest: it is centred, and long hints reach the FEED slot's left side
+		int y = Math.min(r.y1(), SmpActionBar.top(g.guiHeight()));
 		if (SmpCarHud.top != Integer.MAX_VALUE) {              // in a car: above its gauges and their chips
 			y = Math.min(y, SmpCarHud.top - 4);
 		}
+		int bottom = y, left = r.x1();
 		for (int i = lines.size() - 1; i >= 0 && y - 18 >= r.y0(); i--) {
 			Line l = lines.get(i);
 			long age = now - l.since;
@@ -84,6 +85,7 @@ public final class SmpPickupFeed {
 			String text = SmpHudKit.fit(mc.font, "+" + l.count + " " + l.item.getHoverName().getString(), r.w() - 28);
 			int x1 = r.x1(), x0 = x1 - mc.font.width(text) - 28;
 			y -= 18;
+			left = Math.min(left, x0);
 			if (a >= 1f) {
 				SmpHudKit.panel(g, x0, y, x1, y + 17);
 			} else {                                              // fading: the panel's fill alone, thinning out
@@ -95,6 +97,7 @@ public final class SmpPickupFeed {
 			int alpha = (int) (0xFF * Math.max(0.1f, a)) << 24;
 			SmpHudKit.text(g, text, x0 + 5, y + 5, alpha | (SmpHudKit.TEXT & 0xFFFFFF));
 		}
+		box = "[" + left + "," + y + "," + r.x1() + "," + bottom + "]";
 		return true;
 	}
 

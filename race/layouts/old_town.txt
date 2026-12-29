@@ -1,0 +1,20 @@
+# Old Town (tools/race_track_layout.py): x east, z south; right-angle streets with wide pavements, once round the fountain, more streets
+S 64 w=18 ro=9,9
+R 20 90 ro=11,10
+S 50 ro=9,9
+L 20 90 ro=10,11
+S 54 ro=9,9
+R 20 90 ro=11,10
+S 50 ro=9,9
+L 26 180 ro=9,12             # round the fountain
+S 64 ro=9,9
+R 20 90 ro=11,10
+S 54 ro=9,9
+R 20 90 ro=11,10
+S 110 ro=9,9
+R 20 90 ro=11,10
+S 40 ro=9,9
+L 20 90 ro=10,11
+S 50 ro=9,9
+R 20 90 ro=11,10
+S 80 ro=9,9                  # the finish, room to stop

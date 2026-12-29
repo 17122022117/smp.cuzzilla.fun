@@ -274,7 +274,7 @@
 		var cur = null, since = 0, sent = null, sentAt = -1e9, touchAt = -1e9;
 		var use = function (m) { if (m !== cur) { cur = m; since = performance.now(); } };
 		Object.defineProperty(window, "__smpInputUsed", { configurable: false, writable: false,
-			value: function (m) { if (m === "pad" || m === "kbm" || m === "touch") { use(m); } } });
+			value: function (m) { if (m === "pad" || m === "kbm" || m === "touch") { use(m); } return cur; } });   // (no argument: just asks, SmpInput)
 		window.addEventListener("pointerdown", function (e) {
 			if (e.pointerType === "touch" || e.pointerType === "pen") { touchAt = performance.now(); use("touch"); }
 			else if (e.pointerType === "mouse" && e.isTrusted && performance.now() - touchAt > 1500) { use("kbm"); }

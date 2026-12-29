@@ -9,7 +9,8 @@
   "key.smp.reload": "Reload (gun) / car menu",
  "key.smp.inspect": "Inspect (gun)",
  "key.smp.firemode": "Fire mode (gun): auto / single",
- "key.smp.zoom": "Scope zoom (gun): next level",
+ "key.smp.zoom": "Scope zoom (gun) / shift down (car)",
  "key.smp.car.horn": "Horn (car)",
- "key.smp.car.lights": "Headlights (car)"
+ "key.smp.car.lights": "Headlights (car)",
+ "key.smp.car.shiftup": "Shift up (car)"
 }

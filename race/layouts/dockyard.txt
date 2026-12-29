@@ -1,0 +1,18 @@
+# Dockyard (tools/race_track_layout.py): x east, z south; round the container stacks, along the quay, and back
+S 70 w=20 ro=10,10
+R 24 90 ro=12,9
+S 46 ro=10,10
+L 24 90 ro=9,12
+S 46 ro=10,10
+R 24 180 w=22 ro=12,9
+S 56 w=20 ro=10,10
+L 26 90 ro=9,12
+S 46 ro=10,10
+R 22 90 ro=12,9
+S 90 ro=4,10                 # the quay: its wall is close on the left
+R 26 90 ro=12,9
+S 60 ro=10,10
+R 24 90 ro=12,9
+S 40 ro=10,10
+L 24 90 ro=9,12
+S 54 ro=10,10                  # the finish, room to stop

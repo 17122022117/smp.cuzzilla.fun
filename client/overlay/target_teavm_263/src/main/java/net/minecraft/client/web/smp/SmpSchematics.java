@@ -655,8 +655,12 @@ public final class SmpSchematics {
 		};
 	}
 
-	/** Same block, ignoring properties that change by themselves (power, waterlogging, leaf distance, crop age…). */
+	/** Same block, ignoring properties that change by themselves (power, waterlogging, leaf distance, crop age…). Grass and
+	 *  dirt count as each other: grass dies under a finished floor and grows back over open dirt, whatever was placed. */
 	static boolean same(final BlockState want, final BlockState have) {
+		if (turf(want) && turf(have)) {
+			return true;
+		}
 		if (want.getBlock() != have.getBlock()) {
 			return false;
 		}
@@ -666,6 +670,26 @@ public final class SmpSchematics {
 			}
 		}
 		return true;
+	}
+
+	private static boolean turf(final BlockState s) {
+		return s.is(Blocks.GRASS_BLOCK) || s.is(Blocks.DIRT);
+	}
+
+	/** The placed build reaches further than the ghosts are shown: without a word it looks cut off. */
+	static boolean cutOff() {
+		Minecraft mc = Minecraft.getInstance();
+		if (origin == null || hidden || mc.player == null || !here(mc)) {
+			return false;
+		}
+		BlockPos me = mc.player.blockPosition();
+		return me.getX() - origin.getX() > RADIUS || origin.getX() + placedW() - 1 - me.getX() > RADIUS
+			|| me.getZ() - origin.getZ() > RADIUS || origin.getZ() + placedD() - 1 - me.getZ() > RADIUS
+			|| me.getY() - origin.getY() > RADIUS || origin.getY() + schem.sy - 1 - me.getY() > RADIUS;
+	}
+
+	static String reach() {
+		return "shows what's within " + RADIUS + " blocks";
 	}
 
 	// ------------------------------------------------------------------ commands (screen + tests)
@@ -1189,7 +1213,7 @@ public final class SmpSchematics {
 			+ ",\"placed\":" + (origin != null) + ",\"origin\":" + (origin == null ? "null" : "[" + origin.getX() + "," + origin.getY() + "," + origin.getZ() + "]")
 			+ ",\"rot\":" + rot + ",\"mirror\":" + mirror + ",\"layer\":" + layer + ",\"hidden\":" + hidden
 			+ ",\"ghosts\":" + ghosts.size() + ",\"missing\":" + missing + ",\"wrong\":" + wrong
-			+ ",\"outline\":" + outline.size() + ",\"missingOnly\":" + missingOnly
+			+ ",\"cutOff\":" + cutOff() + ",\"outline\":" + outline.size() + ",\"missingOnly\":" + missingOnly
 			+ ",\"arrow\":" + (arrow(Minecraft.getInstance()) == null ? "null" : "\"" + SmpVoice.json(arrow(Minecraft.getInstance())) + "\"")
 			+ ",\"nearest\":" + (nearest == null ? "null" : "[" + nearest.getX() + "," + nearest.getY() + "," + nearest.getZ() + "]")
 			+ ",\"materials\":" + m + ",\"list\":" + (list.isEmpty() ? "[]" : "[\"" + names + "\"]")

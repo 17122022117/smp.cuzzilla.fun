@@ -137,21 +137,27 @@ def test_a_glider_is_never_used_up_as_paper_in_a_recipe(qol, modder):
 # ------------------------------------------------------------------ fast leaf decay
 def test_a_felled_tree_drops_its_leaves_in_seconds_but_placed_leaves_stay(qol, modder):
     p = modder
-    base = (X + 3, GROUND, Z)
-    qol.con.run(f"place feature minecraft:oak {base[0]} {base[1]} {base[2]}", expect=r"(?i)placed|feature")
-    box = Box(X - 1, GROUND, Z - 4, X + 7, GROUND + 9, Z + 4)
-    leaves = qol.con.count(box, "oak_leaves")
-    assert leaves > 10, f"the tree has {leaves} leaves"
-    qol.scene.set(X - 1, GROUND + 4, Z - 4, "oak_leaves[persistent=true]")   # a player's hedge, inside the scan radius
-    qol.con.run(f"item replace entity {p.name} weapon.mainhand with diamond_axe")
-    p.sneak(True)                                                      # sneak-felling takes the whole tree
-    p.aim(X + 2, GROUND, Z, at=base, dy=0.5, sneaking=True)
-    p.mine_until_gone(base)
-    p.sneak(False)
-    wait(lambda: qol.con.count(Box(X + 3, GROUND, Z, X + 3, GROUND + 8, Z), "oak_log") == 0, "the tree is felled", 8)
-    wait(lambda: qol.con.count(box, "oak_leaves") <= 1, "the canopy decayed", 8)
-    assert qol.con.block(X - 1, GROUND + 4, Z - 4)["type"] == "oak_leaves", "placed leaves decayed"
-    assert qol.con.test("state", "leaf-decay")["decayed"] >= leaves - 2
+    # the game decays loose leaves too, by random ticks, and we don't count those: 54 leaves loose for up to 2 s are 1 or 2 of them, 3 made it red
+    # (12-29). Without random ticks every leaf must be ours
+    qol.con.run("gamerule random_tick_speed 0", expect="random_tick_speed is now set to 0")
+    try:
+        base = (X + 3, GROUND, Z)
+        qol.con.run(f"place feature minecraft:oak {base[0]} {base[1]} {base[2]}", expect=r"(?i)placed|feature")
+        box = Box(X - 1, GROUND, Z - 4, X + 7, GROUND + 9, Z + 4)
+        leaves = qol.con.count(box, "oak_leaves")
+        assert leaves > 10, f"the tree has {leaves} leaves"
+        qol.scene.set(X - 1, GROUND + 4, Z - 4, "oak_leaves[persistent=true]")   # a player's hedge, inside the scan radius
+        qol.con.run(f"item replace entity {p.name} weapon.mainhand with diamond_axe")
+        p.sneak(True)                                                      # sneak-felling takes the whole tree
+        p.aim(X + 2, GROUND, Z, at=base, dy=0.5, sneaking=True)
+        p.mine_until_gone(base)
+        p.sneak(False)
+        wait(lambda: qol.con.count(Box(X + 3, GROUND, Z, X + 3, GROUND + 8, Z), "oak_log") == 0, "the tree is felled", 8)
+        wait(lambda: qol.con.count(box, "oak_leaves") <= 1, "the canopy decayed", 8)
+        assert qol.con.block(X - 1, GROUND + 4, Z - 4)["type"] == "oak_leaves", "placed leaves decayed"
+        assert qol.con.test("state", "leaf-decay")["decayed"] == leaves
+    finally:
+        qol.con.run("gamerule random_tick_speed 3", expect="random_tick_speed is now set to 3")
 
 
 # ------------------------------------------------------------------ durability warning

@@ -26,14 +26,19 @@ import org.junit.jupiter.api.TestFactory;
  * corner it still stays inside the barriers; a keyboard driver (steering -1/0/+1, pedals on/off) laps cleanly within 5 % of
  * the analog lap; a full grid of the class's widest and longest car launches side by side
  * into the first corner without touching; every car fits its grid slot behind the line. With the private pack geometry
- * the reference laps (and a mid-field car's racing line, for the reset placement) go to race/tracks/&lt;id&gt;.ref.json; without it the generic cars drive and no reference is written.
+ * the reference laps (and a mid-field car's racing line, for the reset placement) go to build/race/&lt;id&gt;.ref.json (-Drace.record=true: to
+ * race/tracks, the shipped ones); without it the generic cars drive and no reference is written.
  */
 class TrackLapTest {
     static final Path DIR = Path.of("../../race/tracks");
     static final Path DUMP = Path.of("build/race");
     /** Safety margins on the measured grip tried for the reference lap (the fastest clean one counts). */
     static final double[] SAFETY = {1.0, 1.15, 1.3, 1.45, 1.6, 1.8, 2.0};
+    /** Blocks later than the line's braking point tried for the reference lap. */
+    static final double[] BRAKE_LATE = {0, 4, 8, 12, 16};
     static final double LATE = 12;
+    /** ... and on the formats laid out for the ×1.2 cars: half a second at their 36 b/s. */
+    static final double LATE_FAST = 18;
     /** The reference line's spacing in ref.json ("line": lateral offsets every LINE_STEP blocks). */
     static final double LINE_STEP = 2.0;
     /** A keyboard driver (steering -1/0/+1, pedals on or off) laps within this much of the analog one (car-game review). */
@@ -43,8 +48,9 @@ class TrackLapTest {
 
     static List<Path> tracks() throws IOException {
         if (!Files.isDirectory(DIR)) return List.of();
+        String only = System.getProperty("race.only");               // one track while laying it out; gradle never sets it
         try (Stream<Path> s = Files.list(DIR)) {
-            return s.filter(p -> p.toString().endsWith(".yml")).sorted().toList();
+            return s.filter(p -> p.toString().endsWith(only == null ? ".yml" : "/" + only + ".yml")).sorted().toList();
         }
     }
 
@@ -70,25 +76,14 @@ class TrackLapTest {
             Map<String, RaceDriver.Lap> best = new LinkedHashMap<>();
             Map<String, Double> safetyUsed = new LinkedHashMap<>();
             if (t.spec.kind == TrackSpec.Kind.PROVING) {
-                tests.add(DynamicTest.dynamicTest("proving pieces", () -> ProvingChecks.check(t)));
+                tests.add(DynamicTest.dynamicTest("proving pieces", () -> { if (!t.spec.drift) ProvingChecks.check(t); /* drift maps: DriftMapTest */ }));
                 return DynamicContainer.dynamicContainer(t.spec.id, tests);
             }
+            double lateBy = fast(t.spec) ? LATE_FAST : LATE;
             for (String car : RaceRig.carsFor(t.spec)) {
                 tests.add(DynamicTest.dynamicTest(car + " laps cleanly", () -> {
-                    RaceDriver.Lap fastest = null;
                     StringBuilder tried = new StringBuilder();
-                    double[] steps = t.spec.elevation == TrackSpec.Elevation.BLOCKS ? STEP_UP : new double[]{RaceDriver.STEP_UP_SPEED};
-                    for (double up : steps) {
-                        for (double s : SAFETY) {
-                            RaceDriver.Lap l = new RaceDriver(t, car, Double.NaN, s, up).lap();
-                            tried.append(String.format(Locale.ROOT, " %.2f%s:%s", s, steps.length > 1 ? "/" + up : "",
-                                    l.ok() ? String.format(Locale.ROOT, "%.2f", l.lap()) : l.why()));
-                            if (l.ok() && (fastest == null || l.lap() < fastest.lap())) {
-                                fastest = l;
-                                safetyUsed.put(car, s);
-                            }
-                        }
-                    }
+                    RaceDriver.Lap fastest = fastest(t, car, false, tried, safetyUsed);
                     System.out.println(t.spec.id + " " + car + ":" + tried);
                     assertNotNull(fastest, t.spec.id + " " + car + ": no clean lap (" + tried + ")");
                     assertTrue(fastest.lap() > 5 && Double.isFinite(fastest.lap()));
@@ -98,28 +93,20 @@ class TrackLapTest {
                 tests.add(DynamicTest.dynamicTest(car + " on a keyboard laps cleanly within " + Math.round(KEYS_SLOWER * 100) + " % of the analog lap", () -> {
                     RaceDriver.Lap analog = best.get(car);
                     assertNotNull(analog, t.spec.id + " " + car + ": no analog lap to compare with");
-                    RaceDriver.Lap fastest = null;
                     StringBuilder tried = new StringBuilder();
-                    double[] steps = t.spec.elevation == TrackSpec.Elevation.BLOCKS ? STEP_UP : new double[]{RaceDriver.STEP_UP_SPEED};
-                    for (double up : steps) {
-                        for (double s : SAFETY) {
-                            RaceDriver d = new RaceDriver(t, car, Double.NaN, s, up);
-                            d.keys = true;
-                            RaceDriver.Lap l = d.lap();
-                            tried.append(String.format(Locale.ROOT, " %.2f%s:%s", s, steps.length > 1 ? "/" + up : "",
-                                    l.ok() ? String.format(Locale.ROOT, "%.2f", l.lap()) : l.why()));
-                            if (l.ok() && (fastest == null || l.lap() < fastest.lap())) fastest = l;
-                        }
-                    }
+                    RaceDriver.Lap fastest = fastest(t, car, true, tried, null);
                     System.out.println(t.spec.id + " " + car + " keyboard:" + tried);
                     assertNotNull(fastest, t.spec.id + " " + car + ": no clean keyboard lap (" + tried + ")");
                     System.out.println(String.format(Locale.ROOT, "%s %s keyboard %.2f vs analog %.2f: %+.1f %%", t.spec.id, car, fastest.lap(), analog.lap(),
                             100 * (fastest.lap() / analog.lap() - 1)));
                     assertTrue(fastest.lap() <= analog.lap() * (1 + KEYS_SLOWER), t.spec.id + " " + car + ": keyboard " + fastest.lap() + " vs analog " + analog.lap());
                 }));
-                tests.add(DynamicTest.dynamicTest(car + " braking " + (int) LATE + " blocks late stays inside the barriers", () -> {
+                tests.add(DynamicTest.dynamicTest(car + " braking " + (int) lateBy + " blocks late stays inside the barriers", () -> {
                     RaceDriver d = new RaceDriver(t, car, Double.NaN, 0.9);
-                    d.late = LATE;
+                    d.late = lateBy;
+                    // it may end nose-first at a wall and back out once per corner, as a player does (12-28: three generic cars on
+                    // Night Shift; on the gas alone two of those three stand there for good). It still has to get away in 5 s
+                    d.backsOut = true;
                     RaceDriver.Lap l = d.lap();
                     assertTrue(l.ok(), t.spec.id + " " + car + " braking late: " + l.why());
                 }));
@@ -143,10 +130,62 @@ class TrackLapTest {
                 }
                 if (best.size() < RaceRig.carsFor(t.spec).size()) fail(t.spec.id + ": not every car has a lap, no reference written");
                 writeRef(t, best, safetyUsed);
+                if (!Boolean.getBoolean("race.record")) assertEquals(List.of(), outdated(t, best), t.spec.id + ": the shipped laps are not today's; record them again (-Drace.record=true)");
+                // for information (racing reviewer 12-28): what an ordinary driver gets at speed; the rule is TrackRulesTest.HELD
+                if (fast(t.spec)) for (String car : TrackRulesTest.pace(t.spec)) {
+                    int run = 0, most = 0;
+                    for (double[] q : best.get(car).trace()) most = Math.max(most, run = q[2] >= 0.9 * RaceRig.spec(car).topSpeed ? run + 1 : 0);
+                    System.out.printf(Locale.ROOT, "%s %s: %.1f s in one go above 90 %% of its top speed%n", t.spec.id, car, most * RaceDriver.TICK);
+                }
             }));
             return DynamicContainer.dynamicContainer(t.spec.id, tests);
         });
     }
+
+    /**
+     * The fastest clean lap over the safety margins (and, on whole-block steps, the speeds for taking one), then again
+     * braking later at the best step speed: the line's own braking point is early for a light car (racing review
+     * 2026-12-27: the cagouille laps Foundry 1.9 s faster braking 8 blocks later).
+     */
+    static RaceDriver.Lap fastest(BuiltTrack t, String car, boolean keys, StringBuilder tried, Map<String, Double> safetyUsed) {
+        double[] steps = t.spec.elevation == TrackSpec.Elevation.BLOCKS ? STEP_UP : new double[]{RaceDriver.STEP_UP_SPEED};
+        RaceDriver.Lap best = null;
+        double bestStep = steps[0];
+        for (double late : BRAKE_LATE) {
+            for (double up : late == 0 ? steps : new double[]{bestStep}) {
+                for (double s : SAFETY) {
+                    RaceDriver d = new RaceDriver(t, car, Double.NaN, s, up);
+                    d.keys = keys;
+                    d.late = late;
+                    RaceDriver.Lap l = d.lap();
+                    tried.append(String.format(Locale.ROOT, " %.2f%s%s:%s", s, steps.length > 1 ? "/" + up : "", late > 0 ? "+" + (int) late : "",
+                            l.ok() ? String.format(Locale.ROOT, "%.2f", l.lap()) : l.why()));
+                    if (l.ok() && (best == null || l.lap() < best.lap())) {
+                        best = l;
+                        if (late == 0) bestStep = up;
+                        if (safetyUsed != null) safetyUsed.put(car, s);
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    /** The cars whose lap in the shipped ref.json isn't the one just driven: the layout's hash says nothing about the car physics. */
+    static List<String> outdated(BuiltTrack t, Map<String, RaceDriver.Lap> best) throws IOException {
+        Path f = DIR.resolve(t.spec.id + ".ref.json");
+        if (!Files.isRegularFile(f)) return List.of("no " + f.getFileName());
+        RefLaps r = RefLaps.parse(Files.readString(f));
+        List<String> out = new ArrayList<>();
+        best.forEach((car, l) -> {
+            RefLaps.Car c = r.cars.get(car);
+            if (c == null || Math.abs(c.lap() - l.lap()) > 0.006) out.add(car + " " + f2(l.lap()) + " s, shipped " + (c == null ? "none" : f2(c.lap())));
+        });
+        return out;
+    }
+
+    /** A circuit of a format laid out for the ×1.2 cars. */
+    static boolean fast(TrackSpec spec) { return spec.kind == TrackSpec.Kind.CIRCUIT && spec.format != TrackSpec.Format.CLUB; }
 
     /** The widest and the longest car of the track's classes. */
     static List<String> gridCars(TrackSpec spec) {
@@ -200,6 +239,16 @@ class TrackLapTest {
 
     static String f2(double v) { return String.format(Locale.ROOT, "%.2f", v); }
 
+    /**
+     * Where the measured references go: build/race; with -Drace.record=true into race/tracks, to be committed. A normal
+     * run must not touch the shipped files: other tests judge those at the same time, and would judge fresh ones.
+     */
+    static void writeRef(String name, String text) throws IOException {
+        Path out = (Boolean.getBoolean("race.record") ? DIR : DUMP).resolve(name);
+        Files.createDirectories(out.getParent());
+        if (!Files.isRegularFile(out) || !Files.readString(out).equals(text)) Files.writeString(out, text);
+    }
+
     static void writeRef(BuiltTrack t, Map<String, RaceDriver.Lap> best, Map<String, Double> safety) throws IOException {
         StringBuilder sb = new StringBuilder();
         sb.append("{\n  \"id\": \"").append(t.spec.id).append("\",\n  \"hash\": \"").append(t.hash()).append("\",\n")
@@ -225,8 +274,7 @@ class TrackLapTest {
         sb.append("  },\n  \"line\": {\"car\": \"").append(mid).append("\", \"step\": ").append(LINE_STEP).append(", \"lateral\": [");
         for (int k = 0; k < lat.length; k++) sb.append(k > 0 ? ", " : "").append(String.format(Locale.ROOT, "%.2f", lat[k]));
         sb.append("]}\n}\n");
-        Path out = DIR.resolve(t.spec.id + ".ref.json");
-        if (!Files.isRegularFile(out) || !Files.readString(out).equals(sb.toString())) Files.writeString(out, sb.toString());
+        writeRef(t.spec.id + ".ref.json", sb.toString());
     }
 
     static void writeDump(BuiltTrack t, Map<String, RaceDriver.Lap> best) throws IOException {

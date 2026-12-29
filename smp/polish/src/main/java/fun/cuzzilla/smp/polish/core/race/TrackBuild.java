@@ -55,6 +55,8 @@ public final class TrackBuild {
     public static final double KERB_EXIT = 6, KERB_EXIT_PER_R = 0.15;
     /** Braking boards stand before corners this tight (radius ≤ 16 laid out; the spline measures a little tighter). */
     public static final double BOARD_RADIUS = 17;
+    /** A corner wider than that gets no board this close after a slow corner: nobody is fast there yet. */
+    static final double SPEED_AGAIN = 45;
     /** Chevron walls stand outside corners this tight (radius ≤ 25 laid out), from this far before to after them. */
     public static final double CHEVRON_RADIUS = 26, CHEVRON_LEAD = 6;
     /** After a crest (the end of a climb) the road runs straight at least this far: no blind crest into a corner. */
@@ -268,7 +270,7 @@ public final class TrackBuild {
                 if (i < 0 || i >= count) continue;
                 if (sign > 0) kerbR[i] = true; else kerbL[i] = true;
             }
-            if (spec.chevrons && radius <= CHEVRON_RADIUS) {
+            if (spec.chevrons && radius <= spec.chevronRadius) {
                 int cl = (int) Math.round(CHEVRON_LEAD / step);
                 for (int k = -cl; k < len + cl; k++) {
                     int i = closed ? Math.floorMod(start + k, count) : start + k;
@@ -373,15 +375,6 @@ public final class TrackBuild {
         int cells = sizeX * sizeZ;
         if ((long) sizeX * sizeZ > 4_000_000) throw bad(spec, "the track is too big (" + sizeX + " × " + sizeZ + " cells)");
 
-        // buckets of samples (4 × 4 blocks)
-        int bs = 4, bnx = sizeX / bs + 1, bnz = sizeZ / bs + 1;
-        int[] bucketCount = new int[bnx * bnz];
-        for (int i = 0; i < count; i++) bucketCount[bucket(sx[i], sz[i], minX, minZ, bs, bnx, bnz)]++;
-        int[] bucketStart = new int[bnx * bnz + 1];
-        for (int b = 0; b < bnx * bnz; b++) bucketStart[b + 1] = bucketStart[b] + bucketCount[b];
-        int[] bucketItems = new int[count], fillAt = Arrays.copyOf(bucketStart, bnx * bnz);
-        for (int i = 0; i < count; i++) bucketItems[fillAt[bucket(sx[i], sz[i], minX, minZ, bs, bnx, bnz)]++] = i;
-
         byte[] kinds = new byte[cells];
         boolean[] edgeLine = new boolean[cells];               // a white edge line: the kerb's place where there is no kerb
         float[] hgt = new float[cells];
@@ -389,32 +382,35 @@ public final class TrackBuild {
         int[] nearest = new int[cells];
         Arrays.fill(nearest, -1);
         double overlapGap = Math.max(20, 3 * reach);
-        int rb = (int) Math.ceil(reach / bs) + 1;
+        // each cell's nearest sample within reach (the first of equals): sample by sample, only the cells round it
+        double[] near = new double[cells];
+        Arrays.fill(near, reach * reach);
+        for (int i = 0; i < count; i++) {
+            int ax = Math.max(0, (int) Math.floor(sx[i] - reach) - minX), bx = Math.min(sizeX - 1, (int) Math.ceil(sx[i] + reach) - minX);
+            int az = Math.max(0, (int) Math.floor(sz[i] - reach) - minZ), bz = Math.min(sizeZ - 1, (int) Math.ceil(sz[i] + reach) - minZ);
+            for (int cz = az; cz <= bz; cz++) {
+                double dz = minZ + cz + 0.5 - sz[i];
+                for (int cx = ax, c = cz * sizeX + ax; cx <= bx; cx++, c++) {
+                    double dx = minX + cx + 0.5 - sx[i], d2 = dx * dx + dz * dz;
+                    if (d2 < near[c]) {
+                        near[c] = d2;
+                        nearest[c] = i;
+                    }
+                }
+            }
+        }
         for (int cz = 0; cz < sizeZ; cz++) {
             for (int cx = 0; cx < sizeX; cx++) {
                 double px = minX + cx + 0.5, pz = minZ + cz + 0.5;
-                int bx = (int) ((px - minX) / bs), bz = (int) ((pz - minZ) / bs);
-                int best = -1;
-                double bd = reach * reach;
-                for (int qz = Math.max(0, bz - rb); qz <= Math.min(bnz - 1, bz + rb); qz++) {
-                    for (int qx = Math.max(0, bx - rb); qx <= Math.min(bnx - 1, bx + rb); qx++) {
-                        int b = qz * bnx + qx;
-                        for (int k = bucketStart[b]; k < bucketStart[b + 1]; k++) {
-                            int i = bucketItems[k];
-                            double dx = px - sx[i], dz = pz - sz[i], d2 = dx * dx + dz * dz;
-                            if (d2 < bd || d2 == bd && i < best) {
-                                bd = d2;
-                                best = i;
-                            }
-                        }
-                    }
-                }
+                int best = nearest[cz * sizeX + cx];
                 if (best < 0) continue;
                 int c = cz * sizeX + cx;
                 double lat = (px - sx[best]) * hz[best] - (pz - sz[best]) * hx[best];    // + = left (n = (hz, −hx))
                 double along = (px - sx[best]) * hx[best] + (pz - sz[best]) * hz[best];
-                if (!closed && (best == 0 && along < -0.01 || best == count - 1 && along > 0.01)) continue;   // past the ends
-                nearest[c] = best;
+                if (!closed && (best == 0 && along < -0.01 || best == count - 1 && along > 0.01)) {   // past the ends
+                    nearest[c] = -1;
+                    continue;
+                }
                 double a = Math.abs(lat), kw = sw[best] / 2 + kerb;
                 boolean left = lat > 0;
                 double edge = left ? awL[best] : awR[best];
@@ -436,24 +432,25 @@ public final class TrackBuild {
                 if (k != Kind.NONE) {
                     double y = sy[best];
                     hgt[c] = (float) (spec.elevation == TrackSpec.Elevation.SLABS ? Math.floor(y * 2 + 0.5) / 2 : Math.floor(y + 0.5));
-                    // another part of the track claiming this cell: the track overlaps itself (no bridges)
-                    for (int qz = Math.max(0, bz - rb); qz <= Math.min(bnz - 1, bz + rb); qz++) {
-                        for (int qx = Math.max(0, bx - rb); qx <= Math.min(bnx - 1, bx + rb); qx++) {
-                            int b = qz * bnx + qx;
-                            for (int kq = bucketStart[b]; kq < bucketStart[b + 1]; kq++) {
-                                int i = bucketItems[kq];
-                                if (sDist(ss[i], ss[best], closed, length) <= overlapGap) continue;
-                                double l2 = (px - sx[i]) * hz[i] - (pz - sz[i]) * hx[i];
-                                double a2 = (px - sx[i]) * hx[i] + (pz - sz[i]) * hz[i];
-                                double e2 = l2 > 0 ? awL[i] : awR[i];
-                                if (Math.abs(l2) <= e2 && Math.abs(a2) <= step / 2 * (1 + Math.abs(l2 * kap[i])) + 0.01) {
-                                    throw bad(spec, String.format(java.util.Locale.ROOT,
-                                            "the track overlaps itself at x=%d z=%d (s=%.0f and s=%.0f): move the parts apart or narrow the run-off",
-                                            minX + cx, minZ + cz, ss[best], ss[i]));
-                                }
-                            }
-                        }
-                    }
+                }
+            }
+        }
+        // another part of the track claiming a cell: the track overlaps itself (no bridges)
+        for (int i = 0; i < count; i++) {
+            double far = Math.max(awL[i], awR[i]) + 2;
+            int ax = Math.max(0, (int) Math.floor(sx[i] - far) - minX), bx = Math.min(sizeX - 1, (int) Math.ceil(sx[i] + far) - minX);
+            int az = Math.max(0, (int) Math.floor(sz[i] - far) - minZ), bz = Math.min(sizeZ - 1, (int) Math.ceil(sz[i] + far) - minZ);
+            for (int cz = az; cz <= bz; cz++) {
+                double pz = minZ + cz + 0.5;
+                for (int cx = ax, c = cz * sizeX + ax; cx <= bx; cx++, c++) {
+                    if (kinds[c] == Kind.NONE.ordinal()) continue;
+                    double px = minX + cx + 0.5, a2 = (px - sx[i]) * hx[i] + (pz - sz[i]) * hz[i], l2 = (px - sx[i]) * hz[i] - (pz - sz[i]) * hx[i];
+                    if (Math.abs(a2) > step / 2 * (1 + Math.abs(l2 * kap[i])) + 0.01 || Math.abs(l2) > (l2 > 0 ? awL[i] : awR[i])) continue;
+                    int best = nearest[c];
+                    if (sDist(ss[i], ss[best], closed, length) <= overlapGap) continue;
+                    throw bad(spec, String.format(java.util.Locale.ROOT,
+                            "the track overlaps itself at x=%d z=%d (s=%.0f and s=%.0f): move the parts apart or narrow the run-off",
+                            minX + cx, minZ + cz, ss[best], ss[i]));
                 }
             }
         }
@@ -663,6 +660,8 @@ public final class TrackBuild {
                                 full = ((x + z) & 1) == 0 ? "black_concrete" : "white_concrete";
                             }
                         }
+                        if (k == Kind.ROAD && !half && i >= 0 && zoned(spec, raw[i], (x + 0.5 - sx[i]) * hz[i] - (z + 0.5 - sz[i]) * hx[i], sw[i] / 2)
+                                && Math.floorMod((long) Math.floor(raw[i] / 2), 2) == 0) full = "yellow_concrete";
                         String top = full;
                         if (half) {
                             top = switch (full) {
@@ -685,13 +684,20 @@ public final class TrackBuild {
         // driver: a black panel (5 wide, 7 high) with the number in white, its bottom at the barrier's top, on two posts
         List<BuiltTrack.Board> boards = new ArrayList<>();
         for (BuiltTrack.Corner cn : corners) {
-            if (cn.radius() > BOARD_RADIUS) continue;
+            if (cn.radius() > spec.boardRadius) continue;
             for (int b = 0; b < spec.boards.size(); b++) {
                 int number = spec.boards.size() - b;
                 double sb = cn.turnIn() - spec.boards.get(b);
                 if (!closed && sb < ss[0] + 1) continue;
                 int i = sampleAt(sb, ss, closed, length, step, count);
                 if (Math.abs(kap[i]) > 1.0 / 60) continue;        // still in the corner before: no board there
+                boolean slow = false;                             // just out of another corner, not at speed: none either
+                for (BuiltTrack.Corner o : corners) {
+                    double since = sb - o.to();
+                    if (closed) since = ((since % length) + length) % length;
+                    if (o != cn && o.radius() <= BOARD_RADIUS && since >= 0 && since < SPEED_AGAIN) slow = true;
+                }
+                if (slow && cn.radius() > BOARD_RADIUS) continue;
                 boolean left = cn.sign() < 0;                  // the outside of the corner
                 double side = left ? 1 : -1, nx = hz[i] * side, nz = -hx[i] * side;
                 double cell = 1 / Math.max(Math.abs(nx), Math.abs(nz));   // one cell per column, also on a diagonal
@@ -925,6 +931,12 @@ public final class TrackBuild {
             }
         }
 
+        // --- everything beside the road (last: a track without scenery keeps its blocks and its hash)
+        if (!spec.scenery.isEmpty()) {
+            new Scenery(spec, new Scenery.Ground(minX, minZ, sizeX, sizeZ, kinds, hgt, barrierBase, nearest, groundY),
+                    new Scenery.Road(sx, sy, sz, hx, hz, ss, sw, kap, awL, awR, closed, length, step), out).build();
+        }
+
         // --- samples, edges
         List<Sample> samples = new ArrayList<>(count);
         List<double[]> tr = new ArrayList<>(), tl = new ArrayList<>(), ar = new ArrayList<>(), al = new ArrayList<>();
@@ -1066,11 +1078,6 @@ public final class TrackBuild {
         return lat > 0 ? wallL[i] + along * (1 - (awL[i] + 1) * kap[i]) : wallR[i] + along * (1 + (awR[i] + 1) * kap[i]);
     }
 
-    private static int bucket(double x, double z, int minX, int minZ, int bs, int bnx, int bnz) {
-        int bx = Math.min(bnx - 1, Math.max(0, (int) ((x - minX) / bs))), bz = Math.min(bnz - 1, Math.max(0, (int) ((z - minZ) / bs)));
-        return bz * bnx + bx;
-    }
-
     /** Distance between two lap positions (around the lap on a circuit). */
     static double sDist(double a, double b, boolean closed, double length) {
         double d = Math.abs(a - b);
@@ -1085,13 +1092,22 @@ public final class TrackBuild {
     }
 
     /** The sample index nearest lap distance s. */
-    private static int sampleAt(double s, double[] ss, boolean closed, double length, double step, int count) {
+    static int sampleAt(double s, double[] ss, boolean closed, double length, double step, int count) {
         if (closed) {
             double d = ((s % length) + length) % length;
             return (int) Math.round(d / step) % count;
         }
         int i = (int) Math.round((s - ss[0]) / step);
         return Math.max(0, Math.min(count - 1, i));
+    }
+
+    /** In a clipping zone: its paint is every other two blocks along the road (at half heights there is none). */
+    private static boolean zoned(TrackSpec spec, double raw, double left, double half) {
+        for (TrackSpec.Zone q : spec.zones) {
+            double lat = q.left() ? left : -left;
+            if (raw >= q.from() && raw <= q.to() && lat >= half - q.depth() && lat <= half) return true;
+        }
+        return false;
     }
 
     private static String surfaceAt(TrackSpec spec, double raw) {
@@ -1138,7 +1154,7 @@ public final class TrackBuild {
     }
 
     /** The block list being built: a palette and four parallel int columns, in insertion order. */
-    private static final class Blocks {
+    static final class Blocks {
         final Map<String, Integer> pal = new LinkedHashMap<>();
         int[] x = new int[1 << 16], y = new int[1 << 16], z = new int[1 << 16], id = new int[1 << 16];
         int n;

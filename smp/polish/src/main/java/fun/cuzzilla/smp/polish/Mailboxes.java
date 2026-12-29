@@ -232,7 +232,7 @@ final class Mailboxes implements Listener {
      */
     private void firstDayHints() {
         if (!on()) return;
-        int after = plugin.settings().merged().getInt("mailbox.hint-after-minutes", 20);
+        int after = plugin.settings().merged().getInt("mailbox.hint-after-minutes", 45);
         for (Player p : Bukkit.getOnlinePlayers()) {
             if (!plugin.settings().play(p.getWorld()) || boxOf(p.getUniqueId()) != null || plugin.hints().seen(p, "mailbox")) continue;
             if (p.getStatistic(Statistic.PLAY_ONE_MINUTE) / 1200 >= after) plugin.hints().offer(p, "mailbox");
@@ -285,8 +285,8 @@ final class Mailboxes implements Listener {
         save();
         List<Delivery> u = unseen.get(p.getUniqueId());
         boolean waiting = u != null && !u.isEmpty() || !empty(current(p.getUniqueId()));
-        plugin.messenger().send(p, waiting ? "mailbox-placed-waiting" : "mailbox-placed", Messenger.Channel.CHAT);
-        plugin.hints().offer(p, "mailbox-placed");
+        if (waiting || !plugin.hints().offerChat(p, "mailbox-placed", "hint-mailbox-placed"))          // (one line, not two)
+            plugin.messenger().send(p, waiting ? "mailbox-placed-waiting" : "mailbox-placed", Messenger.Channel.CHAT);
         plugin.testHooks().log("SMPMAIL", Map.of("event", "placed", "player", p.getName(), "x", b.x(), "y", b.y(), "z", b.z(),
                 "facing", b.facing()));
     }

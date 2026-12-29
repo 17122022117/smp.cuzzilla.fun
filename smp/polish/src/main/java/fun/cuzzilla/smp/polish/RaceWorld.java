@@ -46,6 +46,10 @@ final class RaceWorld {
         final int[] bounds;
         final List<int[]> offsets = new ArrayList<>();
         final List<TrackCourse> courses = new ArrayList<>();
+        /** What its card in the race menu says. */
+        fun.cuzzilla.smp.polish.core.race.TrackCard card = fun.cuzzilla.smp.polish.core.race.TrackCard.PLAIN;
+        /** The laps the medals are measured by (keys.json: the quickest ones found with a keyboard's keys). */
+        RefLaps keys;
         boolean ready;
 
         Track(BuiltTrack built, RefLaps ref, int slot, String yaml, int copies) {
@@ -53,6 +57,7 @@ final class RaceWorld {
             this.name = built.spec.name;
             this.built = built;
             this.ref = ref;
+            this.keys = RefLaps.none(id);
             this.slot = slot;
             this.yaml = yaml;
             this.bounds = built.bounds();
@@ -69,6 +74,11 @@ final class RaceWorld {
 
         boolean circuit() {
             return built.spec.kind == TrackSpec.Kind.CIRCUIT;
+        }
+
+        /** A drift map: its cars drift (docs/DRIFT-PLAN.md). */
+        boolean drift() {
+            return built.spec.drift;
         }
 
         boolean proving() {
@@ -142,8 +152,8 @@ final class RaceWorld {
         return new File(plugin.getDataFolder(), "tracks").toPath();
     }
 
-    /** Reads every track file, then queues what has to be built in {@code w}. Main thread, once. */
-    void load(World w, int copies) {
+    /** Reads every track file (the drift maps only with {@code drift}: config race.drift-trial), then queues what has to be built in {@code w}. Main thread, once. */
+    void load(World w, int copies, boolean drift) {
         this.world = w;
         Path dir = dir(plugin);
         File stampFile = new File(plugin.getDataFolder(), STAMP);
@@ -157,7 +167,8 @@ final class RaceWorld {
         }
         Map<String, BuiltTrack> built = new LinkedHashMap<>();
         Map<String, String> yaml = new LinkedHashMap<>();
-        Map<String, RefLaps> refs = new LinkedHashMap<>();
+        Map<String, RefLaps> refs = new LinkedHashMap<>(), keys = new LinkedHashMap<>();
+        Map<String, fun.cuzzilla.smp.polish.core.race.TrackCard> cards = new TreeMap<>();
         List<Path> files = new ArrayList<>();
         if (Files.isDirectory(dir)) {
             try (var s = Files.list(dir)) {
@@ -171,24 +182,23 @@ final class RaceWorld {
         for (Path f : files) {
             try {
                 String text = Files.readString(f, StandardCharsets.UTF_8);
-                BuiltTrack t = TrackBuild.build(TrackSpec.parse(text, f.getFileName().toString()));
+                TrackSpec spec = TrackSpec.parse(text, f.getFileName().toString());
+                if (spec.drift && !drift) continue;
+                BuiltTrack t = TrackBuild.build(spec);
                 String big = TrackSlots.tooBig(t.bounds());
                 if (big != null) throw new IllegalArgumentException(big);
                 built.put(t.spec.id, t);
                 yaml.put(t.spec.id, text);
-                Path ref = f.resolveSibling(t.spec.id + ".ref.json");
-                RefLaps r = RefLaps.none(t.spec.id);
-                if (Files.isRegularFile(ref)) {
+                refs.put(t.spec.id, laps(f, t, ".ref.json", "no track-limits times or reference line until TrackLapTest rewrites it"));
+                keys.put(t.spec.id, laps(f, t, ".keys.json", "no medals until KeyLap -Dkeep rewrites it"));
+                Path card = f.resolveSibling(t.spec.id + ".card.json");
+                if (Files.isRegularFile(card)) {
                     try {
-                        r = RefLaps.parse(Files.readString(ref, StandardCharsets.UTF_8));
-                        if (!r.matches(t))
-                            plugin.getLogger().warning("race: " + ref.getFileName() + " is for another layout of " + t.spec.id
-                                    + " (no medals or reference line until TrackLapTest rewrites it)");
+                        cards.put(t.spec.id, fun.cuzzilla.smp.polish.core.race.TrackCard.parse(Files.readString(card, StandardCharsets.UTF_8)));
                     } catch (RuntimeException e) {
-                        plugin.getLogger().warning("race: " + ref.getFileName() + " unreadable: " + e.getMessage());
+                        plugin.getLogger().warning("race: " + card.getFileName() + " unreadable: " + e.getMessage());
                     }
                 }
-                refs.put(t.spec.id, r);
             } catch (IOException | RuntimeException e) {
                 plugin.getLogger().warning("race: track " + f.getFileName() + " left out: " + e.getMessage());
             }
@@ -200,6 +210,8 @@ final class RaceWorld {
         for (var e : built.entrySet()) {
             String id = e.getKey();
             Track t = new Track(e.getValue(), refs.get(id), slots.get(id), yaml.get(id), copies);
+            t.card = cards.getOrDefault(id, t.card);
+            t.keys = keys.getOrDefault(id, t.keys);
             tracks.put(id, t);
             String oldOwner = oldBySlot.get(t.slot);
             boolean allSame = true;
@@ -211,7 +223,10 @@ final class RaceWorld {
                     queueCopy(t, c, oldOwner);
                 }
             }
-            if (allSame) t.ready = true;
+            if (allSame) {
+                t.ready = true;
+                t.built.dropBlocks();
+            }
         }
         // slots of tracks that are gone: cleared too, and forgotten
         for (var e : stamp.slots.entrySet())
@@ -231,6 +246,20 @@ final class RaceWorld {
     }
 
     /** Runs once every queued copy is built (now if nothing is queued). */
+    /** The track's lap file with this ending; none where there isn't one, it can't be read or it is for another layout ({@code without}: what is missing then). */
+    private RefLaps laps(Path track, BuiltTrack t, String ending, String without) throws IOException {
+        Path f = track.resolveSibling(t.spec.id + ending);
+        if (!Files.isRegularFile(f)) return RefLaps.none(t.spec.id);
+        try {
+            RefLaps r = RefLaps.parse(Files.readString(f, StandardCharsets.UTF_8));
+            if (!r.matches(t)) plugin.getLogger().warning("race: " + f.getFileName() + " is for another layout of " + t.spec.id + " (" + without + ")");
+            return r;
+        } catch (RuntimeException e) {
+            plugin.getLogger().warning("race: " + f.getFileName() + " unreadable: " + e.getMessage());
+            return RefLaps.none(t.spec.id);
+        }
+    }
+
     void whenReady(Runnable r) {
         if (task == -1) r.run();
         else whenDone.add(r);
@@ -254,16 +283,16 @@ final class RaceWorld {
         work.add(() -> {
             if (old != null) {
                 int[] o = TrackSlots.offset(t.slot, copy, old.bounds());
-                old.forEachBlock((x, y, z, id) -> blocks.add(new int[] {x + o[0], y + o[1], z + o[2], -1}));
+                fills.add(new Fill(old, o, null));
             }
-            int[] o = t.offsets.get(copy);
-            t.built.forEachBlock((x, y, z, id) -> blocks.add(new int[] {x + o[0], y + o[1], z + o[2], palette(id)}));
+            fills.add(new Fill(t.built, t.offsets.get(copy), t.built.palette().stream().map(this::data).toArray(BlockData[]::new)));
             finishing = () -> {
                 stamp.built.put(t.id + "#" + copy, t.built.hash());
                 boolean all = true;
                 for (int c = 0; c < t.copies(); c++) all &= t.built.hash().equals(stamp.built.get(t.id + "#" + c));
                 if (all) {
                     t.ready = true;
+                    t.built.dropBlocks();
                     keep(t);
                     plugin.getLogger().info("race: track " + t.id + " built (" + t.copies() + " copies)");
                 }
@@ -278,7 +307,7 @@ final class RaceWorld {
         work.add(() -> {
             for (int c = 0; c < copies; c++) {
                 int[] o = TrackSlots.offset(slot, c, old.bounds());
-                old.forEachBlock((x, y, z, b) -> blocks.add(new int[] {x + o[0], y + o[1], z + o[2], -1}));
+                fills.add(new Fill(old, o, null));
             }
             finishing = () -> {
                 for (int c = 0; c < copies; c++) stamp.built.remove(id + "#" + c);
@@ -299,23 +328,33 @@ final class RaceWorld {
 
     // ------------------------------------------------------------------ placing, a few ms a tick
 
-    private final List<BlockData> paletteData = new ArrayList<>();
-    private final Map<String, Integer> paletteIds = new LinkedHashMap<>();
-    private final ArrayDeque<int[]> blocks = new ArrayDeque<>();
+    /** One pass over a track's blocks: placed at an offset, or cleared ({@code data} null). {@code next}: the block it is at. */
+    private static final class Fill {
+        final BuiltTrack from;
+        final int[] at;
+        final BlockData[] data;
+        int next;
+
+        Fill(BuiltTrack from, int[] at, BlockData[] data) {
+            this.from = from;
+            this.at = at;
+            this.data = data;
+        }
+    }
+
+    private final Map<String, BlockData> blockData = new LinkedHashMap<>();
+    private final ArrayDeque<Fill> fills = new ArrayDeque<>();
     private Runnable finishing;
     private static final long BUDGET_NS = 15_000_000L;
 
-    private int palette(String id) {
-        return paletteIds.computeIfAbsent(id, k -> {
-            BlockData d;
+    private BlockData data(String id) {
+        return blockData.computeIfAbsent(id, k -> {
             try {
-                d = Bukkit.createBlockData(k.contains(":") ? k : "minecraft:" + k);
+                return Bukkit.createBlockData(k.contains(":") ? k : "minecraft:" + k);
             } catch (IllegalArgumentException e) {
                 plugin.getLogger().warning("race: unknown block " + k + " (built as stone)");
-                d = Material.STONE.createBlockData();
+                return Material.STONE.createBlockData();
             }
-            paletteData.add(d);
-            return paletteData.size() - 1;
         });
     }
 
@@ -323,7 +362,7 @@ final class RaceWorld {
         long until = System.nanoTime() + BUDGET_NS;
         BlockData air = Material.AIR.createBlockData();
         while (System.nanoTime() < until) {
-            if (blocks.isEmpty()) {
+            if (fills.isEmpty()) {
                 if (finishing != null) {
                     finishing.run();
                     finishing = null;
@@ -342,12 +381,13 @@ final class RaceWorld {
                 next.run();
                 continue;
             }
-            for (int i = 0; i < 256 && !blocks.isEmpty(); i++) {
-                int[] b = blocks.poll();
-                Block at = world.getBlockAt(b[0], b[1], b[2]);
-                at.setBlockData(b[3] < 0 ? air : paletteData.get(b[3]), false);
-                placed++;
-            }
+            Fill f = fills.peek();
+            int to = Math.min(f.next + 256, f.from.blockCount());
+            f.from.blocks(f.next, to, (x, y, z, id) ->
+                    world.getBlockAt(x + f.at[0], y + f.at[1], z + f.at[2]).setBlockData(f.data == null ? air : f.data[id], false));
+            placed += to - f.next;
+            f.next = to;
+            if (to == f.from.blockCount()) fills.remove();
         }
     }
 

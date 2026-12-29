@@ -173,9 +173,19 @@ final class TabLines implements PluginMessageListener {
         Set<String> hidden = new HashSet<>(merged.getStringList("tab.network.hidden"));
         if (!plugin.raceLive()) hidden.add("race");          // racing stays unnamed until RACE_LIVE (race/README.md)
         if (!plugin.plotsLive()) hidden.add("plots");        // and the plots until PLOTS_LIVE (plots/README.md)
-        long stale = merged.getLong("tab.network.stale-seconds") * 1000L;
-        return NetworkLine.line(counts, countsAt, plugin.clock().millis(), stale > 0 ? stale : 20_000L, order, labels(),
+        return NetworkLine.line(counts, countsAt, plugin.clock().millis(), staleMs(), order, labels(),
                 hidden, server, here);
+    }
+
+    private long staleMs() {
+        long s = plugin.settings().merged().getLong("tab.network.stale-seconds") * 1000L;
+        return s > 0 ? s : 20_000L;
+    }
+
+    /** How many are on that server now (Velocity's name for it); -1 when smp-return hasn't said so lately. */
+    int count(String name) {
+        Map<String, Integer> c = counts;
+        return c == null || plugin.clock().millis() - countsAt > staleMs() ? -1 : c.getOrDefault(name, -1);
     }
 
     // ------------------------------------------------------------------ the servers' own numbers

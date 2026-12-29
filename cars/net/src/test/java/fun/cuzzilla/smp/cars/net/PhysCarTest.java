@@ -199,4 +199,51 @@ class PhysCarTest {
         assertEquals(2.1, n.hz + n.cz, 1e-9);
         assertTrue(Bench.spec().length <= Net.MAX_SPEC, "spec bytes " + Bench.spec().length);
     }
+
+    /**
+     * One press is one gear, however long it is held: also when the picture hangs while the button is down, or the line
+     * is silent. The steps filled in meanwhile let go of the pedals; when they let go of the shift button too, the same
+     * press counted again afterwards, and the car was two gears up (a browser test saw it now and then, 2026-12-28).
+     */
+    @Test void aHeldShiftButtonIsOnePressAcrossAHangOrASilentLine() {
+        for (int up : new int[]{CarInput.SHIFT_UP, CarInput.SHIFT_DOWN}) {
+            for (boolean hang : new boolean[]{true, false}) {
+                PhysCar car = driven();
+                Predictor p = new Predictor(1, 1, car, PhysCar.netSpec(Bench.sedan()), 0, 0, car.save());
+                int gas = CarInput.pack(1, 0, 0, CarInput.MANUAL), held = gas | up;
+                double now = 0;
+                boolean first = up == CarInput.SHIFT_UP;
+                // up: from first. Down: from third, slow enough that second and first both fit
+                for (int tapped = 0; tapped < (first ? 0 : 2); tapped++) {
+                    now = drive(p, now, 1.5, gas, true);
+                    now = drive(p, now, 0.1, gas | CarInput.SHIFT_UP, true);
+                    now = drive(p, now, 1, gas, true);
+                }
+                now = drive(p, now, first ? 2 : 0.1, first ? gas : CarInput.pack(0, 0, 0, CarInput.MANUAL), true);
+                if (!first) held = CarInput.pack(0, 0.3, 0, CarInput.MANUAL) | up;
+                int gear = car.state().gear;
+                assertEquals(first ? 1 : 3, gear, "set up");
+                now = drive(p, now, 0.4, held, true);
+                int one = gear + (first ? 1 : -1);
+                assertEquals(one, car.state().gear, "one press, one gear");
+                if (hang) now += 0.9;                                  // one frame of 0.9 s
+                else now = drive(p, now, 1.2, held, false);
+                now = drive(p, now, 0.6, held, true);
+                assertEquals(one, car.state().gear, (first ? "up" : "down") + ", still the same press after " + (hang ? "a hang" : "a silent line"));
+                int let = held & ~up;
+                now = drive(p, now, 0.2, let, true);
+                now = drive(p, now, 0.4, let | CarInput.SHIFT_UP, true);
+                assertEquals(one + 1, car.state().gear, "and a new press counts");
+            }
+        }
+    }
+
+    private static double drive(Predictor p, double now, double seconds, int input, boolean heard) {
+        for (double end = now + seconds; now < end; now += 1 / 60.0) {
+            if (heard) p.heard(now);
+            p.advance(now, input);
+            while (p.poll() != null) { }
+        }
+        return now;
+    }
 }

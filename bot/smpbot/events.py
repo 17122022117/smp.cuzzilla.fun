@@ -272,16 +272,18 @@ def make_app(secret: str, outbox: Outbox, post: Callable[[str], Awaitable[None]]
             elif kind == "record":
                 # racing: a new track record (the plugin's own clock); one line, the words are ours
                 player, track, car, lap = d.get("player"), d.get("track"), d.get("car"), d.get("lap")
-                cls = d.get("class")
+                cls, board, called = d.get("class"), d.get("board"), d.get("carName")
                 if not isinstance(player, str) or not player.strip() or not isinstance(track, str) or not track.strip() \
                         or not isinstance(car, str) or not CAR_ID.match(car) or isinstance(lap, bool) \
                         or not isinstance(lap, (int, float)) or not 0 < lap < 100000 \
-                        or (cls is not None and (not isinstance(cls, str) or not CLASS_ID.match(cls))):
+                        or (cls is not None and (not isinstance(cls, str) or not CLASS_ID.match(cls))) \
+                        or (called is not None and (not isinstance(called, str) or not 0 < len(called) <= 48 or not called.isprintable())) \
+                        or (board is not None and (not isinstance(board, str) or board not in voice.RECORD_BOARDS)):
                     return web.Response(status=400)
                 player = player[:16]
                 if not record_throttle.allow(player.lower()):
                     return web.Response(status=429)
-                keep(post_retrying("record", [voice.track_record(player, track[:40], car, float(lap), cls)]))
+                keep(post_retrying("record", [voice.track_record(player, track[:40], car, float(lap), cls, board, called)]))
             elif kind == "gallery":
                 # from the gateway (gallery.py): who posted, the caption; the link is rebuilt here from the id
                 shot_id, name, caption = str(d["id"]), str(d["name"])[:16], str(d.get("caption") or "")[:100]

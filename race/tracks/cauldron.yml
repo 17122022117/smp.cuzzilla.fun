@@ -1,0 +1,144 @@
+# The Cauldron: a bowl for pack racing (smp.cuzzilla.fun racing, our own design; race/layouts/cauldron.txt is the layout
+# it is made from). Clockwise, 22 wide all the way, level, four corners of three sizes: one is the only place where
+# everybody lifts (radius 30), two is flat (60), three and four (48) are flat on the right line and not beside another
+# car. Beside the road lies loose earth: on the stone that was there, cutting across it through three and four was up to
+# a quarter of a second faster; on sand a small slip ended in the wall. Stands along both straights, a glowing pool and
+# a spire in the middle, at dusk. No banking: the builder has none.
+id: cauldron
+name: "The Cauldron"
+about: "four corners, one pack, no hiding"
+kind: circuit
+format: oval
+time: 12700
+classes: [sport, road, one-make]
+laps: 6
+surface: gray_concrete
+kerbs: 0
+runoff: {width: 8, block: rooted_dirt}
+barrier: {block: white_concrete, height: 2}
+ground: {block: blackstone, fill: stone, margin: 44, hull: true}
+start: {at: 130}
+sectors: [0.33, 0.66]
+checkpoints: 16
+grid: {slots: 8, spacing: 9, stagger: 4, pole: left}
+boards: [48, 32, 16]
+board-radius: 32
+chevron-radius: 32
+scenery:
+  - {type: tower, look: spire, x: 141, z: 75, height: 74, radius: 8}
+  - {type: water, side: right, start: 20, wobble: 12, shore: 4, block: shroomlight, bed: polished_blackstone, beach: polished_blackstone}
+  - {type: terrain, look: rock, side: left, height: 26, start: 5, ramp: 26, scale: 60, seed: 3}
+  - {type: stand, from: 890, to: 150, side: left, rows: 11}
+  - {type: stand, from: 420, to: 600, side: left, rows: 9}
+  - {type: sign, at: 40, side: left, place: beside, text: "SMP.CUZZILLA.FUN", height: 20, out: 14}
+  - {type: arch, at: 395, look: steel, rise: 16, foot: 5, thick: 3, depth: 4}
+  - {type: arch, at: 620, look: steel, rise: 16, foot: 5, thick: 3, depth: 4}
+  - {type: lamps, every: 24, height: 12}
+  - {type: rocks, every: 20, block: blackstone, size: 3, seed: 4}
+  - {type: dashes, from: 0, to: 970, lanes: 3}
+centerline:
+  - {x: 0, z: 0, y: 0, w: 22, ro: [8, 4]}
+  - {x: 4, z: 0}
+  - {x: 41.25, z: 0}
+  - {x: 67.5, z: 0}
+  - {x: 93.75, z: 0}
+  - {x: 120, z: 0}
+  - {x: 146.25, z: 0}
+  - {x: 172.5, z: 0}
+  - {x: 198.75, z: 0}
+  - {x: 236, z: 0}
+  - {x: 240, z: 0}
+  - {x: 244, z: 0, ro: [8.27, 4]}
+  - {x: 296, z: 0, ro: [11.73, 4]}
+  - {x: 300, z: 0, ro: [12, 4]}
+  - {x: 303.92, z: 0.26}
+  - {x: 307.76, z: 1.02}
+  - {x: 311.48, z: 2.28}
+  - {x: 315, z: 4.02}
+  - {x: 318.26, z: 6.2}
+  - {x: 321.21, z: 8.79}
+  - {x: 323.8, z: 11.74}
+  - {x: 325.98, z: 15}
+  - {x: 327.72, z: 18.52}
+  - {x: 328.98, z: 22.24}
+  - {x: 329.74, z: 26.08}
+  - {x: 330, z: 30}
+  - {x: 330, z: 34, ro: [11.87, 4]}
+  - {x: 330, z: 86, ro: [10.13, 4]}
+  - {x: 330, z: 90, ro: [10, 4]}
+  - {x: 329.87, z: 93.92, ro: [10.17, 4]}
+  - {x: 329.49, z: 97.83, ro: [10.33, 4]}
+  - {x: 328.85, z: 101.71, ro: [10.5, 4]}
+  - {x: 327.96, z: 105.53, ro: [10.67, 4]}
+  - {x: 326.82, z: 109.29, ro: [10.83, 4]}
+  - {x: 325.43, z: 112.96, ro: [11, 4]}
+  - {x: 323.81, z: 116.54, ro: [11.17, 4]}
+  - {x: 321.96, z: 120, ro: [11.33, 4]}
+  - {x: 319.89, z: 123.33, ro: [11.5, 4]}
+  - {x: 317.6, z: 126.53, ro: [11.67, 4]}
+  - {x: 315.11, z: 129.56, ro: [11.83, 4]}
+  - {x: 312.43, z: 132.43, ro: [12, 4]}
+  - {x: 309.56, z: 135.11}
+  - {x: 306.53, z: 137.6}
+  - {x: 303.33, z: 139.89}
+  - {x: 300, z: 141.96}
+  - {x: 296.54, z: 143.81}
+  - {x: 292.96, z: 145.43}
+  - {x: 289.29, z: 146.82}
+  - {x: 285.53, z: 147.96}
+  - {x: 281.71, z: 148.85}
+  - {x: 277.83, z: 149.49}
+  - {x: 273.92, z: 149.87}
+  - {x: 270, z: 150}
+  - {x: 266, z: 150, ro: [11.97, 4]}
+  - {x: 231, z: 150, ro: [11.71, 4]}
+  - {x: 207, z: 150, ro: [11.53, 4]}
+  - {x: 183, z: 150, ro: [11.36, 4]}
+  - {x: 159, z: 150, ro: [11.18, 4]}
+  - {x: 135, z: 150, ro: [11, 4]}
+  - {x: 111, z: 150, ro: [10.82, 4]}
+  - {x: 87, z: 150, ro: [10.64, 4]}
+  - {x: 63, z: 150, ro: [10.47, 4]}
+  - {x: 39, z: 150, ro: [10.29, 4]}
+  - {x: 4, z: 150, ro: [10.03, 4]}
+  - {x: 0, z: 150, ro: [10, 4]}
+  - {x: -3.96, z: 149.84, ro: [10.21, 4]}
+  - {x: -7.9, z: 149.35, ro: [10.42, 4]}
+  - {x: -11.78, z: 148.53, ro: [10.63, 4]}
+  - {x: -15.59, z: 147.4, ro: [10.84, 4]}
+  - {x: -19.28, z: 145.96, ro: [11.05, 4]}
+  - {x: -22.85, z: 144.21, ro: [11.26, 4]}
+  - {x: -26.25, z: 142.18, ro: [11.47, 4]}
+  - {x: -29.48, z: 139.88, ro: [11.68, 4]}
+  - {x: -32.51, z: 137.31, ro: [11.89, 4]}
+  - {x: -35.31, z: 134.51, ro: [12, 4]}
+  - {x: -37.88, z: 131.48}
+  - {x: -40.18, z: 128.25}
+  - {x: -42.21, z: 124.85}
+  - {x: -43.96, z: 121.28}
+  - {x: -45.4, z: 117.59}
+  - {x: -46.53, z: 113.78}
+  - {x: -47.35, z: 109.9}
+  - {x: -47.84, z: 105.96}
+  - {x: -48, z: 102}
+  - {x: -48, z: 98, ro: [11.85, 4]}
+  - {x: -48, z: 52, ro: [10.15, 4]}
+  - {x: -48, z: 48, ro: [10, 4]}
+  - {x: -47.84, z: 44.04, ro: [10.21, 4]}
+  - {x: -47.35, z: 40.1, ro: [10.42, 4]}
+  - {x: -46.53, z: 36.22, ro: [10.63, 4]}
+  - {x: -45.4, z: 32.41, ro: [10.84, 4]}
+  - {x: -43.96, z: 28.72, ro: [11.05, 4]}
+  - {x: -42.21, z: 25.15, ro: [11.26, 4]}
+  - {x: -40.18, z: 21.75, ro: [11.47, 4]}
+  - {x: -37.88, z: 18.52, ro: [11.68, 4]}
+  - {x: -35.31, z: 15.49, ro: [11.89, 4]}
+  - {x: -32.51, z: 12.69, ro: [12, 4]}
+  - {x: -29.48, z: 10.12}
+  - {x: -26.25, z: 7.82}
+  - {x: -22.85, z: 5.79}
+  - {x: -19.28, z: 4.04}
+  - {x: -15.59, z: 2.6}
+  - {x: -11.78, z: 1.47}
+  - {x: -7.9, z: 0.65}
+  - {x: -3.96, z: 0.16}

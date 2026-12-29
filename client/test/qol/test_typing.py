@@ -313,9 +313,9 @@ def test_off_by_config_and_a_hint_once(qol, two):
         a.page.keyboard.press("Escape")
         wait_bubble(b, A, None)
     # (another hint may be on a player's action bar: ours waits its turn, 3 s each)
-    wait(lambda: {m["to"] for m in hints()} == {A, B}, lambda: f"both got the hint: {hints()}", 12)
+    wait(lambda: [m["to"] for m in hints()] == [A], lambda: f"the one who types got the hint: {hints()}", 12)
     a.page.wait_for_timeout(500)
-    assert sorted(m["to"] for m in hints()) == sorted([A, B]), hints()
+    assert [m["to"] for m in hints()] == [A], hints()                  # (who reads sees the line itself)
     qol.brand.assert_ok(hints())
 
 

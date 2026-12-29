@@ -639,6 +639,11 @@ public final class CarCodec {
         return new Wire.Out().u8(Net.S_FX).varint(car).u8(kind).i16(q16(strength * 256)).bytes();
     }
 
+    /** The car menu's gearbox choice, for the driver's client to keep: changing gear by hand, or not. */
+    public static byte[] box(boolean manual) {
+        return new Wire.Out().u8(Net.S_BOX).u8(manual ? 1 : 0).bytes();
+    }
+
     /** What a watcher's picture needs beyond the motion: health, a wreck, flat tyres, the paint, the radio, the fuel. */
     public static final class Status {
         public int car;

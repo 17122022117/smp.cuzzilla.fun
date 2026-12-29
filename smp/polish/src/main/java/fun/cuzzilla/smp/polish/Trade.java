@@ -445,7 +445,8 @@ final class Trade implements Listener {
         if (!plugin.settings().on("trade.enabled")) return;
         List<Player> ps = new ArrayList<>(Bukkit.getOnlinePlayers());
         for (Player a : ps) {
-            if (!plugin.settings().play(a.getWorld()) || plugin.hints().seen(a, "trade")) continue;
+            if (!plugin.settings().play(a.getWorld()) || plugin.hints().seen(a, "trade")
+                    || !plugin.hints().seen(a, "friends-how")) continue;      // (friends come first: Nudges)
             for (Player b : ps)
                 if (b != a && b.getWorld() == a.getWorld() && b.getLocation().distanceSquared(a.getLocation()) <= 25) {
                     plugin.hints().offer(a, "trade", Placeholder.unparsed("name", b.getName()));

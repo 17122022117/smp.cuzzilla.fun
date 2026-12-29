@@ -199,10 +199,10 @@ final class ShopNotes implements Listener {
     void onQuit(PlayerQuitEvent e) { settled.remove(e.getPlayer().getUniqueId()); }
 
     // ------------------------------------------------------------------ hints (owner rule: once, never in the face)
-    /** After 30 min of play: craft a Shop Sign (only for players without a shop). */
+    /** After an hour of play: craft a Shop Sign (only for players without a shop). */
     private void playHints() {
         if (!ux.on()) return;
-        int after = plugin.settings().merged().getInt("shops.hint-after-minutes", 30);
+        int after = plugin.settings().merged().getInt("shops.hint-after-minutes", 60);
         for (Player p : Bukkit.getOnlinePlayers()) {
             if (!plugin.settings().play(p.getWorld()) || plugin.hints().seen(p, "shops")) continue;
             if (!ux.api.of(p.getUniqueId()).isEmpty()) continue;

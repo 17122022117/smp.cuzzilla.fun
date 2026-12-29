@@ -1175,6 +1175,7 @@ final class Guns implements Listener, PluginMessageListener {
         ReloadPlan plan = plan(p, gun, it, s);
         if (plan == null) {
             sendAmmo(p);
+            if (mag(it) < s.mag() && reserve(p, s) == 0) outOfAmmo(p, s, now);
             return;
         }
         int slot = p.getInventory().getHeldItemSlot();
@@ -1187,6 +1188,17 @@ final class Guns implements Listener, PluginMessageListener {
         reloads.put(p.getUniqueId(), new Reload(gun, slot, tasks, plan, now, new int[1]));
         log(p, Map.of("event", "reload", "gun", gun, "ms", plan.end, "rounds", java.util.Arrays.stream(plan.rounds).sum(),
                 "steps", plan.at.length));
+    }
+
+    private final Map<UUID, Long> toldEmpty = new HashMap<>();
+
+    /** R with nothing left to load did nothing at all: say what is missing (at most every 5 s). */
+    private void outOfAmmo(Player p, Spec s, long now) {
+        Long last = toldEmpty.get(p.getUniqueId());
+        if (last != null && now - last < 5000) return;
+        toldEmpty.put(p.getUniqueId(), now);
+        plugin.messenger().send(p, survival() ? "gun-no-ammo" : "gun-no-ammo-arena", Messenger.Channel.ACTIONBAR, net.kyori.adventure.text.minimessage.tag.resolver.Placeholder.component("ammo",
+                ammo(s.ammo(), 1).effectiveName().color(null)));    // (the line's own colour, not an item's white)
     }
 
     private int later(long ms, Runnable r) {

@@ -1445,6 +1445,92 @@ proportion. The cars on the smp stay exactly as they are. All of it is `core/rac
 - **Records:** the layout key holds the spec's bytes, so the first start archives every board that has laps (kept in the records file with
   its paths, the future ghosts) and starts empty ones; later starts do nothing (RecordsTest). Medals follow the new reference laps.
 
+### The spin catcher (owner, 2026-12-27: the handbrake is "unusable" in racing)
+A race car has 30 % more grip and 20 % more speed on the same handbrake, so a pull went from "nothing" to "spun" within a
+tenth of a second. Now it bites as before, and past 35° of slide the car resists turning further (`CarSpec.SpinCatch`: full at
+55°, at most 14 rad/s², fading in from 5 to 8 blocks/s, 40 % less on grass). It only slows a slide that is still growing: it
+never turns a car. On loose ground it must be weaker: at full strength a turn held on full lock on grass got only 79 to 86° round,
+and `RaceCarsTest` promises 90.
+- **Numbers** (all 11 cars, pulls of 0.1 to 1 s from 30 to 100 % of the top speed, six kinds of driver, 2310 pulls;
+  "helps" = 10° or more further round than the wheel alone): helps 23 → 44 %, nothing 40 → 56 %, **spins 37 → 0 %**
+  (`SpinCatchTest`). "Nothing" goes up because many pulls that spun now end as an ordinary turn. The driver who does nothing
+  after the pull gains most, the one who keeps the key held least. On grass spins go 41 → 0 % too (1 of 2310).
+- **On the calm cars (2026-12-28):** hold 14 → 16 (`race.tuning.handbrake`): with 14 the estate and the highwayman spun after a full second's pull at
+  half speed on grass (4 of 2310). Now 1 there and none on the road; it helps in 45 % of the pulls on the road, 48 % on grass. Holding more on loose
+  ground as well (1.3 instead of 1.5) took the last spin and the highwayman's handbrake turn with it (87 degrees, at least 90: `RaceCarsTest`).
+- **By speed:** at 30 % of the top speed the wheel alone turns as tight as the handbrake (89 % "nothing", as before); at 50 % two
+  pulls of three help; from 70 % up half to two thirds were spins.
+- **Not faster:** the lap bot pulling it in every bend or only in the hairpins, briefly or all the way round, laps as it did
+  without the catcher, on a stick and on keys (`HandbrakeLapTest`). A short tap in a slow corner does gain a keyboard driver time, mostly 0.1 to
+  0.4 s (over 2 s for the bot in the cagouille and the vandal, whose clean keyboard laps are poor), and did before.
+- **Only after a pull** (`CarState.pulled`, a free bit of the exact state): from the pull until its slide is over. A driver who never
+  touches the handbrake has the car as it was, to the bit, on road and loose ground, however wide they slide (`SpinCatchTest`); the
+  first version caught every wide slide and changed laps on gravel.
+- **Race cars only.** The smp's cars are the same to the bit (`UntouchedCarsTest`), and a race car without it is the one of
+  2026-12-26. Not a weaker handbrake: that takes the spins away and the turn at low speed with them.
+- **It is in the physics, so client and race server go out together:** the spec's bytes are format 3 (2 is the drift
+  handling's), which an older client can't read.
+- **Records:** the spec's bytes are in the layout key, so every board starts again once, the old ones archived as on 12-26. Reference
+  laps on the circuits are the same to the bit; off-road too.
+
+### The smp's handbrake (owner, 2026-12-27: not as forgiving as racing's, not as it was)
+The smp's cars have racing's spin catcher at a sixth of its strength (`cars.handbrake-hold` 2.5, `core.SmpHandbrake`; 0 is the handbrake as it was). It is
+in the car's spec, so it takes a client that knows spec format 3, and a restart for another value.
+- **Half the spins:** 2310 pulls on each ground, every car, six kinds of driver, 0.1 to 1 s: road 603 → 202 spins, grass 613 → 351, dirt 587 → 306
+  (`SmpHandbrakeTest`). Racing: none.
+- **A turn on purpose still works:** 0.6 and 0.8 s at 14 blocks/s turn at most 2 % less on the road, 8 % on grass (13 start speeds each).
+- **It can't help** on one-block steps and up a slope: the ground turns the car there, not the slide.
+- **Nothing else changed:** without a pull every car is the same to the bit, and race and drift cars are the same to the byte.
+
+### The slipstream (owner, 2026-12-27)
+In a race, a car close behind another on a straight gets up to 9 % more top speed and 10 % more engine (`core.race.Slipstream`; values: `race.tuning.slipstream`). Nowhere else: not in time
+trial, on the proving ground, in drift mode or on the smp. Races and time trials have separate boards for it.
+- **Where:** 0.5 to 25 blocks behind the bumper, within 3.2 sideways (all of it within 1.6), both cars over 12 blocks/s and going the same way (all
+  of it within 9°, nothing from 18°; the first version had 2.6 blocks and 6°/14°, hard to stay in with keys. With the wake still pulling through
+  whole bends, cars on The Cauldron ran wide twice as often). Slipping out for a moment doesn't start the half second over. Never through a wall, from
+  oncoming cars or from another level. Two cars ahead count once.
+- **How it builds:** after 0.5 s, full 1 s later, runs out over 4 s. Bumper to bumper it is gone in half a second, so pushing gains nothing.
+- **Why 9 %, 10 % and 4 s:** two equal cars flat out, the chaser 10 blocks back. With the calm acceleration the first version (8 %, engine as it is)
+  brought the chaser alongside after 290 blocks or never: a car gaining speed slowly hardly uses a higher top speed, and the limiter, 8 % above
+  the top speed, held it at 5 %. So in a tow the last gear may turn as much further as the tow gives (`CarSim.limitRpm`), and the engine helps a
+  little; with 30 % the quad was three lengths past out of every bend. Now the chaser has its nose at the
+  leader's door after 206 to 235 blocks (177 to 236 before calm), out of a bend it gains up to one length on 260 blocks, and it ends up about level, never past by itself (`SlipstreamTest`, all 11 cars). Passing takes a
+  decision: the inside, a later braking point. A leader who moves over keeps the place.
+- **The server decides.** It works the level (0 to 6) out of its own poses, each taken forward to the same moment, and sends it as a server-owned value from a step
+  on; the driver's client drives with the same number. No corrections for it at 20, 120 and 250 ms with loss; a client that claims a tow is corrected
+  (`NetSimSlipstreamTest`). The speed check needed no change: 9 % is inside its 20 %.
+- **Known:** at 250 ms with 5 % loss, following nose to tail gets corrections with or without the tow: the client touches the late picture of
+  the car ahead, and the server refuses the touch.
+- **Measured in packs, before the calm acceleration and these values,** of equal cars (scripted drivers, 6 races each, without → with the tow). They defend with one move a straight, pull out in time, keep
+  to their half beside somebody and lift when they're wide. Places changed a race: The Cauldron with 8 cars 9.8 → 17.3, with 4 2.2 → 2.5; Coldlight with
+  4 cars 2.0 → 3.3, with 8 15.0 → 13.7; Foundry, with its short straights, about the same (10.3 → 11.3). Contacts a race with 8 cars: 0 → 0.7,
+  1.2 → 1.3, 1.2 → 0.2. Lap times hardly move. Two equal cars rarely swap places by the tow alone, as intended.
+- **An earlier measurement showed twice the contacts** (3.2 → 8.5 on The Cauldron). A trace showed why: those drivers took the last bend flat out
+  off their line, ran wide and cut back into the car beside them. That was their driving, not the tow, so the tow stays as it is.
+- **What the driver sees:** long lines of air running back along the car, from inside only a few beside the windscreen's edges, and "slipstream" over
+  the speedometer while it works; one hint the first time. With the fewest particles (Low, which every new player starts with) short, faint ones; none with reduced motion.
+  **Cost on Low (2026-12-28, `test_wake_cost.py`):** none that could be measured. On the test PC without a frame cap 2.0 to 2.7 ms between frames with
+  the lines and 2.3 to 3.2 without (four drives each, medians); drives alike differ by up to 0.9 ms, so half a millisecond would not show. With the
+  processor slowed four times the car never got into the tow, so there are no numbers for a slow machine.
+
+## The gearbox (owner, 2026-12-27; docs/GEARBOX-PLAN.md)
+The cars stopped in third of six gears and hit their top speed like a wall. Every car now has its gears spread to its own top speed, and
+its pull runs out against the air instead of being cut. The smp's cars keep their top speeds; so do the race cars (×1.2).
+- **How the top ends:** the push fades with the cube of the speed and is balanced against drag and rolling at exactly the top speed. The old
+  governor is still there from 100 to 105 %, for downhill; nobody feels it. Drag is real now, so letting go at speed slows a car a little more (racing: clearly).
+- **Slower at the end, on purpose:** the time to 90 % is 1.1 × the old one on the smp and 1.14 to 1.16 × the smp's in racing. The cagouille's is
+  1.00 ×, the crocodile's 1.05 ×: with less power they lost 11 to 14 % of their speed on a gentle hill. No car loses more than 10 % there; steep hills are faster than before.
+- **Fuel:** a tank goes as far as before within 5 %: cruising, flat out, and in stop and go.
+- **Handbrake turns** go at least 95 % as far as before on the smp. That set how much air drag the smp's cars may have.
+- **Manual** is a choice in the car menu, on the smp, in races, time trials and drift; the drag strip is manual for everybody. Click or X / Z,
+  RB / LB, or the phone's buttons. A shift too early wastes push, one on the limiter wastes time, a well-timed one is quicker than the
+  automatic's. A gear that would over-rev is refused with a grinding sound. No stalling and no clutch: standing still finds first by itself.
+- **Worth it, not needed:** shifting at the automatic's own moments, a lap by hand is level to 0.7 % faster in 10 of 11 cases (the prospector: 0.2 %
+  slower). Half a second on the limiter before every shift costs 2 to 8 % a lap.
+- **One leaderboard** with an "M" on times driven by hand (owner).
+- **The choice is remembered in the browser,** not on the server: another device starts with automatic.
+- **Drift cars keep the engine and speed they were tuned with** (`CarGeometry.classic`), or their slides would all change.
+
 ## Faster test runs (owner asked, 2026-12-26)
 - The Java suite ran its classes one at a time (~29 min of cars physics and netcode simulators on one core of 16). Now half
   the cores run classes side by side and the three draws of the netcode simulator run at once (`smp/polish/gradle.properties`
@@ -1566,6 +1652,32 @@ page + map heads (smp:qol 9 in, 8 out, feature 2048); FriendFire = no damage. Ot
   plot counted as free.
 - **Saving a build copies one chunk a tick at most** (it was "as many as fit in 2 ms"): no tick can carry more than one copy.
 
+## Drift handling (2026-12-27, owner drives it before points are built)
+- Its own part of a car's spec (`CarSpec.Drift`, made by `core/race/DriftSpec`), null for every other car: the smp's and the race cars'
+  spec bytes, record keys and motion are bit for bit what they were (`UntouchedCarsTest`, recorded on the code before).
+- Keys ask for an **angle**, the car steers to it. Why: with whole keys and 0.25 s of reaction nobody can balance a tyre that loses
+  grip past its peak; three tries that only trimmed the engine failed on that.
+- A drift spec is encoded as format 2: an older client refuses it. Client and race server ship together (`race.drift-trial`).
+
+## Drift points (2026-12-28)
+Rules and numbers: docs/DRIFT-PLAN.md § Points; values: `race.drift-points`.
+- **The combo goes to x8 on Cedar Pass, Dockyard and Old Town, to x5 on The Lot (owner's decision, 2026-12-28).** With x5 the last hype
+  lines were out of reach on every road map: the best run a search found (0.2 s of reaction) had 428,000 points at stake. With x8 it banked
+  685,000 on Cedar Pass; Dockyard 511,000, Old Town 360,000 (lower limits, a search proves no maximum). Ordinary drivers don't notice:
+  the same 396 simulated runs scored both ways have the same median, best quarter and best tenth, and reach every line up to 38,000 at the
+  same moment; one single run got past x5. On The Lot 600,000 comes after 43 s with either, so x8 would only have lifted what lies beyond.
+- **The Lot pays one side less and less** (in full for 4 s, then to 37 % every 15 s, until a real swing). The same ground pays again there, and
+  circling with the key held reached 600,000 in three minutes; now it levels off at 45,000-62,000.
+- **Slips pay nothing, moderate drifts more, very deep ones less (owner's decision, 2026-12-29).** Holding only the gas earned 36 % of a good run
+  in the quad on Cedar Pass (48 tries a side), over the limit of 35 %. Now nothing under 20 degrees, the entry bonus only from 22, 25 to 30
+  degrees pay more, 43 and more about a third less, and every point × 40 instead of 50. The quad is at 28 %, a good run is worth about the
+  same as before (396 simulated runs each: the middle one 3 to 7 % less, by map), circling The Lot on the gas alone about 30 % more, with the key held 29 % less.
+- **How far the best runs get with it** (searched as for x8 above, 3 cars a map, a lower limit; before -> after): Cedar Pass 813,000 -> 689,000,
+  Old Town 732,000 -> 582,000, Dockyard 470,000 -> 489,000 (511,000 once before). On The Lot 21 -> 20 of 132 linked runs reach 600,000.
+- **The scale is a config value** (`race.drift-points.scale`): it moves how soon the hype lines come, by a reload, without touching what pays best.
+- **One small word at a time**, under the points: what just happened, why little comes in, a beginner's next step, or that the combo is full.
+- A new ceiling is part of the boards' key: the old scores are set aside, never mixed.
+
 ## Menu background: three pictures, one at a time (owner 2026-12-27)
 - **Another one at every load and every time a player is back in a menu after a world**, never the one seen last. No change while
   somebody sits in a menu: a crossfade needs two sets on the GPU at once and a second panorama pass; not worth it.
@@ -1589,6 +1701,38 @@ Rules in `core/race/RaceSession` and `RaceVote` (RaceLifeTest plays whole races 
 - **A race nobody drives** (no gate reached by anyone for 2 minutes, no winner yet) ends without places; it used to block the track for good.
 - **Reverse grid:** drivers without a time start in the middle. They were on pole, in front of the whole field.
 - **Alone on the server** the time trial is on top of the menu; a race needs a second driver.
+- **Opened a race alone:** you drive laps on its track (a warm-up, timed on screen, no record) for as long as you drive. The
+  next driver ends it: everyone to their box, and the 30 s of forming start then. Alone again, you drive again. Before, it was
+  30 s in a held car and then the lobby. Two minutes without anyone moving closes the race.
+- **A rematch waits 10 s on the grid** (`races.rematch-hold`) although everyone in it counts as ready, so a friend who is late,
+  still loading or back in the lobby, gets in through the menu.
+- **The driver's look** in first person comes back to the road after 1.5 s of driving without the mouse (touch, stick), like
+  the chase camera always did. Not while standing, not in a menu; a passenger's look is left alone.
+
+## The road is free while driving (2026-12-27)
+The minimap and the sidebar covered 47 % of the windscreen right of the wheel. Owner, shown four pictures: both hidden while driving.
+- **When** (`core/race/DriveHud`): gone the moment the car moves (1.5 blocks/s), back after 1.75 s of standing, so a spin, a wall
+  or a slow hairpin doesn't make them flicker. Shown at once on the grid, under the lights and from the finish on. Every mode on
+  the racing server, first person and chase view.
+- **One decision, on the server:** it takes its sidebar away and tells our client about the minimap (`smp:qol` 20 HUD). Out of
+  the car the client shows the map whatever it was told last. The map's switch, its key and the big map (J) are untouched.
+- **The boss bar has what's needed meanwhile:** lap, place, clock, gaps ahead and behind; in a time trial lap, clock, last delta,
+  best. Every line fits 320 GUI px, the narrowest GUI there is (`ConfigTest`); checkpoints flash their delta on the action bar.
+- **Standing, everything is readable:** the sidebar starts below the minimap's coordinates (its title lay on them, on every server),
+  and with a car's gauges below it the minimap gives up the room it needs on a small GUI. No recipe pop-ups on the racing server
+  (they lay on the boss bar), and "restart lap" is an arrow, no second clock beside the race menu's.
+- **Phones:** boss bars (all of them, not only racing's) start under the page's row of top buttons, which covered them.
+
+## Races and time trials keep separate records (2026-12-27)
+Owner: a slipstream gives an advantage, so race records and time trial records are separate.
+- **Three boards** per track and car (`Records.Board`): **time trial** (alone on the track; the medals, the reference lap and
+  the reverse grid belong to it), **race lap** (best lap in a race; lap 1 starts standing and never counts) and **race time**
+  (the whole race, penalties included, full distance only; no Discord post). A sprint has no race lap, only a race time.
+- Every place names the board it shows: action bar, both sidebars, results, menus, /stats, the Discord line. In a race the
+  checkpoints compare with your own best race lap, in a time trial with your time trial best.
+- **The old boards had both kinds mixed.** They are archived in `race-records.json` (no `kind`), never deleted; the layout
+  key ends in `:split` for that. A fresh start for everyone, so it goes live with the new tracks, which reset the boards anyway.
+- Another kind (drift points) is another constant in `Records.Board` with its own `beats`.
 
 ## The click that takes the cursor does nothing else (owner 2026-12-27)
 Browsers only hand a page the mouse on a click or key press, and refuse for about a second after Esc. That click also reached the
@@ -1600,6 +1744,30 @@ game, so on the creative test plot people broke whatever they looked at.
 - **Moving the mouse before that click doesn't turn the view either** (measured 12-27: 320 px on a fresh page = 48 degrees). The browser also
   sends one jump to the page's corner when it gives the lock, now and then before it says so (2 of 10 in headless Chromium: 96 degrees); both are
   dropped. For 600 ms after a menu closes small moves still count, because the lock comes back about 350 ms after an Esc.
+
+## Race tracks: what the track tests judge (2026-12-28, with the racing reviewer)
+The owner chose the calmer acceleration, so the rules' yardstick moved, not the tracks.
+- **Lap time and top speed are judged on a good lap** (the key search's, `race/tracks/<id>.keys.json`, written by `KeyLap -Dkeep`), no longer on
+  the simple test driver's. That one is some 14 % slower and leaves corners so slowly that it made every straight look too short. It keeps
+  its own tests: a clean lap, no wall, room on the grid.
+- **Top speed held: 97 % for 7 s in one go, no tow. The 7 is provisional.** Good laps of a line search (two per car) held it 8.1 s and more on The Cauldron,
+  Coldlight and Night Shift, and 6.6 s at most once a third of the longest straight was cut out. "5 s above 90 %" was tried and dropped: on a
+  good lap every cut track passed it too. Measure again on the final physics with the key search, three searches a car, cut tracks as well; the
+  limit goes midway, and the two groups must be 1 s apart.
+- **Loose ground beside The Cauldron's road**: cutting over the stone there won 0.17-0.26 s a lap. Rooted dirt, not red sand: on sand a small
+  slip ended in the wall 14 times in 200, on dirt once.
+- **A late braker may back out once per corner** in the test and must then get away in 5 s: a car nose-first at a wall often stays there on the
+  gas alone (about two thirds of hits at up to 18 b/s, all cars and tracks). The game gets a hint for it.
+- **Loose ground beside Night Shift's road: coarse dirt** (owner, 2026-12-28; it was polished deepslate, which drives like road). On stone
+  the highwayman won 0.31 s a lap (median of six searches 0.21) in the last corner with one wheel left on the road, which the track limits allow,
+  and 0.43 (0.37) with all four off; the vandal 0.14 (0.02). On dirt: highwayman 0.21 (0.14) and nothing more with all four off, vandal 0.05
+  (0.00). That is a racing line, so the layout stays. Dirt over gravel: a slip costs less there, most of all on a phone. On the two ramps some 3 % of it are slabs, which drive like road (no dirt slab exists); none lie in a corner
+  where cars brake.
+- **Night Shift's straight after the street corner stays 38 blocks** (reviewer's rule: at most a third of the cars side by side there touch a
+  wall, nobody stuck; 8 to 16 % do). 50 blocks gave the highwayman more passing (18 place changes per five 8-car races instead of 10), but the
+  sport cars then braked too little for the corner (33 % of their speed instead of 37; 35 % or 12 b/s is wanted). Time lost isn't part of the
+  rule: cars fighting through any slow corner lose over a second (89 % after the hairpin, 8 % in a wide easy bend).
+- **No boards before corners the real cars take flat**: without the private shapes the test can't tell and says so.
 
 ## Track limits: a clipped edge is no return to the road (2026-12-27)
 A cut of 0.44 s counted as a valid best lap (e2e, Quarry Dash): the road's edge is jagged (whole blocks), and right after leaving,
@@ -1677,3 +1845,25 @@ Why: every animal costs a tick and every viewer's client a model; a farm is the 
 - They stay in options.txt, unlike vanilla's fixed packs: left out, the list would differ at every Done and everything would load again.
 - **A load that fails** drops the player's packs and keeps ours. If it fails again with only ours, one of ours is broken: the game
   goes on without them until the page loads again. Vanilla would end the session there; a broken icon must never keep anybody from playing.
+
+## The action bar and the chat (2026-12-29)
+- Where the chat's lines reach under vanilla's place (68 above the bottom), the line goes just above the topmost of them, and back once that place is free. Text, colour and
+  timing are the game's own.
+- A message moves once at most, so it doesn't climb with every new line. Covered again after that, or without room above the chat (a very tall one, or the open chat at
+  1280 x 720), it is drawn over the lines on a dark ground.
+- Up there it keeps off the crosshair, a title, the drift arc and points, the sidebar, the gauges and a phone's buttons; on a crowded phone it gets smaller, never under 70 %.
+- The line under the crosshair ("LOW AMMO", "RELOAD", "click to play", a schematic's arrow) keeps its place free all the time, shown or not (**P**): otherwise the bar would
+  jump whenever one of them comes or goes. A long line gets narrower beside the ammo panel (a passenger's panel is as high as vanilla's place for the bar).
+- The lucky block reel is the one exception to "moves once" (**P**): a bar that stands where the reel starts makes room for it, onto the chat on its dark ground, and stays there.
+- Lying and upright phones: ten lines of chat end below the middle of the screen, so the bar never gets to these; a phone never shows "click to play".
+- A new thing on the HUD that can stand between the chat and the middle of the screen has to be added to `SmpActionBar.spot`.
+
+## Race medals (2026-12-29)
+- Owner: on from the start, their times changed on the live server once real laps are in; first laps bronze at most, gold well ahead of them.
+- Gold is for a strong player after a good evening on the track, silver for a good, regular player, bronze for somebody who has learned it. Measured against the
+  quickest lap a search found with a keyboard's keys: on the cars of before this update a strong player's best was 0.98 × (Foundry) and 0.99 × (Ridgeway) of it,
+  their first lap 1.16 ×; on dirt 1.12 × (Quarry Dash), perhaps a first run. Others were 2 to 3 % behind them. So circuits 0.985, 1.02, 1.06 and dirt 1.00, 1.04, 1.10 (**P**).
+- Cars nobody has searched a lap for yet have an estimate on the hard side: easier times can follow any day, a medal that was too easy stays.
+- A medal is stored when it is won and never taken: stricter times, another layout and a records reset leave it. The other way round, times that are too easy for a
+  day give medals that stay, so a line far from the car's known lap (gold under half of it, bronze over three times) is not used.
+- Medals from before the update (worked out from the boards then, by the simple driver's lap) are taken over once, on the first start.

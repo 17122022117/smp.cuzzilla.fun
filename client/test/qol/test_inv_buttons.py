@@ -160,7 +160,7 @@ def me(qol):
 def test_the_client_says_hello_and_gets_the_features(qol, me):
     st = qol.con.test("state", "qol-net", ME)
     assert st["hello"] == 1, st
-    want = 1023 | 1024 | 2048 | 4096 | 8192 | 16384 | 32768         # ... ladders, mouse tweaks, peek, feed, ping, activity | typing | friends | moving pictures | lucky reel | live activity | asleep
+    want = 1023 | 1024 | 2048 | 4096 | 8192 | 16384 | 32768 | (1 << 20)         # ... ladders, mouse tweaks, peek, feed, ping, activity | typing | friends | moving pictures | lucky reel | live activity | asleep | the links as pictures
     assert st["features"] == want, st
     open_inventory(me)
     b = wait_bar(me, "inventory", ["rotate", "spread", "clear", "quick", "sort-main", "trash"])

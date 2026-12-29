@@ -47,10 +47,10 @@ def _plain(template: str, **values) -> str:
 
 
 def race_live_text(line: str, live: bool, plots: bool | None = None) -> str:
-    """smp-polish core.race.Live.text: [[race:...]] and [[plots:...]] parts of a help line only while that is open."""
+    """smp-polish core.race.Live.text: [[race:...]], [[plots:...]] and [[medals:...]] parts of a help line only while that is open (on)."""
     import re
-    on = {"race": live, "plots": live if plots is None else plots}
-    return re.sub(r"\[\[(race|plots):(.*?)]]", lambda m: m.group(2) if on[m.group(1)] else "", line)
+    on = {"race": live, "plots": live if plots is None else plots, "medals": live}
+    return re.sub(r"\[\[(race|plots|medals):(.*?)]]", lambda m: m.group(2) if on[m.group(1)] else "", line)
 
 
 def test_chat_wrap_matches_what_the_client_drew():
@@ -394,6 +394,7 @@ def test_race_server_is_wired_like_fps():
     assert any(v.startswith("./race/tracks:/tracks:ro") for v in vols)
     geo = next(v for v in vols if v.endswith(":/cars/cars-geometry.json:ro"))
     assert geo.startswith("./smp/private/"), "the private geometry stays in the gitignored dir, read-only"
+    assert env["SMP_RACE_SHARED"] == "/smp-private/polish.yml" and "./smp/private/polish.yml:/smp-private/polish.yml:ro" in vols
     priv = yaml.safe_load((SMP / "race" / "polish.yml").read_text())
     assert priv["race"]["server"] is True and priv["cars"]["enabled"] is True and priv["voice"]["server"] == "race"
     assert priv["qol"]["worlds"] == [] and priv["guns"]["enabled"] is False
@@ -413,7 +414,7 @@ def test_race_server_is_wired_like_fps():
     assert "game|kitpvp|fps|race|plots|season0" in guard, "a Server Link to /race/ switches in this tab"
     assert "\\/race" in (SMP / "client" / "smp-voice.js").read_text(), "voice from the /race/ page"
     links = yaml.safe_load((SMP / "smp" / "polish" / "src" / "main" / "resources" / "config.yml").read_text())["server-links"]
-    assert {"label": "racing", "url": "https://play.smp.cuzzilla.fun:8443/race/", "live": "race"} in links
+    assert [(l["url"], l["live"]) for l in links if l["label"] == "racing"] == [("https://play.smp.cuzzilla.fun:8443/race/", "race")]
     t = yaml.safe_load((SMP / "race" / "config" / "help.yml").read_text())
     assert "Racing" in t["general-topics"] and "Racing" in t["index-topics"]["Default"]["commands"]
     assert "Immersive Vehicles by DonBruce64 and Mr_Mulle" in t["general-topics"]["Driving"]["fullText"], "the credit"
@@ -1422,7 +1423,8 @@ def test_no_two_default_keys_collide():
     found = _key_collisions(ours)
     assert not found, f"default keys collide: {found}"
     unbound = _unbound_vanilla()
-    assert unbound == {"key.friends": "O", "key.quickActions": "G", "key.saveToolbarActivator": "C"}, unbound
+    assert unbound == {"key.friends": "O", "key.quickActions": "G", "key.saveToolbarActivator": "C",
+                       "key.loadToolbarActivator": "X"}, unbound
     for name, key in unbound.items():
         assert VANILLA_KEYS[name] == key, f"the boot unbinding of {name} expects {key}, vanilla has {VANILLA_KEYS[name]}"
     # what the unbinding frees is used (otherwise it shouldn't unbind anything): G = fire mode, C = zoom (O = ping, later)
@@ -1437,10 +1439,10 @@ def test_no_two_default_keys_collide():
 
 
 def test_the_collision_check_catches_a_clash():
-    """Mutation check of the test above: a key of ours put on X (vanilla's load-hotbar key), on another of ours, or on a
+    """Mutation check of the test above: a key of ours put on Q (vanilla's drop key; X, once the load-hotbar key, is ours now), on another of ours, or on a
     reserved cars key is found."""
     ours = _our_default_keys()
-    assert ("key.smp.ping", "key.loadToolbarActivator", "X") in _key_collisions({**ours, "key.smp.ping": "X"})
+    assert ("key.smp.ping", "key.drop", "Q") in _key_collisions({**ours, "key.smp.ping": "Q"})
     assert any(c[2] == "B" and "key.smp.ping" in c for c in _key_collisions({**ours, "key.smp.ping": "B"}))
     # H is the car horn now (a real key of ours since the cars merge; before it, a reserved "cars.H")
     assert any(c[2] == "H" and "key.smp.ping" in c for c in _key_collisions({**ours, "key.smp.ping": "H"}))
@@ -1465,6 +1467,20 @@ def test_pinned_vanilla_keys_match_the_port():
         if cat != "DEBUG" and typ in ("", "KEYBOARD"):
             found[name] = _SDL.get(int(code), code)
     assert found == VANILLA_KEYS
+
+
+def test_no_text_of_ours_comes_near_a_walls_size():
+    """Every text display of the plugin but the border: the biggest scale times ten lines of a quarter block. A new one that
+    is bigger must be looked at (SmpWalls), and one that sets its size in another way (a matrix) too."""
+    import re
+    high = float(re.search(r"HIGH = (\d+)", (SMP / "client/overlay/target_teavm_263/src/main/java/net/minecraft/client/web/smp/SmpWalls.java").read_text())[1])
+    files = [f for f in (SMP / "smp/polish/src/main/java").rglob("*.java") if "TextDisplay.class" in f.read_text() and f.name != "BaseBorder.java"]
+    assert len(files) >= 7
+    for f in files:
+        src = f.read_text()
+        assert "setTransformationMatrix" not in src, f"{f.name}: how big is its text?"
+        scales = [float(n) for n in re.findall(r"new Vector3f\(([\d.]+)f, \1f, \1f\)", src)]
+        assert max(scales, default=1) * 10 * 0.25 <= high / 10, (f.name, scales)
 
 
 def doubled_keys(text):

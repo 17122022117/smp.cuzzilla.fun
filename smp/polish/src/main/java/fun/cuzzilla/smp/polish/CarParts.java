@@ -103,7 +103,7 @@ final class CarParts {
 
     // ------------------------------------------------------------------ items
 
-    private static Component line(String s) {
+    static Component line(String s) {
         return Component.text(s, Brand.IRON).decoration(TextDecoration.ITALIC, false);
     }
 
@@ -135,6 +135,8 @@ final class CarParts {
         int stored = 0;
         for (byte[] b : e.trunk) if (b != null) stored++;
         List<Component> l = new ArrayList<>();
+        String kind = m == null ? null : fun.cuzzilla.smp.cars.physics.CarNames.kind(m.id());
+        if (kind != null) l.add(line(kind));                      // (first, as CarItemNames puts it on older items)
         l.add(line((e.health <= 0 ? "wrecked" : "condition " + Math.max(1, (int) Math.round(100 * e.health / most)) + "%")
                 + " · fuel " + (int) Math.round(100 * e.fuel / tank) + "% · tyres " + (int) Math.round(100 * (1 - Math.min(1, worst))) + "%"));
         if (stored > 0) l.add(line("trunk: " + stored + (stored == 1 ? " stack" : " stacks")));

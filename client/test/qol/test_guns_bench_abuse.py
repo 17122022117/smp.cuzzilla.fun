@@ -328,6 +328,7 @@ def test_a_zombie_that_picks_a_gun_up_gives_it_back_whole(qol):
     qol.con.run(f"gamemode creative {A}")                              # the zombie leaves them alone
     qol.scene.fill(X - 1, GROUND + 3, Z + 1, X + 1, GROUND + 3, Z + 5, "glass")   # shade
     qol.con.run(f"summon zombie {X + 0.5} {GROUND} {Z + 3.5} {{CanPickUpLoot:1b,PersistenceRequired:1b,Tags:[\"taker\"]}}")
+    qol.con.run("effect give @e[type=zombie,tag=taker] fire_resistance infinite")    # it strolls out of the shade, and at noon it burned before it took the gun (6 of 20)
     p.aim(X, GROUND, Z, at=(X, GROUND, Z + 3), stand_y=GROUND, dy=0.5)
     p.key("q")
     wait_for(lambda: not bag(qol, A), "the gun was dropped")
@@ -338,13 +339,30 @@ def test_a_zombie_that_picks_a_gun_up_gives_it_back_whole(qol):
             return m.group(2)
         except Exception:  # noqa: BLE001
             return None
-    wait_for(lambda: held() == "minecraft:carrot_on_a_stick", "the zombie took the gun", timeout=25)
+    def takes():
+        # onto the gun, again until it has it: it only takes what lies within a block of it, nothing in the first two seconds, and it strolls off
+        qol.con.run(f"execute at @e[type=item,x={X},y={GROUND},z={Z},distance=..12,sort=nearest,limit=1] run tp @e[type=zombie,tag=taker] ~ ~ ~")
+        time.sleep(0.5)
+        return held() == "minecraft:carrot_on_a_stick"
+    wait_for(takes, "the zombie took the gun", timeout=25)
     qol.con.run(f"tp {A} {X + 0.5} {GROUND} {Z - 3.5} 0 0")
     qol.con.run("kill @e[type=zombie,tag=taker]")
+    # two questions: did it drop, and does the player who walks there get it. It lands up to two blocks from the zombie, so the player goes to it
+    # (at a fixed spot they missed it now and then)
+    # (the gun by its item: the zombie drops rotten flesh as well, which may lie nearer)
+    item = f'@e[type=item,x={X},y={GROUND},z={Z},distance=..16,sort=nearest,limit=1,nbt={{Item:{{id:"minecraft:carrot_on_a_stick"}}}}]'
+
+    def lies():
+        try:
+            return qol.con.run(f"data get entity {item} Pos", expect=r"entity data: \[(-?[\d.]+)d, -?[\d.]+d, (-?[\d.]+)d\]", timeout=3)
+        except Exception:  # noqa: BLE001
+            return None
+    at = wait_for(lies, "the gun dropped where the zombie died", timeout=10)
+    print(f"GUN fell {((float(at.group(1)) - X - 0.5) ** 2 + (float(at.group(2)) - Z - 3.5) ** 2) ** 0.5:.2f} blocks from {X + 0.5}, {Z + 3.5}")
     time.sleep(1)
     qol.con.run(f"gamemode survival {A}")
-    qol.con.run(f"tp {A} {X + 0.5} {GROUND} {Z + 3.5} 0 0")
-    wait_for(lambda: bag(qol, A).get("gun:m4a1") == 1, "the gun dropped again and was picked up", timeout=10)
+    qol.con.run(f"execute at {item} run tp {A} ~ ~ ~")
+    wait_for(lambda: bag(qol, A).get("gun:m4a1") == 1, "the gun was picked up", timeout=10)
     assert gun_of(qol, A)["components"] == before
     qol.con.run(f"kill @e[type=item,x={X},y={GROUND},z={Z},distance=..12]")
 

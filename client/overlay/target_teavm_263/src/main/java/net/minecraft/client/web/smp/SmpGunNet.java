@@ -206,6 +206,11 @@ final class SmpGunNet {
 		told(2, gun);
 	}
 
+	/** R with no round left to load: the same request, answered with a line that names the ammo (at most every 5 s). */
+	static void nothingToLoad(final String gun) {
+		told(2, gun);
+	}
+
 	static void cancelReload(final String gun) {
 		told(3, gun);
 	}

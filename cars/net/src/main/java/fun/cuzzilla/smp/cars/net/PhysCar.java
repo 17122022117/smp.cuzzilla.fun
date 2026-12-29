@@ -250,7 +250,8 @@ public final class PhysCar implements CarSim {
             throw new IllegalArgumentException("wheel count");
         }
         double sum = d.px + d.py + d.pz + d.qw + d.qx + d.qy + d.qz + d.vx + d.vy + d.vz + d.wx + d.wy + d.wz + d.steer + d.engineSpeed
-                + d.shiftTimer + d.reverseTimer + d.fuel + d.crankTimer + d.powerScale + d.topSpeedScale + d.sleepTimer;
+                + d.shiftTimer + d.reverseTimer + d.fuel + d.crankTimer + d.powerScale + d.topSpeedScale + d.sleepTimer
+                + d.askTimer + d.cutTimer + d.holdTimer + d.launchTimer + d.against;
         for (int i = 0; i < d.wheels; i++) {
             sum += d.spin[i] + d.compression[i] + d.wear[i];
         }
@@ -293,13 +294,16 @@ public final class PhysCar implements CarSim {
         long steps = s.steps;
         boolean occupied = s.occupied;
         boolean asleep = s.asleep;
-        double sleepTimer = s.sleepTimer;
+        double sleepTimer = s.sleepTimer, rockTimer = s.rockTimer;
+        double[] rock = s.rock.clone();
         s.copyFrom(d);
         mine.applyTo(s);                                     // fuel, wear, flats, scales, engine enabled: the server's
         s.steps = steps;                                     // the clock is the server's too
         s.occupied = occupied;                               // ... and whether someone sits at the wheel
         s.asleep = asleep;
         s.sleepTimer = sleepTimer;
+        s.rockTimer = rockTimer;
+        System.arraycopy(rock, 0, s.rock, 0, rock.length);
         if (s.running && (!s.engineEnabled || s.fuel <= 0)) {
             s.running = false;
         }

@@ -273,7 +273,8 @@ def test_a_friend_who_asked_is_told_too_while_they_are_one(qol, watched, nets):
     come_in(qol)
     wait(lambda: dms(qol, n), "A's", 10)
     time.sleep(1)
-    assert [e["player"] for e in dms(qol, n)] == [A] and said(qol, mark, B) == []
+    assert [e["player"] for e in dms(qol, n)] == [A]
+    assert [k for k in said(qol, mark, B) if k != "hint-activity"] == []      # (the clock's jump makes C next to them AFK: its icon's hint)
     assert alarm(qol)["friends"] == 0
 
 

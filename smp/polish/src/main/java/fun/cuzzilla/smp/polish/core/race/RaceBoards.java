@@ -1,13 +1,14 @@
 package fun.cuzzilla.smp.polish.core.race;
 
+import fun.cuzzilla.smp.cars.physics.CarNames;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
- * Racing's part of the stats page (gateway /stats?s=race): per track, one board per class with the fastest drivers
+ * Racing's part of the stats page (gateway /stats?s=race): per track and kind of best (time trial, race lap, race time:
+ * {@link Records.Board}, named in the board's label), one board per class with the fastest drivers
  * (each driver once, with their fastest car of that class), then the per-player counts. Pure: the records in, plain
  * maps out (StatsExport turns them into JSON).
  */
@@ -26,24 +27,24 @@ public final class RaceBoards {
         List<Map<String, Object>> out = new ArrayList<>();
         for (var t : tracks.entrySet()) {
             List<Map<String, Object>> boards = new ArrayList<>();
-            for (var c : classes.entrySet()) {
+            for (Records.Board kind : Records.Board.values()) for (var c : classes.entrySet()) {
                 Map<String, Records.Best> fastest = new LinkedHashMap<>();
                 Map<String, String> carOf = new LinkedHashMap<>();
                 for (String car : c.getValue())
-                    for (Records.Best b : r.board(t.getKey(), car)) {
+                    for (Records.Best b : r.board(kind, t.getKey(), car)) {
                         Records.Best had = fastest.get(b.uuid());
-                        if (had == null || b.lap() < had.lap() || b.lap() == had.lap() && b.at() < had.at()) {
+                        if (had == null || kind.bestFirst().compare(b, had) < 0) {
                             fastest.put(b.uuid(), b);
                             carOf.put(b.uuid(), car);
                         }
                     }
                 if (fastest.isEmpty()) continue;
                 List<Records.Best> rows = new ArrayList<>(fastest.values());
-                rows.sort(Comparator.comparingDouble(Records.Best::lap).thenComparingLong(Records.Best::at));
+                rows.sort(kind.bestFirst());
                 List<Map<String, Object>> list = new ArrayList<>();
                 for (Records.Best b : rows.subList(0, Math.min(ROWS, rows.size())))
-                    list.add(Map.of("name", b.name(), "car", carOf.get(b.uuid()).replace('_', ' '), "lap", b.lap()));
-                boards.add(Map.of("label", c.getKey(), "rows", list));
+                    list.add(Map.of("name", b.name(), "car", CarNames.name(carOf.get(b.uuid())), "lap", b.lap(), "manual", b.manual()));
+                boards.add(Map.of("label", kind.label + " · " + c.getKey(), "rows", list));
             }
             if (!boards.isEmpty()) out.add(Map.of("name", t.getValue(), "boards", boards));
         }

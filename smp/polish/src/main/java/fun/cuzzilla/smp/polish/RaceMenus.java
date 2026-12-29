@@ -89,11 +89,14 @@ final class RaceMenus {
     private final Map<UUID, Shown> shown = new HashMap<>();
     private final Map<UUID, Map<String, Consumer<Player>>> actions = new HashMap<>();
     private int seq;
+    /** The same menu as pictures, for a client that can draw them. */
+    final RaceCards cards;
 
     RaceMenus(SmpPolish plugin, Racing racing, RaceGame game) {
         this.plugin = plugin;
         this.racing = racing;
         this.game = game;
+        this.cards = new RaceCards(plugin, racing, game, this);
     }
 
     private Component m(String key, TagResolver... v) {
@@ -153,7 +156,17 @@ final class RaceMenus {
         shown.put(id, new Shown(kind, mine, ids, body.size(), columns, false));
         actions.put(id, acts);
         plugin.testHooks().log("SMPRACE", Map.of("event", "screen", "player", p.getName(), "kind", kind, "buttons", ids,
-                "exit", exit.id(), "bodyLines", body.size(), "columns", columns));
+                "exit", exit.id(), "bodyLines", body.size(), "columns", columns, "text", plain(body, choices)));
+    }
+
+    /** All a menu says, its buttons' tips too (for the tests). */
+    private static String plain(List<Component> body, List<Choice> choices) {
+        List<Component> all = new ArrayList<>(body);
+        for (Choice c : choices) {
+            all.add(c.label());
+            all.addAll(c.tipLines());
+        }
+        return String.join(" | ", all.stream().map(net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()::serialize).toList());
     }
 
     /** The chest form of {@link #show} ({@link #asChest}): the buttons as named items in a row, the exit item below. */
@@ -202,6 +215,7 @@ final class RaceMenus {
     /** Obvious icons (car-nerd review G4: a clock = restart, an arrow = reset). */
     private static org.bukkit.Material icon(String id) {
         if (id.startsWith("track:")) return org.bukkit.Material.FILLED_MAP;
+        if (id.startsWith("drift:")) return org.bukkit.Material.FIRE_CHARGE;
         if (id.startsWith("car:")) return org.bukkit.Material.MINECART;
         if (id.startsWith("class:")) return org.bukkit.Material.NAME_TAG;
         return switch (id) {
@@ -209,7 +223,7 @@ final class RaceMenus {
             case "trial_last", "trial" -> org.bukkit.Material.CLOCK;
             case "proving" -> org.bukkit.Material.IRON_INGOT;
             case "join", "race_one_make" -> org.bukkit.Material.WHITE_BANNER;
-            case "restart_flying", "restart_standing" -> org.bukkit.Material.CLOCK;
+            case "restart_flying", "restart_standing" -> org.bukkit.Material.SPECTRAL_ARROW;
             case "reset" -> org.bukkit.Material.ARROW;
             case "retire", "leave_race", "lobby" -> org.bukkit.Material.OAK_DOOR;
             case "ready" -> org.bukkit.Material.LIME_DYE;
@@ -308,6 +322,7 @@ final class RaceMenus {
     void quit(Player p) {
         shown.remove(p.getUniqueId());
         actions.remove(p.getUniqueId());
+        cards.quit(p);
     }
 
     private Choice closeButton() {
@@ -316,8 +331,11 @@ final class RaceMenus {
 
     // ------------------------------------------------------------------ the lobby menu
 
-    private RaceWorld.Track quickTrack(Player p) {
+    /** The track they picked last, else race.first-track. */
+    RaceWorld.Track quickTrack(Player p) {
         RaceWorld.Track t = game.world.track(racing.pickedTrack(p));
+        if (t != null && t.ready && !t.proving()) return t;
+        t = game.world.track(game.cfg().getString("first-track"));                 // a newcomer's: not simply the first in the alphabet
         if (t != null && t.ready && !t.proving()) return t;
         for (RaceWorld.Track x : game.world.tracks().values()) if (x.ready && x.circuit()) return x;
         for (RaceWorld.Track x : game.world.tracks().values()) if (x.ready && !x.proving()) return x;
@@ -325,7 +343,7 @@ final class RaceMenus {
     }
 
     /** Where a quick race opens: their track, or when a race is on there, the first one without (null: races everywhere). */
-    private RaceWorld.Track quickRaceTrack(Player p) {
+    RaceWorld.Track quickRaceTrack(Player p) {
         RaceWorld.Track t = quickTrack(p);
         if (t == null || game.raceCopyFree(t)) return t;
         for (RaceWorld.Track x : game.world.tracks().values()) if (x.ready && !x.proving() && game.raceCopyFree(x)) return x;
@@ -333,10 +351,20 @@ final class RaceMenus {
     }
 
     void lobby(Player p) {
+        lobby(p, null);
+    }
+
+    /** {@code at}: the track the cards start on. */
+    void lobby(Player p, RaceWorld.Track at) {
         boolean any = game.world.tracks().values().stream().anyMatch(t -> t.ready);
         if (!any) {
             show(p, "lobby", m("race-menu-title"), List.of(m(game.world.tracks().isEmpty() ? "race-menu-no-tracks" : "race-menu-building")),
                     List.of(), closeButton(), 1);
+            return;
+        }
+        if (cards.on(p)) {
+            cards.show(p, at);
+            racing.menuHints(p);
             return;
         }
         List<Choice> c = new ArrayList<>();
@@ -349,14 +377,14 @@ final class RaceMenus {
             List<Component> tip = new ArrayList<>();
             if (forming != null) {
                 Component line = m("race-menu-quick-join", ph("track", forming.track.name), ph("n", Integer.toString(forming.s.drivers().size())),
-                        ph("max", Integer.toString(forming.s.rules().maxPlayers())), ph("s", Long.toString((long) Math.ceil(forming.s.formingLeft(game.now())))));
+                        ph("max", Integer.toString(forming.s.rules().maxPlayers())), ph("s", Long.toString((long) Math.ceil(forming.s.formingLeft(game.now())))));   // (a warm-up: the full time, from when they join)
                 body.add(line);
                 tip.add(line);
-                tip.add(m("race-menu-car", ph("car", game.carName(forming.car != null ? forming.car : firstOf(game.classCars(forming.cls))))));
+                tip.add(m("race-menu-car", ph("car", RaceGame.carFull(forming.car != null ? forming.car : firstOf(game.classCars(forming.cls))))));
             } else {
                 tip.add(m("race-menu-quick-open", ph("track", qt.name)));
                 if (trialFirst) tip.add(m("race-menu-quick-alone"));
-                tip.add(m("race-menu-car", ph("car", game.carName(game.oneMake(qt)))));
+                tip.add(m("race-menu-car", ph("car", RaceGame.carFull(game.oneMake(qt)))));
             }
             tip.add(m("race-menu-one-click"));
             c.add(choice(Button.QUICK, m(forming != null ? "race-menu-quick-join-button" : "race-menu-quick"), tip, this::quickRace));
@@ -369,17 +397,23 @@ final class RaceMenus {
             String car = last != null && tt.id.equals(last[0]) && game.carsFor(tt).contains(last[1]) ? last[1] : game.oneMake(tt);
             RaceWorld.Track ft = tt;
             List<Component> tip = new ArrayList<>();
-            tip.add(m("race-menu-car", ph("car", game.carName(car))));
+            tip.add(m("race-menu-car", ph("car", RaceGame.carFull(car))));
             tip.addAll(bestLines(p, tt, car));
             tip.add(m("race-menu-one-click"));
             c.add(trialFirst ? 0 : c.size(), choice(Button.TRIAL_LAST, m("race-menu-trial-last", ph("track", tt.name)), tip, pl -> game.trial(pl, ft, car)));
         }
         // the proving ground
         for (RaceWorld.Track t : game.world.tracks().values()) {
-            if (!t.proving() || !t.ready) continue;
+            if (!t.proving() || t.drift() || !t.ready) continue;
             c.add(choice(Button.PROVING, m("race-menu-proving"), List.of(m("race-menu-proving-lore")), pl -> cars(pl, t, null)));
             break;
         }
+        // the drift maps: The Lot first, where there is nothing to hit
+        List<RaceWorld.Track> drift = new ArrayList<>(game.world.tracks().values());
+        drift.sort(java.util.Comparator.comparing(t -> !t.id.equals("the_lot")));
+        for (RaceWorld.Track t : drift)
+            if (t.drift() && t.ready)
+                c.add(choice("drift:" + t.id, m("race-menu-drift", ph("track", t.name)), driftTip(p, t), pl -> cars(pl, t, null)));
         // every track
         for (RaceWorld.Track t : game.world.tracks().values()) {
             if (t.proving() || !t.ready) continue;
@@ -401,7 +435,7 @@ final class RaceMenus {
         }
         if (body.isEmpty()) body.add(m("race-menu-lobby-body"));
         show(p, "lobby", m("race-menu-title"), body, c, closeButton(), 1);
-        plugin.hints().offerAfterScreen(p, "race-menu");
+        racing.menuHints(p);
     }
 
     private static String firstOf(List<String> l) {
@@ -447,12 +481,13 @@ final class RaceMenus {
                 case TRIAL -> c.add(choice(b, m("race-menu-trial"), List.of(m("race-menu-trial-lore")), pl -> cars(pl, t, null)));
                 case JOIN -> c.add(choice(b, m("race-menu-join", ph("n", Integer.toString(h.s.drivers().size())),
                                 ph("max", Integer.toString(h.s.rules().maxPlayers()))),
-                        List.of(m("race-menu-car", ph("car", h.car != null ? game.carName(h.car) : h.cls))),
+                        List.of(m("race-menu-car", ph("car", h.car != null ? RaceGame.carFull(h.car) : h.cls))),
                         pl -> { if (h.car != null) game.join(pl, h, h.car); else cars(pl, t, h.cls); }));
                 case RACE_ONE_MAKE -> {
                     String car = game.oneMake(t);
-                    c.add(choice(b, m("race-menu-race-one-make", ph("car", game.carName(car))),
-                            List.of(m("race-menu-laps", ph("laps", Integer.toString(t.circuit() ? t.built.spec.laps : 1)))), pl -> {
+                    List<Component> tip = new ArrayList<>(List.of(m("race-menu-laps", ph("laps", Integer.toString(t.circuit() ? t.built.spec.laps : 1)))));
+                    tip.addAll(raceLines(p, t, car));
+                    c.add(choice(b, m("race-menu-race-one-make", ph("car", game.carName(car))), tip, pl -> {
                                 RaceGame.Race r = game.open(pl, t, car, null);
                                 if (r != null) game.join(pl, r, car);
                             }));
@@ -469,10 +504,10 @@ final class RaceMenus {
         show(p, "track", m("race-menu-track-title", ph("track", t.name)), body, c, choice("back", m("race-menu-back"), null, this::lobby), 1);
     }
 
-    private Map<String, CarBars.Bars> bars() {
+    Map<String, CarBars.Bars> bars() {
         if (bars == null) {
             bars = Map.of();
-            for (RaceWorld.Track t : game.world.tracks().values()) if (t.proving()) bars = CarBars.of(t.ref.numbers);
+            for (RaceWorld.Track t : game.world.tracks().values()) if (t.proving() && !t.drift()) bars = CarBars.of(t.ref.numbers);
         }
         return bars;
     }
@@ -485,14 +520,16 @@ final class RaceMenus {
         List<Choice> c = new ArrayList<>();
         for (String car : list) {
             List<Component> tip = new ArrayList<>();
-            tip.add(m("race-menu-car-class", ph("class", String.valueOf(classOf.get(car)))));
+            String kind = fun.cuzzilla.smp.cars.physics.CarNames.kind(car), in = classOf.get(car);
+            tip.add(m(in == null ? "race-menu-car-no-class" : "race-menu-car-class", ph("kind", kind == null ? "" : kind + " · "), ph("class", in == null ? "" : in)));
             CarBars.Bars b = bars().get(car);
             if (b != null) {
                 tip.add(m("race-menu-bar-speed", ph("bar", CarBars.text(b.speed()))));
                 tip.add(m("race-menu-bar-grip", ph("bar", CarBars.text(b.grip()))));
                 tip.add(m("race-menu-bar-accel", ph("bar", CarBars.text(b.accel()))));
             }
-            if (!t.proving()) tip.addAll(bestLines(p, t, car));
+            if (!t.proving()) tip.addAll(cls == null ? bestLines(p, t, car) : raceLines(p, t, car));
+            else if (t.drift()) tip.addAll(game.drift.bestLines(p, t, car));
             String label = b == null ? game.carName(car) : game.carName(car) + " " + CarBars.text(b.speed());
             c.add(choice("car:" + car, m("race-menu-car-name", ph("car", label)), tip, pl -> {
                 if (cls == null) {
@@ -508,22 +545,50 @@ final class RaceMenus {
                 body, c, choice("back", m("race-menu-back"), null, pl -> { if (t.proving()) lobby(pl); else track(pl, t); }), c.size() > 5 ? 2 : 1);
     }
 
+    private List<Component> driftTip(Player p, RaceWorld.Track t) {
+        List<Component> tip = new ArrayList<>(List.of(m(DriftRuns.practice(t) ? "race-menu-drift-lore-practice" : "race-menu-drift-lore")));
+        tip.addAll(game.drift.bestLines(p, t, null));
+        return tip;
+    }
+
+    /** After a drift run, back at its start: what it brought and the next one. "again" closes it, the car stands ready. */
+    void driftResult(Player p, RaceRun r, List<Component> lines) {
+        List<Choice> c = new ArrayList<>();
+        c.add(choice("again", m("race-drift-again"), null, pl -> { }));
+        c.add(choice(Button.CHANGE_CAR, m("race-car-change"), null, pl -> cars(pl, r.track, null)));
+        c.add(choice(Button.OTHER_TRACK, m("race-car-other-track"), null, pl -> lobby(pl, r.track)));
+        show(p, "drift-result", m("race-drift-result-title", ph("track", r.track.name)), lines, c, closeButton(), 1);
+    }
+
     /** Best, medal and the next medal's time for this player on this track in this car. */
     private List<Component> bestLines(Player p, RaceWorld.Track t, String car) {
         List<Component> lore = new ArrayList<>();
         Records.Best pb = racing.records().personal(t.id, car, p.getUniqueId().toString());
-        lore.add(m("race-menu-best", ph("t", pb == null ? "-" : LapTime.format(pb.lap()))));
-        var ref = t.ref.car(t.built, car);
-        if (game.medalsOn() && ref != null) {
+        lore.add(m("race-menu-best", ph("t", pb == null ? "-" : pb.time())));
+        if (game.medalsOn()) {
+            Medals.Times by = game.medalTimes(t, car);
             Medals.Medal have = game.medal(t, car, p.getUniqueId());
             if (have != Medals.Medal.NONE) lore.add(m("race-menu-medal-" + RaceGame.medalWord(have)));
-            if (have != Medals.Medal.GOLD) {
+            if (by == null) lore.add(m("race-menu-medals-none"));
+            else if (have != Medals.Medal.GOLD) {
                 Medals.Medal next = Medals.next(have);
-                lore.add(m("race-menu-medal-next", ph("medal", RaceGame.medalWord(next)), ph("t", LapTime.format(game.medals().target(next, ref.lap())))));
+                lore.add(m("race-menu-medal-next", ph("medal", RaceGame.medalWord(next)), ph("t", LapTime.format(by.target(next)))));
             }
         }
         Records.Best rec = racing.records().carRecord(t.id, car);
-        if (rec != null) lore.add(m("race-menu-record", ph("t", LapTime.format(rec.lap())), ph("who", rec.name())));
+        if (rec != null) lore.add(m("race-menu-record", ph("t", rec.time()), ph("who", rec.name())));
+        return lore;
+    }
+
+    /** The race boards of this track in this car (your best race lap, the race lap and race time records), as far as there are any. */
+    private List<Component> raceLines(Player p, RaceWorld.Track t, String car) {
+        List<Component> lore = new ArrayList<>();
+        Records.Best mine = racing.records().personal(Records.Board.RACE, t.id, car, p.getUniqueId().toString());
+        if (mine != null) lore.add(m("race-menu-race-best", ph("t", mine.time())));
+        Records.Best lap = racing.records().carRecord(Records.Board.RACE, t.id, car);
+        if (lap != null) lore.add(m("race-menu-race-lap-record", ph("t", lap.time()), ph("who", lap.name())));
+        Records.Best time = racing.records().carRecord(Records.Board.DISTANCE, t.id, car);
+        if (time != null) lore.add(m("race-menu-race-time-record", ph("t", time.time()), ph("who", time.name())));
         return lore;
     }
 
@@ -543,7 +608,7 @@ final class RaceMenus {
     private RaceMenuPlan.Where where(RaceRun r) {
         return switch (r.mode) {
             case TRIAL -> RaceMenuPlan.Where.TRIAL;
-            case PROVING -> RaceMenuPlan.Where.PROVING;
+            case PROVING -> r.track.drift() ? RaceMenuPlan.Where.DRIFT : RaceMenuPlan.Where.PROVING;
             case RACE -> {
                 RaceGame.Race race = game.race(r);
                 RaceSession.Phase ph = race == null ? RaceSession.Phase.CLOSED : race.s.phase();
@@ -567,17 +632,23 @@ final class RaceMenus {
         RaceGame.Race race = game.race(r);
         RaceSession.Driver d = race == null ? null : race.s.driver(r.id.toString());
         List<Choice> c = new ArrayList<>();
-        for (Button b : RaceMenuPlan.carMenu(w, r.track.circuit(), d != null && d.ready)) {
+        for (Button b : RaceMenuPlan.carMenu(w, r.track.circuit(), d != null && d.ready, r.strip)) {
             c.add(switch (b) {
                 case RESTART_FLYING -> choice(b, m("race-car-restart-flying"), List.of(m("race-car-restart-flying-lore")), pl -> game.restart(r, false));
-                case RESTART_STANDING -> choice(b, m(r.track.circuit() ? "race-car-restart-standing" : "race-car-restart-sprint"),
+                case RESTART_STANDING -> r.track.drift() ? choice(b, m("race-car-drift-start"), null, pl -> game.provingPlace(r, false))
+                        : choice(b, m(r.track.circuit() ? "race-car-restart-standing" : "race-car-restart-sprint"),
                         List.of(m("race-car-restart-standing-lore")), pl -> game.restart(r, true));
                 case RESET -> choice(b, m("race-car-reset"), List.of(m(r.mode == RaceRun.Mode.RACE ? "race-car-reset-lore-race" : "race-car-reset-lore-trial")),
                         pl -> game.requestReset(r, "menu"));
+                case GEARBOX -> {
+                    boolean manual = CarNet.byHand(r.body);
+                    yield choice(b, m(manual ? "race-car-box-manual" : "race-car-box-auto"), List.of(m(manual ? "race-car-box-manual-lore" : "race-car-box-auto-lore")),
+                            pl -> plugin.carNet().box(pl, !manual));
+                }
                 case DRAG -> choice(b, m("race-car-drag"), List.of(m("race-car-drag-lore")), pl -> game.provingPlace(r, false));
                 case BRAKING -> choice(b, m("race-car-braking"), List.of(m("race-car-braking-lore")), pl -> game.provingPlace(r, true));
                 case CHANGE_CAR -> choice(b, m("race-car-change"), null, pl -> cars(pl, r.track, null));
-                case OTHER_TRACK -> choice(b, m("race-car-other-track"), null, this::lobby);
+                case OTHER_TRACK -> choice(b, m("race-car-other-track"), null, pl -> lobby(pl, r.track));
                 case LOBBY -> choice(b, m("race-car-lobby"), null, pl -> game.end(r, true));
                 case READY -> choice(b, m("race-car-ready"), List.of(m("race-car-ready-lore")), game::ready);
                 case UNREADY -> choice(b, m("race-car-unready"), List.of(m("race-car-ready-lore")), game::ready);
@@ -589,7 +660,7 @@ final class RaceMenus {
         List<Component> body = List.of(m("race-car-menu-body-" + w.name().toLowerCase(java.util.Locale.ROOT), ph("car", game.carName(r.car))));
         String kind = "car-" + w.name().toLowerCase(java.util.Locale.ROOT);
         Choice drive = choice("drive", m("race-car-drive-on"), null, pl -> { });
-        show(p, kind, m("race-car-menu-title", ph("track", r.track.name)), m("race-car-menu-chest-title"), body, c, drive, 1);
+        show(p, kind, m("race-car-menu-title", ph("track", r.track.name)), m("race-car-menu-chest-title"), body, c, drive, c.size() > 6 ? 2 : 1);      // (seven in a column are longer than a 1280x720 window)
     }
 
     /**

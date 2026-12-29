@@ -9,7 +9,6 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryClickEvent;
-import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
@@ -151,11 +150,6 @@ final class Sorting implements Listener {
     /** Registry order of the item type (≈ the creative inventory order: wood types, tools, ... stay together). */
     private static String orderKey(ItemStack it) {
         return String.format("%06d", it.getType().ordinal());
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    void onOpen(InventoryOpenEvent e) {
-        if (e.getPlayer() instanceof Player p && on(p) && sortableTop(e.getInventory(), p)) plugin.hints().offer(p, "sorting");
     }
 
     void forget(UUID u) {

@@ -329,8 +329,8 @@ class QolStack(stack_mod.Stack):
             f"server-port={self.ports['race']}", "server-ip=127.0.0.1", "online-mode=false", "enforce-secure-profile=false",
             "level-name=race", "level-type=minecraft\\:flat", "generator-settings=" + void.replace(":", "\\:"),
             "gamemode=adventure", "force-gamemode=true", "difficulty=peaceful", "pvp=false", "generate-structures=false",
-            "spawn-monsters=false", "spawn-animals=false", "spawn-npcs=false", "allow-nether=false", "view-distance=6",
-            "simulation-distance=4", "spawn-protection=0", "motd=race test", "max-players=5", "white-list=false",
+            "spawn-monsters=false", "spawn-animals=false", "spawn-npcs=false", "allow-nether=false", "view-distance=10",
+            "simulation-distance=6", "spawn-protection=0", "motd=race test", "max-players=5", "white-list=false",
             "enforce-whitelist=false"]) + "\n")
         glob = (SMP / "race" / "config" / "config" / "paper-global.yml").read_text()
         (k / "config" / "paper-global.yml").write_text(glob.replace("${CFG_FORWARDING_SECRET}", self.forwarding))
@@ -340,17 +340,34 @@ class QolStack(stack_mod.Stack):
         shutil.copy(stack_mod.build_polish(), plugins / "smp-polish.jar")
         self.race_private = stack_mod.STACK / "race-polish.yml"
         shutil.copy(SMP / "race" / "polish.yml", self.race_private)
+        # the race menu's dialogs, which every race test presses through: what a client without the picture cards gets. The cards have
+        # their own tests (test_race_cards), which switch them on
+        self.race_config({"menus": {"cards": False}})
 
-    def start_race(self):
-        """Lazily: only the racing tests pay for another Paper. Returns its Console."""
+    def race_config(self, more: dict) -> None:
+        """Merges settings into the racing server's race: block; before start_race."""
+        import yaml
+        conf = yaml.safe_load(self.race_private.read_text()) or {}
+
+        def merge(a, b):
+            for k, v in b.items():
+                a[k] = merge(a.get(k) or {}, v) if isinstance(v, dict) else v
+            return a
+        merge(conf.setdefault("race", {}), more)
+        self.race_private.write_text(yaml.safe_dump(conf))
+
+    def start_race(self, geometry=None, tracks=None):
+        """Lazily: only the racing tests pay for another Paper. Returns its Console. geometry: another cars geometry than
+        the invented test one (a drive by hand on the owner's machine: the real, private one). tracks: another folder than race/tracks."""
         import os
         if getattr(self, "race", None) is not None and self.procs["race"].p.poll() is None:
             return self.race
         self.procs["race"] = stack_mod.Proc(
             "race", [stack_mod.JAVA, "-Xms512M", "-Xmx1536M", "-jar", str(stack_mod.STACK / "jars" / "paper.jar"), "--nogui"],
             stack_mod.STACK / "race", env=dict(os.environ, SMP_POLISH_PRIVATE=str(self.race_private), SMP_POLISH_TEST="1",
-                                               SMP_CARS_GEOMETRY=str(SMP / "smp" / "polish" / "src" / "test" / "resources" / "cars-geometry-test.json"),
-                                               SMP_RACE_TRACKS=str(SMP / "race" / "tracks"),
+                                               SMP_CARS_GEOMETRY=str(geometry or SMP / "smp" / "polish" / "src" / "test" / "resources" / "cars-geometry-test.json"),
+                                               SMP_RACE_TRACKS=str(tracks or SMP / "race" / "tracks"),
+                                               SMP_RACE_SHARED=str(stack_mod.STACK / "race-shared.yml"),   # (the smp's private file: none, but where a test writes it)
                                                SMP_BOT_URL=f"http://127.0.0.1:{self.ports['bot']}",
                                                SMP_BOT_SECRET=self.bot_secret + "-race",
                                                SMP_VOICE_URL=f"http://127.0.0.1:{self.ports['gateway']}/internal/voice/positions",
@@ -815,7 +832,7 @@ class Driver:
 
     def jump(self, times=1):
         for _ in range(times):
-            self.page.keyboard.press("Space")
+            self.page.keyboard.press("Space", delay=120)  # (held over two ticks: the game looks at the key once a tick)
             self.page.wait_for_timeout(700)
 
     def key(self, k):
@@ -990,6 +1007,28 @@ def cap_frames(ctx):
         return ctx
     ctx.add_init_script(FRAME_CAP_JS)
     return ctx
+
+
+SLOW_JS = """(ms) => { window.__burn = ms; window.__slowFrames = 0; if (window.__slowed) return; window.__slowed = true;
+  const raf = window.requestAnimationFrame;
+  window.requestAnimationFrame = f => raf.call(window, t => { const end = performance.now() + window.__burn;
+    while (performance.now() < end); window.__slowFrames++; f(t); }); }"""
+
+
+def slow_frames(page, ms: float) -> float:
+    """Every frame of the game takes at least this many ms more, until the page is reloaded or this is called with 0.
+    Returns the frames a second measured over 1.5 s, and fails when they aren't as slow as asked: a loop beside the
+    game's (as this was at first) shares FRAME_CAP_JS's one slot with it and at times never got a turn, unnoticed
+    (12-27). Not the browser's CPU throttle: with it at 6x a tab was at 9 GB when the PC ran out of memory."""
+    page.evaluate(SLOW_JS, ms)
+    page.wait_for_timeout(300)
+    n0, t0 = page.evaluate("() => [window.__slowFrames, performance.now()]")
+    page.wait_for_timeout(1500)
+    n1, t1 = page.evaluate("() => [window.__slowFrames, performance.now()]")
+    fps = (n1 - n0) / (t1 - t0) * 1000
+    assert fps > 0, "the game draws no frames through this"
+    assert not ms or fps <= 1050 / ms, f"asked for {ms} ms more a frame (at most {1000 / ms:.1f} a second), measured {fps:.1f}"
+    return round(fps, 1)
 
 
 def gui_geometry(g) -> tuple[int, float, int, int]:

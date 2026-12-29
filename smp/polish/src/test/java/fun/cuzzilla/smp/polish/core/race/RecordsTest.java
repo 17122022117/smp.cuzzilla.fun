@@ -39,9 +39,58 @@ class RecordsTest {
         assertTrue(e.classRecord(), "its own class");
         Records.Result f = r.submit("harbour", "quad", CLS, "u1", "amy", 90.0, S, 6);
         assertTrue(f.carRecord() && !f.classRecord(), "a car without a class has no class record");
-        assertEquals(List.of("cat", "amy"), r.board("harbour", "vandal").stream().map(Records.Best::name).toList());
+        assertEquals(List.of("cat", "amy"), r.board(Records.Board.TRIAL, "harbour", "vandal").stream().map(Records.Best::name).toList());
         assertNull(r.carRecord("elsewhere", "vandal"));
         assertEquals(Map.of("harbour", List.of("diplomat", "quad", "thunderclap", "vandal")), r.tracks());
+    }
+
+    /** Owner 2026-12-27: a slipstream helps, so a race lap never counts as a time trial's best, nor the other way round. */
+    @Test void raceLapsAndTimeTrialsNeverMeet(@TempDir Path dir) throws Exception {
+        Path f = dir.resolve("race-records.json");
+        Records r = Records.load(f, 0);
+        r.layout("harbour", "vandal", "k1" + RaceSpec.SPLIT, 0);
+        r.submit("harbour", "vandal", CLS, "u1", "amy", 62.0, S, 1);
+        Records.Result race = r.submit(Records.Board.RACE, "harbour", "vandal", CLS, "u1", "amy", 60.0, S, 2, "TOW", true);
+        assertTrue(race.personal() && race.carRecord() && race.classRecord(), "the first race lap is the race record");
+        assertNull(race.before(), "compared with race laps only");
+        assertEquals(62.0, r.personal("harbour", "vandal", "u1").lap(), "the time trial best stays");
+        assertEquals(62.0, r.carRecord("harbour", "vandal").lap());
+        assertEquals(62.0, r.classRecord("harbour", "sport", CLS).lap());
+        assertEquals(62.0, r.personalOnTrack("harbour", "u1").lap());
+        assertFalse(r.submit(Records.Board.RACE, "harbour", "vandal", CLS, "u1", "amy", 61.0, S, 3, null, false).any(), "slower than the race best");
+        assertTrue(r.submit("harbour", "vandal", CLS, "u1", "amy", 61.0, S, 4).carRecord(), "a time trial record all the same");
+        r.submit(Records.Board.DISTANCE, "harbour", "vandal", CLS, "u1", "amy", 190.0, new double[0], 5, null, true);
+        r.save();
+        Records back = Records.load(f, 6);
+        assertNull(back.broken());
+        assertEquals(61.0, back.personal("harbour", "vandal", "u1").lap());
+        assertEquals(60.0, back.personal(Records.Board.RACE, "harbour", "vandal", "u1").lap());
+        assertEquals("TOW", back.carRecord(Records.Board.RACE, "harbour", "vandal").trace());
+        assertEquals(190.0, back.carRecord(Records.Board.DISTANCE, "harbour", "vandal").lap());
+        assertTrue(back.carRecord(Records.Board.RACE, "harbour", "vandal").manual() && back.carRecord(Records.Board.DISTANCE, "harbour", "vandal").manual(), "by hand: the M is on every board");
+        assertFalse(back.personal("harbour", "vandal", "u1").manual());
+        assertTrue(back.layout("harbour", "vandal", "k2" + RaceSpec.SPLIT, 7), "a new layout sets all three aside");
+        assertEquals(List.of("trial", "race", "distance"), back.archive().stream().map(Records.Archived::kind).toList());
+        for (Records.Board b : Records.Board.values()) assertNull(back.carRecord(b, "harbour", "vandal"), b.id);
+    }
+
+    /** A file from before the split loads as it is; the new key then archives its mixed boards, laps and all. */
+    @Test void theMixedBoardsFromBeforeAreArchivedNotDeleted(@TempDir Path dir) throws Exception {
+        Path f = dir.resolve("race-records.json");
+        Files.writeString(f, "{\"format\":1,\"best\":{\"harbour\":{\"vandal\":{\"u1\":{\"uuid\":\"u1\",\"name\":\"amy\",\"lap\":61.5,"
+                + "\"splits\":[0,10,20,61.5],\"at\":3,\"trace\":\"P\"}}}},\"tally\":{},\"layouts\":{\"harbour\":{\"vandal\":\"h:m:v1:b1\"}},\"archive\":[]}");
+        Records r = Records.load(f, 1);
+        assertNull(r.broken());
+        assertEquals(61.5, r.carRecord("harbour", "vandal").lap());
+        assertTrue(r.layout("harbour", "vandal", "h:m:v1:b1" + RaceSpec.SPLIT, 2));
+        r.save();
+        Records back = Records.load(f, 3);
+        assertEquals(1, back.archive().size());
+        assertNull(back.archive().get(0).kind(), "race and time trial together: said so");
+        assertEquals("P", back.archive().get(0).board().get("u1").trace());
+        for (Records.Board b : Records.Board.values()) assertNull(back.carRecord(b, "harbour", "vandal"), b.id);
+        Files.writeString(f, "{\"format\":1,\"boards\":{\"hovercraft\":{}}}");
+        assertNotNull(Records.load(f, 4).broken(), "a board this version doesn't know: set aside, never saved over");
     }
 
     @Test void aTieKeepsTheEarlierRecord() {
@@ -115,7 +164,7 @@ class RecordsTest {
         Path f = dir.resolve("race-records.json");
         Records r = Records.load(f, 0);
         assertFalse(r.layout("harbour", "vandal", "h1:v1", 0), "the first key: nothing to archive");
-        r.submit("harbour", "vandal", CLS, "u1", "amy", 62.0, S, 1, "AAAA");
+        r.submit("harbour", "vandal", CLS, "u1", "amy", 62.0, S, 1, "AAAA", false);
         r.submit("harbour", "diplomat", CLS, "u1", "amy", 70.0, S, 1);
         assertFalse(r.layout("harbour", "vandal", "h1:v1", 5), "same layout: kept");
         assertEquals(62.0, r.carRecord("harbour", "vandal").lap());
@@ -134,12 +183,60 @@ class RecordsTest {
         assertEquals("AAAA", back.archive().get(0).board().get("u1").trace());
     }
 
-    @Test void recordsFromBeforeLayoutsAreAdoptedByTheFirstKey() {
-        Records r = Records.memory();
+    /** Who is told why their times are gone: whoever had one that is in the archive now, also after a restart; nobody else. */
+    @Test void whoHadATimeKnowsThatItStartedOver(@TempDir Path dir) throws Exception {
+        Path f = dir.resolve("race-records.json");
+        Records r = Records.load(f, 0);
+        r.layout("harbour", "vandal", "h1:v1", 0);
         r.submit("harbour", "vandal", CLS, "u1", "amy", 62.0, S, 1);
-        assertFalse(r.layout("harbour", "vandal", "h1:v1", 0));
-        assertEquals(62.0, r.carRecord("harbour", "vandal").lap());
-        assertNull(r.carRecord("harbour", "vandal").trace());
+        r.raced("u2", "bob", 1);
+        assertFalse(r.startedOver("u1"), "the time still counts");
+        r.layout("harbour", "vandal", "h1:v2", 10);
+        r.submit("harbour", "vandal", CLS, "u3", "cat", 64.0, S, 11);
+        r.save();
+        Records back = Records.load(f, 20);
+        assertTrue(back.startedOver("u1"));
+        assertFalse(back.startedOver("u2"), "raced, but had no time");
+        assertFalse(back.startedOver("u3"), "new since then");
+        assertEquals(1, back.tally("u2").wins, "the race counts stay");
+    }
+
+    /** One board for both gearboxes: a time driven by hand says so, through a save, and a file from before has none. */
+    @Test void aManualTimeCarriesAnM(@TempDir Path dir) throws Exception {
+        Path f = dir.resolve("race-records.json");
+        Records r = Records.load(f, 0);
+        r.submit("harbour", "vandal", CLS, "u1", "amy", 62.0, S, 1, "AAAA", true);
+        r.submit("harbour", "vandal", CLS, "u2", "bob", 61.0, S, 2, "BBBB", false);
+        r.save();
+        Records back = Records.load(f, 20);
+        assertEquals(LapTime.format(62.0) + " M", back.personal("harbour", "vandal", "u1").time());
+        assertEquals(LapTime.format(61.0), back.carRecord("harbour", "vandal").time(), "the same board, the faster one first");
+        String old = Files.readString(f).replace("\"manual\":true", "\"x\":0").replace("\"manual\":false", "\"x\":0");
+        Files.writeString(f, old);
+        Records before = Records.load(f, 30);
+        assertNull(before.broken());
+        assertFalse(before.personal("harbour", "vandal", "u1").manual());
+    }
+
+    /** A file from before layouts were kept says no key for its boards: nobody knows what those laps were driven with, so they start over too. */
+    @Test void recordsFromBeforeLayoutsAreArchivedByTheFirstKey(@TempDir Path dir) throws Exception {
+        Path f = dir.resolve("race-records.json");
+        Records old = Records.load(f, 0);
+        old.submit("harbour", "vandal", CLS, "u1", "amy", 62.0, S, 1);
+        old.raced("u1", "amy", 2);
+        old.save();
+        Records r = Records.load(f, 5);
+        assertTrue(r.layout("harbour", "vandal", "h1:v1" + RaceSpec.SPLIT, 10));
+        assertNull(r.carRecord("harbour", "vandal"));
+        assertEquals(1, r.archive().size());
+        assertEquals("", r.archive().get(0).layout(), "no key was known");
+        assertNull(r.archive().get(0).kind(), "races and time trials together");
+        assertEquals(62.0, r.archive().get(0).board().get("u1").lap());
+        assertEquals(1, r.tally("u1").podiums, "the race counts stay");
+        assertFalse(r.layout("harbour", "vandal", "h1:v1" + RaceSpec.SPLIT, 20), "once");
+        r.save();
+        assertNull(Records.load(f, 30).broken());
+        assertEquals("", Records.load(f, 30).archive().get(0).layout());
     }
 
     /**
@@ -152,9 +249,9 @@ class RecordsTest {
         List<String> cars = List.of("vandal", "thunderclap", "diplomat");
         Records old = Records.load(f, 0);
         for (String c : cars) old.layout("ridgeway", c, RaceSpecTest.slowKey(hash, RaceRig.model(c), 1), 1);
-        old.submit("ridgeway", "vandal", CLS, "u1", "amy", 45.2, S, 2, "PATH1");
-        old.submit("ridgeway", "vandal", CLS, "u2", "bob", 46.0, S, 3, "PATH2");
-        old.submit("ridgeway", "thunderclap", CLS, "u1", "amy", 45.4, S, 4, "PATH3");
+        old.submit("ridgeway", "vandal", CLS, "u1", "amy", 45.2, S, 2, "PATH1", false);
+        old.submit("ridgeway", "vandal", CLS, "u2", "bob", 46.0, S, 3, "PATH2", false);
+        old.submit("ridgeway", "thunderclap", CLS, "u1", "amy", 45.4, S, 4, "PATH3", false);
         old.tally("u1").km = 3.5;
         old.save();
 
@@ -176,7 +273,7 @@ class RecordsTest {
                 assertNull(r.carRecord("ridgeway", "vandal"), "no old lap (nor its path, a ghost's) on the new board");
                 assertNull(r.personal("ridgeway", "vandal", "u1"));
                 assertNull(r.classRecord("ridgeway", "sport", CLS), "nor in the class record");
-                Records.Result first = r.submit("ridgeway", "vandal", CLS, "u1", "amy", 47.0, S, 150, "NEW");
+                Records.Result first = r.submit("ridgeway", "vandal", CLS, "u1", "amy", 47.0, S, 150, "NEW", false);
                 assertTrue(first.personal() && first.carRecord() && first.classRecord(), "slower than the old lap, and the first record");
                 r.save();
             } else {

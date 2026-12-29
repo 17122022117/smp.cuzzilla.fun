@@ -18,7 +18,7 @@ def test_page_is_branded_not_webcraft_or_mojang(game, server):
 def test_favicon_and_fonts_are_ours_and_self_hosted(game, server):
     fav = game.page.request.get(f"{server}/game/favicon.png")
     assert fav.status == 200 and fav.body() == (BRAND / "favicon.png").read_bytes()
-    for font in ("anton.woff2", "jetbrains-mono.woff2"):
+    for font in ("anton.woff2", "jetbrains-mono.woff2", "arimo-bold.woff2", "noto-arabic-bold.woff2"):
         r = game.page.request.get(f"{server}/game/brand/{font}")
         assert r.status == 200 and r.body() == (BRAND / "fonts" / font).read_bytes(), font
     game.open()

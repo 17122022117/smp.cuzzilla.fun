@@ -1,6 +1,7 @@
 package fun.cuzzilla.smp.polish;
 
 import com.google.gson.JsonParser;
+import fun.cuzzilla.smp.polish.core.race.Records;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.junit.jupiter.api.Test;
 
@@ -49,14 +50,16 @@ class RelayTest {
 
     /** Racing's track record line: who, where, which car and class, the lap to the millisecond (the bot words it). */
     @Test void recordPayloadCarriesTheLap() {
-        var o = JsonParser.parseString(DiscordRelay.recordPayload("amy", "Harbour Loop", "vandal", "sport", 62.34567)).getAsJsonObject();
+        var o = JsonParser.parseString(DiscordRelay.recordPayload("amy", "Harbour Loop", "vandal", "sport", 62.34567, Records.Board.RACE)).getAsJsonObject();
         assertEquals("record", o.get("type").getAsString());
         assertEquals("amy", o.get("player").getAsString());
         assertEquals("Harbour Loop", o.get("track").getAsString());
-        assertEquals("vandal", o.get("car").getAsString());
+        assertEquals("vandal", o.get("car").getAsString(), "the id stays");
+        assertEquals("Vandal (sports car)", o.get("carName").getAsString(), "what the line says");
         assertEquals("sport", o.get("class").getAsString());
         assertEquals(62.346, o.get("lap").getAsDouble(), 1e-9);
-        assertFalse(JsonParser.parseString(DiscordRelay.recordPayload("a", "t", "quad", null, 1)).getAsJsonObject().has("class"));
+        assertEquals("race", o.get("board").getAsString(), "which record: the bot names it");
+        assertFalse(JsonParser.parseString(DiscordRelay.recordPayload("a", "t", "quad", null, 1, Records.Board.TRIAL)).getAsJsonObject().has("class"));
     }
 
     @Test void chatPayloadEscapes() {

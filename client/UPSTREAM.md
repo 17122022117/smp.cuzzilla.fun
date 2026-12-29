@@ -36,7 +36,9 @@ matches**, and the build stops with `apply_smp: anchor found 0x ...` (or `fix_te
      whether upstream fixed it), `ShaderPackScreen`, `ShaderPacks`, `WebMain`, `WebPacks`, `WebProfile`, `WebMods`,
      `WebRemoteSkins`, `GlApi` (clouds on WebGL: an `(ArrayBufferView) null` cast threw "ArrayBufferView is not
      defined" and froze every frame; check whether upstream fixed it), `index.html`, and the Mojang-class patches
-     `Gui`, `OptionsScreen`, `ClientPacketListener` (no unverified-chat toast) and `VideoSettingsScreen` (no V-Sync
+     `Gui` (`webScreenFilter`; a dark ground under server dialogs), `OptionsScreen`, `ClientPacketListener` (no
+     unverified-chat and no "New Recipes" toast; the tutorial and Social Interactions toasts are switched off through
+     options.txt, `SmpToasts.bootOptions`) and `VideoSettingsScreen` (no V-Sync
      button; it's forced on). `GlApi` (two uploads left webcraft's other cached memory views dead after the memory
      grew, so later uploads sent nothing: the clouds bug; backport, upstream fixed it by 7852f0e). `GlCommandEncoder` (unbind the sampler object on the emulated texture-buffer unit, else vanilla
      clouds read all zeros on WebGL: check whether upstream fixed it), `GameRenderer` (`webCloudFilter`, set by overlay `SmpClouds`: no raw vanilla clouds

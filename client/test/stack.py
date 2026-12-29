@@ -112,6 +112,12 @@ class Proc:
         self.name = name
         self.lines: list[str] = []
         self.log = open(STACK / f"{name}.log", "w")
+        self.tmp = None
+        if args[0] == JAVA:                              # a Java server's temp files: its own folder, not /tmp (that is memory)
+            self.tmp = STACK / "tmp" / name
+            shutil.rmtree(self.tmp, ignore_errors=True)  # (what one that was killed left behind)
+            self.tmp.mkdir(parents=True)
+            args = [JAVA, f"-Djava.io.tmpdir={self.tmp}", *args[1:]]
         env = dict(env or os.environ, PYTHONUNBUFFERED="1")
         self.p = subprocess.Popen(args, cwd=cwd, env=env, text=True, bufsize=1,
                                   stdin=subprocess.PIPE if stdin else subprocess.DEVNULL,
@@ -152,6 +158,9 @@ class Proc:
                     self.p.wait(15)
                 except subprocess.TimeoutExpired:
                     self.p.kill()
+                    self.p.wait(15)
+        if self.tmp:
+            shutil.rmtree(self.tmp, ignore_errors=True)
 
 
 class Stack:

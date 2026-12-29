@@ -39,7 +39,7 @@ final class GalleryHint implements Listener {
     }
 
     private void byPlaytime() {
-        long ticks = 20L * 60 * Math.max(1, plugin.settings().merged().getInt("gallery.hint-minutes", 45));
+        long ticks = 20L * 60 * Math.max(1, plugin.settings().merged().getInt("gallery.hint-minutes", 75));
         // schematics (review DOC-20): later, for builders, and never in the same round as the gallery hint
         long schem = 20L * 60 * Math.max(1, plugin.settings().merged().getInt("gallery.schematics-hint-minutes", 150));
         long plots = 20L * 60 * Math.max(1, plugin.settings().merged().getInt("gallery.plots-hint-minutes", 200));

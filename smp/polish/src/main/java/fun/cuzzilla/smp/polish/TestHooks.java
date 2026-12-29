@@ -49,7 +49,8 @@ import static com.mojang.brigadier.Command.SINGLE_SUCCESS;
  * smppolish test ledger &lt;id&gt; &lt;world&gt; x1 y1 z1 x2 y2 z2        item totals: players + containers + ground + extras
  * smppolish test break &lt;id&gt; &lt;player&gt; x y z                   break a block as that player (Player#breakBlock)
  * smppolish test state &lt;id&gt; &lt;name&gt; [arg]                     feature state dump (providers registered by features)
- * smppolish test hints &lt;id&gt; &lt;player&gt;                         forget the player's shown hints
+ * smppolish test hints &lt;id&gt; &lt;player&gt;                         forget the player's shown hints; until they leave, none waits for its turn
+ * smppolish test hints-spaced &lt;id&gt; &lt;player&gt;                  forget them, and they take turns as if the player had just joined
  * smppolish test block &lt;id&gt; &lt;world&gt; x y z                    block type + block data
  * smppolish test container &lt;id&gt; &lt;world&gt; x y z                container slots (type, amount, damage, components)
  * smppolish test inv   &lt;id&gt; &lt;player&gt;                         inventory slots (type, amount, damage, components)
@@ -179,8 +180,14 @@ final class TestHooks implements org.bukkit.event.Listener {
                             Player on = Bukkit.getPlayerExact(n);
                             org.bukkit.OfflinePlayer p = on != null ? on : Bukkit.getOfflinePlayerIfCached(n);
                             if (p == null) return answer(c, Map.of("error", "no such player"));
-                            plugin.store().hints.remove(p.getUniqueId());
-                            plugin.store().save();
+                            plugin.hints().reset(p.getUniqueId(), false);
+                            return answer(c, Map.of("reset", true));
+                        }))))
+                .then(Commands.literal("hints-spaced").then(id().then(Commands.argument("player", StringArgumentType.word())
+                        .executes(c -> {
+                            Player p = Bukkit.getPlayerExact(StringArgumentType.getString(c, "player"));
+                            if (p == null) return answer(c, Map.of("error", "no such player"));
+                            plugin.hints().reset(p.getUniqueId(), true);
                             return answer(c, Map.of("reset", true));
                         }))))
                 .then(Commands.literal("block").then(id().then(Commands.argument("world", StringArgumentType.word())

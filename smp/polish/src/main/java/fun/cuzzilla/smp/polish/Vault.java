@@ -18,7 +18,6 @@ import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
-import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
@@ -209,16 +208,6 @@ final class Vault implements Listener {
             saveQueued = true;
             Bukkit.getScheduler().runTaskLater(plugin, () -> { saveQueued = false; save(); }, SAVE_TICKS);
         }
-    }
-
-    // ------------------------------------------------------------------ discovery
-    @EventHandler(priority = EventPriority.MONITOR)
-    void onRespawn(PlayerRespawnEvent e) {
-        Player p = e.getPlayer();
-        if (!plugin.settings().on("vault.enabled")) return;
-        Bukkit.getScheduler().runTaskLater(plugin, () -> {
-            if (p.isOnline() && plugin.settings().play(p.getWorld())) plugin.hints().offer(p, "vault");
-        }, 60);
     }
 
     // ------------------------------------------------------------------ storage

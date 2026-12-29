@@ -58,7 +58,8 @@ public final class SmpActivity {
 		if (net.minecraft.client.gui.screens.inventory.SmpEditAccess.writing(s)) {
 			return WRITING;
 		}
-		if (s instanceof net.minecraft.client.gui.screens.dialog.DialogScreen<?> || s instanceof net.minecraft.client.gui.screens.PauseScreen) {
+		if (s instanceof net.minecraft.client.gui.screens.dialog.DialogScreen<?> || s instanceof net.minecraft.client.gui.screens.PauseScreen
+			|| s instanceof SmpCardScreen) {
 			return SCREEN;
 		}
 		if (s instanceof BookEditScreen || s instanceof BookViewScreen) {    // the lectern's screen is a BookViewScreen

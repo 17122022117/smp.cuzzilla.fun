@@ -5,7 +5,7 @@ The why and the candidates are in `docs/CARS-RESEARCH.md`. This file covers how 
 gitignored pack behind the login, never republished, always credited); simple fuel; tyre wear and repairs as the
 only upkeep; top speed near elytra cruise; roads make cars faster. Tracked files use neutral car ids only: the ids
 in `client/cars.json` (quad, prospector, crocodile, cagouille, diplomat, diplomat_estate, hippo, thunderclap, vandal,
-highwayman, longhauler). Players see the packs' own names from private files only (owner 2026-12-21).
+highwayman, longhauler). Players see these names too, everywhere (owner 2026-12-29; `CarNames`).
 
 ## Architecture
 
@@ -656,6 +656,9 @@ unchanged; of the real cars only the quad's axles reach the bound (they overshot
 step before, and settle without overshoot now). Pins, in cars/net: `StiffDifferentialTest` (a sedan with the number
 set to 0.3, 0.7, 1.5, 3.5 and 20; and every car of the test geometry and of the real one through a minute of abuse on
 road and ice: after every step the state is one the simulation accepts).
+
+(2026-12-27: a slide keys can hold exists as its own handling for the race server's drift mode, `CarSpec.Drift`, docs/DRIFT-PLAN.md.
+The smp's cars don't get it: owner.)
 
 **Open feel item: the rear-drive power slide.** Not in this branch. Three tries are on the local side branch
 `cars-power-slide-wip` (0d9cb7b). What is there: a latched `CarState.slide` (flag bit 128), set by full throttle with
@@ -3289,9 +3292,10 @@ aims a player (a first capture after aiming sometimes turned the view to the sky
 
 The build stops with a clear message when the private file is missing.
 
-**Names (owner ruling 2026-12-21):** players see the packs' own names, but only from private files: `index.json`
-`display` in the pack and `display` in the geometry file. Every tracked file (code, tests, docs, `client/cars.json`) uses
-our neutral ids and names. `name` is the fallback when there is no private name. A test that always runs
+**Names (owner 2026-12-29; until then players saw the packs' own):** one name per car, ours, everywhere: the table is `CarNames`
+(cars/physics, shared by server and client), with the kind ("sedan"). `display` in `index.json` and in the geometry file is the pack's own
+name; it is shown nowhere and only tells `CarItemNames` which car an item from before that day is. Every tracked file (code, tests, docs,
+`client/cars.json`) uses our neutral ids and names. A test that always runs
 (`test_no_tracked_file_names_a_real_car_brand`) hashes every word of every tracked file against sha256 prefixes of
 the packs' real brand and model words, so the test itself doesn't spell them. The same words are in the gitignored
 `docs/leak-patterns.local.md` for the pre-push scan.

@@ -28,6 +28,12 @@ class LiveTest {
         assertEquals("nothing to do", Live.text("nothing to do", none));
     }
 
+    @Test void theMedalsAreOnlyInTheHelpWhileTheyAreOn() {
+        String l = "[[medals:medals per track and car: bronze, silver, gold]]";
+        assertEquals("", Live.text(l, race));
+        assertEquals("medals per track and car: bronze, silver, gold", Live.text(l, Set.of("race", "medals")));
+    }
+
     @Test void theRacingLinkOnlyWhenLive() {
         List<Map<?, ?>> links = List.of(Map.of("label", "fps"), Map.of("label", "racing", "live", "race"));
         assertEquals(List.of(Map.of("label", "fps")), Live.links(links, none));

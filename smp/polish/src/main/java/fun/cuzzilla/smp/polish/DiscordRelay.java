@@ -1,5 +1,6 @@
 package fun.cuzzilla.smp.polish;
 
+import fun.cuzzilla.smp.polish.core.race.Records;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import io.papermc.paper.event.player.AsyncChatEvent;
@@ -156,18 +157,20 @@ final class DiscordRelay implements Listener {
     }
 
     /** Racing: a new track record by the server's clock (records only, owner 12-23); the bot words it. */
-    void record(String player, String track, String car, String cls, double lap) {
-        if (enabled()) post(recordPayload(player, track, car, cls, lap));
+    void record(String player, String track, String car, String cls, double lap, Records.Board board) {
+        if (enabled()) post(recordPayload(player, track, car, cls, lap, board));
     }
 
-    static String recordPayload(String player, String track, String car, String cls, double lap) {
+    static String recordPayload(String player, String track, String car, String cls, double lap, Records.Board board) {
         JsonObject o = new JsonObject();
         o.addProperty("type", "record");
         o.addProperty("player", player);
         o.addProperty("track", track);
         o.addProperty("car", car);
+        o.addProperty("carName", fun.cuzzilla.smp.cars.physics.CarNames.full(car));
         if (cls != null) o.addProperty("class", cls);
         o.addProperty("lap", Math.round(lap * 1000) / 1000.0);
+        o.addProperty("board", board.id);
         return o.toString();
     }
 

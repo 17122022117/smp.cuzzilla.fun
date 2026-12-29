@@ -468,6 +468,7 @@ public final class SmpGuns {
 			}
 		}
 		while (keyZoom != null && keyZoom.consumeClick()) {          // the optic's other sight or zoom level
+			SmpCarInput.tapDown = true;                              // (at the wheel: a gear down)
 			if (held != null && held.nextSight()) {
 				SmpGunHold.play("smpguns:fire_select");
 			}
@@ -500,6 +501,11 @@ public final class SmpGuns {
 	/** R / the touch Reload button / a pad button. Pressed too early it happens as soon as the hands are free. */
 	static void reloadNow() {
 		if (held != null && held.known) {
+			int in = held.actions.magazine();
+			if (held.reserve() <= 0 && in >= 0 && in < held.actions.magazineCap()) {
+				SmpGunNet.nothingToLoad(held.gun.id);       // no reload to play: the server says what is missing
+				return;
+			}
 			held.actions.reload();
 			if (held.actions.t.exitAimOnReload) {
 				aimToggle = false;

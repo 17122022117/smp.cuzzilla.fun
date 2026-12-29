@@ -72,7 +72,7 @@ def main() -> None:
             f.unlink()
         shutil.copyfile(BRAND / icon, site / icon)
     (site / "brand").mkdir(exist_ok=True)
-    for font in ("anton.woff2", "jetbrains-mono.woff2"):
+    for font in ("anton.woff2", "jetbrains-mono.woff2", "arimo-bold.woff2", "noto-arabic-bold.woff2"):
         shutil.copyfile(BRAND / "fonts" / font, site / "brand" / font)
     print(f"post_stage: removed {len(removed)} files: {', '.join(sorted(removed)) or '-'}")
 
@@ -111,6 +111,8 @@ def main() -> None:
     (out / "manifest.json").write_text(json.dumps(manifest, indent=1) + "\n")
     print(f"post_stage: packs: {len(manifest['shaderpacks'])} shader, {len(manifest['resourcepacks'])} resource")
     stage_cars(site)
+    stage_race_cards(site)
+    stage_link_cards(site)
 
 
 def stage_cars(site: Path) -> None:
@@ -142,6 +144,32 @@ def stage_cars(site: Path) -> None:
                 dst.with_name(dst.name + ".gz").write_bytes(gzip.compress(data, 9, mtime=0))
             n += 1
     print(f"post_stage: car pack: {n} files in smp-cars/")
+
+
+def stage_race_cards(site: Path) -> None:
+    """The race menu's pictures (race/tracks/<id>.card.png, 640 x 360, tracked) as site/smp-race/<id>.png: SmpCards asks for them when the
+    menu opens. A track without one is a grey card with its name."""
+    out = site / "smp-race"
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    n = 0
+    for f in sorted((HERE.parent / "race" / "tracks").glob("*.card.png")):
+        shutil.copyfile(f, out / f.name.replace(".card.png", ".png"))
+        n += 1
+    print(f"post_stage: race cards: {n} pictures in smp-race/")
+
+
+def stage_link_cards(site: Path) -> None:
+    """The Server Links page's pictures (client/links/<name>.png, 640 x 360, tracked) as site/smp-links/<name>.png: SmpLinks asks for them when
+    the page opens. Which link has which: smp-polish config.yml, server-links → card."""
+    out = site / "smp-links"
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    pictures = sorted((HERE / "links").glob("*.png"))
+    for f in pictures:
+        shutil.copyfile(f, out / f.name)
+    print(f"post_stage: link cards: {len(pictures)} pictures in smp-links/")
+
 
 if __name__ == "__main__":
     main()

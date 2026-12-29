@@ -6,13 +6,14 @@ at three spring times, for choosing by eye. One player; every drive at its own p
 """
 import json
 import os
+import time
 
 import pytest
 
-from qol_fixtures import GROUND, PLAYERS
+from qol_fixtures import GROUND, PLAYERS, slow_frames
 from stack import STACK
 
-from .carkit import ask, car_of, fill, get_in, get_out, place, shot, spawn, state, stop, wait
+from .carkit import ask, car_of, fill, get_in, get_out, place, shot, spawn, state, stop, trace_start, trace_take, wait
 from .conftest import SHOTS
 
 A = PLAYERS[0][1]
@@ -20,6 +21,9 @@ MODEL = os.environ.get("SMP_CAR_MODEL", "thunderclap")     # rear-drive: it show
 REPORT: dict = {}
 PLACE = iter(range(1, 200))
 CAMS = ["old", "0.15", "0.22", "0.30"]
+RATE = "fastest the view went round the car (degrees a second)"
+BACK = "rolled back (blocks)"
+JUMP = 400            # a swing to the car's other end peaks near 265 degrees a second; the old fault did 152 in one frame
 
 
 @pytest.fixture(scope="module")
@@ -69,10 +73,11 @@ def seated(env, a, build=None):
 
 
 def drive(a, car, keys, name=None, frames=8):
-    """A script of (key | -key | None, ms); pictures at even times when named; what the view did all the way."""
+    """A script of (key | -key | None, ms); pictures at even times when named; what the view did all the way. The ms are
+    real ones, the reads and pictures in between included: on a busy PC a planned 1.1 s of S was held for 4.8 s (12-27)."""
     kb, held, total = a.page.keyboard, set(), sum(ms for _, ms in keys)
     every, taken, rows = total / frames, 0, []
-    done = 0
+    before = 0                                             # ms of the keys done
     for key, ms in keys:
         if key and key.startswith("-"):
             kb.up(key[1:])
@@ -80,17 +85,17 @@ def drive(a, car, keys, name=None, frames=8):
         elif key:
             kb.down(key)
             held.add(key)
-        left = ms
-        while left > 0:
-            if name and taken < frames and done >= taken * every:
+        t0 = time.monotonic()
+        gone = lambda: (time.monotonic() - t0) * 1000
+        while gone() < ms:
+            if name and taken < frames and before + gone() >= taken * every:
                 shot(a, SHOTS, f"{name}-{taken:02d}")
                 taken += 1
             cam = state(a)["cam"]
             rows.append((cam["yawOff"], cam["slip"], cam["fovAdd"], cam["distance"], car_of(state(a), car)["speed"]))
-            step = min(left, 120)
-            a.page.wait_for_timeout(step)
-            left -= step
-            done += step
+            if gone() < ms:
+                a.page.wait_for_timeout(min(ms - gone(), 120))
+        before += ms
     for k in list(held):
         kb.up(k)
     ends = [abs(r[0]) > 90 for r in rows]
@@ -99,17 +104,18 @@ def drive(a, car, keys, name=None, frames=8):
             "largest slide followed (degrees)": round(max(abs(r[1]) for r in rows), 1),
             "widest (degrees of FOV added)": round(max(r[2] for r in rows), 2),
             "furthest back (blocks)": round(max(r[3] for r in rows), 2), "top speed": round(max(r[4] for r in rows), 1),
-            "largest move of the view about the car in one frame (degrees)": round(state(a)["cam"]["yawStepMax"], 3)}
+            "largest move of the view about the car in one frame (degrees)": round(state(a)["cam"]["yawStepMax"], 3),
+            "fastest the view went round the car (degrees a second)": round(state(a)["cam"]["yawRateMax"], 1)}
 
 
 def test_the_view_is_still_when_the_car_is_and_on_a_straight(scene):
     env, a = scene
 
     def road(x, z):                                        # (on open ground a car is held short of its top speed)
-        env.con.run(f"forceload add {x - 8} {z - 8} {x + 8} {z + 260}")
-        for z0 in range(z - 4, z + 250, 60):
+        env.con.run(f"forceload add {x - 8} {z - 8} {x + 8} {z + 620}")       # (from a stand to top speed takes 20 s and 400 blocks)
+        for z0 in range(z - 4, z + 600, 60):
             fill(env, x - 4, GROUND - 1, z0, x + 4, GROUND - 1, z0 + 59, "gray_concrete")
-        env.con.run(f"forceload remove {x - 8} {z - 8} {x + 8} {z + 260}")
+        env.con.run(f"forceload remove {x - 8} {z - 8} {x + 8} {z + 620}")
 
     car = seated(env, a, road)
     ask(a, "cam 0.22")
@@ -117,7 +123,7 @@ def test_the_view_is_still_when_the_car_is_and_on_a_straight(scene):
     rest = state(a)["cam"]
     ask(a, "cam 0.22")                                     # (asking again starts the measure again)
     a.page.wait_for_timeout(300)
-    out = drive(a, car, [("w", 8000)])
+    out = drive(a, car, [("w", 20000)])
     stop(a, car)
     REPORT["standing 2.5 s"] = {"largest move in a frame": rest["yawStepMax"], "angle from behind": rest["yawOff"], "fov added": rest["fovAdd"]}
     REPORT["a straight launch to top speed"] = out
@@ -154,6 +160,16 @@ def test_a_steady_bend_shows_the_cars_side_by_the_spring_time(scene):
     stop(a, car)
     REPORT["steady bend"] = out
     get_out(a)
+
+
+def rolled_back(rows):
+    """How far the car (it faces +z) came back from its furthest point, blocks."""
+    furthest = back = 0.0
+    for row in rows:
+        z = row[4] - rows[0][4]
+        furthest = max(furthest, z)
+        back = max(back, furthest - z)
+    return back
 
 
 def ramp(env):
@@ -196,15 +212,52 @@ def test_pictures_of_this_drive_through_each_view(scene, name):
         car = seated(env, a, build(env) if build else None)
         ask(a, f"cam {cam}")
         a.page.wait_for_timeout(400)
+        trace_start(a)
         out[cam] = drive(a, car, keys, name=f"60-cam-{name}-{cam}")
+        rows = trace_take(a, car)
+        if name == "shunt":
+            out[cam][BACK] = round(rolled_back(rows), 2)
         stop(a, car)
         get_out(a)
     ask(a, "cam 0.22")
     REPORT[name] = out
     for cam in CAMS[1:]:
         went = out[cam]["times the view went round to the car's other end"]
-        assert went == {"reversing": 2, "three-point": 2}.get(name, 0), f"{name}: the view went round {went} times: {out[cam]}"
+        if name == "shunt" and out[cam][BACK] > 0.9:
+            # one S too long (a hung PC): a block back is where the view does go round, and then it has to
+            assert went or out[cam][BACK] < 1.5, f"shunt: rolled back past a block and the view stayed: {out[cam]}"
+        else:
+            assert went == {"reversing": 2, "three-point": 2}.get(name, 0), f"{name}: the view went round {went} times: {out[cam]}"
         assert out[cam]["largest angle from behind the car (degrees)"] <= 28.5 or went, f"{name}: past the clamp: {out}"
         # going round to the tail for reversing is a swing, never a jump (half a turn on a half-second spring peaks
-        # near 265 degrees a second: 9 degrees a frame at 30 frames a second)
-        assert out[cam]["largest move of the view about the car in one frame (degrees)"] < 20, f"{name}: the view jumped: {out[cam]}"
+        # near 265 degrees a second). Measured in degrees a second, never per frame: a busy PC's slow frames moved it 24.9
+        # degrees at once on that same swing (12-27)
+        assert out[cam][RATE] < JUMP, f"{name}: the view jumped: {out[cam]}"
+
+
+def test_a_jump_is_told_from_a_slow_frame(scene):
+    """What the drives above are measured with, checked itself: reversing on slow frames is still a swing, and the old
+    fault (the view thrown round to the car's tail in one frame) is a jump at both frame rates."""
+    env, a = scene
+    out = {}
+    try:
+        for slow in (0, 90):
+            slow_frames(a.page, slow)
+            for cam in ("0.22", "fault"):
+                car = seated(env, a)
+                ask(a, f"cam {cam}")
+                a.page.wait_for_timeout(400)
+                f0, t0 = state(a)["frames"], a.g.js("() => performance.now()")
+                got = drive(a, car, DRIVES["reversing"][1])
+                fps = (state(a)["frames"] - f0) / (a.g.js("() => performance.now()") - t0) * 1000
+                out[f"{cam}, {slow} ms more a frame"] = {"fps": round(fps, 1), **got}
+                stop(a, car)
+                get_out(a)
+    finally:
+        slow_frames(a.page, 0)
+        ask(a, "cam 0.22")
+    REPORT["a jump and a slow frame"] = out
+    print(json.dumps(out, indent=1))
+    assert out["0.22, 90 ms more a frame"]["fps"] < 0.6 * out["0.22, 0 ms more a frame"]["fps"], f"the slow run wasn't slow: {out}"
+    for name, got in out.items():
+        assert (got[RATE] > JUMP) == name.startswith("fault"), f"{name}: {got}"

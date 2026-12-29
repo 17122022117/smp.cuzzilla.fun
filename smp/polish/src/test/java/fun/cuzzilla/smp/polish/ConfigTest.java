@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -39,6 +40,24 @@ class ConfigTest {
             }
         }
         assertTrue(n >= 20, "expected the full default line set, got " + n);
+    }
+
+    @Test void theDriftPointsLinesAreAllThere() throws Exception {
+        var s = config().getConfigurationSection("race.drift-points.lines");
+        var l = new java.util.TreeMap<Long, String>();
+        for (String k : s.getKeys(false)) l.put(Long.parseLong(k), s.getString(k));
+        assertEquals(java.util.List.of(0L, 1000L, 3000L, 7000L, 15000L, 25000L, 38000L, 50000L, 70000L, 100000L, 200000L, 300000L, 400000L, 500000L, 600000L), java.util.List.copyOf(l.keySet()));
+        assertEquals("SMP.CUZZILLA.FUN - DRIFT", l.get(0L));
+        for (var e : l.entrySet()) if (e.getKey() > 0) assertTrue(e.getValue().codePoints().allMatch(c -> c == ' ' || c >= 0x600 && c < 0x700), "Arabic letters only, not their ready-made shapes: " + e);
+        var c = config().getConfigurationSection("race.drift-points.colours");
+        assertEquals(Set.of("0", "100000"), c.getKeys(false));
+        for (String k : c.getKeys(false)) assertTrue(c.getString(k).matches("#[0-9a-f]{6}"), k);
+        assertEquals(fun.cuzzilla.smp.polish.core.race.DriftScore.SCALE, config().getDouble("race.drift-points.scale"));
+        assertEquals(8, config().getDouble("race.drift-points.combo-most.roads"));
+        assertEquals(5, config().getDouble("race.drift-points.combo-most.the-lot"));
+        assertEquals(4, config().getDouble("race.drift-points.one-side.full"));
+        assertEquals(15, config().getDouble("race.drift-points.one-side.fade"));
+        for (long p : config().getLongList("race.drift-points.private-lines")) assertTrue(l.containsKey(p), "a public line stands in for " + p);
     }
 
     @Test void milestoneStepsHaveDedicatedLinesAndKnownFirsts() throws Exception {
@@ -76,6 +95,31 @@ class ConfigTest {
         assertEquals(1, side.size());
         assertEquals("https://play.smp.cuzzilla.fun:8443/", side.get(0).get("url"));
         assertTrue(String.valueOf(side.get(0).get("label")).startsWith("smp.cuzzilla.fun"), "the full name, never bare cuzzilla.fun");
+    }
+
+    /** The Server Links page draws every link as a card: one short line each, a picture that is in the repo, a server Velocity knows. */
+    @Test void everyLinkHasACard() throws Exception {
+        var c = config();
+        var links = new java.util.ArrayList<java.util.Map<?, ?>>(c.getMapList("server-links"));
+        links.addAll(c.getMapList("side-server-links"));
+        for (var l : links) {
+            String of = l.get("label") + ": ";
+            assertTrue(l.get("card") instanceof java.util.Map<?, ?>, of + "no card");
+            var card = (java.util.Map<?, ?>) l.get("card");
+            String line = String.valueOf(card.get("line")), picture = String.valueOf(card.get("picture"));
+            assertTrue(!line.isBlank() && line.length() <= 36, of + line);
+            assertTrue(line.equals(line.toLowerCase(java.util.Locale.ROOT)) || line.contains("(F2)"), of + "our voice: " + line);
+            assertTrue(picture.matches("smp-(race|links)/[a-z0-9_]+"), of + picture);
+            var file = picture.startsWith("smp-race/") ? java.nio.file.Path.of("../../race/tracks", picture.substring(9) + ".card.png")
+                    : java.nio.file.Path.of("../../client/links", picture.substring(10) + ".png");
+            assertTrue(java.nio.file.Files.isRegularFile(file), of + "no picture " + file);
+            var img = javax.imageio.ImageIO.read(file.toFile());
+            assertEquals("640x360", img.getWidth() + "x" + img.getHeight(), of + file);
+            assertTrue(java.nio.file.Files.size(file) <= 160_000, of + "small files: " + java.nio.file.Files.size(file));
+            if (card.get("server") != null) assertTrue(c.getStringList("tab.network.order").contains(String.valueOf(card.get("server"))), of + card.get("server"));
+        }
+        assertFalse(c.getString("link-cards.here").isBlank());
+        assertFalse(c.getString("link-cards.count").isBlank());
     }
 
     /** Every kit and streak reward names real 26.x items, enchantments and effects (a typo would silently drop it). */
@@ -170,6 +214,7 @@ class ConfigTest {
         for (String key : msgs.getKeys(false)) {
             String tpl = msgs.getString(key);
             assertNotNull(tpl, key);
+            if (tpl.isEmpty() && key.matches("hint-.*-(touch|pad)")) continue;         // (not on that device: Hints)
             var m = tag.matcher(tpl);
             while (m.find()) {
                 String name = m.group(1).split(":")[0].toLowerCase(java.util.Locale.ROOT);
@@ -260,6 +305,54 @@ class ConfigTest {
                 "fits the action bar now: take it off WIDE_HINTS");
     }
 
+    /** Every line the code puts on the action bar by name fits it, with usual values (it never wraps: both ends are lost). */
+    @Test void everyActionBarLineFits() throws Exception {
+        YamlConfiguration c = config();
+        Map<String, String> wide = new java.util.TreeMap<>();
+        java.util.Set<String> keys = new java.util.TreeSet<>();
+        try (var files = java.nio.file.Files.walk(java.nio.file.Path.of("src/main/java"))) {
+            for (var f : files.filter(x -> x.toString().endsWith(".java")).toList()) {
+                String src = java.nio.file.Files.readString(f);
+                var m = java.util.regex.Pattern.compile("(?:send|render)\\((?:[^;\"]*,\\s*)?((?:[^;]*?\\?\\s*)?\"[a-z0-9-]+\"(?:\\s*:\\s*\"[a-z0-9-]+\")*),\\s*Messenger\\.Channel\\.ACTIONBAR").matcher(src);
+                while (m.find()) names(m.group(1), keys);
+                // the features' own short names for the same thing
+                if (java.util.regex.Pattern.compile("void (?:say|bar)\\(Player p, String key, TagResolver\\.\\.\\. v\\) \\{\\s*plugin\\.messenger\\(\\)\\.send\\(p, key, Messenger\\.Channel\\.ACTIONBAR").matcher(src).find()) {
+                    m = java.util.regex.Pattern.compile("\\b(?:say|bar)\\(\\w+, ((?:[^;]*?\\?\\s*)?\"[a-z0-9-]+\"(?:\\s*:\\s*\"[a-z0-9-]+\")*)").matcher(src);
+                    while (m.find()) names(m.group(1), keys);
+                }
+            }
+        }
+        keys.removeIf(k -> k.startsWith("help-") || k.startsWith("card-") || !c.isString("messages." + k));     // (chat, a card)
+        assertTrue(keys.size() > 60 && keys.contains("car-limit") && keys.contains("fps-end-next"), "the scan found the lines: " + keys.size() + " " + keys);
+        for (String k : keys) {
+            String plain = c.getString("messages." + k).replaceAll("<(owner|name|who|killer|player|by)>", "SomebodyLong").replaceAll("<(s|n|x|y|z|cx|cz|used|time|ch|m|minutes|count|max)>", "99")
+                    .replaceAll("</?(glow|iron|text|ember|blood|doom|tier-[a-z]+)>", "").replaceAll("<[a-z_-]+>", "something");
+            if (!Hints.fits(plain)) wide.put(k, fun.cuzzilla.smp.polish.core.FontWidth.px(plain) + " px: " + plain);
+        }
+        assertEquals(Map.of(), wide, "wider than the action bar (410 px)");
+    }
+
+    private static void names(String code, java.util.Set<String> into) {
+        var m = java.util.regex.Pattern.compile("\"([a-z0-9-]+)\"").matcher(code);
+        while (m.find()) into.add(m.group(1));
+    }
+
+    /** A hint that names a key says it for a phone and a controller too (an empty text: not on that device). */
+    @Test void hintsThatNameAKeyKnowTheDevice() throws Exception {
+        YamlConfiguration c = config();
+        for (String k : c.getConfigurationSection("messages").getKeys(false)) {
+            if (!k.startsWith("hint-") || k.endsWith("-touch") || k.endsWith("-pad")) continue;
+            String plain = c.getString("messages." + k).replaceAll("<[^>]+>", "");
+            if (!java.util.regex.Pattern.compile("\\b[A-Z]\\b|\\bF\\d|Space|Shift").matcher(plain).find()) continue;
+            for (String d : new String[]{"-touch", "-pad"}) assertTrue(c.isString("messages." + k + d), k + " names a key, it needs " + k + d + ": " + plain);
+        }
+    }
+
+    /** The arena's map is free to use with credit: every welcome there names its maker. */
+    @Test void theArenaMapsMakerIsCreditedOnEveryJoin() throws Exception {
+        for (String k : new String[]{"kitpvp-welcome", "kitpvp-welcome-short"}) assertTrue(config().getString("messages." + k, "").contains("<credit>"), k);
+    }
+
     /** The how-it-works cards: a title, exactly three short lines (they fit one row of the card on a phone), a button where
      *  the code asks for one, and a phone and controller version wherever a line names a key. */
     @Test void everyCardIsWholeAndShort() throws Exception {
@@ -344,14 +437,47 @@ class ConfigTest {
     }
 
     private static final java.util.Set<String> WIDE_HINTS = java.util.Set.of(
-            "hint-inv-buttons", "hint-trash",                    // QoL batch 4 (worker B)
+            "hint-trash",                    // QoL batch 4 (worker B)
             "hint-base-refused", "hint-base-raid", "hint-base-defend",
-            "hint-armored-elytra", "hint-armored-elytra-how", "hint-car-built", "hint-car-keys", "hint-car-tyres",
-            "hint-car-workshop", "hint-combat", "hint-crops", "hint-elevator",
-            "hint-fps-deploy", "hint-gallery", "hint-glider", "hint-graves", "hint-gun-bench",
+            "hint-armored-elytra", "hint-armored-elytra-how", "hint-car-built", "hint-car-tyres",
+            "hint-car-workshop", "hint-crops", "hint-elevator",
+            "hint-fps-deploy", "hint-gun-bench",
+            "hint-friends-how", "hint-friends-how-touch", "hint-friends-how-pad", "hint-thermal-touch", "hint-thermal-pad",
             "hint-gun-bench-moved", "hint-gunsmith", "hint-kitpvp-streaks", "hint-lucky-recipe",
-            "hint-mailbox-crafted", "hint-mailbox-placed", "hint-radio", "hint-schematics", "hint-signal-drop",
-            "hint-sleep", "hint-sorting", "hint-test-plot", "hint-thermal", "hint-veinminer");
+            "hint-mailbox-crafted", "hint-radio", "hint-schematics", "hint-signal-drop",
+            "hint-test-plot", "hint-thermal");
+
+    /** While driving on a track the boss bar is all there is (core DriveHud), and it never wraps: a line that is too wide
+     *  loses both ends. 320 px is the narrowest GUI vanilla makes (every phone and every GUI scale has at least that). */
+    @Test
+    void everyRacingBossBarFitsTheNarrowestScreen() throws Exception {
+        java.util.Map<String, String> worst = java.util.Map.ofEntries(
+                java.util.Map.entry("track", "Quarry Dash Loop"), java.util.Map.entry("car", "Diplomat Estate"),
+                java.util.Map.entry("n", "10"), java.util.Map.entry("laps", "10"), java.util.Map.entry("max", "8"),
+                java.util.Map.entry("ready", "8"), java.util.Map.entry("s", "30"), java.util.Map.entry("place", "P8"),
+                java.util.Map.entry("best", "10:34.055"), java.util.Map.entry("t", "10:34.055"),
+                java.util.Map.entry("clock", "10:34.5 · invalid"), java.util.Map.entry("gaps", "  ·  ▲ +99.9  ▼ +99.9"),
+                java.util.Map.entry("lap", "<lap>"));
+        var messages = config().getConfigurationSection("messages");
+        java.util.function.UnaryOperator<String> plain = line -> line.replaceAll("</?(text|iron|glow|blood|ember|doom)>", "");
+        java.util.List<String> laps = java.util.List.of("10:34.5 · invalid  -10.55", plain.apply(messages.getString("race-hud-ready")),
+                plain.apply(messages.getString("race-hud-flying")));
+        java.util.List<String> wide = new java.util.ArrayList<>();
+        int seen = 0;
+        for (String key : messages.getKeys(false)) {
+            if (!key.startsWith("race-bar-")) continue;
+            seen++;
+            for (String lap : laps) {
+                String line = messages.getString(key);
+                for (var e : worst.entrySet()) line = line.replace("<" + e.getKey() + ">", e.getKey().equals("lap") ? lap : e.getValue());
+                String shown = plain.apply(line);
+                assertFalse(shown.contains("<"), key + " has a placeholder this test doesn't know: " + shown);
+                if (px(shown) > 312) wide.add(key + " " + px(shown) + " px: " + shown);
+            }
+        }
+        assertTrue(seen >= 10, "the racing boss bars are there: " + seen);
+        assertTrue(wide.isEmpty(), "too wide for a 320 px GUI: " + wide);
+    }
 
     /** Vanilla's default font: pixels a character advances (most are 6). */
     private static int px(String text) {

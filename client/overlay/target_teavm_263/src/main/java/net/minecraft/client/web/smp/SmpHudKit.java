@@ -149,7 +149,7 @@ public final class SmpHudKit {
 		MAP,
 		/** bottom left, below the chat's lowest line, left of the hotbar: own voice badge + radio label (SmpVoiceHud). */
 		VOICE,
-		/** bottom right, right of the hotbar: car gauges (78x53). */
+		/** bottom right, right of the hotbar: car gauges (78x53). With touch buttons top left: the pedals are down there. */
 		CAR,
 		/** right edge, above the car slot and below the minimap: the pickup feed (lines stack upwards). */
 		FEED,
@@ -180,7 +180,12 @@ public final class SmpHudKit {
 
 	/** In a vehicle with a gun in hand (a passenger): car HUD at the bottom, ammo above it, the feed above both. */
 	static boolean stacked(final Minecraft mc) {
-		return mc.player != null && mc.player.isPassenger() && SmpGuns.current() != null;
+		return SmpTouch.barBottom < 0 && mc.player != null && mc.player.isPassenger() && SmpGuns.current() != null;
+	}
+
+	private static Rect touchCar(final int w) {
+		int x = 4 + SmpTouch.notchLeft, y = (w - 312) / 2 >= x + 78 + 2 ? 4 : SmpTouch.barBottom + 20;
+		return new Rect(x, y, x + 78, y + 53);
 	}
 
 	public static Rect slot(final Slot s, final int w, final int h) {
@@ -192,7 +197,8 @@ public final class SmpHudKit {
 			case RACE -> new Rect(2, 40, Math.min(w / 2 - 20, 160), 96);
 			case MAP -> new Rect(w - 4 - Math.max(SmpMinimap.shownSize, 32) - 2, 2, w - 2, mapBottom);
 			case VOICE -> new Rect(2, h - 24, Math.max(2, hotLeft - 3), h - 2);
-			case CAR -> new Rect(Math.max(hotRight + 3, w - 2 - 78), h - 2 - 53, w - 2, h - 2);
+			// (under the race's bars where the screen is too narrow to stand beside them: they are up to 312 wide, centred)
+			case CAR -> SmpTouch.barBottom >= 0 ? touchCar(w) : new Rect(Math.max(hotRight + 3, w - 2 - 78), h - 2 - 53, w - 2, h - 2);
 			case FEED -> new Rect(Math.max(hotRight + 3, w - 2 - 120), Math.min(h - 59, mapBottom + 4), w - 2,
 				stacked(mc) ? h - 2 - 53 - 4 - 48 - 4 : h - 2 - 53 - 4);
 			// a seated passenger may drive nothing but hold a gun: the ammo panel then stacks above the car HUD

@@ -709,6 +709,9 @@ cmd_plots_restore() {
 # Start time, memory and edit speed on this machine (tools/plots-measure.sh): throwaway containers, nothing live is touched.
 cmd_plots_measure() { bash tools/plots-measure.sh "$@"; }
 
+# Read-only: the laps really driven on the racing server beside the medal times (race/README.md)
+cmd_race_laps() { python3 tools/race_laps.py "$DATA/race"; }
+
 cmd_backup() { docker compose exec backup backup now; ls -lh "$BACKUPS" | tail -5; }
 
 # Internal secrets (docker network only), one per sender: the smp's smp-polish + launch.py (BOT_EVENT_SECRET: bot events,
@@ -839,6 +842,7 @@ usage() {
 ./ops.sh plots-install            the plot server's folders + the pinned FastAsyncWorldEdit (checked by hash)
 ./ops.sh plots-restore <plots-*.tar.gz>  put a plots backup back (asks first; keeps the replaced dir aside)
 ./ops.sh plots-measure            start time, RAM and edit speed of the plot server here (throwaway, touches nothing)
+./ops.sh race-laps                the laps driven per track and car beside the medal times (read-only, no names)
 ./ops.sh seeds                    generate the secret world seed + structure salts into .env (before the season world)
 ./ops.sh discord                  (re)enter all Discord values, check them with Discord, restart the gateway
 ./ops.sh build-polish             build the smp-polish plugin into smp/plugins/ (needs Docker only)
@@ -895,6 +899,7 @@ case "${1:-}" in
   plots-install) shift; cmd_plots_install ;;
   plots-restore) shift; cmd_plots_restore "$@" ;;
   plots-measure) shift; cmd_plots_measure "$@" ;;
+  race-laps) shift; cmd_race_laps ;;
   build-polish) shift; cmd_build_polish "$@" ;;
   build-return) shift; cmd_build_return "$@" ;;
   discord|secrets) shift; cmd_discord "$@" ;;

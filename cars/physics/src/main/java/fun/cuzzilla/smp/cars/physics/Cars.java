@@ -22,12 +22,12 @@ public final class Cars {
 
     /**
      * The default spec for a launch car id, its torque scale solved for its 0→top target on this body
-     * ({@link CarGeometry#calibrate}; computed once, then copied: callers may modify their copy).
+     * ({@link CarGeometry#calibrate}), at the strength the game starts with ({@link Pull#CALM}; computed once, then copied: callers may modify their copy).
      */
     public static CarSpec spec(String id) {
         byte[] b = CALIBRATED.get(id);
         if (b == null) {
-            b = CarGeometry.calibrate(raw(id), zeroToTop(id)).encode();
+            b = Pull.CALM.on(CarGeometry.calibrate(raw(id), zeroTo90(id)), false).encode();
             CALIBRATED.put(id, b);
         }
         return CarSpec.decode(b);
@@ -63,8 +63,27 @@ public final class Cars {
         }
     }
 
-    /** The 0→top target (seconds, C0's table) for a launch car. */
-    public static double zeroToTop(String id) {
+    /**
+     * Seconds from a standstill to 90 % of the top speed on a flat road (the last tenth comes slowly: {@link CarSpec.Box}):
+     * 1.1 × what each car took while the governor still held it (2026-12-27, the pack's geometry); the cagouille 1.00 × and
+     * the crocodile 1.05 ×, or their engines can't take an ordinary hill (GearboxTest).
+     */
+    public static double zeroTo90(String id) {
+        switch (id) {
+            case "quad": return 5.08;
+            case "cagouille": return 5.2;
+            case "crocodile": return 5.2;
+            case "prospector": return 4.11;
+            case "highwayman": return 4.32;
+            case "thunderclap": return 2.92;
+            case "vandal": return 3.39;
+            case "longhauler": return 6.63;
+            default: return 4.36;
+        }
+    }
+
+    /** The seconds from a standstill to the top speed − 1 these cars were built to before that ({@link CarGeometry#classic}). */
+    static double zeroToTop(String id) {
         switch (id) {
             case "quad": case "cagouille": case "crocodile": return 6.0;
             case "thunderclap": return 3.0;
@@ -96,6 +115,24 @@ public final class Cars {
         }
     }
 
+    /**
+     * Where each gear ends at full throttle, as a share of the car's top speed (one gear more than numbers): the ratios
+     * close up toward the top. The 4×4s, the quad and the truck crawl and climb with the same push at the wheels as
+     * before (their engines are stronger now, so the ratio needn't be as low): with more, a wheel pressed against
+     * another car's flank climbs it (GroupWedgeTest).
+     */
+    public static double[] shifts(String id) {
+        switch (id) {
+            case "thunderclap": case "vandal": return new double[]{0.33, 0.47, 0.61, 0.75, 0.88};
+            case "cagouille": return new double[]{0.36, 0.60, 0.88};
+            case "crocodile": return new double[]{0.30, 0.41, 0.54, 0.69, 0.86};
+            case "prospector": return new double[]{0.32, 0.43, 0.55, 0.68, 0.82};
+            case "quad": return new double[]{0.26, 0.36, 0.48, 0.63, 0.80};
+            case "longhauler": return new double[]{0.25, 0.32, 0.40, 0.50, 0.64, 0.80};
+            default: return new double[]{0.32, 0.50, 0.68, 0.85};
+        }
+    }
+
     static CarSpec car(String id, int tier, double road, double grass, double zeroToTop, double tank, double mass,
                        double wheelbase, double track, double radius, double comH, double clearance, double frontOh,
                        double rearOh, double width, double roof, int drive, double tcs, double mu, double torqueScale,
@@ -113,9 +150,6 @@ public final class Cars {
         s.tcsSlip = tcs;
         s.mu = mu;
         s.torqueScale = torqueScale;
-        // shift time by class (the kick-down's rev match and the box's rest between shifts; an upshift under power
-        // keeps its drive, see CarSim.drivetrain): sports cars quick, the quad's sequential box quick, the rest 0.2 s
-        s.shiftTime = id.equals("thunderclap") || id.equals("vandal") ? 0.12 : id.equals("quad") ? 0.15 : 0.2;
         // the model origin is the rear axle on the ground; the centre of mass sits frontShare of the way forward
         double zc = wheelbase * frontShare;
         s.comX = 0;
@@ -150,22 +184,33 @@ public final class Cars {
         double bumper = Math.max(clearance + 0.25, 0.55), waist = clearance + (roof - clearance) * 0.5;
         s.body = hull(hw, clearance, bumper, waist, roof, rz, fz, back, front, back + (front - back) * 0.12,
                 back + (front - back) * 0.62, 0, M.neg(comH), 0);
-        // gearing: the same spread for every car, the final drive scaled so top speed falls in the upper gears
-        s.finalDrive = 3.9 * 27 / road * (radius / 0.35);
-        // the 4×4s have a crawler first gear (a low range): enough torque to pull up a 45° slope at walking pace. Their
-        // small engines (calibrated to their 0→top: the quad's is 0.14 of the saloon curve) need all of it: fitted to
-        // a 45° start with every seat full the first gear comes out lower still (quad 14.8, crocodile 13.1; only the
-        // prospector's would be higher, 8.7), so 11 stays, and the box closes the gaps above it: eight speeds about
-        // 1.45 apart instead of jumps of 2.1 and 2.0 (11 → 5.2 → 2.6), which dropped a weak engine to 2800 rpm after
-        // each of its first two shifts
+        // gearing: spread to the car's own top speed (shifts), so every gear is used. The 4×4s and the quad keep a crawler
+        // first gear (a low range): enough torque to pull up a 45° slope at walking pace. Their small engines need all of
+        // it: at the wheels it is what their 11:1 first gear was
         if (drive == AWD) s.driveLock = 1;
-        if (drive == AWD) s.gears = new double[]{11.0, 7.4, 5.0, 3.4, 2.3, 1.55, 1.1, 0.82};
+        if (id.equals("quad")) s.fuelThrottle = 0.46;          // (its small engine is near full power at top speed since 2026-12-27: as far on a tank as before)
+        gearbox(s);
         if (drive == AWD) s.edgeGrip = 0.95;                         // off-road tread bites stair noses
         // the off-roaders and the van turn tightly at walking pace (35°, a real ATV's or SUV's lock), and keep more of
         // it as they speed up (their circles at 3 b/s were 8-10 blocks: the lock had shrunk to 80 % by then)
         if (id.equals("quad") || id.equals("crocodile") || id.equals("hippo")) { s.maxSteerTan = 0.70; s.steerSpeedRef = 18; }
         s.finish();
         return s;
+    }
+
+    /**
+     * The car's gearbox by its id: gears that end at {@link #shifts} of its top speed, the automatic's shift points, and
+     * the shift time by class (an upshift under power keeps part of its drive meanwhile: {@link CarSpec.Box#shiftPull}).
+     */
+    static void gearbox(CarSpec s) {
+        s.box = new CarSpec.Box();
+        s.shiftTime = s.id.equals("longhauler") ? 0.35 : s.id.equals("thunderclap") || s.id.equals("vandal") ? 0.12 : 0.18;
+        if (s.id.equals("longhauler")) s.box.handShift = 0.63;     // (half would win it 0.3 s over 400 blocks: too much)
+        s.shiftUpRpm = 0.93 * s.redlineRpm;
+        s.shiftDownRpm = 0.42 * s.redlineRpm;
+        if (s.id.equals("crocodile")) s.box.lift = 0.3;            // (its handbrake turn on grass asks for less yet)
+        s.gearTo(shifts(s.id));
+        s.balance();
     }
 
     /**
@@ -219,16 +264,12 @@ public final class Cars {
                 new CarSpec.Axle(4, 5, 30000, 150)};
         t.torqueScale = 3.80;
         t.driveLock = 1;                                // its two rear axles are locked together: one lifts over a crest
-        t.gears = new double[]{7.0, 4.2, 2.7, 1.8, 1.3, 1.0, 0.8};      // a truck's low first gear: climbs a block step
         t.engineInertia = 0.8;
         t.shiftTime = 0.35;                             // a truck's box: slower shifts
         t.maxSteerTan = 0.70;                           // a truck's lock (its long wheelbase still needs room)
         t.steerSpeedRef = 18;
         t.clutchNm = 2600;
-        t.finalDrive = 4.6;
         t.redlineRpm = 4200;
-        t.shiftUpRpm = 3800;
-        t.shiftDownRpm = 1500;
         t.torqueRpm = new double[]{800, 1400, 2200, 3200, 4200};
         t.idleRpm = 700;
         t.clutchEngageRpm = 1300;
@@ -238,6 +279,7 @@ public final class Cars {
         t.handbrakeNm = 9000;
         t.drag = 1.2;
         t.angularDamping = 600;
+        gearbox(t);                                     // seven gears, the first a truck's low one: climbs a block step
         return t.finish();
     }
 }

@@ -44,6 +44,15 @@ On the build PC: build webcraft at the pinned commit (see CLAUDE.md), then:
 Check: `curl -sI -b '__Host-smp_session=…' https://play.smp.cuzzilla.fun:8443/game/wasm-gc/classes263.wasm` gives
 `Content-Type: application/wasm`. Without the cookie the same request returns a 302 to `/`.
 
+## 4b. Java gate before every release
+On the exact commit that gets released, with a clean tree, both runs:
+1. `tools/remote-java.sh <host> check jar`: the first and the last line must say **`car shapes: PRIVATE`**, and the last one
+   `exit 0` and the usual number after `tests run:` (over 1,500; a handful means the suite didn't run). Without that line the run doesn't count: with the built-in stand-in shapes many car tests are skipped or judge
+   other cars, so a green run says nothing about the cars players drive. (The script stops when the private file is missing;
+   a run by hand with gradle falls back to the stand-ins without a word.)
+2. `SMP_REMOTE_SHAPES=builtin tools/remote-java.sh <host> check jar`: the same suite as GitHub runs it (`car shapes:` names the
+   built-in ones). Red here means GitHub goes red after the push.
+
 ## 5. First join + hardening
 1. Log in through the browser. You join the SMP.
 2. Put your own gateway-assigned name (`./ops.sh players list`) in `SMP_OPS`, then run `docker compose up -d smp`.

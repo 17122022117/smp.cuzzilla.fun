@@ -12,6 +12,9 @@ public final class SmpSlots {
 
 	/** {x0, y0, x1, y1, ...} centres of the active slots in GUI pixels, or null when this isn't a container screen. */
 	public static int[] centers(final Screen screen) {
+		if (screen instanceof net.minecraft.client.web.smp.SmpCards cards) {
+			return cards.centers();
+		}
 		if (!(screen instanceof AbstractContainerScreen<?> c)) {
 			return null;
 		}
@@ -39,6 +42,9 @@ public final class SmpSlots {
 	 * isn't the creative inventory. Same geometry as CreativeModeInventoryScreen.getTabX/getTabY (private there).
 	 */
 	public static int[] creativeTabs(final Screen screen) {
+		if (screen instanceof net.minecraft.client.web.smp.SmpCards cards) {
+			return cards.tabCenters();
+		}
 		if (!(screen instanceof CreativeModeInventoryScreen c)) {
 			return null;
 		}

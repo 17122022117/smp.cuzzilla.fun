@@ -11,6 +11,16 @@ public final class RaceText {
     private RaceText() {
     }
 
+    /**
+     * How soon a driver's row goes when a phone can't show the whole sidebar: the highest first, 0 never (your own row
+     * and the leader's); the race lap bests below the drivers ({@link #ROW_BEST}) go before any of them.
+     */
+    public static int rowRank(boolean you, int place) {
+        return you || place <= 1 ? 0 : place;
+    }
+
+    public static final int ROW_BEST = 100;
+
     /** The live clock: tenths, "58.3" or "1:12.4"; "-" before the lap started. */
     public static String clock(double seconds) {
         if (Double.isNaN(seconds) || seconds < 0) return "-";

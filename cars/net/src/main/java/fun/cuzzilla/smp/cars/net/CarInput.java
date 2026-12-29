@@ -11,6 +11,11 @@ public final class CarInput {
     }
 
     public static final int HANDBRAKE = 1, HORN = 2, LIGHTS = 4, DOORS = 8;
+    /** The driver changes gear; the up- and the downshift control, held. The physics core's too. Bit 7 is unused: always 0. */
+    public static final int MANUAL = 16, SHIFT_UP = 32, SHIFT_DOWN = 64;
+    /** (The shift controls too: only pressing one changes gear, so a held one that is let go of here and is still held
+     *  afterwards would count as a second press. PhysCarTest.) */
+    private static final int KEPT = LIGHTS | DOORS | MANUAL | SHIFT_UP | SHIFT_DOWN;
     public static final int NONE = 0;
 
     /** (A value that is not a number packs as nothing pressed: M.clamp keeps the NaN, M.round makes it 0.) */
@@ -18,7 +23,7 @@ public final class CarInput {
         int t = (int) M.round(M.clamp(throttle, 0, 1) * 255);
         int b = (int) M.round(M.clamp(brake, 0, 1) * 255);
         int s = (int) M.round(M.clamp(steer, -1, 1) * 127);
-        return t << 24 | b << 16 | (s & 0xff) << 8 | flags & 0xff;
+        return t << 24 | b << 16 | (s & 0xff) << 8 | flags & 0x7f;
     }
 
     public static double throttle(int in) {
@@ -41,9 +46,9 @@ public final class CarInput {
         return (in & flag) != 0;
     }
 
-    /** Nothing pressed (lights, horn and doors stay as they were in {@code keep}). */
+    /** No pedal, wheel or handbrake (lights, doors, the gearbox's setting and its two controls stay as they were in {@code keep}). */
     public static int coast(int keep) {
-        return keep & (LIGHTS | DOORS);
+        return keep & KEPT;
     }
 
     /** No pedal, brake or handbrake pressed: a driver whose car another driver may push along. */
@@ -53,7 +58,7 @@ public final class CarInput {
 
     /** Holding a driverless car at rest: the handbrake. */
     public static int park(int keep) {
-        return keep & (LIGHTS | DOORS) | HANDBRAKE;
+        return keep & KEPT | HANDBRAKE;
     }
 
     /** Above this speed along its gear a car nobody controls is on the foot brake, below it on the handbrake (m/s). */
@@ -71,7 +76,7 @@ public final class CarInput {
      */
     public static int stop(int keep, double along, int gear) {
         if ((gear < 0 ? M.neg(along) : along) > STOP_SPEED) {
-            return keep & (LIGHTS | DOORS) | 255 << (gear < 0 ? 24 : 16);
+            return keep & KEPT | 255 << (gear < 0 ? 24 : 16);
         }
         return park(keep);
     }

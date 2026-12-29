@@ -733,6 +733,11 @@ public final class CarServer {
             // window for a cheat: whoever hears it sooner still has to take it at that step, or is corrected)
             double resend = Math.max(200, 1.5 * rtt);
             from = (int) Math.ceil((nowMs - c.lateBase + rtt + resend + tune.modsMarginMs) / STEP_MS - 1e-9);
+            // (never before one already on its way: a quicker report in between makes this step earlier, and the older
+            // values would come after the newer ones and stay)
+            if (!c.modsQueue.isEmpty()) {
+                from = Math.max(from, c.modsQueue.get(c.modsQueue.size() - 1).from);
+            }
         }
         modsFrom(c, blob, from, nowMs);
     }

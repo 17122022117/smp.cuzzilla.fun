@@ -108,7 +108,6 @@ final class LookNet {
                 lines = List.of();                              // an answer anyway: the client drops old lines
             } else {
                 lines = peekLines(p, b);
-                plugin.hints().offer(p, "chest-peek");
             }
         } else {
             refuse(p, "kind");
@@ -159,8 +158,9 @@ final class LookNet {
         if (inv == null) return List.of();
         List<ItemStack> kinds = new ArrayList<>();
         List<Integer> counts = new ArrayList<>();
-        for (ItemStack it : inv.getContents()) {
-            if (it == null || it.isEmpty()) continue;
+        for (ItemStack raw : inv.getContents()) {
+            if (raw == null || raw.isEmpty()) continue;
+            ItemStack it = CarItemNames.fresh(raw);               // (named as they will be once it is opened)
             int i = 0;
             while (i < kinds.size() && !kinds.get(i).isSimilar(it)) i++;
             if (i == kinds.size()) {

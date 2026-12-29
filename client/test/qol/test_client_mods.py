@@ -237,6 +237,35 @@ def test_the_minimap_is_not_esp(qol, player):
     qol.con.run(f"kill @e[type=zombie,x={X},y={GROUND},z={Z},distance=..20]")
 
 
+def watch(p, x, z):
+    """From now on the client notes, every frame, what both maps show at that column (hud()["watch"])."""
+    command(p, f"watchcol {x} {z}")
+
+
+def test_a_diamond_under_a_roof_never_shows_on_either_map(qol, player):
+    """Our fairness promise, asked of every single frame over many scans of the chunk, not of one look: the roof stands
+    before the diamond is there, so the map has no moment in which it may show it."""
+    p = player
+    hx, hz, ox = X + 6, Z - 3, X + 8
+    ground = mapprobe(p, hx, hz), probe(p, hx, hz)
+    qol.scene.set(hx, GROUND + 2, hz, "stone")
+    wait(lambda: mapprobe(p, hx, hz) != ground[0] and probe(p, hx, hz) != ground[1], "the roof on both maps", 20)
+    watch(p, hx, hz)
+    scanned = hud(p)["worldmap"]["scanned"]
+    qol.scene.set(hx, GROUND, hz, "diamond_block")
+    qol.scene.set(ox, GROUND, hz, "diamond_block")                       # sent after it: once this one shows, the other is there
+    wait(lambda: mapprobe(p, ox, hz) == probe(p, ox, hz) not in ground, "the open diamond on both maps", 20)
+    # half the reads go round the 25 chunks nearest you: 1000 reads are 20 of this one; the minimap repaints in 16 frames
+    wait(lambda: hud(p)["worldmap"]["scanned"] >= scanned + 1000 and hud(p)["watch"]["frames"] >= 600, "many scans", 60)
+    w = hud(p)["watch"]
+    print("roofed:", w, "scans:", hud(p)["worldmap"]["scanned"] - scanned)
+    assert len(w["map"]) == 1 and w["map"][0] >> 2 != DIAMOND, f"the world map shows under a roof (ESP): {w}"
+    assert w["minimap"] == [probe(p, hx, hz)] and w["minimap"][0] != probe(p, ox, hz), f"the minimap shows under a roof (ESP): {w}"
+    qol.scene.set(hx, GROUND + 2, hz, "air")                              # the same watch sees it the moment the roof is gone
+    wait(lambda: any(c >> 2 == DIAMOND for c in hud(p)["watch"]["map"]) and len(hud(p)["watch"]["minimap"]) > 1,
+         f"the uncovered diamond is noticed: {hud(p)['watch']}", 20)
+
+
 def mapprobe(p, x, z):
     command(p, f"mapprobe {x} {z}")
     return hud(p)["probe"]

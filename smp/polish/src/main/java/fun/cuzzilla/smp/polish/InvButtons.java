@@ -186,8 +186,9 @@ final class InvButtons implements Listener {
                 o.writeInt(ids[0]);
                 o.writeByte((sortable ? 1 : 0) | (buttons ? 2 : 0));
             });
-            if (sortable && !plugin.hints().offer(p, "inv-buttons") && on(p, "mouse-tweaks"))
-                plugin.hints().offerAfterScreen(p, "mouse-tweaks");   // the next chest after the buttons' hint (#9)
+            if (!sortable) return;
+            if (!plugin.hints().seen(p, "inv-buttons")) plugin.hints().offerAfterScreen(p, "inv-buttons");
+            else if (on(p, "mouse-tweaks")) plugin.hints().offerAfterScreen(p, "mouse-tweaks");   // a later chest (#9)
         });
     }
 
@@ -430,7 +431,7 @@ final class InvButtons implements Listener {
             kept.put(p.getUniqueId(), gone);
             p.playSound(p.getLocation(), Sound.BLOCK_LAVA_EXTINGUISH, 0.25f, 1.8f);
             done(p, "trash", Map.of("deleted", gone.getType().getKey().getKey(), "amount", gone.getAmount()));
-            plugin.hints().offer(p, "trash");
+            plugin.hints().offerChat(p, "trash", "hint-trash");             // (at once: it is about the slot in front of them)
             result = T_DELETED;
         } else {
             ItemStack back = kept.remove(p.getUniqueId());

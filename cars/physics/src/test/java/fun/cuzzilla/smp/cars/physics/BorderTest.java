@@ -57,11 +57,11 @@ class BorderTest {
                 double reach = 0;                              // the farthest any body box reaches from the centre of mass
                 for (int b = 0; b + 5 < spec.body.length; b += 6)
                     for (int k = 0; k < 6; k++) if (k != 1 && k != 4) reach = Math.max(reach, Math.abs(spec.body[b + k]));
-                double edge = 0.5 + Math.ceil(spec.topSpeed * 4) + 40.37;     // room to reach top speed, then the border
+                double edge = 0.5 + Math.ceil(spec.topSpeed * 14) + 40.37;    // room to reach top speed (calm: PullTest), then the border
                 Rig r = new Rig(spec, bordered(edge), new Vec3(0.5, 0, 0.5), yaw);
                 r.s.occupied = true;
                 double most = -1e9, top = 0;
-                for (int t = 0; t < 120 * 25; t++) {
+                for (int t = 0; t < 20 * 100; t++) {
                     r.run(1, Rig.throttle(1));
                     top = Math.max(top, r.s.speed());
                     most = Math.max(most, front(r.s, spec));

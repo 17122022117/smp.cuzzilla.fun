@@ -7,6 +7,8 @@ package fun.cuzzilla.smp.cars.physics;
  */
 public final class CarModifiers {
     public boolean engineEnabled = true;
+    /** Only the driver changes gear (the drag strip). */
+    public boolean manualOnly;
     /** Engine torque and top speed multipliers (health below 25 % → 0.8). */
     public double powerScale = 1, topSpeedScale = 1;
     /** Bit i = wheel i is flat (a punctured or missing tyre). */
@@ -20,6 +22,7 @@ public final class CarModifiers {
     public static CarModifiers of(CarState s) {
         CarModifiers m = new CarModifiers(s.wheels);
         m.engineEnabled = s.engineEnabled;
+        m.manualOnly = s.manualOnly;
         m.powerScale = s.powerScale;
         m.topSpeedScale = s.topSpeedScale;
         m.flatMask = s.flatMask;
@@ -32,6 +35,7 @@ public final class CarModifiers {
     public void applyTo(CarState s) {
         if (wear.length != s.wheels) throw new IllegalArgumentException("wheel count");
         s.engineEnabled = engineEnabled;
+        s.manualOnly = manualOnly;
         s.powerScale = powerScale;
         s.topSpeedScale = topSpeedScale;
         s.flatMask = flatMask;
@@ -46,7 +50,7 @@ public final class CarModifiers {
         int at = 0;
         b[at++] = 1;
         b[at++] = (byte) wear.length;
-        b[at++] = (byte) (engineEnabled ? 1 : 0);
+        b[at++] = (byte) ((engineEnabled ? 1 : 0) | (manualOnly ? 2 : 0));
         for (int k = 3; k >= 0; k--) b[at++] = (byte) (flatMask >>> (k * 8));
         double[] d = new double[3 + wear.length];
         d[0] = powerScale;
@@ -66,7 +70,8 @@ public final class CarModifiers {
         if (wheels < 2 || wheels > 16 || b.length != 1 + 1 + 1 + 4 + 8 * (3 + wheels)) throw new IllegalArgumentException("not car modifiers");
         CarModifiers m = new CarModifiers(wheels);
         int at = 2;
-        m.engineEnabled = (b[at++] & 1) != 0;
+        m.engineEnabled = (b[at] & 1) != 0;
+        m.manualOnly = (b[at++] & 2) != 0;
         int fm = 0;
         for (int k = 0; k < 4; k++) fm = fm << 8 | (b[at++] & 0xff);
         m.flatMask = fm;

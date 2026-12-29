@@ -27,7 +27,7 @@ class NetSimRaceCarsTest {
                     NetSimTest.Cond c = new NetSimTest.Cond("ping " + link[0] + ", loss " + link[1]);
                     c.rtt = link[0];
                     c.loss = link[1];
-                    NetSimTest.Result r = NetSimTest.honest(c, 42);
+                    NetSimTest.Result r = NetSimTest.honest(c, 42, longer(), NetSimRaceCarsTest::drive, 25 + STRAIGHT);
                     double top = 0;
                     for (Rig.Frame x : r.driver.body) top = Math.max(top, Math.hypot(x.vx, x.vz));
                     System.out.printf(Locale.ROOT, "  %-16s %-22s corrections %d / %d, fastest %.1f km/h%n", id, c.name, r.driver.corrections, r.rig.server.corrected, top * 3.6);
@@ -40,5 +40,17 @@ class NetSimRaceCarsTest {
         }
         assertTrue(bad.isEmpty(), bad.toString());
         assertEquals(null, Bench.exact);
+    }
+
+    /** Seconds flat out put into the usual drive after its slalom: the last tenth of a race car's top speed comes slowly. */
+    private static final double STRAIGHT = 12;
+
+    private static int drive(double t) {
+        return t < 9 ? NetSimTest.drive(t) : t < 9 + STRAIGHT ? CarInput.pack(1, 0, 0, 0) : NetSimTest.drive(t - STRAIGHT);
+    }
+
+    /** The usual arena, long enough for it. */
+    private static Bench.World longer() {
+        return new Bench.World().wall(-205, -205, -200, 905).wall(60, -205, 65, 905).wall(-205, -205, 205, -200).wall(-205, 900, 205, 905);
     }
 }

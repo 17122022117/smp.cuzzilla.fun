@@ -29,6 +29,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
@@ -190,6 +191,11 @@ final class SurvivalCars implements Listener, CarNet.Rules {
             }
         }
         this.on = models.why == null;
+        CarItemNames.models = n -> {
+            Entry e = reg.get(n);
+            return e == null ? null : e.model;
+        };
+        new CarItemNames(plugin);                                 // (also where cars are off: their items lie about there too)
         hooks();
         if (!on) {
             plugin.getLogger().warning("cars: OFF here: " + models.why);
@@ -2071,7 +2077,11 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         if (seat == 0 && in) {
             boolean again = who.getUniqueId().equals(l.driver);
             l.driver = who.getUniqueId();
-            plugin.hints().offer(who, "car-keys");
+            // one a drive; the gearbox can wait: some seconds in, for who still drives (at once it held up the hints that belong to
+            // a moment, 3 s each, and came after them all: e2e 2026-12-27)
+            if (!plugin.hints().offer(who, "car-keys")) Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                if (who.isOnline() && net.ridden(who) == b && b.riders[0] == who) plugin.hints().offer(who, "car-gearbox");
+            }, RADIO_HINT_TICKS);
             if (l.wrecked()) plugin.hints().offer(who, "car-wrecked");
             else if (l.fuel() <= 0) say(who, "car-tank-empty");
             if (other && !again && owner != null) plugin.messenger().send(owner, "car-stolen", Messenger.Channel.CHAT, Placeholder.unparsed("who", who.getName()));
@@ -2532,6 +2542,45 @@ final class SurvivalCars implements Listener, CarNet.Rules {
             p.getInventory().addItem(it);
             return Map.of("given", true);
         });
+        // `state garage-old <player> <model>`: a car item and a letter as they were written before 2026-12-29 (the pack's name, no kind),
+        // the item once more with a player's name from an anvil, and a shulker box with one in it. `state garage-old off|on`: whether
+        // such items are put right (off = as before that day, to lay them into chests, vaults and mail the way players did).
+        t.state("garage-old", a -> {
+            String[] v = a.trim().split("\\s+");
+            if (v.length == 1) {
+                CarItemNames.asBefore = v[0].equals("off");
+                return Map.of("off", CarItemNames.asBefore);
+            }
+            Player p = Bukkit.getPlayerExact(v[0]);
+            CarModels.Model m = models.all.get(v[1]);
+            if (p == null || m == null) return Map.of("error", "no");
+            String was = CarItemNames.old(CarModels.file()).entrySet().stream().filter(x -> x.getValue().equals(m.id())).map(Map.Entry::getKey).findFirst().orElse(null);
+            if (was == null) return Map.of("error", "the pack has no other name for it");
+            Entry e = reg.create(p.getUniqueId(), p.getName(), m.id(), m.spec().wheelCount(), CarMenus.TRUNK, m.health(), m.tank());
+            ItemStack now = parts.car(e, m), old = now.clone(), named = now.clone(), box = new ItemStack(Material.SHULKER_BOX), book = new ItemStack(Material.WRITTEN_BOOK);
+            old.editMeta(x -> {
+                x.displayName(Component.text(was, Brand.GLOW).decoration(TextDecoration.ITALIC, false));
+                if (fun.cuzzilla.smp.cars.physics.CarNames.kind(m.id()) != null) x.lore(x.lore().subList(1, x.lore().size()));
+            });
+            named.setItemMeta(old.getItemMeta());
+            named.editMeta(x -> x.displayName(Component.text("my baby")));
+            box.setData(io.papermc.paper.datacomponent.DataComponentTypes.CONTAINER,
+                    io.papermc.paper.datacomponent.item.ItemContainerContents.containerContents(List.of(old)));
+            book.editMeta(org.bukkit.inventory.meta.BookMeta.class, x -> {
+                x.setTitle("Letter from " + CarItemNames.SERVER);
+                x.setAuthor(CarItemNames.SERVER);
+                x.pages(Component.text("Your " + was + " was walled in where you left it, so here it is."));
+            });
+            boolean before = CarItemNames.asBefore;
+            CarItemNames.asBefore = false;
+            String stored = java.util.Base64.getEncoder().encodeToString(old.asOne().serializeAsBytes());
+            boolean same = ShopFiles.decode(stored, 1).kind().equals(ShopFiles.stack(now).kind())             // stock saved back then, an item of today
+                    && ShopFiles.stack(old).kind().equals(ShopFiles.stack(now).kind())
+                    && !ShopFiles.stack(named).kind().equals(ShopFiles.stack(now).kind());
+            CarItemNames.asBefore = before;
+            p.getInventory().addItem(old, named, box, book);
+            return Map.of("was", was, "id", e.id, "shop", same);
+        });
         t.state("garage-spawn", a -> {                             // `state garage-spawn <owner> <model> <x> <y> <z>`: built and parked, no item
             String[] v = a.trim().split("\\s+");
             Player p = Bukkit.getPlayerExact(v[0]);
@@ -2563,6 +2612,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         });
         t.state("garage-restore", a -> Map.of("said", restore(Integer.parseInt(a.trim()))));
         t.reset("garage", () -> {
+            CarItemNames.asBefore = false;
             for (Live l : List.copyOf(live.values())) {
                 for (Player r : l.b.riders) if (r != null) r.leaveVehicle();
                 menus.closeTrunk(l);

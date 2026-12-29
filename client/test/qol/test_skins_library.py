@@ -161,8 +161,9 @@ def test_the_selected_skin_turns_beside_the_list(qol):
         assert after["rotY"] - before["rotY"] > 40 and after["rotX"] != before["rotX"], (before, after)
         assert view(a)["rotY"] == after["rotY"], "rests under the hand"
         # another skin: picked at once, one texture only, the arms follow the button
-        add_skin(a, "ocean.png", blue)
-        v = wait(lambda: (x := view(a)).get("file") == "ocean.png" and x, "the added skin is shown")
+        add_skin(a, "deep ocean.png", blue)                         # (the space stays: the list and the message say the same)
+        v = wait(lambda: (x := view(a)).get("file") == "deep ocean.png" and x, "the added skin is shown")
+        a.screenshot("skins-added")
         assert v["textures"] == 1 and v["slim"] is False, v
         _, _, gw, gh = a.gui()
         a.click(a.gui_xy(gw // 2 + 104, gh - 42))

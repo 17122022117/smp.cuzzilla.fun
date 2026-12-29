@@ -14,7 +14,7 @@ import java.util.Map;
  * exact layout: everything here is used only when the file's {@code hash} is the built track's ({@link #matches}), so a
  * changed track never times its laps or places its resets from an old file.
  *
- * <p>Uses: the medals (bronze/silver/gold from the car's reference lap), the track-limits reference (how long the
+ * <p>The same form holds the medals' laps ({@code <id>.keys.json}, see Medals). Uses of the ref.json: the track-limits reference (how long the
  * reference takes for a stretch it skipped: per-sector pace), the reset poses (the edge farthest from the line).
  */
 public final class RefLaps {
@@ -40,7 +40,7 @@ public final class RefLaps {
         this.numbers = Map.copyOf(numbers);
     }
 
-    /** No reference (no file, or an unreadable one): no medals, own-pace limits, the track's own reset poses. */
+    /** No reference (no file, or an unreadable one): own-pace limits, the track's own reset poses. */
     public static RefLaps none(String id) {
         return new RefLaps(id, "", Map.of(), null, Map.of());
     }

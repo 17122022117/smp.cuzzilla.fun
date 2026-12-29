@@ -1,5 +1,9 @@
 # Racing — plan (side server, after the cars)
 
+> **`race-release` is a TEST STATE ONLY: never deploy it** (coordinator, 12-28). It holds `wave3` with bases that don't protect yet, by way of
+> drift-next and race-maps. Release 3 goes live before racing: `release3` is merged in here as a whole once its final gate has passed; only then does
+> the complete racing gate run, and only what passed it can go live.
+
 Owner 2026-12-22/23: a racing side server for smp.cuzzilla.fun with tracks, a car selection menu, time trials, sprints and
 circuits, and a proving ground for tuning the cars. Tracks are built around the cars we made, and so the gamemode can
 read a track easily (start/finish, checkpoints and sectors, boundaries, penalties, grid, pit). Ties into ENGAGEMENT-PLAN
@@ -31,10 +35,12 @@ Everything below is the plan; "Open" at the end lists what needs the owner or th
   `race`, watchdog (service + /race/ gated), `./ops.sh` helpers. All of this is wiring we write; deploying is the
   coordinator's and the owner's.
 - Cross chat: one line in the bot's `SmpBot.servers` (tag `[race]`) + its own RCON password and event secret.
-- Stats: race records exported like kitpvp (StatsExport `server: race`) → `/stats?s=race` tab (best lap per track and
-  class, wins, podiums, km raced). Optional Discord: a new track record posts one line in #general (owner question).
+- Stats: race records exported like kitpvp (StatsExport `server: race`) → `/stats?s=race` tab (per track and class:
+  time trial, race lap, race time; wins, podiums, km raced). Optional Discord: a new track record posts one line in #general (owner question).
 
 ## Race cars (server-provided)
+- In a race a car close behind another on a straight gets a tow, up to 8 % more top speed (docs/DECISIONS.md § The slipstream).
+- A race car can't be spun with the handbrake: the spin catcher (docs/DECISIONS.md § The spin catcher).
 - The only cars on the race server are **race cars**: spawned by the plugin for a session, non-persistent, removed when
   the session ends or the player leaves. No item, no fuel use, no tyre wear (or wear only inside a race: owner
   question), no trunk, no ownership, no pickup, no paint shop beyond a per-player colour pick. Nothing can leave the
@@ -77,8 +83,8 @@ Everything below is the plan; "Open" at the end lists what needs the owner or th
    GO; see "The start" below). Live positions, lap counter, gap ahead/behind, final results with podium.
 3. **Sprint** (point-to-point A → B): same flow as a circuit race, one run, or solo against the clock.
 4. **Elimination** (knockout, later): last car over the line each lap is out.
-5. **Drift** (later): needs the cars' holdable drift, which is not achieved yet (CARS-PLAN § Physics wave 3, the power
-   slide). Not before the physics allows it.
+5. **Drift** (docs/DRIFT-PLAN.md): its own handling (`core/race/DriftSpec`), built and proven headlessly; the owner drives it on the
+   Proving Ground first (`race.drift-trial`), then points, maps and the menu.
 6. **Proving ground** (always open, the owner's tuning place): a free area with a drag strip (0→100 / quarter-mile
    timing lights), a skidpad (lateral grip, steady circle time), a braking box (100→0 distance), a slalom, a slab
    climb and a speed trap. Prints numbers per car; ops can change `CarModifiers` / spec values there live (`/race tune`)
@@ -128,7 +134,7 @@ pit: {from: 0.95, to: 0.05, side: left, width: 6}     # circuits; lane behind a 
 limits: {off-track: all-wheels, cut-seconds-trial: 0.2, cut-seconds-race: 0.5, warn-after: 3}   # passed through to the timing
                        # (the old single cut-seconds is refused: time trial/records 0.2 s, races 0.5 s)
 reset: {each: 1}       # a reset pose 3 blocks past every N-th lap gate
-surfaces: [{from: 120, to: 160, block: gravel}]   # stretches of another surface (blocks along the centerline)
+surfaces: [{from: 120, to: 160, block: gravel}]   # stretches of another surface (blocks from the FIRST POINT)
 gantry: true           # start gantry: pillars outside the barriers, beam 7 above the road, 5 lamps (start lights)
 # proving ground pieces (any kind may use them):
 lines: [{name: "100", at: 120, label: "0-100"}]   # named timing lines (gates of kind LINE, not part of a lap); label:
@@ -137,7 +143,14 @@ pads: [{name: apron, rect: [x0, z0, x1, z1], y: 0, block: smooth_stone}]   # fla
                        # overrides an earlier one's cells; `hole: true` cuts a pad's cells out again (walls, gaps)
 rings: [{name: skidpad, x: 0, z: 0, r: 25, w: 1, block: yellow_concrete}]   # painted circles on pads
 markers: [{name: slalom, from: 60, to: 200, every: 15, offset: 3, block: orange_carpet}]  # carpets, ±offset
-scenery: []            # reserved (ignored for now)
+format: club           # club (default) | grand | street | oval: which design rules the track is held to (TrackRulesTest)
+about: "one line"      # its character in at most 40 characters (cards, menu); required for every format but club
+time: 18000            # this track's own time of day, for its drivers only (default: race.time)
+board-radius: 30       # corners up to this radius get braking boards (default 17), and
+chevron-radius: 50     # chevron walls (default 26): at 36 blocks/s a radius-25 corner needs both
+scenery:               # what stands beside the track (core/race/Scenery, every key and its range: Scenery.type).
+  - {type: terrain, look: mesa, height: 40}        # in file order; a tower, stand or sign before the city that would
+  - {type: arch, at: 1795, look: mesa, rise: 24}   # take its place. at/from/to: blocks from the START LINE
 ```
 
 What `core/race/TrackBuild` derives (pure Java, deterministic: `BuiltTrack.hash()` is the rebuild stamp):
@@ -176,12 +189,17 @@ What `core/race/TrackBuild` derives (pure Java, deterministic: `BuiltTrack.hash(
 - The renderer's json (`BuiltTrack.toJson`) also has `tops` + `topRows` (the top block of every allowed cell), so the
   sheet shows the real surfaces (dirt, grass, gravel, sand).
 
+- **Scenery** (`Scenery`: terrain, water, trees, rocks, city, stand, sign, lamps, edge, arch, tunnel, tower, dashes) never
+  touches a car: it is built on ground cells, 6 or more blocks above the road, or as paint made of road blocks. The cell
+  map, gates and poses are the same with and without it (SceneryTest).
+- A layout is quicker to draw as straights and arcs: `race/layouts/<id>.txt` → `tools/race_track_layout.py` writes the centerline.
+
 Known limits (accepted by the racing supervisor 12-23, no cars change asked): slabs are road to a car (`CarBlocks`:
 every `*_slab` and `*_carpet` is ROAD), so run-off cells at half heights (on a slope) grip like road. The tracks put
 slopes on straights and keep the run-off there narrow. No banking. No bridges/crossovers (the cell map is 2-D, so
 track limits would be ambiguous: ask the supervisor before designing one).
 
-**Reference laps** (`race/tracks/<id>.ref.json`, written by `TrackLapTest` on the real geometry, in the race cars: `RaceSpec`, ×1.2 since
+**Reference laps** (`race/tracks/<id>.ref.json`, written by `TrackLapTest` with `-Drace.record=true` on the real geometry, in the race cars: `RaceSpec`, ×1.2 since
 2026-12-27, docs/DECISIONS.md § Race cars ×1.2): a bot on a relaxed
 racing line with pure pursuit (look-ahead 6-20 blocks with speed, yaw-rate damping) and a speed plan from the
 line's curvature and the steady speed each car holds on measured circles (radius 8 to 45: the steering lock shrinks
@@ -289,13 +307,16 @@ reset: a private group, then back. With this, time trial no longer needs instanc
 - **Client race panel + ghost cars:** after phase 1 plays well with the vanilla HUD.
 - **Default race grid (12-23):** reverse of best lap (`race.races.grid: reverse`). Without a time: the middle (12-27,
   docs/DECISIONS.md § Race sessions).
-- **Medals (12-23):** bronze/silver/gold per track × car in time trial, from the reference lap, shown in the menu and
-  the results (`race.medals: true`).
+- **Medals (12-23):** bronze/silver/gold per track × car in time trial, shown in the menu and beside the
+  times. Since 12-29 on, with times per track and car in the config (`race.medal-times`, a first guess: 0.985, 1.02 and 1.06 × the quickest
+  lap found with a keyboard's keys, `race/tracks/<id>.keys.json`; on dirt 1.00, 1.04 and 1.10), changed on the running server (race/README.md). A medal is stored in the
+  records file when it is won: other times, a new layout or a records reset take none, and those from before were taken over. Off
+  (`race.medals: false`) means nothing mentions them; times driven while they are off count once they are on.
 - **Discord:** a new track record posts one line (records only). Plan default, reversible; the coordinator confirms
   with the owner when it is built.
 
 ## Open
-- Elimination and drift modes (drift after the cars' physics can hold one); events (track of the week).
+- Elimination mode; drift mode (docs/DRIFT-PLAN.md); events (track of the week).
 
 ## Car-game review (2026-12-23, accepted by the supervisor; research: racing-notes/CAR-NERD-RESEARCH.md, private)
 Binding for the workers; numbers are the reviewer's. M = before go-live, S = should, L = later.

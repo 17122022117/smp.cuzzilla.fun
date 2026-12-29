@@ -96,8 +96,9 @@ def test_spectator_at_the_old_spawn_and_mode_changes_are_refused(museum, visitor
     museum.run(f"gamemode survival {NAME}")
     time.sleep(0.5)
     assert where(museum)["gamemode"] == "SPECTATOR"
-    welcome = [m for m in museum.logs("SMPMSG") if m["to"] == NAME and m["key"] == "season0-welcome"]
-    assert welcome
+    welcome = [m for m in museum.logs("SMPMSG") if m["to"] == NAME and m["key"] in ("season0-welcome", "season0-welcome-short")]
+    assert welcome[0]["key"] == "season0-welcome", welcome                    # (whole the first time, short after that)
+    assert all(m["key"] == "season0-welcome-short" for m in welcome[1:]), welcome
     from qol_fixtures import Brand
     Brand().assert_ok(welcome)
 

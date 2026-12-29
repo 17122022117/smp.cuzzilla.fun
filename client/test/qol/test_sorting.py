@@ -242,14 +242,19 @@ def test_rapid_clicks_are_rate_limited(qol, sorter):
     assert len(sorts_since(qol, mark)) == 1
 
 
-def test_hint_once_on_the_first_container_opened(qol, sorter):
+def test_one_hint_about_the_buttons_once_the_first_chest_is_closed(qol, sorter):
+    """Two chat lines used to come at once behind the open chest (EXPLAIN-AUDIT # 28): now one, when it can be read."""
     qol.con.test("hints", sorter.name)
     mark = qol.con.mark
     for _ in range(2):
         qol.scene.set(*C, "air")
         qol.scene.set(*C, "chest")
         open_container(sorter)
+        time.sleep(1.5)
+        if _ == 0:
+            assert not [m for m in qol.con.logs("SMPMSG", mark) if m["to"] == sorter.name], "nothing behind the open chest"
         sorter.close_screen()
-    msgs = [m for m in qol.con.logs("SMPMSG", mark) if m["to"] == sorter.name and m["key"] == "hint-sorting"]
+        time.sleep(1.5)
+    msgs = [m for m in qol.con.logs("SMPMSG", mark) if m["to"] == sorter.name and m["key"] == "hint-inv-buttons"]
     assert len(msgs) == 1, qol.con.logs("SMPMSG", mark)
     qol.brand.assert_ok(msgs)

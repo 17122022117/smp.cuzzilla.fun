@@ -10,9 +10,41 @@ race menu; players never type commands (ops get `/race ...`).
 - `config/help.yml`: /help on this server (Racing page; synced to /data like the other side servers').
 - World: a flat void (compose `GENERATOR_SETTINGS`); the plugin builds every track from `tracks/<id>.yml` (mounted at
   `/tracks`, `SMP_RACE_TRACKS`), each track `race.instances` times for private time-trial copies.
+- Tracks for the faster cars (12-27, docs/RACE-MAPS-PLAN.md): Coldlight Circuit, Night Shift, Rust Canyon, The Cauldron. Layouts in
+  `layouts/`, pictures from above with `tools/race_track_picture.py <id>` (after TrackDumpTest).
+- Drift maps (`mode: drift`, docs/DRIFT-PLAN.md): `zones:` lists the corners painted yellow for extra combo, each with `from`, `to` (blocks
+  along the centreline), `side` (left or right) and `depth` (blocks in from the road's edge). A change is a new layout: its board starts again.
+- `tracks/<id>.card.json` (one line, difficulty 1-3, order) and `<id>.card.png` (640 x 360) are the track's card in the race menu. The pictures
+  ship with the client build, the rest is read on the server's start.
 - Records (personal bests, track records per track × car and class) live in the plugin's JSON store in the data dir;
   the stats page shows them (`/stats?s=race`); a new track record posts one line to Discord through the bot.
+- Medal times: `race.medal-times` in smp-polish's config.yml, per track and car `[gold, silver, bronze]` in seconds. To change some on the
+  running server, write only those cars into the homelab's `smp/private/polish.yml` (gitignored, so no update overwrites it):
+
+      race:
+        medal-times:
+          foundry:
+            diplomat: [38.0, 39.2, 41.5]
+
+  then `smppolish reload` in the racing server's console. Nobody is thrown out; sidebar, menus, cards and the next lap go by the new times;
+  no record changes. **Write into the file, don't replace it** (`cat new.yml > polish.yml`, not `mv`, `sed -i` or rsync): compose mounts the
+  file itself, and a replaced one is not seen until the container is recreated. The log says how many times are new, and names a line
+  that can't be meant. A medal is stored when it is won: stricter times take none back, and too easy ones give medals that stay.
+- `./ops.sh race-laps` (read-only): the laps really driven per track and car, first laps and bests, next to the medal times. No names.
 - Car geometry: the smp's private `smp/private/cars-geometry.json` (gitignored), mounted read-only.
+
+## The private hype line
+The lines over the drift points are in the plugin's config (`race.drift-points.lines`, score: text). The scores in `private-lines` have their
+real text only in the smp's private `smp/private/polish.yml` (gitignored), under the same keys:
+
+    race:
+      drift-points:
+        lines:
+          "400000": "..."
+
+This server's own private file is the tracked `polish.yml`, so compose mounts the smp's file too (`SMP_RACE_SHARED`), and only these lines
+and the medal times are read from it. **Before the release that brings the drift points:** put the line into that file on the homelab. Without it everything works with the
+public stand-in, and the log says at the start: "drift: the private hype line for 400,000 points is missing".
 
 ## Going live: one switch, `RACE_LIVE` (.env, default 0)
 

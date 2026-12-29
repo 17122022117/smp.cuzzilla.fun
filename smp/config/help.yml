@@ -29,6 +29,12 @@ general-topics:
   # wraps; test_configs.py measures it with the game font's widths). A page that grows past that is split: its last
   # lines point to the next page ("/help bench: ...", clickable). Words that are no page name still work: "/help
   # mailbox", "/help schematics", "/help gun" find the page or the lines (smp-polish core/HelpLookup).
+  # opened by smp-polish itself (HelpCommand.cards): one clickable line per how-it-works card
+  Cards:
+    shortText: how things work, one card each
+    permission: bukkit.command.help
+    fullText: |
+      the cards you saw once, to read again: click one
   Guns:
     shortText: guns (crafted, need ammo)
     permission: bukkit.command.help
@@ -54,14 +60,14 @@ general-topics:
     shortText: at the wheel and around cars
     permission: bukkit.command.help
     fullText: |
-      H horn, K lights, R car menu (radio, seats, trunk)
+      H horn, K lights, R car menu (radio, seats, trunk, gearbox)
+      manual: click or X shifts up, right click or Z down; pad RB, LB
       F5 view: behind the car, again: from the front
       anyone can drive any car; only passengers can shoot
       hits at speed hurt; steep slopes need slab roads
       whoever parked it owns it and sees it on the map
-      the owner picks it up: sneak + right-click, empty hand
-      portals: carry the car as an item
-      on its roof? anyone can sneak + right-click it upright
+      the owner picks it up (portals too): sneak + right-click
+      on its roof? anyone can sneak + right-click; at a wall? hold S
   Upkeep:
     shortText: fuel, tyres, repairs, paint, trunk
     permission: bukkit.command.help
@@ -205,10 +211,11 @@ general-topics:
     shortText: chunk loader, schematics
     permission: bukkit.command.help
     fullText: |
-      chunk loader: craft one (recipe book: obsidian, eye of ender, 3 diamond blocks, netherite ingot); 2 per player
+      chunk loader: craft one (recipe book), 2 per player
       its chunk keeps running while you're away: furnaces, hoppers, redstone, animals (crops only grow with someone near)
       schematics: Options, SMP Settings, Schematics: add a .litematic, see it in 3D, Place here, or save it as a file again
       placed, it shows a see-through guide, layer by layer, the blocks you still need, and an arrow to the next missing block
+      /help cards: how it works, one card for each thing
   Map:
     shortText: minimap, world map, waypoints
     permission: bukkit.command.help
@@ -232,13 +239,13 @@ general-topics:
     shortText: sharing, trading, talking
     permission: bukkit.command.help
     fullText: |
-      /warp set gives a spot a secret code to share
+      /warp set: a code to share a spot · /vault: 9 safe slots
       /help friends: on your map, no friendly fire, pings
-      /vault: 9 slots kept forever · /trade name swaps items safely
+      /trade name swaps items · /image link hangs a picture
+      /flair: a word by your name · skins: Options, SMP Settings
       you see players type and use menus (items: friends only)
-      /image link hangs a picture (GIFs move) · F2: a screenshot
       /help mailbox: mail while you're away, chest shops
-      /help voice: voice chat, hand radios
+      /help voice: voice chat, hand radios · F2: a screenshot
       /help servers: map, stats, gallery, season 0, arenas
   Friends:
     shortText: friends and what they get

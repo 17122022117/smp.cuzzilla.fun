@@ -18,7 +18,7 @@ import org.junit.jupiter.api.Test;
 /** Features are built side by side and merged: no two may claim the same smp:qol message number or feature bit. */
 class QolNumbersTest {
     private static final Path SRC = Path.of("src/main/java/fun/cuzzilla/smp/polish");
-    private static final Pattern CONST = Pattern.compile("\\b([A-Z][A-Z_]*) = (\\d+)\\b");
+    private static final Pattern CONST = Pattern.compile("\\b([A-Z][A-Z_]*) = (\\d+)\\b(?: << (\\d+)\\b)?");      // (8192 or 1 << 13)
 
     private static Map<String, String> files() throws Exception {
         Map<String, String> out = new TreeMap<>();
@@ -35,7 +35,7 @@ class QolNumbersTest {
         Map<String, Integer> out = new TreeMap<>();
         for (String line : file.lines().toList()) if (line.contains("static final int ")) {
             Matcher m = CONST.matcher(line);
-            while (m.find()) out.put(m.group(1), Integer.parseInt(m.group(2)));
+            while (m.find()) out.put(m.group(1), Integer.parseInt(m.group(2)) << (m.group(3) == null ? 0 : Integer.parseInt(m.group(3))));
         }
         return out;
     }
@@ -44,7 +44,7 @@ class QolNumbersTest {
     void everyFeatureHasItsOwnBit() throws Exception {
         List<Integer> bits = new ArrayList<>();
         for (String s : files().values()) constants(s).forEach((k, v) -> { if (k.equals("FEATURE") || k.startsWith("F_")) bits.add(v); });
-        assertTrue(bits.contains(8192) && bits.contains(2048) && bits.contains(1), "found " + bits);
+        assertTrue(bits.contains(8192) && bits.contains(2048) && bits.contains(1) && bits.contains(1 << 18), "found " + bits);
         assertEquals(bits.size(), new HashSet<>(bits).size(), "the same bit twice: " + bits);
         for (int b : bits) assertEquals(1, Integer.bitCount(b), "not one bit: " + b);
     }
@@ -62,8 +62,13 @@ class QolNumbersTest {
         }
         assertTrue(types.contains(0) && types.contains(9) && types.contains(11), "found " + types);
         assertEquals(types.size(), new HashSet<>(types).size(), "the same number twice: " + types);
-        Matcher size = Pattern.compile("new Handler\\[(\\d+)]").matcher(files().get("QolNet.java"));
-        assertTrue(size.find());
-        for (int t : types) assertTrue(t < Integer.parseInt(size.group(1)), "no place in QolNet for " + t);
+        // every table of QolNet that is looked up by message number (a merge once left one of them at 16 places: the race menu's
+        // cards, number 22, then ended in an exception for every player)
+        String net = files().get("QolNet.java");
+        Matcher table = Pattern.compile("private final [\\w\\[\\]]+ (\\w+) = new \\w+\\[(\\w+)]").matcher(net);
+        Map<String, Integer> places = new TreeMap<>();
+        while (table.find()) places.put(table.group(1), table.group(2).matches("\\d+") ? Integer.valueOf(table.group(2)) : constants(net).get(table.group(2)));
+        assertEquals(java.util.Set.of("handlers", "lengths", "maxBytes", "ownBudget"), places.keySet());
+        for (var e : places.entrySet()) for (int t : types) assertTrue(t < e.getValue(), "no place in QolNet." + e.getKey() + " for " + t);
     }
 }

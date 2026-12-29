@@ -47,12 +47,66 @@ public final class SmpTouch {
 		+ "return Math.max(0, Math.floor((r.left - g.left) * k)) * 10000 + Math.max(0, Math.ceil((r.bottom - g.top) * k));")
 	static native int topBar(int guiWidth);
 
+	/** The boss bars start under that row (Hud.webBossDown): how far down, GUI px. */
+	static int bossDown(final int guiWidth) {
+		int bar = topBar(guiWidth);
+		return bar < 0 ? 0 : bar % 10000;
+	}
+
+	/** The upper edge of the round buttons and pedals that lie right of `left` (the top row aside), GUI px; -1 = none. */
+	@JSBody(params = { "left", "guiWidth" }, script = "var c = document.getElementById('game_frame'), top = -1;"
+		+ "if (!c) { return -1; }"
+		+ "var g = c.getBoundingClientRect(), k = guiWidth / g.width;"
+		+ "if (g.width < 1) { return -1; }"
+		+ "document.querySelectorAll('#smp-touch.st-on > .st-b').forEach(function (b) {"
+		+ "  var r = b.getBoundingClientRect(), y = Math.floor((r.top - g.top) * k);"
+		+ "  if (r.width >= 1 && (r.right - g.left) * k > left && (top < 0 || y < top)) { top = y; } });"
+		+ "return top;")
+	static native int buttonsTop(int left, int guiWidth);
+
+	/** The room between the round buttons and pedals at the heights y0 to y1, GUI px, as left * 1e8 + right * 1e4 + the
+	 *  upper edge of those in the way (0 = none: left 0, right the GUI's width). */
+	@JSBody(params = { "y0", "y1", "guiWidth" }, script = "var c = document.getElementById('game_frame'), left = 0, right = guiWidth, top = 0;"
+		+ "var g = c && c.getBoundingClientRect(), k = c && g.width >= 1 ? guiWidth / g.width : 0;"
+		+ "if (k) { document.querySelectorAll('#smp-touch.st-on > .st-b').forEach(function (b) {"
+		+ "  var r = b.getBoundingClientRect(), a = (r.left - g.left) * k, z = (r.right - g.left) * k, t = (r.top - g.top) * k;"
+		+ "  if (r.width < 1 || t >= y1 || (r.bottom - g.top) * k <= y0) { return; }"
+		+ "  if (a + z > guiWidth) { right = Math.min(right, Math.floor(a)); } else { left = Math.max(left, Math.ceil(z)); }"
+		+ "  t = Math.max(1, Math.floor(t)); top = top ? Math.min(top, t) : t; }); }"
+		+ "right = Math.max(left + 1, right);"
+		+ "return left * 1e8 + right * 1e4 + top;")
+	static native double buttonsBeside(int y0, int y1, int guiWidth);
+
+	/** The bottom of that row this frame, GUI px (-1: no touch buttons), and the screen's notch on the left. */
+	static int barBottom = -1, notchLeft;
+
+	@JSBody(params = "guiWidth", script = "var c = document.getElementById('game_frame'), p = document.getElementById('smp-notch');"
+		+ "if (!p) { p = document.createElement('div'); p.id = 'smp-notch';"
+		+ " p.style.cssText = 'position:fixed;left:0;top:0;height:0;width:env(safe-area-inset-left);visibility:hidden;pointer-events:none';"
+		+ " document.body.appendChild(p); }"
+		+ "var g = c ? c.getBoundingClientRect() : null;"
+		+ "return !g || g.width < 1 ? 0 : Math.max(0, Math.ceil((p.getBoundingClientRect().width - g.left) * guiWidth / g.width));")
+	private static native int notch(int guiWidth);
+
 	/** The right edge of the menus' keyboard button (bottom left) in GUI px; 0 = no such button on this screen. */
 	@JSBody(params = "guiWidth", script = "var b = document.querySelector('#smp-touch.st-on .tc-kb'), c = document.getElementById('game_frame');"
 		+ "if (!b || !c) { return 0; }"
 		+ "var r = b.getBoundingClientRect(), g = c.getBoundingClientRect();"
 		+ "return r.width < 1 || g.width < 1 ? 0 : Math.max(0, Math.ceil((r.right - g.left) * guiWidth / g.width));")
 	static native int keyboardButton(int guiWidth);
+
+	/** The menus' "back" button (top left) in GUI px: right edge * 10000 + lower edge; 0 = no such button on this screen. */
+	static int backButton(final int guiWidth) {
+		return present() ? back(guiWidth) : 0;
+	}
+
+	@JSBody(params = "guiWidth", script = "var b = document.querySelector('#smp-touch.st-on .st-back'), c = document.getElementById('game_frame');"
+		+ "if (!b || !c) { return 0; }"
+		+ "var r = b.getBoundingClientRect(), g = c.getBoundingClientRect();"
+		+ "if (r.width < 1 || g.width < 1) { return 0; }"
+		+ "var k = guiWidth / g.width;"
+		+ "return Math.max(0, Math.ceil((r.right - g.left) * k)) * 10000 + Math.max(0, Math.ceil((r.bottom - g.top) * k));")
+	private static native int back(int guiWidth);
 
 	/** CSS px per GUI px, as of this frame. */
 	static double cssPerGui() {
@@ -190,7 +244,8 @@ public final class SmpTouch {
 		Screen screen = mc.gui.screen();
 		suggestions(mc, screen);
 		boolean playing = screen == null && mc.player != null;
-		boolean container = net.minecraft.client.gui.screens.inventory.SmpSlots.centers(screen) != null;
+		// (card menus too: a finger drags them, both ways)
+		boolean container = screen instanceof SmpCardScreen || net.minecraft.client.gui.screens.inventory.SmpSlots.centers(screen) != null;
 		double f = canvasWidth() / Math.max(1.0, mc.getWindow().getGuiScaledWidth());   // CSS px per GUI px
 		String flags = flags(mc, screen, playing);
 		if (playing != lastPlaying || container != lastContainer || Math.abs(f - lastF) > 0.01 || !flags.equals(lastFlags)) {
@@ -205,6 +260,9 @@ public final class SmpTouch {
 			publishFields(fields);
 			lastFields = fields;
 		}
+		int gw = mc.getWindow().getGuiScaledWidth(), bar = playing ? topBar(gw) : -1;
+		barBottom = bar < 0 ? -1 : bar % 10000;
+		notchLeft = bar < 0 ? 0 : notch(gw);
 		Float32Array s = state();
 		long ms = System.nanoTime() / 1_000_000L;
 		stages(mc.options, ms);
@@ -231,6 +289,9 @@ public final class SmpTouch {
 		if (screen instanceof net.minecraft.client.gui.screens.ChatScreen) {
 			b.append("chat ");
 		}
+		if (screen instanceof SmpCardScreen) {
+			b.append("cards ");                 // nothing to type and no stacks to move: only "back" stays
+		}
 		if (playing && SmpReel.showing()) {
 			b.append("reel ");                  // a tap on the strip skips it
 		}
@@ -243,6 +304,9 @@ public final class SmpTouch {
 			}
 			if (SmpCarInput.driving()) {
 				b.append("car ");               // pedals and steering instead of the walking controls
+				if (SmpCarInput.manual()) {     // the shift buttons; on the drag strip one big one
+					b.append(SmpCarInput.forced() ? "man strip " : "man ");
+				}
 				if (SmpCarNet.eatsOrDrinks()) {
 					b.append("eat ");           // food or a drink in a hand: the Use button is back (a driver may eat)
 				}
@@ -264,6 +328,8 @@ public final class SmpTouch {
 		if (s.getLength() >= 15 && SmpCarInput.driving()) {      // driving: the page shows pedals, and the stick steers
 			double steer = Math.max(-1, Math.min(1, s.get(12)));
 			SmpCarInput.touch(s.get(10), s.get(11), Math.signum(steer) * Math.pow(Math.abs(steer), 1.5), s.get(13) > 0.5, s.get(14) > 0.5);
+			SmpCarInput.touchUp = s.getLength() >= 17 && s.get(15) > 0.5;
+			SmpCarInput.touchDown = s.getLength() >= 17 && s.get(16) > 0.5;
 			mx = my = 0;
 		} else {
 			SmpCarInput.touchGone();
@@ -321,7 +387,7 @@ public final class SmpTouch {
 		String kind = colon < 0 ? e : e.substring(0, colon), arg = colon < 0 ? "" : e.substring(colon + 1);
 		switch (kind) {
 			// world
-			case "use" -> { if (playing) SmpKeys.click(tapAttacks(mc) || SmpGuns.current() != null ? o.keyAttack : o.keyUse); }   // with a gun: a tap fires
+			case "use" -> { if (playing && !(SmpCarInput.driving() && SmpCarInput.manual() && !SmpCarNet.eatsOrDrinks())) SmpKeys.click(tapAttacks(mc) || SmpGuns.current() != null ? o.keyAttack : o.keyUse); }   // with a gun: a tap fires
 			case "slot" -> { if (playing) SmpKeys.click(o.keyHotbarSlots[Math.max(0, Math.min(8, Integer.parseInt(arg)))]); }
 			case "drop" -> { if (playing) SmpKeys.click(o.keyDrop); }
 			case "dropstack" -> {

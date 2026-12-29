@@ -121,8 +121,7 @@ final class TypingNet implements Listener {
             if (!due && l.viewers.contains(u)) continue;               // (whoever just walked up gets it right away)
             Player o = Bukkit.getPlayer(u);
             send(o, p, due ? l.text : l.sent.isEmpty() ? l.text : l.sent);
-            plugin.hints().offer(o, "typing");
-            plugin.hints().offer(p, "typing");                         // the first time someone can read along
+            plugin.hints().offerAfterScreen(p, "typing");              // the first time someone can read along (their chat is open now)
         }
         l.viewers.clear();
         l.viewers.addAll(can);

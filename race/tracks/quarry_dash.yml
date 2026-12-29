@@ -5,7 +5,7 @@
 # Steps only on straights along an axis, at most one block every 3 (the off-road cars climb and descend 1:2). No blind
 # crest: each climb ends 30+ blocks before the next bend. Braking boards before the hairpin, chevrons outside the
 # tight bends (red/white against the hay). The start straight and the first bend are 12 wide (a 4-car grid with
-# contact on), narrowing to the 9-wide rally road up the first climb.
+# contact on), narrowing to the 11-wide rally road up the first climb.
 id: quarry_dash
 name: "Quarry Dash"
 kind: sprint
@@ -47,12 +47,12 @@ centerline:
   - {x: 129.23, z: 32.2}
   - {x: 129.81, z: 36.08}
   - {x: 130, z: 40}
-  - {x: 130, z: 44, w: 11.85, ro: [7.85, 4.05]}
-  - {x: 130, z: 55, w: 11.44, ro: [7.44, 4.19]}
-  - {x: 130, z: 80, y: 4, w: 10.5, ro: [6.5, 4.5]}
-  - {x: 130, z: 105, y: 8, w: 9.56, ro: [5.56, 4.81]}
-  - {x: 130, z: 116, w: 9.15, ro: [5.15, 4.95]}
-  - {x: 130, z: 120, w: 9, ro: [5, 5]}
+  - {x: 130, z: 44, w: 11.95, ro: [7.85, 4.05]}
+  - {x: 130, z: 55, w: 11.81, ro: [7.44, 4.19]}
+  - {x: 130, z: 80, y: 4, w: 11.5, ro: [6.5, 4.5]}
+  - {x: 130, z: 105, y: 8, w: 11.19, ro: [5.56, 4.81]}
+  - {x: 130, z: 116, w: 11.05, ro: [5.15, 4.95]}
+  - {x: 130, z: 120, w: 11, ro: [5, 5]}
   - {x: 130, z: 124}
   - {x: 130, z: 146}
   - {x: 130, z: 150}

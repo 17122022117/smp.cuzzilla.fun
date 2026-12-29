@@ -375,7 +375,71 @@ class HandlingTest {
 
     @Test
     void theRearHandbrakeTurnsAndRecovers() {
-        handbrakePin(Cars::spec, "built-in");
+        handbrakePin(Cars::spec, "built-in", 14, 0.1);
+    }
+
+    /**
+     * The guard to the test above, which counts a car that has come to rest as recovered: a weaker handbrake that just stops
+     * dead must still show. Over 61 start speeds the turn is never weaker than before the gearbox (angle and release speed at most
+     * 3 % less) nor much stronger (15 %; with more gears the engine turns faster when the lever is pulled and its braking helps the
+     * rear round: the thunderclap's tap on road, 131 degrees for 117), and in all no more than 10 % more turns end standing. The count of a single car says little: at the edge between rolling on
+     * and stopping any small change moves it (the highwayman's 0.6 s tap, 9 of 61 on road before: putting single old values
+     * back, drag or gears, gave 8 to 21 while its turn stayed within 2 %). The real shapes hold every count (RealGearboxTest).
+     */
+    @Test
+    void theHandbrakeTurnIsTheOneFromBeforeTheGearbox() {
+        java.util.List<String> bad = new java.util.ArrayList<>();
+        int before = 0, now = 0;
+        for (String id : REAR) for (int surf : new int[]{Surfaces.ROAD, Surfaces.GRASS}) for (int pull : new int[]{16, 12}) {
+            CarSpec spec = Cars.spec(id);
+            double[] a = turns(CarGeometry.classic(spec), surf, pull, 201, 60), b = turns(spec, surf, pull, 201, 60);
+            String what = String.format("%s %s %.1f s: ", id, surf == Surfaces.ROAD ? "road" : "grass", pull / 20.0);
+            if (b[1] < 0.97 * a[1] || b[1] > 1.15 * a[1]) bad.add(what + String.format("turns %.1f°, before %.1f°", b[1], a[1]));
+            if (b[2] < 0.97 * a[2] || b[2] > 1.15 * a[2]) bad.add(what + String.format("let go at %.2f b/s, before %.2f", b[2], a[2]));
+            before += (int) a[0];
+            now += (int) b[0];
+        }
+        System.out.printf("  handbrake turns that end standing: %d, before the gearbox %d%n", now, before);
+        if (now > 1.1 * before) bad.add(now + " turns end standing, before " + before);
+        assertTrue(bad.isEmpty(), bad.toString());
+    }
+
+    static final String[] REAR = {"thunderclap", "vandal", "highwayman"};
+
+    /** {@link #handbrakePin}'s turn from 61 start speeds, 13 to 15 b/s: how many end standing, the mean angle turned (°), the mean speed when the lever is let go. */
+    static double[] turns(CarSpec spec, int surf, int pull) { return turns(spec, surf, pull, 61, 0); }
+
+    /**
+     * From this many start speeds, held for {@code settle} ticks first: without it the turn began on the first tick past the speed, and a
+     * strong engine was up to 0.2 b/s faster there than a calm one, which looked like a weaker turn (seen 2026-12-27).
+     */
+    static double[] turns(CarSpec spec, int surf, int pull, int speeds, int settle) {
+        double[] out = new double[3];
+        for (int i = 0; i < speeds; i++) {
+            double from = 13 + 2.0 * i / (speeds - 1);
+            Rig r = new Rig(spec, new GridWorld(surf), new Vec3(0.5, 0, 0.5), 0);
+            r.s.occupied = true;
+            r.until(1600, t -> TerrainTest.hold(r, from), st -> st.speed() >= from - 0.3);
+            r.run(settle, t -> TerrainTest.hold(r, from));
+            double h = headingOf(r), turned = 0, last = Math.abs(slipAngle(r));
+            boolean over = false;
+            for (int t = 0; t < 100 && !over; t++) {
+                if (t == pull) out[2] += r.s.speed() / speeds;
+                double b = slipAngle(r), fall = Math.abs(b) - last;
+                last = Math.abs(b);
+                r.run(1, t < pull ? CarInput.of(0, 0, 1, true)
+                        : CarInput.of(0, 0, Math.abs(b) > Math.toRadians(10) && fall > -0.015 ? -Math.signum(b) : 0, false));
+                double hn = headingOf(r), d = hn - h;
+                turned += d > Math.PI ? d - 2 * Math.PI : d < -Math.PI ? d + 2 * Math.PI : d;
+                h = hn;
+                if (t < pull || yawRate(r) >= 0.3) continue;
+                boolean stands = r.s.speed() < 0.1;
+                if (stands) out[0]++;
+                over = stands || Math.abs(slipAngle(r)) < Math.toRadians(5);
+            }
+            out[1] += Math.abs(Math.toDegrees(turned)) / speeds;
+        }
+        return out;
     }
 
     /** The slip angle at the centre of mass (rad; positive: moving toward the car's left of its nose). */
@@ -416,6 +480,7 @@ class HandlingTest {
                     Rig r = new Rig(spec, new GridWorld(surf), new Vec3(0.5, 0, 0.5), 0);
                     r.s.occupied = true;
                     r.until(1600, t -> TerrainTest.hold(r, from), st -> st.speed() >= from - 0.3);
+                    r.run(60, t -> TerrainTest.hold(r, from));      // (exactly that fast, whatever the engine: see turns)
                     double h = headingOf(r), turned = 0, last = Math.abs(slipAngle(r));
                     back[k] = -1;
                     for (int t = 0; t < 100 && back[k] < 0; t++) {

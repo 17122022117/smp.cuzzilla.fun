@@ -29,7 +29,7 @@ class CarRestoreTest {
             // driven up the road, stopped there, the driver gets out: that state is what cars.yml keeps
             CarState s = CarState.spawn(spec, new Vec3(0.5, 0, 0.5), 0, spec.fuelCapacity);
             s.occupied = true;
-            for (int t = 0; t < 2400 && s.pz < 14.5; t++) sim.tick(s, new CarInput(s.vz < 5 ? 255 : 60, 0, 0, false), w);
+            for (int t = 0; t < 2400 && s.pz < 14.5; t++) sim.tick(s, new CarInput(s.vz < 5 ? 255 : 20, 0, 0, false), w);
             for (int t = 0; t < 600 && s.vz > 0.3; t++) sim.tick(s, new CarInput(0, 255, 0, false), w);
             for (int t = 0; t < 60; t++) sim.tick(s, new CarInput(0, 0, 0, true), w);   // (a brake held at a standstill is reverse)
             String trace = " up to z " + s.pz + " speed " + s.speed() + " gear " + s.gear;

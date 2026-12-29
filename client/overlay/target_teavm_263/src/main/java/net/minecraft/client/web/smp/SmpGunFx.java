@@ -119,6 +119,9 @@ final class SmpGunFx {
 		g.pose().popMatrix();
 	}
 
+	/** The ammo panel as last drawn (left, top, right, bottom), or null: SmpActionBar keeps beside it. */
+	static int[] panel;
+
 	/**
 	 * The ammo panel, bottom right (CoD-style): the gun's silhouette, a thin divider, the magazine as a big
 	 * three-digit number (leading zeros dimmed, red when low), the reserve small above it, the fire mode below.
@@ -153,11 +156,12 @@ final class SmpGunFx {
 		int dx = nx - 6;
 		g.fill(dx, ny - 12, dx + 1, base + 8, 0x90FFFFFF);
 		int iw = 66, ih = 22;
+		panel = new int[] {dx - 6 - iw, ny - 12, right, base + 8};
 		g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, gun.hud, dx - 6 - iw, ny - 2, 0f, 0f, iw, ih, 180, 60, 180, 60);
 		String name = SmpGunNet.name(gun.id).toUpperCase(java.util.Locale.ROOT);
 		smallText(g, mc, name, dx - 6 - iw / 2, base + 3, iw, false);
 		if (mag == 0) {
-			String t = "RELOAD";
+			String t = res > 0 ? "RELOAD" : "NO AMMO";
 			g.text(mc.font, t, (w - mc.font.width(t)) / 2, h / 2 + 14, 0xFFFF5A4A, true);
 		} else if (low) {
 			String t = "LOW AMMO";
@@ -442,6 +446,7 @@ final class SmpGunFx {
 	/** HUD (SmpHud.draw): hitmarker at the crosshair, ammo bottom right. True while the marker is animating. */
 	static boolean hud(final GuiGraphicsExtractor g) {
 		Minecraft mc = Minecraft.getInstance();
+		panel = null;
 		SmpGuns.Gun gun = SmpGuns.current();
 		if (gun == null) {
 			return false;

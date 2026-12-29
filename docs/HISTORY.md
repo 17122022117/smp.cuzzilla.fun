@@ -2,6 +2,52 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-29: the racing update passed its complete gate (one squashed commit, not deployed yet)
+- Code of the gate = the released code; after it only tests, docs, a comment in docker-compose.yml and one line in tools/launch.py (the race server's medal times file is kept at
+  a season start) changed.
+- Browser and server tests: 212 files, 2627 passed, 7 failed, 1 error, 61 skipped (tests for the real packs, measurements, one set-up miss). Of the reds one is known on main (cars_lean) and one
+  is the brand check, which needs other files in its session; the rest were faults in five tests and the missing line in tools/launch.py. All fixed, rerun green.
+- With the production packs: glint 3, shader messages 3, alarm 50, turrets 14, settings 7, clouds 4, guns 35, border water 3 passed.
+- Java: with the private car shapes 1918 run, 1 failed: TrackRulesTest, The Cauldron holds top speed for 6.7 s, provisional limit 7, still being measured. It ships red by decision, not
+  skipped and not loosened. With the built-in shapes (as on GitHub) 1912 run, 0 failed.
+- Records: every board starts empty, the old times are in the archive, counts and medals stay. Rollback run with the two real jars, live -> release -> live -> release: with the copied
+  race-records.json put back everything is as before; without it the old times stay in the archive and the medals are gone at the old jar's first start.
+
+## 2026-12-29: one name per car, ours (branch car-names, goes out with racing, not deployed)
+- The game showed the private pack's names, the Discord bot and the stats page the car id. Now everything a player sees says our name, and its kind where
+  there is room ("Diplomat (sedan)"). One table for server and client: `CarNames` (cars/physics); neither a new geometry nor a private config can
+  change a name. Ids are untouched (configs, records, ghosts, medals, logs). The record message carries `carName` beside the id.
+- Items from before carry the old name: `CarItemNames` puts them right at login, when they move, when a container opens, when a chunk loads, in shulker
+  boxes and bundles, and in the letters of returned cars. A name from an anvil stays. Chest shops see old and new as one item.
+- The old names are read from the private geometry at runtime, so that file has to stay beside the private config.
+- Tests: CarNamesTest, CarItemNamesTest, qol/test_car_names.py (with a search of the tracked files for the private names).
+
+## 2026-12-29: the action bar stays readable beside the chat (branch action-bar on race-release, not deployed)
+- "base block: 28 blocks" lay under the chat's lines on every GUI narrower than about 800 px. Now it sits just above them (`SmpActionBar`, DECISIONS § The action bar and the chat).
+  Client only, needs a build. Tests: qol/test_action_bar.py, and the drift arc in qol/test_drift_points.py.
+- Second look the same day: on a desktop the raised line lay on "LOW AMMO", "click to play", a schematic's arrow and the lucky block reel, and a long one on a passenger's ammo.
+  All five shown by a failing test first, then fixed; phones were clear already. Tests: qol/test_action_bar_hud.py.
+
+## 2026-12-29: Server Links as picture cards (branch links-gallery, goes out with racing, not deployed)
+- Esc → Server Links… is a page of cards that scrolls: a picture of the place, its name, one short line, and "3 playing" (the tab list's counts). Links
+  open exactly as before (a card runs vanilla's own click); if the page fails, vanilla's list opens. Mouse, wheel, keys, controller, touch.
+- One look with the race menu: `SmpCardScreen` under both (docs/DRIFT-PLAN.md § One gallery). `smp:qol` 23, feature bit 1 << 20, `LinkCards`.
+- Fixed in the race menu: on a phone the page's keyboard button lay on "Close" and the "move stacks" arrow on "Join" (on small ones "back" on the
+  first card too). Both stay away on card menus now, and tabs and cards begin under "back".
+- Pictures: `client/links/` (640 x 360), from test servers with invented worlds and players; season 0 and the deathmatch map are the real ones, no names.
+- Tests: qol/test_links_page.py, qol/test_cards_touch.py (red before the fix), ConfigTest.everyLinkHasACard.
+## 2026-12-27: drift handling, headless (branch drift, not deployed)
+- A slide a keyboard, gamepad or phone player can hold, in all 11 cars; smp and race cars unchanged. No points, maps or menu yet: plan in
+  docs/DRIFT-PLAN.md. `race.drift-trial` (off) gives the Proving Ground's cars the handling for the owner's first drive; needs a new client.
+## 2026-12-28: the Signal Jammer's sign can be read (branch jammer-sign, not deployed)
+## 2026-12-29: water shows through a base's border (branch border-water-main, not deployed; client only)
+- The border's walls are text displays; the client drew them before the water and let them write depth, so water, ice, stained glass and the
+  backgrounds of texts behind a wall were missing, with and without a shader pack. Now text backgrounds 64 blocks high or more (only the border has
+  any) tint without writing depth (SmpWalls, SmpRenderTypes.wall). qol/test_border_water.py, test_configs `comes_near_a_walls_size`.
+- Tests, on a client built before the merge with release 4: without a pack 5 passed; with Complementary 3 passed (two others measure without a pack only), and its
+  clouds, fog and reflections look right. The client this ships in needs both runs again (Complementary needs a site with the real packs).
+- Cost of a border that fills the picture, median of 24 stretches of 5 s, no frame limit: 0.58 -> 0.76 ms a frame, with the old drawing 0.76 -> 0.90 ms. The very first
+  measurement had one stretch of 4 frames in 5 s with the border off; it didn't come back in 48 more stretches, cause unknown.
 ## 2026-12-29 ~13:50: release 5 live, base turrets (main c4d8a1f0)
 - Owner's ok, 0 players on all five servers, backup world-20261229-094233. Plugin 8df05a30 (the md5 the worker predicted), help.yml, client `release5-prod` (cbdd2007). smp healthy after
   71 s, client, race + fps 84 s, kitpvp + museum 99 s; 0 errors, no test hooks. No bases on the live server yet.

@@ -272,7 +272,7 @@ public final class SmpSchematicScreen extends Screen {
 		if (SmpSchematics.list.isEmpty()) {
 			g.centeredText(this.font, Component.literal(SmpSchematics.listing() ? "loading your schematics…" : "No schematics yet."), cx, 56, GREY);
 			if (!SmpSchematics.listing()) {
-				g.centeredText(this.font, Component.literal("Add a .litematic file, saved with Litematica."), cx, 68, GREY);
+				g.centeredText(this.font, Component.literal("Get a .litematic from a schematics site, then press Add file."), cx, 68, GREY);
 			}
 		}
 		SmpSchematics.Entry e = SmpSchematics.selected == null ? null : SmpSchematics.entry(SmpSchematics.selected);
@@ -337,6 +337,10 @@ public final class SmpSchematicScreen extends Screen {
 		}
 		g.text(this.font, "to build " + SmpSchematics.missing() + " · wrong " + SmpSchematics.wrong(), right, y, GREEN);
 		y += 11;
+		if (SmpSchematics.cutOff()) {
+			g.text(this.font, this.fit(SmpSchematics.reach(), 150), right, y, GREY);
+			y += 11;
+		}
 		boolean left = SmpSchematics.missingOnly;
 		g.text(this.font, (left ? "still to place, " : "materials, ") + (SmpSchematics.layerMaterials ? "this layer:" : "whole build:"), right, y, GREY);
 		y += 12;

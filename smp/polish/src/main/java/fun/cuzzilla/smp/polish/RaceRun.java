@@ -29,7 +29,7 @@ final class RaceRun {
 
     /** The car's steps in server time (core.race.RaceClock over CarNet.serverMs); set with the car. */
     fun.cuzzilla.smp.polish.core.race.RaceClock clock = seq -> Double.NaN;
-    int lastSeq = -1;
+    int lastSeq = -1, poses;
 
     TimeTrial trial;                  // TRIAL
     Timing timing;                    // RACE (TRIAL: trial.timing())
@@ -40,6 +40,8 @@ final class RaceRun {
     /** Endless stuck resets onto one pose: step farther back (core.race.ResetLoop); resetBack = steps for this reset. */
     final fun.cuzzilla.smp.polish.core.race.ResetLoop resetLoop = new fun.cuzzilla.smp.polish.core.race.ResetLoop();
     int resetBack;
+    /** What this car drove on the track, until it is written to the player's distance (RaceGame.keepDistance). */
+    final fun.cuzzilla.smp.polish.core.race.Odometer driven = new fun.cuzzilla.smp.polish.core.race.Odometer();
 
     /** A standing start: the clock starts when the car first moves (TRIAL). */
     boolean standing;
@@ -48,8 +50,13 @@ final class RaceRun {
 
     // the last pose (world coordinates; along = distance along the course; alongSpeed in b/s, negative = backwards)
     boolean havePose;
-    double t, x, y, z, yaw, speed, along = Double.NaN, alongSpeed;
+    double t, x, y, z, vx, vz, yaw, speed, along = Double.NaN, alongSpeed;
     int input;
+    /** Some of this lap was driven changing gear by hand (its time carries an "M"). */
+    boolean byHand;
+    /** On the proving ground's drag strip (by hand only), and the seconds to the start still shown. */
+    boolean strip;
+    int count;
 
     // reset: asked at (server s; NaN = none), why, and the hold after placing
     double resetAsked = Double.NaN;
@@ -67,6 +74,10 @@ final class RaceRun {
     double flashUntil = Double.NaN;   // a lap time / warning stays on the action bar until then
     net.kyori.adventure.text.Component flash;
     net.kyori.adventure.bossbar.BossBar bar;
+    /** The sidebar and our client's minimap are away while the car drives. */
+    final fun.cuzzilla.smp.polish.core.race.DriveHud driveHud = new fun.cuzzilla.smp.polish.core.race.DriveHud();
+    /** The tick from which the sidebar shows (a big result covers its place before). */
+    long sidebarFrom;
     int stepHint;                     // 0 none, bit 1 = up shown, bit 2 = down shown (this session)
     boolean ending;                   // being taken down (no re-entry from the seat callback)
 

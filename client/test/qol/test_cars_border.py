@@ -115,6 +115,7 @@ def test_a_border_that_shrinks_over_time_never_leaves_a_car_behind(border):
     q = border
     cid = spawn(q, X + 14)
     edge_at(q, X + 20)
+    whole = car(q, cid)["health"]
     mark = q.con.mark
     q.con.run("worldborder set 50 15s")                        # the +x side moves 15 blocks in 15 s
     t0, worst = time.time(), -99
@@ -126,9 +127,12 @@ def test_a_border_that_shrinks_over_time_never_leaves_a_car_behind(border):
         time.sleep(0.1)
     print(f"SHRINK: at most {worst:.2f} past the moving border, moved in {len(events(q, mark, 'border-in'))} times")
     assert worst < 1.0, f"never far behind the border (a console answer at its pace of 1 block/s): {worst:.2f}"
-    assert len(events(q, mark, "border-in")) >= 3, "it closed in slowly and took the car along step by step"
+    # (how it comes along depends on whether it sleeps: asleep it is put back inside, 1.5 blocks at a time; still awake from the
+    # last time, the border pushes it like any wall. Seen both ways, so the car is looked at and not the number of steps.)
+    assert events(q, mark, "border-in"), "it slept at first: the first step is the server's"
     c = settled(q, cid, "after the border stopped")
-    assert reach_x(c) < X + 5 + 0.26 and not events(q, mark, "given-back"), c
+    assert X + 5 - 2.5 < reach_x(c) < X + 5 + 0.26 and not events(q, mark, "given-back"), c
+    assert c["health"] == whole and abs(c["z"] - Z) < 0.5, f"taken along whole and straight: {c}"
 
 
 def test_a_car_far_outside_goes_back_to_its_owner_whole(border):

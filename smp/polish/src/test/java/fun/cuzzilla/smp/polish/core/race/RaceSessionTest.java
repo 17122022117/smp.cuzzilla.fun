@@ -55,7 +55,10 @@ class RaceSessionTest {
         assertEquals(1, s.drivers().size(), "joining twice is once");
         List<Out> out = new ArrayList<>();
         run(s, 0, 61, out);
-        assertEquals(1, of(out, Kind.CANCELLED).size(), "one driver is no race");
+        assertTrue(s.warmUp(), "one driver is no race: a warm-up, for as long as they drive (12-27)");
+        assertEquals(0, of(out, Kind.CANCELLED).size());
+        run(s, 61, 121, out);
+        assertEquals(1, of(out, Kind.CANCELLED).size(), "nobody drives it: off");
         assertEquals(Phase.CLOSED, s.phase());
 
         RaceSession t = new RaceSession(Rules.defaults(3), 0, () -> 0.5);

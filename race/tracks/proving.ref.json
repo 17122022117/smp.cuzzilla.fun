@@ -3,16 +3,16 @@
   "hash": "3db22de70409bda55cdca090eb933ee7e84c6e31ca110b9758e142f805ff1557",
   "note": "t100/t201/quarter: s from a standing start at the line to the 100 and 201 block lines and the finish (402); trap: b/s over the last 20; brakeFrom/brakeDist: blocks from that speed (25 or just under the car's top) to rest on the apron; lateralG / circle: skidpad radius 25 (the most it holds, the circle's time at that speed); climbTop: the highest point reached on the slab climb",
   "cars": {
-    "quad": {"t100": 7.24, "t201": 12.13, "quarter": 21.85, "trap": 20.68, "brakeFrom": 20.36, "brakeDist": 10.79, "lateralG": 0.72, "circle": 9.24, "climbTop": 4.08},
-    "cagouille": {"t100": 6.81, "t201": 10.72, "quarter": 18.48, "trap": 25.89, "brakeFrom": 24.80, "brakeDist": 17.59, "lateralG": 1.21, "circle": 7.14, "climbTop": 4.12},
-    "crocodile": {"t100": 6.92, "t201": 11.25, "quarter": 19.84, "trap": 23.40, "brakeFrom": 23.01, "brakeDist": 15.38, "lateralG": 1.32, "circle": 6.83, "climbTop": 4.11},
-    "prospector": {"t100": 5.53, "t201": 8.95, "quarter": 15.75, "trap": 29.55, "brakeFrom": 25.19, "brakeDist": 17.31, "lateralG": 1.10, "circle": 7.48, "climbTop": 4.13},
-    "diplomat": {"t100": 5.41, "t201": 8.57, "quarter": 14.84, "trap": 32.04, "brakeFrom": 25.24, "brakeDist": 14.71, "lateralG": 1.32, "circle": 6.83, "climbTop": 4.19},
-    "diplomat_estate": {"t100": 5.70, "t201": 9.11, "quarter": 15.88, "trap": 29.69, "brakeFrom": 25.38, "brakeDist": 15.97, "lateralG": 1.32, "circle": 6.83, "climbTop": 4.14},
-    "hippo": {"t100": 6.18, "t201": 9.90, "quarter": 17.29, "trap": 27.19, "brakeFrom": 25.18, "brakeDist": 18.79, "lateralG": 0.81, "circle": 8.73, "climbTop": 4.13},
-    "highwayman": {"t100": 5.35, "t201": 8.51, "quarter": 14.78, "trap": 32.04, "brakeFrom": 25.25, "brakeDist": 14.18, "lateralG": 1.44, "circle": 6.54, "climbTop": 4.13},
-    "thunderclap": {"t100": 4.36, "t201": 7.18, "quarter": 12.79, "trap": 35.80, "brakeFrom": 25.20, "brakeDist": 12.32, "lateralG": 1.69, "circle": 6.04, "climbTop": 4.13},
-    "vandal": {"t100": 4.58, "t201": 7.41, "quarter": 13.03, "trap": 35.72, "brakeFrom": 25.01, "brakeDist": 12.19, "lateralG": 1.56, "circle": 6.28, "climbTop": 4.14},
-    "longhauler": {"t100": 7.09, "t201": 11.05, "quarter": 18.77, "trap": 26.05, "brakeFrom": 25.00, "brakeDist": 21.46, "lateralG": 0.72, "circle": 9.24, "climbTop": 4.05}
+    "quad": {"t100": 8.16, "t201": 13.04, "quarter": 22.40, "trap": 21.49, "brakeFrom": 20.11, "brakeDist": 10.16, "lateralG": 0.81, "circle": 8.73, "climbTop": 4.10},
+    "cagouille": {"t100": 8.14, "t201": 12.52, "quarter": 20.32, "trap": 26.08, "brakeFrom": 24.11, "brakeDist": 15.74, "lateralG": 1.00, "circle": 7.85, "climbTop": 4.12},
+    "crocodile": {"t100": 8.57, "t201": 13.21, "quarter": 21.68, "trap": 23.86, "brakeFrom": 22.50, "brakeDist": 13.12, "lateralG": 1.00, "circle": 7.85, "climbTop": 4.12},
+    "prospector": {"t100": 7.62, "t201": 11.58, "quarter": 18.49, "trap": 29.82, "brakeFrom": 24.60, "brakeDist": 15.52, "lateralG": 1.10, "circle": 7.48, "climbTop": 4.14},
+    "diplomat": {"t100": 6.60, "t201": 10.19, "quarter": 16.57, "trap": 32.14, "brakeFrom": 24.58, "brakeDist": 13.43, "lateralG": 1.32, "circle": 6.83, "climbTop": 4.18},
+    "diplomat_estate": {"t100": 6.81, "t201": 10.59, "quarter": 17.42, "trap": 29.77, "brakeFrom": 24.59, "brakeDist": 14.35, "lateralG": 1.21, "circle": 7.14, "climbTop": 4.14},
+    "hippo": {"t100": 8.11, "t201": 12.40, "quarter": 19.90, "trap": 27.33, "brakeFrom": 24.42, "brakeDist": 16.53, "lateralG": 0.90, "circle": 8.27, "climbTop": 4.15},
+    "highwayman": {"t100": 6.42, "t201": 9.96, "quarter": 16.30, "trap": 32.17, "brakeFrom": 24.62, "brakeDist": 13.02, "lateralG": 1.44, "circle": 6.54, "climbTop": 4.12},
+    "thunderclap": {"t100": 5.89, "t201": 9.11, "quarter": 14.82, "trap": 35.89, "brakeFrom": 25.42, "brakeDist": 12.14, "lateralG": 1.69, "circle": 6.04, "climbTop": 4.14},
+    "vandal": {"t100": 6.02, "t201": 9.28, "quarter": 15.02, "trap": 35.82, "brakeFrom": 25.01, "brakeDist": 11.89, "lateralG": 1.56, "circle": 6.28, "climbTop": 4.18},
+    "longhauler": {"t100": 8.43, "t201": 12.94, "quarter": 20.82, "trap": 26.11, "brakeFrom": 23.83, "brakeDist": 18.27, "lateralG": 0.72, "circle": 9.24, "climbTop": 4.04}
   }
 }

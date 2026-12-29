@@ -21,12 +21,6 @@ final class ClientTweaks {
         this.plugin = plugin;
         plugin.qolNet().addFeatures(p -> (on(p, "ladders") ? QolNet.F_LADDER : 0) | (on(p, "mouse-tweaks") ? QolNet.F_MOUSE : 0)
                 | (on(p, "pickup-feed") ? QolNet.F_FEED : 0));
-        plugin.getServer().getPluginManager().registerEvents(new org.bukkit.event.Listener() {
-            @org.bukkit.event.EventHandler(priority = org.bukkit.event.EventPriority.MONITOR, ignoreCancelled = true)
-            void onPickup(org.bukkit.event.entity.EntityPickupItemEvent e) {   // #11's one-time hint, on a first pickup
-                if (e.getEntity() instanceof Player p && on(p, "pickup-feed")) plugin.hints().offer(p, "pickup-feed");
-            }
-        }, plugin);
     }
 
     private boolean on(Player p, String feature) {

@@ -96,6 +96,7 @@ public final class SmpCars {
 		for (Integer id : CARS.keySet().toArray(new Integer[0])) {
 			remove(id);
 		}
+		SmpCarSkid.clear();
 	}
 
 	/** Time for animations, in ticks (20 a second) with the part in between: the page's own clock, so a door never
@@ -354,6 +355,8 @@ public final class SmpCars {
 
 	static int drawn, quadsDrawn;                      // last frame, for the lab
 	static double drawMs;
+	private static boolean skidFailed;
+	private static boolean wakeFailed;
 
 	private static void submit(final SubmitNodeCollector collector, final CameraRenderState cam) {
 		drawn = 0;
@@ -375,6 +378,22 @@ public final class SmpCars {
 					c.failed = true;
 					System.out.println("[smp] car " + c.carId + ": " + t);
 				}
+			}
+		}
+		try {
+			SmpCarSkid.submit(collector, cam, world, SmpCarNet.now());
+		} catch (Throwable t) {
+			if (!skidFailed) {
+				skidFailed = true;
+				System.out.println("[smp] tyre marks: " + t);
+			}
+		}
+		try {
+			SmpCarWake.submit(collector, cam, SmpCarNet.now());
+		} catch (Throwable t) {
+			if (!wakeFailed) {
+				wakeFailed = true;
+				System.out.println("[smp] slipstream: " + t);
 			}
 		}
 		drawMs = now() - t0;

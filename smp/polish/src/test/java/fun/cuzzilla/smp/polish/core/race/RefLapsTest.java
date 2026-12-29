@@ -4,8 +4,11 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestFactory;
 
 class RefLapsTest {
     private static String json(String hash, String line) {
@@ -64,38 +67,74 @@ class RefLapsTest {
     }
 
     /**
+     * The key search's laps (keys.json: medals, the lap and top speed rules) are of today's cars: the stored keys, driven again from the
+     * lights, make the stored time. A change of the car physics that moves a lap turns this red; then record them again (KeyLap -Dkeep).
+     */
+    @TestFactory List<DynamicTest> theKeySearchsLapsAreOfTodaysCars() throws Exception {
+        List<DynamicTest> out = new ArrayList<>();
+        for (Path yml : TrackLapTest.tracks()) {
+            Path f = yml.resolveSibling(yml.getFileName().toString().replace(".yml", ".keys.json"));
+            if (!RaceRig.real() || !Files.isRegularFile(f)) continue;      // (a missing file is TrackRulesTest's)
+            BuiltTrack t = TrackLapTest.load(yml);
+            String text = Files.readString(f);
+            out.add(DynamicTest.dynamicTest(t.spec.id, () -> {
+                RefLaps r = RefLaps.parse(text);
+                assertTrue(r.matches(t), t.spec.id + ": keys.json is for another layout");
+                var kept = KeyLap.kept(text);
+                assertEquals(r.numbers.keySet(), kept.keySet(), t.spec.id + ": every car's lap has its keys");
+                List<String> bad = new ArrayList<>();
+                kept.forEach((car, laps) -> laps.forEach((what, k) -> {
+                    double said = r.numbers.get(car).get(what), now;
+                    try {
+                        now = k.drive(t, car, what.equals("lap")).lap();
+                    } catch (IllegalStateException e) {
+                        bad.add(car + " " + what + ": " + e.getMessage());
+                        return;
+                    }
+                    if (Math.abs(now - said) > 0.006) bad.add(car + " " + what + ": " + now + " s, not " + said);
+                }));
+                assertEquals(List.of(), bad, t.spec.id);
+            }));
+        }
+        if (out.isEmpty()) System.out.println("no keys.json, or no private cars geometry: no lap driven again");
+        return out;
+    }
+
+    /**
      * Every shipped circuit and sprint carries the bot's racing line for exactly its layout (open item 1): the file's
      * hash is the built track's, the line covers every sample of the centreline, and ResetPoses uses it (every reset
-     * moves to the edge, on the road).
+     * moves to the edge, on the road). One case a track: a file that is out of date doesn't hide the next one.
      */
-    @Test void everyShippedCircuitAndSprintHasItsLine() throws Exception {
-        int checked = 0;
+    @TestFactory List<DynamicTest> everyShippedCircuitAndSprintHasItsLine() throws Exception {
+        List<DynamicTest> out = new ArrayList<>();
         for (Path yml : TrackLapTest.tracks()) {
             BuiltTrack t = TrackLapTest.load(yml);
             if (t.spec.kind == TrackSpec.Kind.PROVING) continue;
-            Path f = yml.resolveSibling(t.spec.id + ".ref.json");
-            assertTrue(Files.isRegularFile(f), "no " + f.getFileName());
-            RefLaps r = RefLaps.parse(Files.readString(f));
-            assertEquals(t.hash(), r.hash, t.spec.id + ": ref.json is for another layout");
-            assertNotNull(r.line, t.spec.id + ": no racing line");
-            double end = (r.line.lateral().length - 1) * r.line.step();
-            if (t.spec.kind == TrackSpec.Kind.CIRCUIT) {   // the sample at s = length is s = 0 again: left out, so the line wraps from its last step
-                assertTrue(t.length - end < 2 * r.line.step(), t.spec.id + ": the line stops at " + end + " of a " + t.length + " lap");
-            } else {
-                double last = t.samples.get(t.samples.size() - 1).s();
-                assertTrue(end >= last - r.line.step(), t.spec.id + ": the line stops at " + end + " of " + last);
-            }
-            ResetPoses.Line line = r.line(t);
-            assertNotNull(line);
-            int moved = 0;
-            for (BuiltTrack.Pose p : t.resets) {
-                BuiltTrack.Pose e = ResetPoses.edge(t, p, 1.0, line);
-                assertTrue(t.onTrack(e.x(), e.z()), t.spec.id + ": a reset off the road " + e);
-                if (!e.equals(p)) moved++;
-            }
-            assertTrue(moved > t.resets.size() / 2, t.spec.id + ": most resets go to the edge (" + moved + "/" + t.resets.size() + ")");
-            checked++;
+            out.add(DynamicTest.dynamicTest(t.spec.id, () -> {
+                Path f = yml.resolveSibling(t.spec.id + ".ref.json");
+                assertTrue(Files.isRegularFile(f), "no " + f.getFileName());
+                RefLaps r = RefLaps.parse(Files.readString(f));
+                assertEquals(t.hash(), r.hash, t.spec.id + ": ref.json is for another layout");
+                assertNotNull(r.line, t.spec.id + ": no racing line");
+                double end = (r.line.lateral().length - 1) * r.line.step();
+                if (t.spec.kind == TrackSpec.Kind.CIRCUIT) {   // the sample at s = length is s = 0 again: left out, so the line wraps from its last step
+                    assertTrue(t.length - end < 2 * r.line.step(), t.spec.id + ": the line stops at " + end + " of a " + t.length + " lap");
+                } else {
+                    double last = t.samples.get(t.samples.size() - 1).s();
+                    assertTrue(end >= last - r.line.step(), t.spec.id + ": the line stops at " + end + " of " + last);
+                }
+                ResetPoses.Line line = r.line(t);
+                assertNotNull(line);
+                int moved = 0;
+                for (BuiltTrack.Pose p : t.resets) {
+                    BuiltTrack.Pose e = ResetPoses.edge(t, p, 1.0, line);
+                    assertTrue(t.onTrack(e.x(), e.z()), t.spec.id + ": a reset off the road " + e);
+                    if (!e.equals(p)) moved++;
+                }
+                assertTrue(moved > t.resets.size() / 2, t.spec.id + ": most resets go to the edge (" + moved + "/" + t.resets.size() + ")");
+            }));
         }
-        assertTrue(checked >= 3, "circuits and sprints checked: " + checked);
+        assertTrue(out.size() >= 3, "circuits and sprints checked: " + out.size());
+        return out;
     }
 }

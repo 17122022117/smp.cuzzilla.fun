@@ -121,10 +121,17 @@ def lap_time(v: float) -> str:
     return f"{m}:{rest // 1000:02d}.{rest % 1000:03d}" if m else f"{rest // 1000}.{rest % 1000:03d}"
 
 
-def track_record(player: str, track: str, car: str, lap: float, cls: str | None = None) -> str:
-    """Racing: a new track record (records only, owner 12-23). The car is a neutral id; the class when it was one."""
-    what = f"the {escape_md(cls)} record" if cls else "the track record"
-    return (f"▚ **{escape_md(player)}** set {what} on **{escape_md(track)}** · {escape_md(car.replace('_', ' '))} · "
+RECORD_BOARDS = {"trial": "time trial ", "race": "race lap "}
+
+
+def track_record(player: str, track: str, car: str, lap: float, cls: str | None = None, board: str | None = None,
+                 called: str | None = None) -> str:
+    """Racing: a new track record (records only, owner 12-23). `called`: the car's name and kind as the server sends them
+    ("Diplomat (sedan)"; CarNames is the table); None: a race server from before 12-29, then the id in capitals. The class when it was one; the
+    board it fell on (time trials and races have records of their own; None: a race server from before 12-27)."""
+    kind = RECORD_BOARDS.get(board, "" if cls else "track ")
+    what = f"the {escape_md(cls)} {kind}record" if cls else f"the {kind}record"
+    return (f"▚ **{escape_md(player)}** set {what} on **{escape_md(track)}** · {escape_md(called or car.replace('_', ' ').title())} · "
             f"**{lap_time(lap)}**")
 
 

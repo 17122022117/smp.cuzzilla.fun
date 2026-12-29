@@ -18,8 +18,11 @@ why things are the way they are: docs/DECISIONS.md._
   the homelab: `smp/polish/build/rollback-5a8bcaa7.jar`, client `release3-prod`; ALARMS COME DOWN FIRST (HISTORY 12-29).
 - **Known, not a blocker: the world map can lose its last change at an F5** made within seconds of it: 1 of 48 rounds on release 4's client (live) and 1 of 48 on release 5's,
   on a busy PC (12-29; same map code). The game reads the spot again once you are near it. Test: qol/test_client_mods.py `test_an_f5_right_after_a_change_keeps_it_on_the_map`.
-- **Next (owner's OK given 12-29):** the racing/drift update (branch race-release-explain, full gate running since 12-29 afternoon). The owner cancelled the test drive: medals go live
-  with a first guess and are changed on the running server. In it: drift mode, new tracks, race menu + Server Links with pictures, our own car names, border water, new record boards.
+- **Next (owner's OK given 12-29): the racing/drift update.** Its complete gate has passed (HISTORY 12-29); server and client go out together, one squashed commit, the
+  racing branches are never pushed. In it: calmer cars with real gears, drift mode, new tracks, race menu + Server Links as picture cards, our own car names, border
+  water, new record boards (they start empty). The medal times are a first guess and are changed on the running server (race/README.md).
+  Known red with the private car shapes: TrackRulesTest on The Cauldron (6.7 s at top speed, provisional limit 7). So `./ops.sh build-polish`, which runs the suite first,
+  stops on the homelab without a jar until that limit is settled: build with the `jar` task alone and compare the md5.
 - **LIVE 2026-12-28 ~21:20: main 5a8bcaa7: small server update** (owner's ok, nobody online, backup first; plugin only on the five Paper servers, client
   unchanged): the Signal Jammer's sign, the car card's `<n>`, no freeze at the first bullet. Rollback: `smp/polish/build/rollback-02a4fd29.jar`, plain swap.
   **Next, each with the owner's OK:** (1) client release: branch `release4` (`forced-packs`, `activity`, `base-alarm`, `client-edits-check`, 70 monsters per player); (2) racing update: `race-release`
@@ -73,7 +76,10 @@ why things are the way they are: docs/DECISIONS.md._
   racing, every gear lasts; top speeds unchanged; drift cars keep their own pull. Protected feel: later fixes may not change it. They like the wind effect.
   Next: the open tests for calm, collision fix, merge, then track checks, and the medals last (set by the owner's laps; old gold is too easy).
 - **SMP handbrake:** halfway = strength 2.5 (spins on flat ground 22 % -> 10 %), reviewer agreed; built on top of the gearbox.
-- **Racing HUD: D** (owner): minimap and sidebar hidden while driving, back on the grid, standing still and at the results.
+- **Racing HUD: D** (owner): minimap and sidebar hidden while driving, back on the grid, standing still and at the results. At the results
+  the sidebar follows once the big time has gone (branch race-session-4).
+- [ ] **Phone, open (not racing, live today):** the pickup feed ("+3 Dirt") lies partly under the jump and use buttons. Moving it up would put it where the
+  sidebar is. Picture: `webcraft-sites/race-session-lab/shots-hud7/hud-all-at-once-390x844.png`.
 - **Night Shift draft A** (hairpin, tight street corner, last corner) is being built; the owner has seen the map.
 - **Bases with protection, raids and Signal Jammer: DONE on branch `bases` (cf87cfa8).** Owner (12-27): no bases on strongholds, fortresses, bastions, monuments, ancient
   cities, trial chambers (villages allowed); raiders who die also come back 400-500 blocks away; jammer prices fine. Being merged with reel, stacking, friends and the plot

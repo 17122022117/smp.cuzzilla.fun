@@ -54,6 +54,7 @@ public final class SmpCarNet {
 		double accel;                               // smoothed, blocks/tick²
 		boolean lights;
 		SmpCarSound.Playing sound;
+		SmpCarSkid.Trail[] trails;                  // tyre marks and smoke (drift cars only)
 		/** The survival layer's word on the car (S_STATUS): health, wreck, trunk lid, radio, flat tyres, paint, fuel. Null until told. */
 		CarCodec.Status status;
 		boolean ridersNew = true;                   // who sits where changed since the picture was told
@@ -96,9 +97,13 @@ public final class SmpCarNet {
 			}
 		};
 		Camera.webCar = SmpCarNet::frame;
-		Minecraft.webCarArmedClick = SmpCarNet::armedClick;
+		Minecraft.webCarArmedClick = () -> {
+			if (!SmpCarInput.manual()) {                 // (by hand the click was a shift)
+				armedClick();
+			}
+		};
 		Minecraft.webCarDriver = () -> client != null && client.driving() != 0 && myCar != 0 && !eatsOrDrinks();
-		Minecraft.webCarWheelUse = SmpCarNet::wheelUse;
+		Minecraft.webCarWheelUse = () -> holdsWheelItem() && !(SmpCarInput.manual() && !SmpCarInput.standing(client));
 		SmpCarPick.install();
 	}
 
@@ -209,6 +214,11 @@ public final class SmpCarNet {
 			}
 		}
 		lastFrame = now;
+		try {
+			SmpCarWake.rush(client, now);
+		} catch (Throwable t) {
+			complain("wind", t);
+		}
 		SmpCarDebug.frame(now);
 	}
 
@@ -296,6 +306,7 @@ public final class SmpCarNet {
 				}
 			}
 			case Net.S_OWN -> SmpCarOwn.set(CarCodec.readOwn(in));
+			case Net.S_BOX -> SmpCarInput.choose(in.u8() != 0);
 			case Net.S_FX -> {
 				int car = in.varint(), kind = in.u8();
 				double strength = in.i16() / 256.0;
@@ -341,8 +352,8 @@ public final class SmpCarNet {
 	private static final org.joml.Vector3f LOOK = new org.joml.Vector3f();
 	private static final Quaternionf BACK = new Quaternionf();
 
-	/** SmpLookAt: the name of the car whose body this point is at (its click boxes are what the crosshair hits), or null. */
-	static String nameAt(final double x, final double y, final double z) {
+	/** SmpLookAt: the model id of the car whose body this point is at (its click boxes are what the crosshair hits), or null. */
+	static String modelAt(final double x, final double y, final double z) {
 		for (Seen s : SEEN.values()) {
 			SmpCars.Car car = s.drawn;
 			SmpCarDef def = car == null ? null : car.def();
@@ -354,7 +365,7 @@ public final class SmpCarNet {
 			float m = 0.75f;                               // (the click boxes are a little wider than the body)
 			if (LOOK.x >= def.min[0] - m && LOOK.x <= def.max[0] + m && LOOK.y >= def.min[1] - m && LOOK.y <= def.max[1] + m
 				&& LOOK.z >= def.min[2] - m && LOOK.z <= def.max[2] + m) {
-				return def.display;
+				return def.id;
 			}
 		}
 		return null;
@@ -507,6 +518,11 @@ public final class SmpCarNet {
 			s.lastAngle[i] = k.wheelAngle[i];
 			s.spinTurns[i] += Math.toDegrees(d);
 		}
+		try {
+			s.trails = SmpCarSkid.car(s.trails, Minecraft.getInstance().level, s.spec, view, now, Math.max(0, Math.min(0.1, dt)));
+		} catch (Throwable t) {
+			complain("tyre marks", t);
+		}
 		for (int w = 0; w < def.wheels.length && w < v.wheelSpin.length; w++) {
 			int i = s.wheelOf[w];
 			if (i < 0 || i >= wheels) {
@@ -531,12 +547,11 @@ public final class SmpCarNet {
 		}
 	}
 
-	/** Food or a drink in either hand: the one thing a driver's hands leave the wheel for (the clicks go to vanilla). */
 	/**
 	 * The item in hand may be used at the wheel: the server marked it (racing's menu and restart items, Racing.wheelKey).
 	 * The driver's use click then is a plain item use (Minecraft.handleKeybinds, apply_smp.py).
 	 */
-	static boolean wheelUse() {
+	static boolean holdsWheelItem() {
 		net.minecraft.client.player.LocalPlayer p = Minecraft.getInstance().player;
 		if (p == null) {
 			return false;
@@ -545,6 +560,7 @@ public final class SmpCarNet {
 		return cd != null && cd.copyTag().getCompoundOrEmpty("PublicBukkitValues").contains("smppolish:wheel-use");
 	}
 
+	/** Food or a drink in either hand: the one thing a driver's hands leave the wheel for (the clicks go to vanilla). */
 	static boolean eatsOrDrinks() {
 		net.minecraft.client.player.LocalPlayer p = Minecraft.getInstance().player;
 		return p != null && (p.getMainHandItem().has(net.minecraft.core.component.DataComponents.CONSUMABLE)

@@ -66,7 +66,7 @@
 	document.addEventListener("pointerlockchange", function () { if (shown) { releasePointerLock(); } }, true);
 
 	var st = { mx: 0, my: 0, ldx: 0, ldy: 0, jump: 0, sneak: 0, use: 0, attack: 0, sprint: 0, list: 0, useP: 0, attackP: 0,
-		gas: 0, brake: 0, hb: 0, horn: 0 };
+		gas: 0, brake: 0, hb: 0, horn: 0, up: 0, down: 0, upP: 0, downP: 0 };
 	var queue = [];
 	var playing = false, container = false, flags = "", shiftMode = false, cssPerGui = 2, ready = false;
 	function flag(name) { return (" " + flags + " ").indexOf(" " + name + " ") >= 0; }
@@ -75,19 +75,20 @@
 	// ---- the bridge SmpTouch.java polls -----------------------------------------------------------------------------
 	window.__smpTouch = {
 		/** [mx, my, lookDx, lookDy, jump, sneak, use, attack, sprint, list, gas, brake, steer (right positive), handbrake,
-		 *  horn] (look in CSS px since the last read; the last four only while driving a car, when mx steers) */
+		 *  horn, shift up, shift down] (look in CSS px since the last read; from gas on only while driving a car, when mx steers) */
 		state: function () {
-			var a = new Float32Array(15);
+			var a = new Float32Array(17);
 			a[0] = st.mx; a[1] = st.my; a[2] = st.ldx * S.look; a[3] = st.ldy * S.look; st.ldx = 0; st.ldy = 0;
 			a[4] = st.jump; a[5] = st.sneak; a[6] = st.use || st.useP; a[7] = st.attack || st.attackP;
 			a[8] = st.sprint; a[9] = st.list;
 			a[10] = st.gas; a[11] = st.brake; a[12] = st.mx; a[13] = st.hb; a[14] = st.horn;
-			st.useP = st.attackP = 0;                  // a tap shorter than a frame still clicks once
+			a[15] = st.up || st.upP; a[16] = st.down || st.downP;
+			st.useP = st.attackP = st.upP = st.downP = 0;                  // a tap shorter than a frame still clicks once
 			return a;
 		},
 		events: function () { if (!queue.length) { return ""; } var s = queue.join("\n"); queue.length = 0; return s; },
 		/** in the world or in a menu; container = a slot screen (shows "move stacks"); f = CSS px per GUI px; fl = space-
-		 *  separated flags: "chat" (chat open), "fly" (flying), "spec" (spectator), "gun" (a gun in hand), "ads" (aiming), "car" (driving a car: pedals and steering instead of the walking controls), "eat" (at the wheel with food or a drink in a hand: the Use button is back, beside the brake) */
+		 *  separated flags: "chat" (chat open), "cards" (a menu of picture cards), "fly" (flying), "spec" (spectator), "gun" (a gun in hand), "ads" (aiming), "car" (driving a car: pedals and steering instead of the walking controls), "man" (changing gear by hand: the shift buttons), "strip" (the drag strip: one big one), "eat" (at the wheel with food or a drink in a hand: the Use button is back, beside the brake) */
 		mode: function (p, c, f, fl) {
 			cssPerGui = f > 0 ? f : cssPerGui;
 			fl = fl || "";
@@ -98,7 +99,7 @@
 			if (!p) { releaseWorld(); } else { guardBack(); if (shown) { portraitTip(); } }
 			if (!c) { setShift(false); }
 			if (flag("fly") !== wasFlying) { setSneak(0); }          // a latched sneak would fly down forever
-			if (flag("car") !== wasCar) { releaseWorld(); setSneak(0); }   // nothing held carries over between walking and driving
+			if (flag("car") !== wasCar) { releaseWorld(); setSneak(0); hideNames(); }   // nothing held carries over between walking and driving
 			if (wasEat && !flag("eat")) { st.use = 0; }             // the food is gone and the button with it: nothing stays held
 			// chat closed some other way than Enter (Back, Esc, the game): put the phone keyboard away too
 			if (wasChat && !flag("chat") && field && document.activeElement === field) { field.blur(); }
@@ -106,10 +107,13 @@
 				root.classList.toggle("st-playing", p);
 				root.classList.toggle("st-container", c);
 				root.classList.toggle("st-chat", flag("chat"));
+				root.classList.toggle("st-cards", flag("cards"));
 				root.classList.toggle("st-spec", p && flag("spec"));
 				root.classList.toggle("st-gun", p && flag("gun"));
 				root.classList.toggle("st-ads", p && flag("ads"));
 				root.classList.toggle("st-car", p && flag("car"));
+				root.classList.toggle("st-man", p && flag("man"));
+				root.classList.toggle("st-strip", p && flag("strip"));
 				root.classList.toggle("st-eat", p && flag("car") && flag("eat"));
 				layoutHotbar();
 			}
@@ -168,8 +172,47 @@
 		handbrake: '<circle cx="8" cy="8" r="6" fill="none" stroke="#e9ecef" stroke-width="1.4"/><path d="M6.2 4.5h2.4a2.2 2.2 0 0 1 0 4.4H7.6v2.6H6.2zM7.6 5.8v1.8h1a.9.9 0 0 0 0-1.8z"/>',
 		horn: '<path d="M2 6h3l5-3.5v11L5 10H2zM11.5 5.5a4 4 0 0 1 0 5l-.9-.8a2.8 2.8 0 0 0 0-3.4zM13.3 3.8a6.5 6.5 0 0 1 0 8.4l-.9-.8a5.3 5.3 0 0 0 0-6.8z"/>',
 		lights: '<path d="M9 3a5 5 0 0 1 0 10H7.5V3zM1.5 4.5h4.5v1.2H1.5zm0 2.9h4.5v1.2H1.5zm0 2.9h4.5v1.2H1.5z"/>',
+		shiftup: '<path d="M8 2l5.5 6H10v6H6V8H2.5z"/>',
+		shiftdown: '<path d="M8 14l5.5-6H10V2H6v6H2.5z"/>',
 		carmenu: '<path d="M2 3.5h12v1.8H2zm0 3.6h12v1.8H2zm0 3.6h12v1.8H2z"/>'
 	};
+	// ---- button names (docs/EXPLAIN-AUDIT.md): an icon alone tells a new player little. The first time a group of buttons
+	// is there (walking, a gun, a car) its names stand on them for 8 s; "Button names" in the "…" menu shows them again.
+	var NAMES = {
+		world: { "st-jump": "jump", "st-sneak": "sneak", "st-use": "use, place", "st-attack": "hit, break", "st-pause": "pause", "st-chatb": "chat",
+			"st-inv": "items", "st-shot": "photo", "st-ping": "ping", "st-talk": "talk", "st-more": "more" },
+		gun: { "st-aim": "aim", "st-reload": "reload", "st-attack": "fire" },
+		car: { "st-gas": "gas", "st-brake": "brake", "st-handbrake": "handbrake", "st-horn": "horn", "st-lights": "lights", "st-carmenu": "car menu",
+			"st-sneak": "get out", "st-use": "eat" },
+		gears: { "st-shiftup": "gear up", "st-shiftdown": "gear down" }                // (only there when you change gear yourself)
+	};
+	var NAMES_MS = 8000, namesTimer = 0, namesQuiet = 0;
+	function showNames(groups) {
+		hideNames();
+		groups.forEach(function (g) {
+			Object.keys(NAMES[g]).forEach(function (c) {
+				Array.prototype.forEach.call(root.querySelectorAll(".st-b." + c), function (b) { b.setAttribute("data-name", NAMES[g][c]); });
+			});
+		});
+		namesTimer = setTimeout(hideNames, NAMES_MS);
+	}
+	function hideNames() {
+		clearTimeout(namesTimer);
+		namesTimer = 0;
+		if (!root) { return; }
+		Array.prototype.forEach.call(root.querySelectorAll("[data-name]"), function (b) { b.removeAttribute("data-name"); });
+	}
+	function namesNow() { return flag("car") ? (flag("man") ? ["car", "gears"] : ["car"]) : flag("gun") ? ["world", "gun"] : ["world"]; }
+	/** twice a second: a group's first time, once the player really looks at the world (no card or panel over it) */
+	function namesFirst() {
+		var free = shown && playing && !flag("spec") && !cardOpen() && !root.querySelector(".st-panel.open") && !namesTimer;
+		namesQuiet = free ? namesQuiet + 1 : 0;
+		if (namesQuiet < 2) { return; }
+		var fresh = namesNow().filter(function (g) { return get("names." + g, "") !== "1"; });
+		if (!fresh.length) { return; }
+		fresh.forEach(function (g) { put("names." + g, "1"); });
+		showNames(fresh);
+	}
 	function svg(name) { return '<svg viewBox="0 0 16 16" aria-hidden="true">' + ICON[name] + '</svg>'; }
 	function button(cls, label, icon, parent) {
 		var b = el("button", "st-b " + cls, parent || root, svg(icon));
@@ -343,7 +386,7 @@
 	function releaseWorld() {
 		dropFingers();
 		st.mx = st.my = 0; st.jump = st.use = st.attack = st.sprint = 0;
-		st.gas = st.brake = st.hb = st.horn = 0;
+		st.gas = st.brake = st.hb = st.horn = st.up = st.down = st.upP = st.downP = 0;
 		if (window.__smpVoice && window.__smpVoice.ptt) { window.__smpVoice.ptt(false); }
 	}
 	function setSneak(v) {
@@ -571,6 +614,7 @@
 			["Waypoint here", function () { window.__smpHudCmd = "waypoint"; }],
 			["Mute voice", function () { if (window.__smpVoice && window.__smpVoice.toggleMute) { window.__smpVoice.toggleMute(); } syncTalk(); }],
 			["Deafen", function () { if (window.__smpVoice && window.__smpVoice.toggleDeafen) { window.__smpVoice.toggleDeafen(); } syncTalk(); }],
+			["Button names", function () { showNames(namesNow()); }],
 			["Touch settings", function () { settings.classList.add("open"); }]
 		];
 		items.forEach(function (it) {
@@ -649,7 +693,7 @@
 		if (look.x !== test.lx || look.y !== test.ly) { test.lx = look.x; test.ly = look.y; test.looked = now; }
 		if ((st.mx || st.my) && now - test.looked < 250) { test.both += 0.1; }
 		test.most = Math.max(test.most, glass);
-		var held = ["jump", "attack", "use", "sneak", "gas", "brake", "hb", "horn"].filter(function (k) { return st[k]; });
+		var held = ["jump", "attack", "use", "sneak", "gas", "brake", "hb", "horn", "up", "down"].filter(function (k) { return st[k]; });
 		test.box.textContent = "TOUCH TEST\nmove + look together: " + (test.both >= 1 ? "YES " : "not yet ") + test.both.toFixed(1) + " s"
 			+ "\nfingers now " + glass + ", most " + test.most
 			+ "\nstick " + st.mx.toFixed(2) + " " + st.my.toFixed(2) + "  held: " + (held.join(" ") || "-")
@@ -804,6 +848,10 @@
 			["st-handbrake", "Handbrake", "handbrake", "hb"], ["st-horn", "Horn", "horn", "horn"]].forEach(function (d) {
 			holdable(button("st-drive " + d[0], d[1], d[2]), function (on) { st[d[3]] = on ? 1 : 0; });
 		});
+		// changing gear by hand: two buttons above the throttle; on the drag strip, which only goes up, one big one on the left
+		[["st-shiftup", "Shift up", "shiftup", "up"], ["st-shiftdown", "Shift down", "shiftdown", "down"]].forEach(function (d) {
+			holdable(button("st-gear " + d[0], d[1], d[2]), function (on) { st[d[3]] = on ? 1 : 0; if (on) { st[d[3] + "P"] = 1; } });
+		});
 		tappable(button("st-drive st-lights", "Headlights", "lights"), function () { ev("carlights"); });
 		tappable(button("st-drive st-carmenu", "Car menu", "carmenu"), function () { ev("carmenu"); });
 
@@ -825,11 +873,11 @@
 
 		// top bar (world): pause · chat · inventory · screenshot · talk · more
 		var top = el("div", "st-top st-w", root);
-		tappable(button("st-t", "Pause", "pause", top), function () { ev("pause"); });
-		var chat = button("st-t tc-t", "Chat", "chat", top);                 // tc-t + "Chat": the guard focuses the field
+		tappable(button("st-t st-pause", "Pause", "pause", top), function () { ev("pause"); });
+		var chat = button("st-t tc-t st-chatb", "Chat", "chat", top);                 // tc-t + "Chat": the guard focuses the field
 		tappable(chat, function () { ev("chat"); });
-		tappable(button("st-t", "Inventory", "inv", top), function () { ev("inv"); });
-		tappable(button("st-t", "Screenshot", "shot", top), function () { ev("shot"); });
+		tappable(button("st-t st-inv", "Inventory", "inv", top), function () { ev("inv"); });
+		tappable(button("st-t st-shot", "Screenshot", "shot", top), function () { ev("shot"); });
 		tappable(button("st-t st-ping", "Ping this spot", "ping", top), function () { ev("ping"); });   // QoL batch 4 #14
 		// push-to-talk: hold to talk · voice-activated (touch default) or always on: tap mutes / unmutes
 		var talk = talkBtn = button("st-t st-talk", "Talk (hold) / mute", "talk", top);
@@ -841,7 +889,7 @@
 			if (ptt()) { if (v.ptt) { v.ptt(on); } }
 			else if (on && v.toggleMute) { v.toggleMute(); syncTalk(); }
 		});
-		var more = button("st-t", "More", "more", top);
+		var more = button("st-t st-more", "More", "more", top);
 		// spectator (season 0 museum): fly speed, like the mouse wheel
 		tappable(button("st-fly st-slower st-w", "Fly slower", "minus"), function () { ev("flyspeed:-1"); });
 		tappable(button("st-fly st-faster st-w", "Fly faster", "plus"), function () { ev("flyspeed:1"); });
@@ -864,6 +912,7 @@
 		makeField();
 		makeSuggest();
 		setInterval(drawSuggest, 150);
+		setInterval(namesFirst, 500);
 		makeMenu();
 		makeSettings();
 		apply();

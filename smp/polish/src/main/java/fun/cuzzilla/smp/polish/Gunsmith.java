@@ -257,6 +257,7 @@ final class Gunsmith implements Listener {
         h.inv = Bukkit.createInventory(h, 54, Component.text("Gunsmith's Bench"));
         fill(p, h);
         p.openInventory(h.inv);
+        plugin.hints().firstTime(p, "bench-opened");                 // (Nudges: then the free arena is worth a word)
         plugin.testHooks().log("SMPGUNSMITH", Map.of("event", "open", "player", p.getName()));
     }
 
@@ -303,7 +304,8 @@ final class Gunsmith implements Listener {
         help.editMeta(m -> {
             m.itemName(Component.text("How it works", NamedTextColor.WHITE));
             m.lore(List.of(grey("parts first, then guns: click to make one"), grey("tier 1: iron · tier 2: the Nether · tier 3: netherite"),
-                    grey("hold a gun here to repair it or fit attachments"), grey("ammo: crafting table (gunpowder) · /help guns")));
+                    grey("hold a gun here to repair it or fit attachments"), grey("ammo: crafting table (gunpowder) · /help guns"),
+                    grey("try any of them for free: pause menu, Server Links, fps deathmatch")));
         });
         h.inv.setItem(8, help);
         int row = 1;

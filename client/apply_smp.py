@@ -748,8 +748,18 @@ PATCH_EDITS = [
          "      }\n"),
     ]),
     ("net/minecraft/client/renderer/SubmitNodeCollection", [
+        # SmpWalls: a base border's walls don't hide the water behind them (improved transparency sorts that by itself)
+        ("      this.submitTextPart(poseStack, displayMode, lightCoords, new StandaloneBackground(x0, y0, x1, y1, color));\n",
+         "      if (webWall != null && displayMode != DisplayMode.SEE_THROUGH && this.texts != this.oitTranslucent\n"
+         "         && webWall.draw(this, poseStack, x0, y0, x1, y1, color, lightCoords)) { // SmpWalls\n"
+         "         return;\n      }\n\n"
+         "      this.submitTextPart(poseStack, displayMode, lightCoords, new StandaloneBackground(x0, y0, x1, y1, color));\n"),
         # SmpVoiceTags: a second text right of a name tag (the voice mic), built exactly like the tag itself
         ("   private static net.minecraft.client.renderer.feature.TextFeatureRenderer.Submit nameTag(\n",
+         "   public static @Nullable WebWall webWall; // SmpWalls\n\n"
+         "   public interface WebWall {\n"
+         "      boolean draw(SubmitNodeCollection to, PoseStack pose, float x0, float y0, float x1, float y1, int color, int light);\n"
+         "   }\n\n"
          "   public void webSubmitNameMark(\n"
          "      final PoseStack poseStack, final @Nullable Vec3 nameTagAttachment, final int offset, final Component name, final Component mark,\n"
          "      final boolean seeThrough, final int lightCoords, final CameraRenderState camera\n"
@@ -874,10 +884,12 @@ PATCH_EDITS = [
         ("   public static java.util.function.@Nullable Consumer<Screen> webScreenChangeHook;\n",
          "   public static java.util.function.@Nullable Consumer<Screen> webScreenChangeHook;\n"
          "   public static java.util.function.@Nullable UnaryOperator<Screen> webScreenFilter; // SmpLock\n"
-         "   public static java.util.function.@Nullable BiConsumer<GuiGraphicsExtractor, Screen> webScreenUnder; // SmpMenu\n"),
+         "   public static java.util.function.@Nullable BiConsumer<GuiGraphicsExtractor, Screen> webScreenUnder; // SmpMenu\n"
+         "   public static java.util.function.@Nullable BiConsumer<GuiGraphicsExtractor, Screen> webScreenOver; // SmpActionBar\n"),
         ("            this.screen.extractRenderStateWithTooltipAndSubtitles(graphics, xMouse, yMouse, deltaTracker.getGameTimeDeltaTicks());\n",
          "            if (webScreenUnder != null) { // SmpMenu\n               webScreenUnder.accept(graphics, this.screen);\n            }\n\n"
-         "            this.screen.extractRenderStateWithTooltipAndSubtitles(graphics, xMouse, yMouse, deltaTracker.getGameTimeDeltaTicks());\n"),
+         "            this.screen.extractRenderStateWithTooltipAndSubtitles(graphics, xMouse, yMouse, deltaTracker.getGameTimeDeltaTicks());\n"
+         "            if (webScreenOver != null) { // SmpActionBar\n               webScreenOver.accept(graphics, this.screen);\n            }\n"),
         ("      this.screen = screen;\n      if (this.screen != null) {\n         this.screen.added();\n",
          "      if (webScreenFilter != null) { // SmpLock\n         screen = webScreenFilter.apply(screen);\n      }\n\n"
          "      this.screen = screen;\n      if (this.screen != null) {\n         this.screen.added();\n"),
@@ -1119,9 +1131,50 @@ PATCH_EDITS = [
          "   public static java.util.function.@Nullable BooleanSupplier webCarWheelUse; // SmpCarNet: the held item may be used at the wheel\n\n"
          "   private void handleKeybinds() {\n"),
     ]),
+    ("net/minecraft/client/gui/components/ChatComponent", [
+        ('   public void extractRenderState(\n      final GuiGraphicsExtractor graphics,\n      final Font font,\n',
+         '   /** SmpHud: where the lines on screen now begin, GUI px; the screen\'s height without any. */\n'
+         '   public int webTop(final int guiHeight, final int ticks) {\n      int[] top = {-1};\n'
+         '      this.forEachLine(this.isChatFocused() ? ChatComponent.AlphaCalculator.FULLY_VISIBLE : ChatComponent.AlphaCalculator.timeBased(ticks),\n'
+         '         (line, index, alpha) -> top[0] = Math.max(top[0], index));\n      double scale = this.getScale();\n'
+         '      return top[0] < 0 ? guiHeight : Mth.floor((Mth.floor((guiHeight - 40) / scale) - (top[0] + 1) * this.getLineHeight()) * scale);\n   }\n\n'
+         '   /** SmpHud: the right edge of the lines\' background, GUI px. */\n'
+         '   public int webRight() {\n      return Mth.ceil(this.getWidth() + 12 * this.getScale());\n   }\n\n'
+         '   public void extractRenderState(\n      final GuiGraphicsExtractor graphics,\n      final Font font,\n'),
+    ]),
     ("net/minecraft/client/gui/Hud", [
         ('   private boolean web263LastBuildHadDynamicOverlay;\n',
-         '   private boolean web263LastBuildHadDynamicOverlay;\n   public static java.util.function.@Nullable Predicate<GuiGraphicsExtractor> webHudExtra; // SmpLock: minimap, look-at panel, waypoints (true = moving)\n   public static @Nullable WebFoodOverlay webFoodOverlay; // SmpLock: AppleSkin-style preview of the held food\n   public static java.util.function.@Nullable BooleanSupplier webHudAlwaysRebuild; // SmpLock: waypoint markers follow the camera\n   public static java.util.function.@Nullable LongSupplier webHudFingerprintExtra; // SmpLock: look-at panel content (no per-tick rebuild)\n   public static java.util.function.@Nullable Predicate<GuiGraphicsExtractor> webHudLate; // SmpVoiceHud: voice badge + radio label + hints\n   public interface WebFoodOverlay { boolean draw(GuiGraphicsExtractor graphics, Player player, int yLineBase, int xRight); }\n'),
+         '   private boolean web263LastBuildHadDynamicOverlay;\n   public static java.util.function.@Nullable Predicate<GuiGraphicsExtractor> webHudExtra; // SmpLock: minimap, look-at panel, waypoints (true = moving)\n   public static @Nullable WebFoodOverlay webFoodOverlay; // SmpLock: AppleSkin-style preview of the held food\n   public static java.util.function.@Nullable BooleanSupplier webHudAlwaysRebuild; // SmpLock: waypoint markers follow the camera\n   public static java.util.function.@Nullable LongSupplier webHudFingerprintExtra; // SmpLock: look-at panel content (no per-tick rebuild)\n   public static java.util.function.@Nullable Predicate<GuiGraphicsExtractor> webHudLate; // SmpVoiceHud: voice badge + radio label + hints\n   public static java.util.function.@Nullable IntUnaryOperator webBossDown; // SmpTouch: GUI width -> how far down the boss bars go\n   public static @Nullable WebSidebar webSidebar; // SmpHud: clear of the minimap and the touch buttons\n   public static java.util.function.@Nullable BiFunction<Scoreboard, java.util.List<PlayerScoreEntry>, java.util.List<PlayerScoreEntry>> webSidebarRows; // SmpHud: those that fit on a phone\n   public interface WebSidebar { int bottom(GuiGraphicsExtractor graphics, int left, int bottom, int rows); }\n   public static @Nullable WebOverlay webOverlay; // SmpHud: moves the action bar clear of the chat and the touch buttons\n   public interface WebOverlay { void place(GuiGraphicsExtractor graphics, Component text, int ticks, int alpha); }\n   public interface WebFoodOverlay { boolean draw(GuiGraphicsExtractor graphics, Player player, int yLineBase, int xRight); }\n'),
+        # phones: the page's row of buttons sits at the top middle, right on the boss bars (12-27: a race's lap, place and
+        # gaps are only there): they start under it
+        ('      this.bossOverlay.extractRenderState(graphics);\n',
+         '      int smpDown = webBossDown == null ? 0 : webBossDown.applyAsInt(graphics.guiWidth()); // SmpTouch\n      graphics.pose().pushMatrix();\n      graphics.pose().translate(0.0F, smpDown);\n'
+         '      this.bossOverlay.extractRenderState(graphics);\n      graphics.pose().popMatrix();\n'),
+        # the sidebar's title lay on the minimap's coordinates (12-27: on a race's grid both are read)
+        ('      int bottom = graphics.guiHeight() / 2 + height / 3;\n',
+         '      int bottom = graphics.guiHeight() / 2 + height / 3;\n      graphics.pose().pushMatrix();\n'),
+        ('      DisplayEntry[] entriesToDisplay = scoreboard.listPlayerScores(objective)\n         .stream()\n',
+         '      java.util.List<PlayerScoreEntry> smpRows = scoreboard.listPlayerScores(objective)\n         .stream()\n'),
+        ('         .limit(15L)\n         .map(score -> {\n            PlayerTeam team',
+         '         .limit(15L)\n         .toList();\n      if (webSidebarRows != null) smpRows = webSidebarRows.apply(scoreboard, smpRows); // SmpHud\n      DisplayEntry[] entriesToDisplay = smpRows.stream()\n         .map(score -> {\n            PlayerTeam team'),
+        ('      int left = graphics.guiWidth() - biggestWidth - 3;\n',
+         '      int left = graphics.guiWidth() - biggestWidth - 3;\n      if (webSidebar != null) bottom = webSidebar.bottom(graphics, left - 2, bottom, entriesCount); // SmpHud\n'),
+        ('         graphics.text(this.getFont(), e.score, right - e.scoreWidth, y, -1, false);\n      }\n',
+         '         graphics.text(this.getFont(), e.score, right - e.scoreWidth, y, -1, false);\n      }\n\n      graphics.pose().popMatrix(); // SmpHud\n'),
+        ('   private void extractTitle(final GuiGraphicsExtractor graphics, final DeltaTracker deltaTracker) {\n',
+         '   /** SmpHud: a big title is on screen. */\n   public boolean webTitle() {\n      return this.title != null && this.titleTime > 0;\n   }\n\n'
+         '   private void extractTitle(final GuiGraphicsExtractor graphics, final DeltaTracker deltaTracker) {\n'),
+        # the action bar was drawn on the chat's lines on small GUIs (12-27: "Press Left Shift to Dismount" on the welcome)
+        ('            graphics.pose().translate(graphics.guiWidth() / 2, graphics.guiHeight() - 68);\n',
+         '            if (webOverlay == null) {\n               graphics.pose().translate(graphics.guiWidth() / 2, graphics.guiHeight() - 68);\n            } else {\n'
+         '               webOverlay.place(graphics, this.overlayMessageString, this.tickCount, alpha); // SmpActionBar\n            }\n'),
+        # ... and it is drawn after the chat: where there is no room above the lines it lies on them, on a dark ground (SmpActionBar)
+        ('            this.extractOverlayMessage(graphics, deltaTracker);\n            this.extractTitle(graphics, deltaTracker);\n            this.extractChat(graphics, deltaTracker);\n',
+         '            this.extractTitle(graphics, deltaTracker);\n            this.extractChat(graphics, deltaTracker);\n            this.extractOverlayMessage(graphics, deltaTracker);\n'),
+        ('   private void extractOverlayMessage(final GuiGraphicsExtractor graphics, final DeltaTracker deltaTracker) {\n',
+         '   /** SmpActionBar: once more, over the open chat. */\n   public void webOverlayAgain(final GuiGraphicsExtractor graphics) {\n'
+         '      this.extractOverlayMessage(graphics, this.minecraft.getDeltaTracker());\n   }\n\n'
+         '   private void extractOverlayMessage(final GuiGraphicsExtractor graphics, final DeltaTracker deltaTracker) {\n'),
         # voice badge, radio label, voice hints (SmpVoiceHud): after the chat (a hint is never under chat lines), before
         # the tab list; its elements don't count as the block's dynamic ones (they are in the fingerprint instead)
         ('            this.extractChat(graphics, deltaTracker);\n',

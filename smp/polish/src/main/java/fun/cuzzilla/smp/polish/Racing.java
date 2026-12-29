@@ -131,7 +131,7 @@ final class Racing implements Listener {
         Bukkit.getScheduler().runTask(plugin, () -> {
             setUp(Bukkit.getWorlds().get(0));
             if (world != null) {
-                world.load(Bukkit.getWorlds().get(0), Math.max(1, cfg().getInt("instances")));
+                world.load(Bukkit.getWorlds().get(0), Math.max(1, cfg().getInt("instances")), cfg().getBoolean("drift-trial"));
                 for (RaceWorld.Track t : world.tracks().values()) trackName(t.id, t.name);
                 game.layouts();
             }
@@ -166,6 +166,32 @@ final class Racing implements Listener {
         return plugin.settings().on("race.server");
     }
 
+    /** `smppolish reload`: the medal times as the config has them now. The records don't notice. */
+    void reloaded() {
+        if (game != null && !world.tracks().isEmpty()) game.readMedals();
+    }
+
+    /** The medal times in force, for the operator's report (tools/race_laps.py): track → car → [gold, silver, bronze]. */
+    void writeMedalTimes(Map<String, Map<String, fun.cuzzilla.smp.polish.core.race.Medals.Times>> times) {
+        Map<String, Map<String, List<Double>>> out = new java.util.TreeMap<>();
+        times.forEach((t, cars) -> cars.forEach((c, x) -> out.computeIfAbsent(t, k -> new java.util.TreeMap<>()).put(c, List.of(x.gold(), x.silver(), x.bronze()))));
+        try {
+            java.nio.file.Files.writeString(new File(plugin.getDataFolder(), "race-medal-times.json").toPath(), new com.google.gson.Gson().toJson(out));
+        } catch (java.io.IOException e) {
+            plugin.getLogger().warning("race: race-medal-times.json couldn't be written: " + e.getMessage());
+        }
+    }
+
+    /** The smp's own private file ($SMP_RACE_SHARED; this server's private file is a public one): the hype lines and medal times are read from it too. */
+    static File sharedFile() {
+        return new File(System.getenv().getOrDefault("SMP_RACE_SHARED", "/smp-private/polish.yml"));
+    }
+
+    static org.bukkit.configuration.file.YamlConfiguration shared() {
+        File f = sharedFile();
+        return f.isFile() ? org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(f) : new org.bukkit.configuration.file.YamlConfiguration();
+    }
+
     // ------------------------------------------------------------------ records
 
     Records records() {
@@ -194,6 +220,8 @@ final class Racing implements Listener {
         return out;
     }
 
+    /** Somebody drove since the records were last saved. */
+    private boolean droveSinceSave;
     /** Track each player last picked in the race menu (the tab list's best lap is on that one). Main thread. */
     private final Map<UUID, String> pickedTrack = new HashMap<>();
     /**
@@ -240,7 +268,7 @@ final class Racing implements Listener {
         String track = pickedTrack.get(id);
         Records.Best b = track == null ? null : records.personalOnTrack(track, id.toString());
         if (b == null) bestLabel.remove(id);
-        else bestLabel.put(id, fun.cuzzilla.smp.polish.core.race.LapTime.format(b.lap()));
+        else bestLabel.put(id, b.time());
     }
 
     /** %smppolish_race_best%: this player's best lap on the track they picked (any car), "" without one. */
@@ -253,35 +281,60 @@ final class Racing implements Listener {
     }
 
     /**
-     * A valid lap by the server's clock (time trial or race): kept if it is a best, saved, and a new track record (for
-     * the car's class when it is one, else for the car) posts one line to Discord when race.record-posts is on.
+     * A valid lap or race time by the server's clock, on its own board: kept if it is a best, saved, and a new track record (for
+     * the car's class when it is one, else for the car) posts one line to Discord when race.record-posts is on
+     * (laps only, not race times).
      */
     Records.Result lap(Player p, String track, String car, double lap, double[] splits) {
-        return lap(p, track, car, lap, splits, null, Double.NaN);
+        return best(Records.Board.TRIAL, p, track, car, lap, splits, null, Double.NaN, false);
     }
 
     /**
      * {@link #lap(Player, String, String, double, double[])} with the lap's path (PoseTrace) and its ratio to the car's
-     * reference lap: logged for ops on every best and record (anti-cheat is a hint for a human, never an automatic flag).
+     * reference lap, and whether it was driven changing gear by hand: logged for ops on every best and record (anti-cheat is a hint for a human, never an automatic flag).
      */
-    Records.Result lap(Player p, String track, String car, double lap, double[] splits, String trace, double refRatio) {
-        Records.Result r = records.submit(track, car, classOf(), p.getUniqueId().toString(), p.getName(), lap, splits,
-                plugin.clock().millis(), trace);
+    Records.Result best(Records.Board board, Player p, String track, String car, double lap, double[] splits, String trace, double refRatio, boolean manual) {
+        Records.Result r = records.submit(board, track, car, classOf(), p.getUniqueId().toString(), p.getName(), lap, splits,
+                plugin.clock().millis(), trace, manual);
         if (r.any())
-            plugin.getLogger().info(String.format(java.util.Locale.ROOT, "race: %s %s %s %s %.3f (%s reference)",
-                    r.carRecord() ? "record" : "best", track, car, p.getName(), lap,
+            plugin.getLogger().info(String.format(java.util.Locale.ROOT, "race: %s %s %s %s %s %.3f (%s reference)",
+                    board.label, r.carRecord() ? "record" : "best", track, car, p.getName(), lap,
                     Double.isNaN(refRatio) ? "no" : String.format(java.util.Locale.ROOT, "%.3f ×", refRatio)));
         if (r.any()) {
             save();
             refreshBest(p.getUniqueId());
         }
-        if ((r.classRecord() || r.carRecord()) && cfg().getBoolean("record-posts") && plugin.relay() != null)
+        if (board != Records.Board.DISTANCE && (r.classRecord() || r.carRecord()) && cfg().getBoolean("record-posts") && plugin.relay() != null)
             plugin.relay().record(p.getName(), trackNames.getOrDefault(track, track), car,
-                    r.classRecord() ? classOf().get(car) : null, lap);
+                    r.classRecord() ? classOf().get(car) : null, lap, board);
         return r;
     }
 
+    /** The race menu is open: what it's for, and once, to who had times before the cars were changed, why they are gone. */
+    void menuHints(Player p) {
+        plugin.hints().offerAfterScreen(p, "race-menu");
+        if (records.startedOver(p.getUniqueId().toString())) plugin.hints().offerAfterScreen(p, "race-fresh-times");
+    }
+
+    /** Blocks somebody really drove on a track. */
+    void drove(UUID id, String name, double blocks) {
+        if (!(blocks > 0)) return;
+        records.drove(id.toString(), name, blocks);
+        droveSinceSave = true;
+    }
+
+    /** The distance of the cars on the track too, saved when there is any: every few minutes, so a crash costs no more than that. */
+    void keepDistance() {
+        if (game != null) game.keepDistance();
+        if (droveSinceSave) save();
+    }
+
+    void shutdown() {
+        keepDistance();
+    }
+
     void save() {
+        droveSinceSave = false;
         try {
             records.save();
         } catch (IOException e) {
@@ -377,6 +430,7 @@ final class Racing implements Listener {
         p.setFireTicks(0);
         p.setFallDistance(0);
         giveMenuItem(p);
+        p.resetPlayerTime();                                     // (a night track set the player's own: RaceGame.spawn)
         p.teleport(lobby());
     }
 
@@ -408,7 +462,7 @@ final class Racing implements Listener {
      * circuit, from the start on a sprint), the same as the car menu's first button. Beside the menu item.
      */
     void giveRestartItem(Player p) {
-        ItemStack it = new ItemStack(Material.CLOCK);
+        ItemStack it = new ItemStack(Material.SPECTRAL_ARROW);   // (not a second clock beside the menu's)
         ItemMeta meta = it.getItemMeta();
         Component name = plugin.messenger().render("race-restart-item", Messenger.Channel.ACTIONBAR);
         meta.displayName((name == null ? Component.text("restart lap") : name).decoration(TextDecoration.ITALIC, false));
@@ -460,7 +514,7 @@ final class Racing implements Listener {
         none.setItemMeta(meta);
         m.inv.setItem(13, none);
         p.openInventory(m.inv);
-        plugin.hints().offerAfterScreen(p, "race-menu");
+        menuHints(p);
         plugin.testHooks().log("SMPRACE", Map.of("event", "menu", "player", p.getName()));
     }
 
@@ -543,6 +597,12 @@ final class Racing implements Listener {
         toLobby(p);
         // the whole welcome once per player, ever; every later join a single line (the deathmatch's rule, owner 12-22)
         plugin.messenger().send(p, plugin.hints().firstTime(p, "race-welcome") ? "race-welcome" : "race-welcome-short", Messenger.Channel.CHAT);
+    }
+
+    /** Nothing is crafted here: no "new recipe" pop-up, which lay on the boss bar's right half. */
+    @EventHandler(ignoreCancelled = true)
+    void onRecipe(org.bukkit.event.player.PlayerRecipeDiscoverEvent e) {
+        if (active()) e.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.MONITOR)

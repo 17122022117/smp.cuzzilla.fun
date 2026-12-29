@@ -101,8 +101,8 @@ def test_the_brand_word_check_works():
 
 
 def test_no_tracked_file_names_a_real_car_brand():
-    """Owner ruling 2026-12-21: players may see the packs' own names (from private files); every tracked file uses
-    our neutral ids and names."""
+    """Every tracked file uses our neutral ids and names (owner 2026-12-21); so does everything players see (owner 2026-12-29:
+    CarNamesTest, qol/test_car_names.py)."""
     tracked = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split("\n")
     bad = {}
     for t in tracked:

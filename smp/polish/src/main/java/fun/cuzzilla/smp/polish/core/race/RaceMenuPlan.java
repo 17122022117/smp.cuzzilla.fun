@@ -15,22 +15,28 @@ public final class RaceMenuPlan {
     public enum Button {
         QUICK, TRIAL_LAST, PROVING, TRACK,
         TRIAL, JOIN, RACE_ONE_MAKE, RACE_CLASS,
-        RESTART_FLYING, RESTART_STANDING, RESET, DRAG, BRAKING, CHANGE_CAR, OTHER_TRACK, LOBBY,
+        RESTART_FLYING, RESTART_STANDING, RESET, GEARBOX, DRAG, BRAKING, CHANGE_CAR, OTHER_TRACK, LOBBY,
         READY, UNREADY, LEAVE_RACE, RETIRE,
         VOTE_SAME, VOTE_NEXT
     }
 
     /** Where a driver is when they open the car menu. */
-    public enum Where { TRIAL, PROVING, FORMING, GRID, RACING, DONE, RESULTS }
+    public enum Where { TRIAL, PROVING, DRIFT, FORMING, GRID, RACING, DONE, RESULTS }
 
     /** The car menu: restart and reset first, retiring (or the lobby) last. */
     public static List<Button> carMenu(Where w, boolean circuit, boolean ready) {
+        return carMenu(w, circuit, ready, false);
+    }
+
+    /** {@code strip}: on the drag strip, which is manual whatever the driver chose: no gearbox button there. */
+    public static List<Button> carMenu(Where w, boolean circuit, boolean ready, boolean strip) {
         List<Button> b = new ArrayList<>();
         switch (w) {
             case TRIAL -> {
                 b.add(circuit ? Button.RESTART_FLYING : Button.RESTART_STANDING);
                 b.add(Button.RESET);                         // restart and reset: the first two, always
                 if (circuit) b.add(Button.RESTART_STANDING);
+                b.add(Button.GEARBOX);
                 b.add(Button.CHANGE_CAR);
                 b.add(Button.OTHER_TRACK);
                 b.add(Button.LOBBY);
@@ -39,16 +45,30 @@ public final class RaceMenuPlan {
                 b.add(Button.RESET);
                 b.add(Button.DRAG);
                 b.add(Button.BRAKING);
+                if (!strip) b.add(Button.GEARBOX);
                 b.add(Button.CHANGE_CAR);
+                b.add(Button.LOBBY);
+            }
+            case DRIFT -> {
+                b.add(Button.RESTART_STANDING);
+                b.add(Button.RESET);
+                b.add(Button.GEARBOX);
+                b.add(Button.CHANGE_CAR);
+                b.add(Button.OTHER_TRACK);
                 b.add(Button.LOBBY);
             }
             case FORMING -> {
                 b.add(ready ? Button.UNREADY : Button.READY);
+                b.add(Button.GEARBOX);
                 b.add(Button.LEAVE_RACE);
             }
-            case GRID -> b.add(Button.RETIRE);
+            case GRID -> {
+                b.add(Button.GEARBOX);
+                b.add(Button.RETIRE);
+            }
             case RACING -> {
                 b.add(Button.RESET);
+                b.add(Button.GEARBOX);
                 b.add(Button.RETIRE);
             }
             case DONE -> b.add(Button.LOBBY);

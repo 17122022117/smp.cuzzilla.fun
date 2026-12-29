@@ -39,6 +39,12 @@ final class RaceDriver {
     /** Brakes this many blocks late for every corner (sizing the run-off: a missed braking point); 0 = on the plan. */
     double late;
     /**
+     * Backs out when it stands nose-first at a wall, as a player would: off the gas, {@link #BACK} seconds of reverse with the
+     * wheels turned the other way, then on. Once per corner, and it has to be away {@link #AWAY} seconds after it stopped.
+     */
+    boolean backsOut;
+    static final double STANDS = 0.5, BACK = 1, AWAY = 5, AWAY_BLOCKS = 8, SAME_CORNER = 60;
+    /**
      * A keyboard driver (car-game review 12-23): steering only -1 / 0 / +1 and the pedals only on or off, as A / D and
      * W / S give them (SmpCarInput), decided at the tick rate (20 Hz), each key press or release held at least
      * {@link #KEY_MIN} ticks (a quick human tap, 0.1 s). Steering taps the way a player holds a turn: the key is down
@@ -46,6 +52,13 @@ final class RaceDriver {
      * rate, so a key held down turns them on and a key let go brings them back); the pedals by sigma-delta.
      */
     boolean keys;
+    /**
+     * Someone who uses the handbrake as a cornering aid: pulls it for this many ticks at the start of every bend (0 =
+     * never; Integer.MAX_VALUE = through the whole bend). HandbrakeLapTest: it may never be the faster way round.
+     */
+    int pull;
+    /** Only in bends the plan takes slower than this share of the top speed (hairpins); 9 = in every bend. */
+    double pullUnder = 9;
     static final int KEY_MIN = 2;
 
     /** {@code lane}: a fixed sideways offset (left +) instead of the racing line (grid lanes); NaN = racing line. */
@@ -109,8 +122,8 @@ final class RaceDriver {
             // lock shrinks with speed), scaled by the margin tried and the surface grip
             lv[i] = Math.min(spec.topSpeed + 2, grip.corner(kk) * Math.sqrt(safety * g));
         }
-        // whole-block step up ahead: crawl onto it
-        for (int i = 0; i < n - 1 || closed && i < n; i++) {
+        // whole-block step up ahead: crawl onto it (only a track of whole-block steps has them; a steep slab slope is taken at speed)
+        for (int i = 0; t.spec.elevation == TrackSpec.Elevation.BLOCKS && (i < n - 1 || closed && i < n); i++) {
             double h0 = t.surfaceY(lx[i], lz[i]), h1 = t.surfaceY(lx[idx(i + 1)], lz[idx(i + 1)]);
             if (h1 - h0 > 0.75) for (int j = 0; j <= 4; j++) lv[idx(i - j + 1)] = Math.min(lv[idx(i - j + 1)], stepUp);
         }
@@ -155,6 +168,8 @@ final class RaceDriver {
         return id == null ? 1 : surf.get(CarBlocks.surface(id)).grip;
     }
 
+    private double wrap(double ds) { return closed ? ds - t.length * Math.rint(ds / t.length) : ds; }
+
     int idx(int i) { return closed ? ((i % n) + n) % n : Math.max(0, Math.min(n - 1, i)); }
 
     static double menger(double ax, double az, double bx, double bz, double cx, double cz) {
@@ -179,6 +194,11 @@ final class RaceDriver {
         double cap = Double.MAX_VALUE;                  // a speed cap from the car ahead (grid starts)
         double accPedal;                      // keyboard: what the keys still owe the analog wish
         int keySteer, keyPedal, heldSteer, heldPedal;
+        int bend;                             // ticks into the bend (pull)
+        int backedOut;                        // how often it had to
+        private double stopped = Double.NaN, stoppedAt = Double.NaN;      // when, and where along the line, it last came to a stand at a wall
+        private Vec3 stand;
+        private double wheel;
         final List<double[]> trace = new ArrayList<>();
 
         Run(Pose p) {
@@ -212,7 +232,22 @@ final class RaceDriver {
             double vt = Math.min(cap, Math.min(lv[preview], lv[idx(at + 1)]));
             if (late > 0) vt = Math.max(vt, lv[idx(at - (int) Math.round(late / LINE_STEP))]);
             CarInput a = RaceRig.pursue(spec, s, o, f, lx[target], lz[target], vt);
-            return keys ? keyboard(a) : a;
+            boolean turning = Math.abs(a.steer11()) > 0.4 && v > 7 && lv[idx(at + 2)] < pullUnder * spec.topSpeed;
+            if (Math.abs(wrap(ls[at] - stoppedAt)) > SAME_CORNER) stoppedAt = Double.NaN;      // another corner, or this one a lap later
+            if (backsOut && stuckTicks * TICK >= STANDS && Double.isNaN(stoppedAt)) {
+                stopped = time;
+                stoppedAt = ls[at];
+                stand = o;
+                wheel = a.steer11() > 0 ? -1 : 1;                 // (going back, that turns the nose to where it wants to go)
+                backedOut++;
+            }
+            if (time < stopped + BACK) return CarInput.of(0, 1, wheel, false);
+            if (keys) a = keyboard(a);
+            if (pull > 0) {
+                bend = turning ? bend + 1 : 0;
+                if (bend > 0 && bend <= pull) a = new CarInput(a.throttle, a.brake, a.steer, true);
+            }
+            return a;
         }
 
         /** The analog input as keys: -1 / 0 / +1 steering, pedals on or off (sigma-delta, presses held KEY_MIN ticks). */
@@ -267,6 +302,10 @@ final class RaceDriver {
                 else if (s.overturned()) failure = "overturned";
                 else if (maxRoll > TIP_ROLL) failure = String.format(java.util.Locale.ROOT, "tipped %.0f° sideways", maxRoll);
                 else if (stuckTicks > 60) failure = "stuck";
+                else if (time >= stopped + AWAY && stand != null) {
+                    if (o.sub(stand).length() < AWAY_BLOCKS) failure = "backed out of a wall and didn't get away";
+                    stand = null;
+                }
                 else if (o.y < t.samples.get(0).y() - 20 && o.y < minSurface() - 5) failure = "fell off";
             }
             return move;
@@ -296,15 +335,19 @@ final class RaceDriver {
         double lapStart = closed ? Double.NaN : 0;
         double lastGate = 0;
         List<Double> splits = new ArrayList<>();
+        java.util.ArrayDeque<Double> before = new java.util.ArrayDeque<>();      // for every gate passed, when the one before it was
         List<double[]> trace = new ArrayList<>();
         String why = null;
         int offAtLapStart = 0, outsideAtStart = 0, blockedAtStart = 0;
         double minSpeed = Double.MAX_VALUE, top = 0;
         int limit = (int) ((closed ? 2 : 1) * (t.length / 3 + 40) / TICK);
+        Timing server = new Timing(new TrackCourse(t), false);                  // what a player's lap goes by, alongside
+        Timing.Event counted = null;
         for (int tick = 0; tick < limit; tick++) {
             CarInput in = r.input();
             r.sim.tick(r.s, in, world);
             Vec3[] m = r.after();
+            for (Timing.Event e : server.move(r.time, m[1].x, m[1].y, m[1].z)) if (e.kind() == Timing.Kind.LAP) counted = e;
             boolean timing = closed ? lapNo == 1 : true;
             if (timing) {
                 trace.add(new double[]{m[1].x, m[1].z, r.s.speed()});
@@ -318,7 +361,18 @@ final class RaceDriver {
             for (int gi = 0; gi < lapGates.size(); gi++) {
                 Gate g = lapGates.get(gi);
                 double f = g.cross(m[0].x, m[0].y, m[0].z, m[1].x, m[1].y, m[1].z);
-                if (f < 0) continue;
+                if (f < 0) {
+                    // backed over the last gate passed (out of a wall that stands on its line): undone, as Timing does it on the server; it
+                    // counts when the car comes over it again
+                    if (!before.isEmpty() && gi == Math.floorMod(next - 1, lapGates.size())
+                            && g.cross(m[1].x, m[1].y, m[1].z, m[0].x, m[0].y, m[0].z) >= 0) {
+                        lastGate = before.pop();
+                        if (gi > 0) splits.removeLast();
+                        else if (closed) lapNo--;
+                        next = gi;
+                    }
+                    continue;
+                }
                 double at = r.time - TICK + f * TICK;
                 if (gi != next) {
                     why = "gate " + g.order() + " crossed, expected " + next;
@@ -339,6 +393,7 @@ final class RaceDriver {
                     splits.add(at - lastGate);
                 }
                 if (!closed && gi == 0) at = 0;               // a sprint's clock starts at the green light, not the line
+                before.push(lastGate);
                 lastGate = gi == 0 && !closed ? lastGate : at;
                 next = (gi + 1) % lapGates.size();
                 if (!closed && gi == lapGates.size() - 1) {
@@ -368,6 +423,9 @@ final class RaceDriver {
                 }
             }
             sectors = sec.stream().mapToDouble(Double::doubleValue).toArray();
+            if (closed && (counted == null || !counted.valid() || Math.abs(counted.value() - lapTime) > 0.002)) {
+                why = "a lap of " + lapTime + " s here, on the server " + (counted == null ? "none" : counted.value() + (counted.valid() ? "" : ", invalid: " + counted.invalid()));
+            }
         }
         boolean ok = why == null && r.outside - outsideAtStart == 0 && r.offTicks - offAtLapStart == 0
                 && (t.spec.elevation != TrackSpec.Elevation.SLABS || r.blocked - blockedAtStart == 0);

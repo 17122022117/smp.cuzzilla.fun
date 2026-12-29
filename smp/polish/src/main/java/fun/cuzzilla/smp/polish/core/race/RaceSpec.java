@@ -1,7 +1,11 @@
 package fun.cuzzilla.smp.polish.core.race;
 
+import fun.cuzzilla.smp.cars.physics.CarGeometry;
 import fun.cuzzilla.smp.cars.physics.CarSpec;
+import fun.cuzzilla.smp.cars.physics.Pull;
 import java.util.Arrays;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * A race car's physics: a copy of the model's spec that burns no fuel, wears no tyre (owner 2026-12-23) and is
@@ -19,8 +23,19 @@ import java.util.Arrays;
 public final class RaceSpec {
     /** Top speed, on the road and off it. Reverse stays as it is. */
     public static final double SPEED = 1.2;
-    /** Engine torque: a car reaches its new top speed in about the time it took to the old one. */
+    /** Engine torque of a car without its own time below ({@link #TO_90}). */
     public static final double POWER = 1.2;
+    /**
+     * Seconds from a standstill to 90 % of the top speed: 1.2 × what each race car took while the governor still held them
+     * (2026-12-27, the pack's geometry), so the last part of the way up is felt instead of a wall; the four-wheel drives, the van
+     * and the truck a little less, so none takes over 1.2 × as long as on the smp (RaceCarsTest). The engine is solved for it.
+     */
+    private static final Map<String, Double> TO_90 = Map.ofEntries(Map.entry("quad", 5.90), Map.entry("cagouille", 6.20),
+            Map.entry("crocodile", 6.05), Map.entry("prospector", 4.80), Map.entry("diplomat", 5.06), Map.entry("diplomat_estate", 5.15),
+            Map.entry("hippo", 5.05), Map.entry("highwayman", 5.02), Map.entry("thunderclap", 3.31), Map.entry("vandal", 3.88),
+            Map.entry("longhauler", 7.70));
+    /** What lifting off at top speed costs a race car, air drag alone (blocks/s²); the smp's cars half of it (docs/GEARBOX-PLAN.md). */
+    public static final double LIFT = 3.5;
     /**
      * The most tyre grip a race car gets, and the brakes with it (they brake at the tyres' limit); see {@link #grip}.
      * The least that keeps every corner of both circuits what it was built as (flat, a lift, a braking corner:
@@ -30,11 +45,28 @@ public final class RaceSpec {
     /** How fast the wheels turn: at speed a key tap swings a fast car further, so the wheel turns slower. */
     public static final double STEER = 0.7;
 
+    /** Ends every layout key since race laps and time trial laps have boards of their own (2026-12-27): the mixed ones are archived. */
+    static final String SPLIT = ":split";
+
     private RaceSpec() {
     }
 
+    /** The finished race cars by their model's exact bytes: solving an engine runs the simulation some forty times. */
+    private static final Map<java.nio.ByteBuffer, byte[]> DONE = new ConcurrentHashMap<>();
+
+    /** At the strength the game starts with ({@link Pull#CALM}). */
     public static CarSpec of(CarSpec model) {
-        CarSpec s = CarSpec.decode(model.encode());
+        return of(model, Pull.CALM);
+    }
+
+    /** With this strength of acceleration, whatever the smp's model has. */
+    public static CarSpec of(CarSpec model, Pull pull) {
+        CarSpec full = CarSpec.decode(DONE.computeIfAbsent(java.nio.ByteBuffer.wrap(model.encode()), k -> build(model).encode()));
+        return pull.on(full, true);
+    }
+
+    private static CarSpec build(CarSpec model) {
+        CarSpec s = Pull.FULL.on(CarSpec.decode(model.encode()), false);
         s.fuelIdle = 0;
         s.fuelPerBlock = 0;
         s.wearPerMeter = 0;
@@ -42,10 +74,20 @@ public final class RaceSpec {
         s.topSpeed *= SPEED;
         s.offRoadTopSpeed *= SPEED;
         s.torqueScale *= POWER;
+        if (s.box != null) {                                  // the same gears, each as much faster as the car
+            s.finalDrive /= SPEED;
+            s.box.lift = LIFT;
+        }
         double grip = grip(model);
         s.mu *= grip;
         for (CarSpec.Wheel w : s.wheels) w.brakeNm *= grip;
         s.steerRate *= STEER;
+        s.spinCatch = new CarSpec.SpinCatch();
+        if (s.box != null) {
+            Double seconds = TO_90.get(s.id);
+            if (seconds != null) CarGeometry.calibrate(s, seconds);
+            else s.balance();
+        }
         return s;
     }
 
@@ -71,7 +113,15 @@ public final class RaceSpec {
      * and {@link Records#layout} then archives the old board. {@code model} null: the car isn't known here.
      */
     public static String layoutKey(String trackHash, CarSpec model, int balance) {
-        String spec = model == null ? "?" : Integer.toHexString(Arrays.hashCode(of(model).encode()));
-        return trackHash.substring(0, 16) + ":" + spec + ":b" + balance;
+        return layoutKey(trackHash, model, Pull.CALM, balance);
+    }
+
+    public static String layoutKey(String trackHash, CarSpec model, Pull pull, int balance) {
+        return layoutKey(trackHash, model, pull, RaceTuning.SHIPPED, balance);
+    }
+
+    public static String layoutKey(String trackHash, CarSpec model, Pull pull, RaceTuning tuning, int balance) {
+        String spec = model == null ? "?" : Integer.toHexString(Arrays.hashCode(tuning.on(of(model, pull)).encode()));
+        return trackHash.substring(0, 16) + ":" + spec + ":b" + balance + SPLIT;
     }
 }

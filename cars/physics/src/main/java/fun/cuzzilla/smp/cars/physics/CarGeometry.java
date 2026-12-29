@@ -32,10 +32,24 @@ public final class CarGeometry {
      * (unless the overrides set torqueScale themselves). Clients get the finished spec's exact bytes.
      */
     public static CarSpec forCar(String id, Map<String, ?> pack, Map<String, ?> overrides) {
+        return forCar(id, pack, overrides, Pull.CALM);
+    }
+
+    /** The same with a chosen strength of acceleration. A config that sets the engine or the gears itself is left as it is. */
+    public static CarSpec forCar(String id, Map<String, ?> pack, Map<String, ?> overrides, Pull pull) {
         CarSpec s = Cars.raw(id);
         if (pack != null) s = apply(s, pack);
-        if (!overrides.isEmpty()) s = s.with(overrides);
-        return overrides.containsKey("torqueScale") ? s : calibrate(s, Cars.zeroToTop(id));
+        if (!overrides.isEmpty()) {
+            s = s.with(overrides);
+            // another top speed, shift point or tyre: the gears follow it (unless the config sets the gears itself)
+            if (!overrides.containsKey("gears") && !overrides.containsKey("finalDrive")) s.gearTo(Cars.shifts(id));
+        }
+        if (overrides.containsKey("torqueScale")) {
+            if (!overrides.containsKey("drag")) s.balance();
+            return s;
+        }
+        calibrate(s, Cars.zeroTo90(id));
+        return overrides.containsKey("gears") || overrides.containsKey("finalDrive") ? s : pull.on(s, false);
     }
 
     /** The geometry overlay alone (no calibration). */
@@ -184,55 +198,94 @@ public final class CarGeometry {
         s.body = Cars.hull(hw, clear, bumper, waist, roof, rear, front, bodyBack, bodyFront, cabBack, cabFront,
                 s.comX, ground - s.comY, s.comZ);
         s.inertiaX = s.inertiaY = s.inertiaZ = 0;                 // derived again from the new body
-        // gearing: top speed in the upper gears for this wheel size
-        s.finalDrive = base.finalDrive * wheels[wheels.length - 1].radius / protoR.radius;
-        return s.finish();
+        // gearing: the same speeds in every gear for this wheel size
+        s.finish();
+        Cars.gearbox(s);
+        return s;
     }
 
     /**
-     * Solves the torque scale so the car reaches top speed − 1 on a flat road in its 0→top target (seconds): a
-     * deterministic bisection on the simulation itself, so it holds on whatever body the car has. A car whose tyres
-     * can't launch it that fast (traction-limited) gets the least power that comes within 3 % of its best time, never
-     * the absurd power that more bisection would pile on (it would climb walls with it).
+     * Solves the torque scale so the car reaches 90 % of its top speed on a flat road in {@code seconds} (a car without
+     * {@link CarSpec.Box}: its top speed − 1): a deterministic bisection on the simulation itself, so it holds on whatever
+     * body the car has. A car whose tyres can't launch it that fast (traction-limited) gets the least power that comes
+     * within 3 % of its best time, never the absurd power that more bisection would pile on (it would climb walls with it).
      */
-    public static CarSpec calibrate(CarSpec spec, double zeroToTop) {
+    public static CarSpec calibrate(CarSpec spec, double seconds) {
         // more power isn't always faster (a light car rears up, a loose one spins its wheels): scan upward first
         double[] scale = new double[24], time = new double[24];
         double best = 99;
         for (int k = 0; k < scale.length; k++) {
             scale[k] = k == 0 ? 0.1 : scale[k - 1] * 1.23;
-            spec.torqueScale = scale[k];
-            spec.fitStartGear();
-            time[k] = zeroToTopSeconds(spec);
+            power(spec, scale[k]);
+            time[k] = launchSeconds(spec);
             best = Math.min(best, time[k]);
         }
         if (best >= 99) throw new IllegalArgumentException(spec.id + " never reaches its top speed");
-        double goal = best > zeroToTop ? best * 1.03 : zeroToTop;
+        double goal = best > seconds ? best * 1.03 : seconds;
         int first = 0;
         while (time[first] > goal) first++;
         double lo = first == 0 ? 0.05 : scale[first - 1], hi = scale[first];
         for (int it = 0; it < 12; it++) {
             double mid = (lo + hi) / 2;
-            spec.torqueScale = mid;
-            spec.fitStartGear();
-            if (zeroToTopSeconds(spec) > goal) lo = mid; else hi = mid;
+            power(spec, mid);
+            if (launchSeconds(spec) > goal) lo = mid; else hi = mid;
         }
-        spec.torqueScale = hi;
-        spec.fitStartGear();
+        power(spec, hi);
         return spec;
     }
 
-    /** Seconds from a standstill to top speed − 1 on a flat road at full throttle (99 if never). */
-    public static double zeroToTopSeconds(CarSpec spec) {
+    /** An engine of this strength, and what follows from it: the first gear for the start grade, drag and fade at the top. */
+    private static void power(CarSpec spec, double scale) {
+        spec.torqueScale = scale;
+        spec.fitStartGear();
+        spec.balance();
+    }
+
+    /** Seconds from a standstill to 90 % of the top speed (without {@link CarSpec.Box}: to it − 1) on a flat road (99 if never). */
+    public static double launchSeconds(CarSpec spec) {
         CarSim sim = new CarSim(spec, Surfaces.standard());
         GridWorld flat = new GridWorld(Surfaces.ROAD);
         CarState s = CarState.spawn(spec, new Vec3(0.5, 0, 0.5), 0, spec.fuelCapacity);
         CarInput full = CarInput.of(1, 0, 0, false);
+        double there = spec.box == null ? spec.topSpeed - 1.0 : 0.9 * spec.topSpeed;
         for (int t = 1; t <= 20 * 30; t++) {
             sim.tick(s, full, flat);
-            if (s.speed() >= spec.topSpeed - 1.0) return t / 20.0;
+            if (s.speed() >= there) return t / 20.0;
         }
         return 99;
+    }
+
+    /**
+     * The same car as it was before its gears were spread to its top speed (2026-12-27): one ratio spread for every car,
+     * the governor over the last two blocks/s, no fade, hardly any drag, and its power calibrated the way it was then.
+     * The drift cars are built on these, so their slides don't move with the others' gearing.
+     */
+    public static CarSpec classic(CarSpec model) {
+        CarSpec s = CarSpec.decode(model.encode());
+        String id = s.id;
+        CarSpec d = new CarSpec();
+        CarSpec.Wheel last = s.wheels[s.wheels.length - 1];
+        s.box = null;
+        s.fuelThrottle = d.fuelThrottle;
+        s.designFirst = 0;
+        if (id.equals("longhauler")) {
+            s.gears = new double[]{7.0, 4.2, 2.7, 1.8, 1.3, 1.0, 0.8};
+            s.finalDrive = last.radius == 0.5 ? 4.6 : 4.6 * last.radius / 0.5;
+            s.shiftUpRpm = 3800;
+            s.shiftDownRpm = 1500;
+            s.shiftTime = 0.35;
+            s.drag = 1.2;
+        } else {
+            double proto = Cars.raw(id).wheels[3].radius;
+            s.gears = s.driveLock > 0 ? new double[]{11.0, 7.4, 5.0, 3.4, 2.3, 1.55, 1.1, 0.82} : d.gears;
+            s.finalDrive = 3.9 * 27 / s.topSpeed * (proto / 0.35);
+            if (last.radius != proto) s.finalDrive = s.finalDrive * last.radius / proto;
+            s.shiftUpRpm = d.shiftUpRpm;
+            s.shiftDownRpm = d.shiftDownRpm;
+            s.shiftTime = id.equals("thunderclap") || id.equals("vandal") ? 0.12 : id.equals("quad") ? 0.15 : 0.2;
+            s.drag = d.drag;
+        }
+        return calibrate(s, Cars.zeroToTop(id));
     }
 
     private static double axleZ(List<double[]> hubs, double axle) {

@@ -115,6 +115,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         if (store.broken) relay.admin("data.yml: " + store.brokenNote);
         getServer().getPluginManager().registerEvents(relay, this);
         getServer().getPluginManager().registerEvents(quiet, this);
+        getServer().getPluginManager().registerEvents(hints, this);
         howTo = new HowTo(this, quiet);                        // before the features: they add their cards
         getServer().getPluginManager().registerEvents(howTo, this);
         getServer().getPluginManager().registerEvents(chat, this);
@@ -251,6 +252,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         season0 = new Season0(this);
         kitpvp = new KitPvp(this);
         deathmatch = new Deathmatch(this);
+        new Nudges(this);                                      // what nothing in the world leads to (docs/EXPLAIN-AUDIT.md § 4.3)
         getServer().getPluginManager().registerEvents(deathmatch, this);
         racing = new Racing(this);                             // racing (docs/RACING-PLAN.md): only with race.server
         if (racing.active()) getServer().getPluginManager().registerEvents(racing, this);
@@ -301,6 +303,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         if (builds != null) builds.shutdown();
         if (plots != null) plots.shutdown();
         if (shopUx != null) shopUx.shutdown();               // closes shop screens + dialogs (they hold no items)
+        if (racing != null) racing.shutdown();               // the distance driven, while the cars are still there
         if (carNet != null) carNet.disable();               // (every standing car is shelved into the registry first)
         if (cars != null) cars.shutdown();
         if (graves != null) graves.shutdown();
@@ -336,7 +339,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     void onJoinWelcome(org.bukkit.event.player.PlayerJoinEvent e) {
         Player p = e.getPlayer();
         Bukkit.getScheduler().runTaskLater(this, () -> {
-            if (p.isOnline() && settings().qol(p.getWorld())) hints.offerChat(p, "welcome", "welcome");
+            if (p.isOnline() && settings().qol(p.getWorld())) hints.offerChat(p, "welcome", "welcome",
+                    net.kyori.adventure.text.minimessage.tag.resolver.Placeholder.unparsed("racing", raceLive() ? ", racing" : ""));
         }, 40);
     }
 
@@ -356,11 +360,12 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         return fun.cuzzilla.smp.polish.core.race.Live.on(System.getenv("PLOTS_LIVE"));
     }
 
-    /** What is open to players of the side servers that opened one by one: {@code live:} and [[...]] marks in the config. */
+    /** What is open to players of the side servers that opened one by one: {@code live:} and [[...]] marks in the config; and "medals" (race.medals). */
     java.util.Set<String> live() {
         java.util.Set<String> out = new java.util.HashSet<>();
         if (raceLive()) out.add("race");
         if (plotsLive()) out.add("plots");
+        if (settings().merged().getBoolean("race.medals")) out.add("medals");
         return out;
     }
 
@@ -371,6 +376,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         if (sideServer()) lists.addAll(publicConfig().getMapList("side-server-links"));
         lists.addAll(fun.cuzzilla.smp.polish.core.race.Live.links(publicConfig().getMapList("server-links"), live()));
         var added = new java.util.ArrayList<java.util.Map<String, String>>();
+        var cards = new LinkCards(this);
         testHooks().state("server-links", a -> java.util.Map.of("links", java.util.List.copyOf(added)));
         for (var entry : lists) {
             String label = String.valueOf(entry.get("label"));
@@ -381,6 +387,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
             }
             getServer().getServerLinks().addLink(net.kyori.adventure.text.Component.text(label, Brand.GLOW), url);
             added.add(java.util.Map.of("label", label, "url", url.toString()));
+            cards.add(url.toString(), entry);
             getLogger().info("server link: " + label + " -> " + url);
         }
     }
@@ -463,6 +470,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         settings = Settings.load(publicConfig, getLogger());
         if (seasonGuard != null) seasonGuard.reload();
         if (lagWatch != null) lagWatch.reload();
+        if (racing != null) racing.reloaded();              // the medal times
         if (qolNet != null) qolNet.resendAll();             // QoL batch 4: switches changed, the buttons follow
     }
 

@@ -100,6 +100,69 @@ class RaceLifeTest {
         })).toList();
     }
 
+    /** Owner's audit 12-27: alone in a race you opened you drive, until the next driver makes it one. */
+    @Test void aloneItIsAWarmUpUntilTheNextDriver() {
+        Play p = new Play(1);
+        assertTrue(p.s.warmUp());
+        p.ready();
+        for (int i = 0; i < 10; i++) {                            // ten minutes of laps, ready or not
+            p.run(60);
+            p.s.alive(p.t);
+        }
+        assertEquals(Phase.FORMING, p.s.phase());
+        assertEquals(30, p.s.formingLeft(p.t), "the clock stands still");
+        p.out.addAll(p.s.join("d1", "late", Double.NaN, 40, p.t));
+        assertFalse(p.s.warmUp());
+        assertEquals(1, of(p.out, Kind.GATHER).size(), "to the boxes");
+        assertEquals(30, p.s.formingLeft(p.t), "it forms from now, not from ten minutes ago");
+        p.run(5);
+        assertEquals(Phase.FORMING, p.s.phase(), "the newcomer isn't ready");
+        p.leave("d1");
+        assertEquals(1, of(p.out, Kind.WARM_UP).size(), "alone again: driving again");
+        assertTrue(p.run(100).s.warmUp());
+        p.out.addAll(p.s.join("d2", "later", Double.NaN, 40, p.t));
+        p.out.addAll(p.s.ready("d2", true, p.t));
+        assertEquals(Phase.GRID, p.s.phase());
+        assertEquals(2, of(p.out, Kind.GRID).get(0).order().size());
+    }
+
+    @Test void theLastOneLeavingAWarmUpClosesIt() {
+        Play p = new Play(1).run(100);
+        p.leave("d0");
+        p.run(0.1);
+        assertEquals(Phase.CLOSED, p.s.phase());
+        Play idle = new Play(1).run(121);
+        assertEquals(1, of(idle.out, Kind.CANCELLED).size(), "nobody at the wheel for two minutes");
+        assertEquals(Phase.CLOSED, idle.s.phase());
+    }
+
+    /** "Race again": everyone in it is ready, and it still waits ten seconds for whoever is late. */
+    @Test void aRematchWaitsForWhoeverIsLate() {
+        RaceSession s = new RaceSession(RULES, 100, () -> 0.5, 10);
+        s.join("a", "amy", 50, 40, 100);
+        s.join("b", "bob", 51, 40, 100);
+        assertTrue(s.driver("a").ready && s.driver("b").ready, "nobody has to say so again");
+        assertEquals(10, s.formingLeft(100));
+        assertTrue(s.tick(109.9).isEmpty());
+        assertEquals(1, of(s.join("c", "cat", 52, 40, 109.9), Kind.JOINED).size(), "late, and in");
+        List<Out> out = s.tick(110);
+        assertEquals(3, of(out, Kind.GRID).get(0).order().size());
+
+        RaceSession one = new RaceSession(RULES, 100, () -> 0.5, 10);   // only one came along: a warm-up
+        one.join("a", "amy", 50, 40, 100);
+        assertTrue(one.tick(115).isEmpty() && one.warmUp());
+        one.join("b", "bob", 51, 40, 150);
+        assertTrue(one.tick(159).isEmpty(), "ten seconds from here for a third");
+        assertEquals(1, of(one.tick(160.1), Kind.GRID).size());
+
+        RaceSession wait = new RaceSession(RULES, 100, () -> 0.5, 10);   // somebody isn't ready after all
+        wait.join("a", "amy", 50, 40, 100);
+        wait.join("b", "bob", 51, 40, 100);
+        wait.ready("b", false, 101);
+        assertTrue(wait.tick(111).isEmpty());
+        assertEquals(1, of(wait.ready("b", true, 112), Kind.GRID).size());
+    }
+
     @TestFactory List<DynamicTest> theVoteDecidesWhoeverStaysSilent() {
         return List.of(2, 3, 8).stream().map(n -> DynamicTest.dynamicTest(n + " drivers", () -> {
             Play p = new Play(n).race();
