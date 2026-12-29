@@ -2,7 +2,17 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
-## 2026-12-29: release 4 put together (branch release4, not deployed)
+## 2026-12-29 ~09:50: release 4 live (main 01591e36)
+- Owner's ok, 0 players on all five servers, backup world-20261229-054053. Order: bot, monster limit 50 -> 70 in data/smp/config/paper-world-defaults.yml, jar
+  (e32f63bc; smp healthy after 63 s, then race + fps, then kitpvp + museum), client `release4-prod` (wasm 96c7bf6b). 0 errors in the logs.
+- No bases.yml on the live server yet: nobody has placed a base, so the alarm's rollback trap has nothing to hit today.
+- Rollback: `rollback-5a8bcaa7.jar` + client `release3-prod`. As soon as alarms stand: owners take them down first, copy bases.yml with the server stopped, and
+  `grep "kind: ALARM" bases.yml` must find nothing, or the old jar switches all bases off. Gentler: keep the jar, `bases.alarm.enabled: false`.
+- Discord: the Signal Jammer + alarm message is posted.
+- The PC froze 03:48 the same night (USB4 controller didn't wake up, memory nearly full from our tests); no damage found, only running tests lost. `tools/heavy.sh`
+  now wants 10 GB free and a quarter of the swap before a test starts.
+
+## 2026-12-29: release 4 put together (branch release4)
 - forced-packs + activity + base-alarm + client-edits-check on main d102e9ab, and the monster limit back to 70 (owner). No text conflicts except two additions at one spot.
 - Found while merging: the new check in apply_smp ran before the "already edited" guard, so a second run said something about a missing file. Order swapped.
 - release 3's check of the monster limit (`/paper mobcaps`) says 0/0 for any limit while nobody is online. `paper playermobcaps <name>` tells it;

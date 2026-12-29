@@ -5,6 +5,12 @@ why things are the way they are: docs/DECISIONS.md._
 ## NEXT SESSION
 - **Local files moved 2026-12-24:** the repo, every smp-* worktree and all webcraft-* folders now live in one work folder
   (CLAUDE.md § Work folder; path in CLAUDE.local.md), no longer in `~`. Start Claude Code there.
+- **LIVE 2026-12-29 ~09:50: main 01591e36: release 4** (nobody online, backup world-20261229-054053; plugin e32f63bc on the five Paper servers, bot, help pages,
+  client `release4-prod` wasm 96c7bf6b): what players are doing is shown live (menus, typing, AFK), the base alarm, our resource packs forced, gunshots heard again +
+  "Chunk Fade", monster limit 70 (set by hand in data/smp/config). Check still open: `paper playermobcaps <name>` ends in /70 with somebody online. Rollback on
+  the homelab: `smp/polish/build/rollback-5a8bcaa7.jar`, client `release3-prod`; ALARMS COME DOWN FIRST (HISTORY 12-29).
+- **Next (owner's OK given 12-29):** small server update `small-update-2` (bases survive a rollback, raid digging, wolves, no config re-reads), then turrets and the racing
+  update, whichever is ready first; racing only after the owner has driven it, with the Server Links picture page and new record boards.
 - **LIVE 2026-12-28 ~21:20: main 5a8bcaa7: small server update** (owner's ok, nobody online, backup first; plugin only on the five Paper servers, client
   unchanged): the Signal Jammer's sign, the car card's `<n>`, no freeze at the first bullet. Rollback: `smp/polish/build/rollback-02a4fd29.jar`, plain swap.
   **Next, each with the owner's OK:** (1) client release: branch `release4` (`forced-packs`, `activity`, `base-alarm`, `client-edits-check`, 70 monsters per player); (2) racing update: `race-release`
@@ -31,8 +37,7 @@ why things are the way they are: docs/DECISIONS.md._
 - **LIVE 2026-12-27 ~04:00: main 07220af5: CHEST SHOPS** (plugin, gateway, bot, client and the backup container's shop
   pause). Hoppers feed shops (`disable-move-event: false`). The plugin before `fd00e536` doesn't know shops: empty them first
   if you ever roll back that far.
-- **Base alarm (branch `base-alarm`, not deployed):** built and tested; needs a client build (block pictures, the red map mark) and the bot and the plugin together. The owner looks
-  at the choices in docs/BASE-PROTECTION.md § 3b and answers the turret questions in docs/BASE-TURRETS.md.
+- **Base alarm: live since release 4** (docs/BASE-PROTECTION.md § 3b).
 - **In a base, new in `release3`:** an outsider's lucky trap waits until they are out; stacks don't come apart; an empty car there can't be hurt,
   entered or opened by outsiders (**P**, the owner hasn't been asked). Tests: qol/test_bases_pairs.py.
 - **Menu background, owner 12-27: all three (Harbour, Ruins, Skyline), a random one each time.** Branch `panorama`; only the chosen one is downloaded.
@@ -65,8 +70,7 @@ why things are the way they are: docs/DECISIONS.md._
 - **GitHub's Java job is red since release 2:** 4 race tests on Ridgeway and Quarry Dash, only with the stand-in cars (GitHub has no private car shapes); goes with the new tracks.
 - **Lucky block reel round 2: DONE on branch `reel` (4131ef7f). Owner saw the recordings (12-27): "i love the result".** Length and loudness stay as they are. Ships with release 3; jar and client only together (the START
   message has a new field); check that no live config overrides `reel-ticks`. Details: `docs/LUCKY-PLAN.md`.
-- **Animal stacking + fewer monsters: DONE on branch `stacking` (71252656), approved by the owner 12-27, in `release3`.** 24 per stack. The monster limit is 70 again (owner 12-28, in `release4`); live still: 50 monsters
-  per player. Deploy: jar, help.yml, `tools/`, restart smp, and BY HAND `entities.spawning.spawn-limits.monster: 50` in data/smp/config/paper-world-defaults.yml
+- **Animal stacking + fewer monsters: DONE on branch `stacking` (71252656), approved by the owner 12-27, in `release3`.** 24 per stack. The monster limit is 70 again (owner 12-28, live since release 4). Deploy: jar, help.yml, `tools/`, restart smp, and BY HAND `entities.spawning.spawn-limits.monster: 50` in data/smp/config/paper-world-defaults.yml
   (the sync skips it). Rolling back: `animal-stacking.enabled: false` first and keep the jar until every farm was loaded once, or stacked animals are lost.
 - **Browse skins / schematics in the game:** approved, `docs/BROWSE-PLAN.md`; starts after the small update and bases.
 - **Slipstream (owner yes 12-27):** races only, about +6 % close behind a car; race records and time trial records become separate boards.
