@@ -2,6 +2,11 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-29 ~13:50: release 5 live, base turrets (main c4d8a1f0)
+- Owner's ok, 0 players on all five servers, backup world-20261229-094233. Plugin 8df05a30 (the md5 the worker predicted), help.yml, client `release5-prod` (cbdd2007). smp healthy after
+  71 s, client, race + fps 84 s, kitpvp + museum 99 s; 0 errors, no test hooks. No bases on the live server yet.
+- Tests: Java 1,578 of 1,580 (2 skipped), browser 858 passed, 1 failed (an F5 right after a change can lose it on the world map; release 4 has it too, 1 in 48), rollback 3 of 3.
+
 ## 2026-12-29: release 5 put together: the base turrets (branch release5, not deployed)
 - On main 053f2c72: base-turrets + the fix for hidden admins + the turret's line in `/help base`. Plugin, help.yml and client; no bot, gateway, nginx or config change.
 - Rolled back to the live jar and forward again with the real jars: no turret, round or owed turret lost or doubled, bases stay on. Meanwhile turrets stand as invisible blocks, and

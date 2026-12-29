@@ -5,6 +5,10 @@ why things are the way they are: docs/DECISIONS.md._
 ## NEXT SESSION
 - **Local files moved 2026-12-24:** the repo, every smp-* worktree and all webcraft-* folders now live in one work folder
   (CLAUDE.md § Work folder; path in CLAUDE.local.md), no longer in `~`. Start Claude Code there.
+- **LIVE 2026-12-29 ~13:50: main c4d8a1f0: release 5, the BASE TURRETS** (nobody online, backup world-20261229-094233; plugin 8df05a30 on the five Paper servers,
+  help.yml, client `release5-prod` wasm cbdd2007). Trouble with them: `bases.turret.enabled: false` in the private config + `/smppolish reload`. Rollback on the homelab:
+  `smp/polish/build/rollback-053f2c72.jar` + client `release4-prod`; while the old jar runs nobody may place a turret item, and never further back with turrets standing
+  (docs/BASE-TURRETS.md, HISTORY 12-29). To watch: the first raids against turrets.
 - **LIVE 2026-12-29 ~10:50: main 053f2c72: small server update 2** (nobody online, backup world-20261229-064235; plugin e9dfe337 on the five Paper servers
   and help.yml, client unchanged): raid digging gets faster after 90 s, an outsider's wolves leave a base's animals alone, bases.yml keeps what a newer version
   wrote, config.yml is parsed on a reload only. Rollback on the homelab: `smp/polish/build/rollback-01591e36.jar`, a plain jar swap.
@@ -14,8 +18,8 @@ why things are the way they are: docs/DECISIONS.md._
   the homelab: `smp/polish/build/rollback-5a8bcaa7.jar`, client `release3-prod`; ALARMS COME DOWN FIRST (HISTORY 12-29).
 - **Known, not a blocker: the world map can lose its last change at an F5** made within seconds of it: 1 of 48 rounds on release 4's client (live) and 1 of 48 on release 5's,
   on a busy PC (12-29; same map code). The game reads the spot again once you are near it. Test: qol/test_client_mods.py `test_an_f5_right_after_a_change_keeps_it_on_the_map`.
-- **Next (owner's OK given 12-29):** the turrets (branch `release5`, put together, not deployed; one switch `bases.turret.enabled`) and the racing update, whichever is ready first; racing only
-  after the owner has driven it, with the Server Links picture page and new record boards.
+- **Next (owner's OK given 12-29):** the racing/drift update (branch race-release-explain, full gate running since 12-29 afternoon). The owner cancelled the test drive: medals go live
+  with a first guess and are changed on the running server. In it: drift mode, new tracks, race menu + Server Links with pictures, our own car names, border water, new record boards.
 - **LIVE 2026-12-28 ~21:20: main 5a8bcaa7: small server update** (owner's ok, nobody online, backup first; plugin only on the five Paper servers, client
   unchanged): the Signal Jammer's sign, the car card's `<n>`, no freeze at the first bullet. Rollback: `smp/polish/build/rollback-02a4fd29.jar`, plain swap.
   **Next, each with the owner's OK:** (1) client release: branch `release4` (`forced-packs`, `activity`, `base-alarm`, `client-edits-check`, 70 monsters per player); (2) racing update: `race-release`
