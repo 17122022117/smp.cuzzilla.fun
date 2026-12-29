@@ -7,6 +7,10 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
 - Found while merging: the new check in apply_smp ran before the "already edited" guard, so a second run said something about a missing file. Order swapped.
 - release 3's check of the monster limit (`/paper mobcaps`) says 0/0 for any limit while nobody is online. `paper playermobcaps <name>` tells it;
   qol/test_herds.py asks that now.
+- Menu picture test, "2.84 off" now and then: the test looked in half-degree steps, and a perfect skyline picture between two steps measures up to 4.56.
+  It looks to 0.02 degrees now, same limit (2.5): 12 of 12 passed on the old and the new client, at most 0.96 off.
+- Clouds test (`renderClouds: fast`), 9 patches instead of 10: the clouds drift with the game time. Measured at the same 30 moments on the live and the
+  new client: 4 of 30 have fewer than 10 in all four directions, on both. The test is still like that (a fixed game time would cure it).
 
 ## 2026-12-28: thick walls buy less time in a raid (branch raid-dig, not deployed)
 - Owner's rule: after 90 s of digging (all raiders together) no block takes longer than 1 s; what defenders put back always takes its full time. Numbers in
