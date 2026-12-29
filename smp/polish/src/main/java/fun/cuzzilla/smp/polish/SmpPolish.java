@@ -104,6 +104,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
             if (dead) p.spigot().respawn();
             return java.util.Map.of("respawned", dead);
         });
+        testHooks.state("config-reads", a -> a == null || a.isBlank() ? java.util.Map.of("reads", configReads)
+                : java.util.Map.of("public", publicConfig().getBoolean(a.strip()), "on", settings.on(a.strip())));   // "<switch>"
         reload();
         getDataFolder().mkdirs(); // holds data.yml only (config is read from the jar)
         store = new Store(new File(getDataFolder(), "data.yml"), getLogger());
@@ -434,11 +436,21 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         });
     }
 
+    private int configReads;                               // how often config.yml was parsed (test state config-reads)
+    private org.bukkit.configuration.file.YamlConfiguration publicConfig;
+
     /**
-     * The bundled config.yml, read straight from the jar (never copied to the plugin folder, so updated defaults always
-     * arrive with a new jar). Overrides go in the private file only.
+     * The bundled config.yml as the last {@link #reload} read it. Parsing its 170 KB holds the main thread for 16 ms and
+     * more, so nothing else parses it (the test plot's timer did, every 5 s). Shared: read only.
      */
-    org.bukkit.configuration.file.YamlConfiguration publicConfig() {
+    org.bukkit.configuration.file.YamlConfiguration publicConfig() { return publicConfig; }
+
+    /**
+     * Straight from the jar (never copied to the plugin folder, so updated defaults always arrive with a new jar).
+     * Overrides go in the private file only.
+     */
+    private org.bukkit.configuration.file.YamlConfiguration readPublicConfig() {
+        configReads++;
         try (var in = new java.io.InputStreamReader(getResource("config.yml"), java.nio.charset.StandardCharsets.UTF_8)) {
             return org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(in);
         } catch (java.io.IOException e) {
@@ -447,7 +459,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     }
 
     void reload() {
-        settings = Settings.load(publicConfig(), getLogger());
+        publicConfig = readPublicConfig();
+        settings = Settings.load(publicConfig, getLogger());
         if (seasonGuard != null) seasonGuard.reload();
         if (lagWatch != null) lagWatch.reload();
         if (qolNet != null) qolNet.resendAll();             // QoL batch 4: switches changed, the buttons follow
