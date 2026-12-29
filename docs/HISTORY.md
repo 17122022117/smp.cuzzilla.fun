@@ -2,6 +2,14 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-29: release 5 put together: the base turrets (branch release5, not deployed)
+- On main 053f2c72: base-turrets + the fix for hidden admins + the turret's line in `/help base`. Plugin, help.yml and client; no bot, gateway, nginx or config change.
+- Rolled back to the live jar and forward again with the real jars: no turret, round or owed turret lost or doubled, bases stay on. Meanwhile turrets stand as invisible blocks, and
+  a turret ITEM placed under the old jar is lost (it becomes a plain barrier): tell players, or use `bases.turret.enabled: false` instead of a rollback.
+- The 69 and 78 ms ticks of the big case didn't come back in three more pairs; what they were can't be said any more (docs/BASE-TURRETS.md § 6).
+- Found, not new: an F5 within seconds of a change can still lose that change on the world map, 1 of 48 rounds on release 4's client and 1 of 48 on release 5's, on a busy PC
+  (same map code). The game reads the spot again once you are near it. Not fixed here.
+
 ## 2026-12-28: base turrets (branch base-turrets, not deployed)
 - Up to four guns in one's own base: monsters and raiders, strangers after a warning if the owner wants it. BaseTurrets, core/Turrets, core/TurretRules; docs/BASE-TURRETS.md § 0.
   Hit by a raider it shoots back, up to 48 blocks (`back-range`, `back-seconds`, `back-lead`).

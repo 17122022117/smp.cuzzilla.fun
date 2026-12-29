@@ -12,7 +12,7 @@ why things are the way they are: docs/DECISIONS.md._
   client `release4-prod` wasm 96c7bf6b): what players are doing is shown live (menus, typing, AFK), the base alarm, our resource packs forced, gunshots heard again +
   "Chunk Fade", monster limit 70 (set by hand in data/smp/config). Check still open: `paper playermobcaps <name>` ends in /70 with somebody online. Rollback on
   the homelab: `smp/polish/build/rollback-5a8bcaa7.jar`, client `release3-prod`; ALARMS COME DOWN FIRST (HISTORY 12-29).
-- **Next (owner's OK given 12-29):** the turrets (branch `release5`, being put together and tested) and the racing update, whichever is ready first; racing only
+- **Next (owner's OK given 12-29):** the turrets (branch `release5`, put together, not deployed; one switch `bases.turret.enabled`) and the racing update, whichever is ready first; racing only
   after the owner has driven it, with the Server Links picture page and new record boards.
 - **LIVE 2026-12-28 ~21:20: main 5a8bcaa7: small server update** (owner's ok, nobody online, backup first; plugin only on the five Paper servers, client
   unchanged): the Signal Jammer's sign, the car card's `<n>`, no freeze at the first bullet. Rollback: `smp/polish/build/rollback-02a4fd29.jar`, plain swap.

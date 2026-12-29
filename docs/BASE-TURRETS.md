@@ -144,8 +144,11 @@ And there is a new danger: outsiders can't break a turret outside a raid. A turr
 
 - The big case is within the bar. It was measured with the limit of 70 monsters per player that is live from release 4 on, not the 50 planned above; 234 to 274 monsters were there.
   A tick in it swings by more than the turrets cost, so read their part from "own", not from the difference of the ticks.
-  The longest whole ticks were 40, 69 and 78 ms with turrets and 40 to 49 without; the turrets' own part of any tick was 2.7 ms at most, so what made those two long wasn't their code
-  as far as it is measured. Not looked into further.
+  The longest whole ticks were 40, 69 and 78 ms with turrets and 40 to 49 without, and nothing in those runs says what the 69 and the 78 were: only the maximum was kept.
+  Three more pairs with release5's jar, 2,401 ticks each, taking turns, now with the six longest ticks and the garbage collector's part of each: 40.0, 36.7 and 49.6 ms with
+  turrets, 39.6, 44.8 and 43.0 without; average 14.6-14.9 against 15.2-16.1, own 0.40-0.42 (longest 1.7-2.3). The longest tick of each run had no garbage collection in it.
+  So: two of six runs with turrets had a tick over 60 ms and none of six without. That can be chance, and it didn't come back; it isn't proof that turrets had no part in those
+  two. Their own code took 2.7 ms at most in any tick of these six.
 - **Known deviation: three raids at once** take 0.7 ms a tick instead of 0.5, and single ticks reach 6.5 ms instead of 5. Accepted: it is rare and far from the 50 ms a tick has. Fewer looks
   wouldn't help: about half of it is the shots, and most of that the game's own damage. A tenth is a log line that only test servers write.
 - Every row in the table had the machine to itself and started with at least 95 % idle. One more run of the big case doesn't count,
