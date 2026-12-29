@@ -75,9 +75,10 @@ public final class SmpHud {
 		Hud.webHudAlwaysRebuild = () -> waypoints && SmpWaypoints.anyShown() || SmpSchematics.arrow(Minecraft.getInstance()) != null;
 		Hud.webHudFingerprintExtra = () -> (lookAt ? SmpLookAt.hash() : 0L) ^ SmpGunFx.hash() ^ SmpVoiceHud.hash() ^ SmpSignal.hash() ^ SmpClick.hash()
 			^ (SmpPickupFeed.version * 0x9E3779B97F4A7C15L) ^ (SmpPings.version * 0xC2B2AE3D27D4EB4FL) ^ (SmpShopMarkers.version * 0x165667B19E3779F9L)
-			^ (SmpFriends.version * 0x27D4EB2F165667C5L) ^ (SmpReel.version * 0x85EBCA77C2B2AE63L);
+			^ (SmpFriends.version * 0x27D4EB2F165667C5L) ^ (SmpReel.version * 0x85EBCA77C2B2AE63L)
+			^ (SmpLive.hash() * 0xFF51AFD7ED558CCDL);
 		// after the chat: the finale's static over the whole picture, then your own voice badge + radio label (bottom left)
-		Hud.webHudLate = g -> SmpSignal.draw(g) | SmpVoiceHud.draw(g);
+		Hud.webHudLate = g -> SmpSignal.draw(g) | SmpVoiceHud.draw(g) | SmpLive.draw(g);
 	}
 
 	static boolean draw(final GuiGraphicsExtractor g) {
@@ -168,8 +169,9 @@ public final class SmpHud {
 		}
 		SmpWaypoints.frame(mc);
 		SmpPings.frame(mc);
+		SmpTyping.frame(mc);                  // (first: it knows whether the chat line is a command)
 		SmpActivity.frame(mc);
-		SmpTyping.frame(mc);
+		SmpLive.frame(mc);
 		SmpPictures.frame(mc);
 		SmpReel.frame(mc);
 		SmpWorldMap.frame(mc);
@@ -202,6 +204,7 @@ public final class SmpHud {
 				SmpReel.tellServer();
 			}
 			case "typing" -> SmpTyping.setMode(Math.max(0, java.util.Arrays.asList(SmpTyping.MODES).indexOf(a[1].trim())));
+			case "live" -> SmpLive.setMode(Math.max(0, java.util.Arrays.asList(SmpLive.MODES).indexOf(a[1].trim())));
 			case "screen" -> Minecraft.getInstance().gui.setScreen(new SmpHudScreen(null));
 			case "worldmap" -> Minecraft.getInstance().gui.setScreen(a.length > 1 && a[1].equals("off") ? null : new SmpMapScreen(null));
 			case "probe" -> {                                            // tests: "probe x z" = the map's pixel for that column
@@ -262,6 +265,7 @@ public final class SmpHud {
 			food = !o.has("food") || o.get("food").getAsBoolean();
 			carArms = !o.has("carArms") || o.get("carArms").getAsBoolean();
 			pickups = !o.has("pickups") || o.get("pickups").getAsBoolean();
+			SmpLive.mode = o.has("live") ? Math.max(0, java.util.Arrays.asList(SmpLive.MODES).indexOf(o.get("live").getAsString())) : 0;
 			SmpTyping.mode = o.has("typing") ? Math.max(0, java.util.Arrays.asList(SmpTyping.MODES).indexOf(o.get("typing").getAsString())) : 0;
 			SmpReel.on = !o.has("reel") || o.get("reel").getAsBoolean();
 			size = o.has("size") ? Math.max(48, Math.min(128, o.get("size").getAsInt())) : 64;
@@ -271,7 +275,7 @@ public final class SmpHud {
 
 	static void save() {
 		lsSet("smp.hud", "{\"minimap\":" + minimap + ",\"waypoints\":" + waypoints + ",\"lookat\":" + lookAt + ",\"food\":" + food
-			+ ",\"pickups\":" + pickups + ",\"carArms\":" + carArms + ",\"reel\":" + SmpReel.on + ",\"typing\":\"" + SmpTyping.MODES[SmpTyping.mode] + "\",\"size\":" + size + "}");
+			+ ",\"pickups\":" + pickups + ",\"carArms\":" + carArms + ",\"reel\":" + SmpReel.on + ",\"live\":\"" + SmpLive.MODES[SmpLive.mode] + "\",\"typing\":\"" + SmpTyping.MODES[SmpTyping.mode] + "\",\"size\":" + size + "}");
 	}
 
 	/** Tests: how far the open screen's list is scrolled (-1 = no list). */
@@ -376,7 +380,7 @@ public final class SmpHud {
 			+ ",\"waypoints\":" + SmpWaypoints.state() + ",\"shared\":" + SmpWaypoints.sharedState() + ",\"lookat\":" + SmpLookAt.state()
 			+ ",\"food\":" + SmpFood.state() + ",\"probe\":" + probe + ",\"zoomKey\":\"" + zoom + "\",\"settings\":{\"minimap\":" + minimap + ",\"waypoints\":" + waypoints
 			+ ",\"lookat\":" + lookAt + ",\"food\":" + food + ",\"pickups\":" + pickups + ",\"carArms\":" + carArms + "},\"pickupFeed\":" + SmpPickupFeed.state() + ",\"pings\":" + SmpPings.state() + ",\"shopMarkers\":" + SmpShopMarkers.state() + ",\"activity\":" + SmpActivity.state() + ",\"friends\":" + SmpFriends.state()
-			+ ",\"reel\":" + SmpReel.state() + ",\"typing\":" + SmpTyping.state() + ",\"pictures\":" + SmpPictures.state()
+			+ ",\"reel\":" + SmpReel.state() + ",\"live\":" + SmpLive.state() + ",\"typing\":" + SmpTyping.state() + ",\"pictures\":" + SmpPictures.state()
 			+ ",\"debug\":" + debugShown(mc) + ",\"scroll\":" + listScroll(mc) + ",\"labels\":" + labels(mc) + ",\"rows\":" + rows(mc) + ",\"widgets\":" + widgets(mc) + "}");
 	}
 

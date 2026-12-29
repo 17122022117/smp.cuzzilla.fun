@@ -349,6 +349,21 @@ qol4-client:
     enabled: true
   activity:                 # 1: an icon by your name tag while you type, look in a chest, read... (32 blocks)
     enabled: true
+  live:                     # what players are up to, on their bodies (LiveNet; DECISIONS.md § Live activity); each part has a switch
+    enabled: true           # all of it
+    menu:                   # the menu they have open floats in front of them, their hand where their mouse is
+      enabled: true
+    items: friends          # who sees what's IN it (12 blocks) and the flying items: friends | everyone | nobody
+    flying-items:           # items fly between them and the container
+      enabled: true
+    typing-pose:            # arms on a keyboard (chat, signs, books)
+      enabled: true
+    typing-names:           # "name is typing" above your chat line, server-wide
+      enabled: true
+    afk-pose:               # asleep on their feet, zZ over the name
+      enabled: true
+    sounds:                 # a quiet click when somebody nearby opens or clicks in a menu
+      enabled: true
 
 # Graves: on death, the drops + the XP vanilla would drop go into a grave (a player head) at the death spot.
 # 0..owner-only-minutes only the owner can open it, then anyone, and at lifetime-minutes it breaks open and the items
@@ -772,6 +787,23 @@ bases:
     break-hours: 24           # after one ended, until the next works
     free-hours: 24            # the next base after a fall starts with this much for free
     see: 8                    # blocks: who can read the time left on the block
+  alarm:                      # the base alarm: one per base, watches all of its land
+    enabled: true
+    shape: ["GEG", "DRD", "GEG"]
+    G: GOLD_BLOCK
+    E: ENDER_PEARL
+    D: DIAMOND_BLOCK
+    R: REDSTONE_BLOCK
+    foot-seconds: 3           # a stranger on foot counts after this long on the land ...
+    ride-seconds: 15          # ... in a car, a boat, on a horse or gliding after this long (just passing through)
+    shop-seconds: 60          # ... and after this long away from any shop, in a base with a shop
+    shop-near: 12             # blocks around a shop where no time counts
+    away-minutes: 10          # outside this long: their next visit is a new one (nobody is reported twice within it)
+    gap-minutes: 2            # between two messages; who comes in between is in the next one, as a number
+    per-hour: 8               # Discord messages per base; what is more waits for the owner in the game
+    break-seconds: 10         # raiders hold the mine button on it this long: broken until the raid is over
+    ring-blocks: 24           # during a raid it rings, and raiders this close are told how far it is
+    hint-after-minutes: 30    # the one-time hint, on their own land without an alarm, once the base is this old
   raid:
     minutes: 8                # of hitting the base block, whatever the tool; more raiders aren't faster
     keep-seconds: 30          # stopping keeps the progress this long ...
@@ -1470,6 +1502,64 @@ messages:
   card-jammer-1: "<text>use it on your base block</text>"
   card-jammer-2: "<text>nobody can raid you while it runs, day and night</text>"
   card-jammer-3: "<text>raiding someone else ends it</text>"
+  # the base alarm (BaseAlarm)
+  hint-base-alarm: "<glow>▚</glow> <text>want to see who sneaks around here? craft a base alarm</text> <iron>· recipe book</iron>"
+  card-alarm-title: "<glow>see who's in your base</glow>"
+  card-alarm-1: "<text>strangers in there glow through walls for you + friends</text>"
+  card-alarm-2: "<text>you're away? you get a private Discord message</text>"
+  card-alarm-3: "<text>raiders can find and break it: hide it, one side open</text>"
+  alarm-line: "<ember>▚ someone came into your base</ember> <iron>· <where></iron>"
+  alarm-line-more: "<ember>▚ <people> people came into your base</ember>"
+  alarm-line-friend: "<ember>▚ someone came into <name>'s base</ember> <iron>· <where></iron>"
+  alarm-line-friend-more: "<ember>▚ <people> people came into <name>'s base</ember>"
+  alarm-missed: "<ember>▚ someone was in your base while you were away</ember> <iron>· <time> ago</iron>"
+  alarm-missed-more: "<ember>▚ people were in your base while you were away: <people></ember> <iron>· the last one <time> ago</iron>"
+  alarm-dm-closed: "<ember>▚ your alarm can't message you on Discord</ember> <iron>· allow direct messages in our Discord server's privacy settings, then press</iron> <text>send a test</text> <iron>on the alarm · until then it tells you here</iron>"
+  alarm-placed: "<glow>▚ alarm on:</glow> <text>strangers in your base glow through walls for you and your friends, and you get a message</text>"
+  alarm-walled: "<iron>▚ no room to ring there · leave one side of the alarm open</iron>"
+  alarm-walled-in: "<ember>▚ your alarm is walled in, so nobody in your base glows</ember> <iron>· free one side of it</iron>"
+  alarm-seen: "<ember>▚ an alarm shows you to everyone who defends this base</ember> <iron>· it rings: find it and hold the mine button on it for <seconds> s</iron>"
+  alarm-near: "<ember>▚ the alarm rings <way> blocks from you</ember> <iron>· break it to hide</iron>"
+  alarm-breaking: "<glow>▚</glow> <text>breaking the alarm: <seconds> s</text> <iron>· keep holding</iron>"
+  alarm-broken-raider: "<glow>▚ the alarm is broken:</glow> <text>they can't see you through walls any more</text>"
+  alarm-broken: "<ember>▚ they broke your alarm:</ember> <text>raiders don't glow any more</text> <iron>· it's back when the raid is over</iron>"
+  alarm-broken-friend: "<ember>▚ they broke <name>'s alarm:</ember> <text>raiders don't glow any more</text>"
+  alarm-down: "<iron>▚ the alarm is in your inventory · your base has none now</iron>"
+  alarm-main-hand: "<iron>▚ hold the alarm in your main hand</iron>"
+  alarm-no-base: "<iron>▚ an alarm watches a base · craft a base block and place that first</iron>"
+  alarm-outside: "<iron>▚ that's outside your base · place the alarm inside its border</iron>"
+  alarm-friends-base: "<iron>▚ only the owner of a base can put an alarm in it</iron>"
+  alarm-have: "<iron>▚ your alarm at</iron> <ember><x> <y> <z></ember> <iron>watches all of your base already</iron>"
+  alarm-closed: "<iron>▚ alarms are switched off on the server right now</iron>"
+  alarm-use-menu: "<iron>▚ use it to open its menu · you can take it down there</iron>"
+  alarm-test-sending: "<iron>▚ sending you a test on Discord...</iron>"
+  alarm-test-sent: "<glow>▚ sent</glow> <iron>· look at your private messages on Discord</iron>"
+  alarm-test-failed: "<ember>▚ Discord didn't answer</ember> <iron>· try again in a minute · the alarm tells you here until it works</iron>"
+  alarm-test-wait: "<iron>▚ you just sent one · wait half a minute</iron>"
+  alarm-menu-title: "<glow>base alarm</glow> <text>· on</text>"
+  alarm-menu-title-off: "<glow>base alarm</glow> <ember>· off</ember>"
+  alarm-menu-title-none: "<glow>base alarm</glow>"
+  alarm-menu-title-friend: "<glow><name>'s alarm</glow>"
+  alarm-menu-what: "<text>strangers in your base glow for you + friends</text>"
+  alarm-menu-what-walled: "<ember>walled in: free one side, or nobody glows</ember>"
+  alarm-menu-what-off: "<ember>it's off: no glow and no messages</ember>"
+  alarm-menu-says-always: "<iron>you get a line here and a private Discord message</iron>"
+  alarm-menu-says-away: "<iron>a line here · on Discord while you're offline or AFK</iron>"
+  alarm-menu-says-off: "<iron>only here in the game, also when you're back</iron>"
+  alarm-menu-none: "<text>it shows you strangers in your base, through walls</text>"
+  alarm-menu-none-next: "<iron>next: craft one (recipe book) and place it in here</iron>"
+  alarm-menu-friend: "<text>want to know too when a stranger is in there?</text>"
+  alarm-menu-friend-in: "<text>you're told too: here, or on Discord while you're away</text>"
+  alarm-menu-turn-off: "<text>switch it off</text>"
+  alarm-menu-turn-on: "<glow>switch it on</glow>"
+  alarm-menu-dm-always: "<text>Discord</text> <iron>· always</iron>"
+  alarm-menu-dm-away: "<text>Discord</text> <iron>· when away</iron>"
+  alarm-menu-dm-off: "<text>Discord</text> <iron>· never</iron>"
+  alarm-menu-test: "<text>send a test</text>"
+  alarm-menu-me-on: "<glow>tell me too</glow>"
+  alarm-menu-me-off: "<text>stop telling me</text>"
+  base-menu-alarm: "<text>alarm</text> <iron>· <state></iron>"
+  base-down-body-alarm: "<text>the block and your alarm go into your inventory, the block stays as big as it is</text> <iron>· put it up anywhere it fits</iron>"
   base-land: "<ember>▚</ember> <iron>a base can't stand on this land · try somewhere else</iron>"
   base-lived: "<ember>▚</ember> <iron>someone who isn't your friend lives here · go further away</iron>"
   base-ruin: "<ember>▚</ember> <iron>a base just fell here · try again later</iron>"
@@ -2112,7 +2202,7 @@ messages:
   hint-pickup-feed: "<glow>▚</glow> <text>what you pick up shows on the right</text> <iron>· SMP Settings → HUD</iron>"
   hint-ping: "<glow>▚</glow> <text>someone pinged a spot</text> <iron>· press O to ping one yourself</iron>"
   hint-typing: "<glow>▚</glow> <text>others nearby see what you type, never commands</text> <iron>· SMP Settings</iron>"
-  hint-activity: "<glow>▚</glow> <text>the icon by a name: what they're busy with</text> <iron>· typing, a chest, a book...</iron>"
+  hint-activity: "<glow>▚</glow> <text>you see what others have open, they see yours</text> <iron>· items: friends only</iron>"
   hint-mouse-tweaks: "<glow>▚</glow> <text>scroll over a stack to move one item across · shift-drag to move many</text>"
   qol-quick-stack: "<glow>▚</glow> <text><stacks> stack<s> into <chests> chest<cs></text>"
   qol-quick-stack-none: "<iron>▚ no chest nearby already holds those items</iron>"

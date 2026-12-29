@@ -1,0 +1,7 @@
+name: TickBench
+version: '1'
+main: AlarmBench
+api-version: "26.3"
+depend: [SmpPolish]
+commands:
+  tickbench: {}

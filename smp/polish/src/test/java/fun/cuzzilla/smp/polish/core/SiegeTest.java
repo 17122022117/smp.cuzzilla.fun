@@ -43,11 +43,15 @@ class SiegeTest {
      * wall, at the one place that matters; the raiders dig for this part of the time (the rest they fight, or are dead).
      * Then the block needs eight minutes with the way to it open. Returns the minutes it took, 99 = they ran out of time.
      */
-    static double play(int n, int thick, double hardness, double busy) {
+    static double play(int n, int thick, double hardness, double busy) { return play(n, n, thick, hardness, busy, 0); }
+
+    /** Not equal sides, and {@code late}: minutes the raiders do something else first (looking for the alarm). The defenders always wall at the
+     *  right place, so everything here already holds for raiders who are seen through the walls. */
+    static double play(int raiders, int defenders, int thick, double hardness, double busy, double late) {
         double left = thick * 2, hit = 0;                      // blocks still in the way
-        double dig = n * busy / Siege.digMs(C, hardness), wall = n / (double) Siege.wallMs(C, hardness, false);
+        double dig = raiders * busy / Siege.digMs(C, hardness), wall = defenders / (double) Siege.wallMs(C, hardness, false);
         double owed = 0;
-        for (long t = 0; t < 30 * MIN; t += 50) {
+        for (long t = (long) (late * MIN); t < 30 * MIN; t += 50) {
             owed += 50 * wall;
             // (they can only fill what is open, and not where a raider stands: the last cell stays open)
             if (owed >= 1) { owed -= 1; if (left < thick * 2) left += 1; }
@@ -70,6 +74,16 @@ class SiegeTest {
     @CsvSource({"1,3,1.5", "1,3,50", "2,12,50", "3,3,3"})
     void equalSidesARaiderKeptFromItMostOfTheTimeDoesnt(int n, int thick, double hardness) {
         assertEquals(99, play(n, thick, hardness, 0.3), "held for two thirds of the time: the defenders win");
+    }
+
+    /** What a base alarm changes: raiders are seen through walls, or lose minutes to find it. Neither decides a raid by itself. */
+    @Test void anAlarmDecidesNoRaid() {
+        for (double hardness : new double[]{STONE, OBSIDIAN}) {
+            assertTrue(play(1, 1, 12, hardness, 1, 3) < 30, "one on one, three minutes lost looking for it");
+            assertTrue(play(4, 4, 12, hardness, 1, 5) < 30, "four on four, five minutes");
+            assertTrue(play(4, 1, 12, hardness, 0.5, 3) < 30, "four raiders seen by one defender, half of the time in a fight");
+            assertEquals(99, play(1, 4, 12, hardness, 1, 0), "one raider against four who are there: lost with or without an alarm");
+        }
     }
 
     @Test void theLogGivesBackEveryBlockAsItWas() {

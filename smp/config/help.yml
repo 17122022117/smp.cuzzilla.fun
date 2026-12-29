@@ -227,7 +227,7 @@ general-topics:
       look at a horse, donkey or llama to see its speed, jump and health; hover a shulker box to see what's inside
       what you pick up shows on the right for a moment
       render distance: 8-16 chunks by server load (Video Settings)
-      map, HUD, typing over heads: Options, SMP Settings, Map
+      map, HUD, typing, live menus: Options, SMP Settings, Map
   Social:
     shortText: sharing, trading, talking
     permission: bukkit.command.help
@@ -235,7 +235,7 @@ general-topics:
       /warp set gives a spot a secret code to share
       /help friends: on your map, no friendly fire, pings
       /vault: 9 slots kept forever · /trade name swaps items safely
-      over a head: what they type (never commands) or do
+      you see players type and use menus (items: friends only)
       /image link hangs a picture (GIFs move) · F2: a screenshot
       /help mailbox: mail while you're away, chest shops
       /help voice: voice chat, hand radios
@@ -255,9 +255,9 @@ general-topics:
     shortText: your land, and raiding others'
     permission: bukkit.command.help
     fullText: |
-      craft a base block, hold it to see the border, place it
+      craft a base block, place it, right-click it for its menu
       only you + friends can break, build and open chests there
-      right-click it: border, grow it, jammer time, how it works
+      base alarm: strangers glow through walls, you get a message
       raid others: use a breach charge there while they're online
       dig in, hit the base block 8 minutes: then all is open
       too slow? every wall comes back, you wait a day

@@ -217,7 +217,7 @@ final class Gunsmith implements Listener {
 
     // ------------------------------------------------------------------ the menu
 
-    private static final class Menu implements InventoryHolder {
+    private static final class Menu implements InventoryHolder, LiveNet.Shown {
         Inventory inv;
         final Map<Integer, String> slots = new HashMap<>();   // slot -> "part:<id>" | "gun:<id>"
 

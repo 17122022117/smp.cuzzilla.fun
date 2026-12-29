@@ -2,6 +2,16 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-29: release 4 put together (branch release4, not deployed)
+- forced-packs + activity + base-alarm + client-edits-check on main d102e9ab, and the monster limit back to 70 (owner). No text conflicts except two additions at one spot.
+- Found while merging: the new check in apply_smp ran before the "already edited" guard, so a second run said something about a missing file. Order swapped.
+- release 3's check of the monster limit (`/paper mobcaps`) says 0/0 for any limit while nobody is online. `paper playermobcaps <name>` tells it;
+  qol/test_herds.py asks that now.
+- Menu picture test, "2.84 off" now and then: the test looked in half-degree steps, and a perfect skyline picture between two steps measures up to 4.56.
+  It looks to 0.02 degrees now, same limit (2.5): 12 of 12 passed on the old and the new client, at most 0.96 off.
+- Clouds test (`renderClouds: fast`), 9 patches instead of 10: the clouds drift with the game time. Measured at the same 30 moments on the live and the
+  new client: 4 of 30 have fewer than 10 in all four directions, on both. The test is still like that (a fixed game time would cure it).
+
 ## 2026-12-28 ~21:20: small server update live (main 5a8bcaa7)
 - Owner's ok, 0 players on all five servers, backup world-20261228-171011. Plugin only (md5 9c5bfda8): the Signal Jammer's sign, the car card's text, the
   block state table at the start. smp first (healthy after 69 s), then race + fps, then kitpvp + museum. 0 errors; the table takes 418-1090 ms there.
@@ -24,6 +34,37 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
   measurably longer (21.1 s with, 21.4 s without, 6 each).
 - Tests: qol/test_guns_skeptic.py, the first burst into the ground (it needs the 9 minutes of tests above it) and the log line.
 
+## 2026-12-28: our own resource packs are forced (branch forced-packs, not deployed)
+- Owner: the "server icon" packs showed in the Resource Packs menu and could be switched off. It was `smp-icons.zip` and `smp-guns.zip`
+  (the signs in texts, guns, cars). Off until the next page load, by mouse, touch and keyboard. Also found: a curated pack switched on landed ABOVE ours.
+- Now required, fixed, always on top and not listed (docs/DECISIONS.md § Our own resource packs). client/test/test_forced_packs.py reads
+  what the game itself says it loads, in which order.
+## 2026-12-27: live activity built (branch activity, not deployed)
+- Open menus float in front of players, items fly, arms type, AFK players sleep, "name is typing" over the chat line. The why and the
+  privacy rules: DECISIONS.md § Live activity. Server `LiveNet` + core `LiveLook`, `ItemFlow`, `LiveMenus`; client `SmpLive*`.
+  smp:qol type 12 both ways, feature bits 16384, 32768.
+- Tests: LiveActivityTest, qol/test_live_net.py (raw clients: what each player is sent), qol/test_live.py (two browsers, a controller, a
+  phone). By hand: probe_live_gifs.py (GIFs + pictures), probe_live_cost.py, probe_live_car.py.
+- Found on the way and fixed: a controller's cursor was drawn on a slot when a menu opened, but the game's own mouse stood in the corner
+  until the stick moved, so a first press missed the slot.
+## 2026-12-28: base alarm (branch base-alarm, not deployed)
+- A block for your own base: a stranger on the land = one private Discord message to its owner and one line in the game (docs/BASE-PROTECTION.md § 3b).
+  The owner and their friends see strangers in there through walls (PrivateGlow) and on their maps, until raiders break the alarm.
+  BaseAlarm, core/Alarm, core/AlarmWatch; bot event `base-alarm`, awaited; `dm_player` now tells closed messages from a Discord that is down.
+  New block pictures (client/icons/make_base.py): needs a client build. Tests: AlarmWatchTest, qol/test_bases_alarm.py.
+  Intruders are a red diamond with a "!" on the maps, no face; an older client still shows a head (needs the client build for the diamond). Somebody in a car glows like on foot.
+- Seen once and never again: test_friends' bed-and-anchor test went red one time (15 of fire damage in the nether instead of the blast's). Ten runs alone were all green
+  and nobody burned in them, so the guess that the blast's fire did it is neither confirmed nor ruled out.
+- docs/BASE-TURRETS.md: how turrets would fit in (design only) and what the owner has to decide.
+
+## 2026-12-28: client edits that never reached the game (branch client-edits-check, not deployed)
+- `client/apply_smp.py` changed three files as plain text (EDITS) that webcraft's build generates again from its patches right afterwards. The build
+  stayed green and four edits were missing: a new sound taking the slot of a less important one (since 12-20) and a settings page's last single option
+  (Video Settings: "Chunk Fade", since 12-23). They are PATCH_EDITS now.
+- Two checks stop the build: a plain edit to a generated file (before anything is built), and `apply_smp.py --verify` after `build.py all`: every file we
+  wrote or edited must be compiled as we left it (test_configs `lost_client_edit`).
+- Sounds: with all 30 slots taken a gunshot or horn plays and the least important sound ends. Never cut: repeating sounds (the engine wouldn't start them
+  again), and a long sound no longer loses rank just for being long. qol/test_sound_slots.py.
 ## 2026-12-28 ~13:35: release 3 live (main 02a4fd29)
 - Owner's yes, 0 players on all five servers, backup world-20261228-093049. Jar, velocity-return, nginx (/plots/), gateway, bot, plot server (asleep,
   closed), then the client `release3-prod`. Monster limit 50 set by hand in the live paper-world-defaults.yml.

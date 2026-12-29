@@ -643,3 +643,9 @@ def test_the_hint_comes_once(qol, farm):
     farm.c.interact(eid(qol, front(qol)))
     time.sleep(1)
     assert len([m for m in qol.con.logs("SMPMSG", mark) if m["key"] == "hint-herds"]) == 1
+
+
+def test_the_server_lets_seventy_monsters_near_a_player(qol, farm):
+    """DECISIONS § Monsters per player: 70, as Paper counts it for somebody who is there (with nobody online it says 0/0)."""
+    m = qol.con.run(f"paper playermobcaps {ME}", expect=r"monster: (\d+)/(\d+)")
+    assert int(m.group(2)) == 70, m.group(0)

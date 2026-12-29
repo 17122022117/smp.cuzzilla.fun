@@ -1,0 +1,9 @@
+{
+  "parent": "minecraft:block/cube_bottom_top",
+  "textures": {
+    "side": "smp:block/base_alarm_broken_side",
+    "top": "smp:block/base_alarm_broken_top",
+    "bottom": "smp:block/base_block_bottom",
+    "particle": "smp:block/base_alarm_broken_side"
+  }
+}

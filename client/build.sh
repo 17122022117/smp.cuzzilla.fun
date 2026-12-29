@@ -67,6 +67,7 @@ python3 "$HERE/apply_smp.py" "$W" "${ARGS[@]}"
 
 # 4. everything else
 python build.py all "${ARGS[@]}"
+python3 "$HERE/apply_smp.py" --verify "$W"     # nothing of ours was overwritten on the way
 
 # 5. the gun pack from the pinned TaCZ release (reproducible zip; post_stage ships it)
 python3 "$HERE/../tools/guns_pack.py" "$HERE/guns/smp-guns.zip"

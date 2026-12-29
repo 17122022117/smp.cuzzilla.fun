@@ -2,6 +2,7 @@ package fun.cuzzilla.smp.polish;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import fun.cuzzilla.smp.polish.core.Alarm;
 import fun.cuzzilla.smp.polish.core.BaseBook.Base;
 import fun.cuzzilla.smp.polish.core.BaseBook.Journal;
 import fun.cuzzilla.smp.polish.core.BaseBook.Kind;
@@ -25,7 +26,14 @@ class BasesFileTest {
                 List.of(new Owed("a", Kind.MAILBOX, 0, "world:1:2:3", false), new Owed("b", Kind.BASE, 2, null, true)), 0,
                 List.of("base-news-raid"), new Journal(9, before, "upgrade"));
         Rec waiting = new Rec("else", null, List.of(), 1_800_000_000_123L, List.of("base-news-fell"), null);
+        Alarm alarm = Alarm.NONE.at("world_nether", -4010, 70, 20).withDm(Alarm.Dm.AWAY).withFriend(new UUID(5, 6), true).withFriend(new UUID(7, 8), true)
+                .miss(3, 1_800_000_000_456L).withClosed(true);
+        Rec watched = before.withAlarm(alarm.withOn(false)), moved = new Rec("moved", null, List.of(new Owed("c", Kind.ALARM, 0, null, true)), 0, List.of(), null)
+                .withAlarm(alarm.down());
         Map<UUID, Rec> all = new LinkedHashMap<>();
+        all.put(new UUID(9, 1), watched);
+        all.put(new UUID(9, 2), moved);
+        all.put(new UUID(9, 3), new Rec("open", null, List.of(), 0, List.of(), new Journal(3, watched, "down")));
         all.put(new UUID(1, 2), open);
         all.put(new UUID(3, 4), waiting);
         YamlConfiguration y = new YamlConfiguration();

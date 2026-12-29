@@ -1,11 +1,14 @@
 """Activity icons (QoL batch 4, docs/QOL4-PLAN.md § 1): what a player is busy with (typing, a chest, crafting, a book,
 the map, the inventory, away) reaches players within 32 blocks who can see them (ActivityNet), and the client's
-name-mark provider answers with that icon (SmpActivity.mark; voice-hud's SmpNameMarks draws it at merge)."""
+name-mark provider answers with that icon (SmpActivity.mark; voice-hud's SmpNameMarks draws it at merge).
+
+The watcher has live activity switched off here: with it on, the body itself says it and the icon stays away (test_live.py)."""
 import json
 import time
 
 import pytest
 
+from qol.test_typing import hud
 from qol_fixtures import GROUND
 
 X, Z = 6000, 1300                     # its own chunks
@@ -43,9 +46,11 @@ def two(qol):
         qol.scene.set(X, GROUND, Z - 1, "chest")
         qol.scene.set(X + 1, GROUND, Z - 1, "crafting_table")
         a.page.wait_for_timeout(1500)                               # the features message with the bit on
+        hud(b, "live off")
         yield a, b
         for p in (a, b):
             p.close_any_screen()
+        hud(b, "live on")
 
 
 def test_screens_show_as_icons_to_a_friend_and_go_away(qol, two):

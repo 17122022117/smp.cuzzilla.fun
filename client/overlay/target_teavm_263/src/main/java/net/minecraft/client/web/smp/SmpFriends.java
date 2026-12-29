@@ -34,6 +34,8 @@ public final class SmpFriends {
 	/** The server sends once a second: nothing for this long means they are gone. */
 	private static final long GONE_MS = 3500;
 	private static final int FACE = 8;
+	/** Intruders (base alarm): told apart from friends by shape and sign as well, for whoever doesn't see red against green. */
+	private static final int RED = SmpHudKit.BLOOD;
 
 	record Friend(UUID id, String name, boolean here, boolean afk, boolean fire, String where) {}
 
@@ -43,7 +45,7 @@ public final class SmpFriends {
 		String name = "";
 		double x, z, fromX, fromZ;
 		int y;
-		boolean afk;
+		boolean afk, intruder;
 		long at;
 	}
 
@@ -121,7 +123,9 @@ public final class SmpFriends {
 			h.x = in.readInt() + 0.5;
 			h.y = in.readInt();
 			h.z = in.readInt() + 0.5;
-			h.afk = (in.readByte() & 1) != 0;
+			int f = in.readByte();
+			h.afk = (f & 1) != 0;
+			h.intruder = (f & 2) != 0;                                          // (a base alarm's: a made-up id, no face)
 			// a step of a second is glided over; a teleport isn't
 			boolean glide = !fresh && Math.abs(h.x - was[0]) < 100 && Math.abs(h.z - was[1]) < 100;
 			h.fromX = glide ? was[0] : h.x;
@@ -231,18 +235,42 @@ public final class SmpFriends {
 		return !heads.isEmpty() && System.currentTimeMillis() - headsAt < GONE_MS && headsDim.equals(dim());
 	}
 
+	/** Somebody a base alarm shows: a red diamond with a white "!", its middle at this pixel. */
+	private static void intruder(final GuiGraphicsExtractor g, final int cx, final int cy, final int r) {
+		for (int dy = -r - 1; dy <= r + 1; dy++) {
+			int w = r + 1 - Math.abs(dy);
+			g.fill(cx - w, cy + dy, cx + w + 1, cy + dy + 1, SmpHudKit.VOID);
+			if (w > 0) {
+				g.fill(cx - w + 1, cy + dy, cx + w, cy + dy + 1, RED);
+			}
+		}
+		g.fill(cx, cy - 3, cx + 1, cy + 1, 0xFFFFFFFF);
+		g.fill(cx, cy + 2, cx + 1, cy + 3, 0xFFFFFFFF);
+	}
+
+	/** In drawing order: intruders over friends, or a friend standing next to one would hide them. */
+	private static List<Map.Entry<UUID, Head>> ordered() {
+		List<Map.Entry<UUID, Head>> l = new ArrayList<>(heads.entrySet());
+		l.sort((a, b) -> Boolean.compare(a.getValue().intruder, b.getValue().intruder));
+		return l;
+	}
+
 	/** SmpMinimap: a face each, the far ones pinned to the edge (smaller), like waypoints. */
 	static void drawOnMap(final GuiGraphicsExtractor g, final int x0, final int y0, final int s, final int px, final int pz) {
 		if (!shown()) {
 			return;
 		}
 		long now = System.currentTimeMillis();
-		for (Map.Entry<UUID, Head> e : heads.entrySet()) {
+		for (Map.Entry<UUID, Head> e : ordered()) {
 			double[] p = at(e.getValue(), now);
 			int dx = (int) Math.floor(p[0]) - px, dz = (int) Math.floor(p[1]) - pz, half = s / 2;
 			boolean far = Math.abs(dx) > half - FACE / 2 - 1 || Math.abs(dz) > half - FACE / 2 - 1;
 			int size = far ? 6 : FACE, m = half - size / 2 - 1;
 			int x = x0 + half + Math.max(-m, Math.min(m, dx)) - size / 2, y = y0 + half + Math.max(-m, Math.min(m, dz)) - size / 2;
+			if (e.getValue().intruder) {
+				intruder(g, x + size / 2, y + size / 2, far ? 4 : 5);
+				continue;
+			}
 			g.fill(x - 1, y - 1, x + size + 1, y + size + 1, far ? SmpHudKit.VOID : SmpHudKit.GLOW);
 			face(g, e.getKey(), x, y, size, e.getValue().afk);
 		}
@@ -257,19 +285,23 @@ public final class SmpFriends {
 		String hover = null;
 		long now = System.currentTimeMillis();
 		Minecraft mc = Minecraft.getInstance();
-		for (Map.Entry<UUID, Head> e : heads.entrySet()) {
+		for (Map.Entry<UUID, Head> e : ordered()) {
 			Head f = e.getValue();
 			double[] p = at(f, now);
 			double wx = screenX.applyAsDouble(p[0]), wy = screenY.applyAsDouble(p[1]);
 			boolean inside = wx >= 8 && wy >= 20 && wx <= w - 8 && wy <= h - 34;
 			int x = (int) Math.max(8, Math.min(w - 8, wx)), y = (int) Math.max(20, Math.min(h - 34, wy));
-			g.fill(x - 6, y - 6, x + 6, y + 6, SmpHudKit.VOID);
-			g.fill(x - 5, y - 5, x + 5, y + 5, f.afk ? SmpHudKit.IRON : SmpHudKit.GLOW);
-			face(g, e.getKey(), x - 4, y - 4, 8, f.afk);
+			if (f.intruder) {
+				intruder(g, x, y, 6);
+			} else {
+				g.fill(x - 6, y - 6, x + 6, y + 6, SmpHudKit.VOID);
+				g.fill(x - 5, y - 5, x + 5, y + 5, f.afk ? SmpHudKit.IRON : SmpHudKit.GLOW);
+				face(g, e.getKey(), x - 4, y - 4, 8, f.afk);
+			}
 			if (inside) {
 				int lw = font.width(f.name);
 				g.fill(x - lw / 2 - 2, y - 17, x + lw / 2 + 2, y - 7, 0xA0050607);
-				g.centeredText(font, f.name, x, y - 16, SmpHudKit.GLOW);
+				g.centeredText(font, f.name, x, y - 16, f.intruder ? RED : SmpHudKit.GLOW);
 			}
 			if (mc.player != null && Math.abs(x - mouseX) <= 6 && Math.abs(y - mouseY) <= 6) {
 				double d = Math.sqrt(Math.pow(p[0] - mc.player.getX(), 2) + Math.pow(p[1] - mc.player.getZ(), 2));
@@ -288,7 +320,8 @@ public final class SmpFriends {
 		if (shown()) {
 			for (Head h : heads.values()) {
 				b.append(b.charAt(b.length() - 1) == '[' ? "" : ",").append("{\"name\":").append(SmpHud.json(h.name)).append(",\"x\":").append(h.x)
-					.append(",\"y\":").append(h.y).append(",\"z\":").append(h.z).append(",\"afk\":").append(h.afk).append('}');
+					.append(",\"y\":").append(h.y).append(",\"z\":").append(h.z).append(",\"afk\":").append(h.afk)
+					.append(",\"intruder\":").append(h.intruder).append('}');
 			}
 		}
 		b.append("],\"friends\":[");

@@ -223,7 +223,8 @@ class SmpBot(discord.Client):
             return False
 
     async def dm_player(self, name: str, content: str) -> bool:
-        """A private message to the player with this Minecraft name. False: nobody is bound to it, or their DMs are shut."""
+        """A private message to the player with this Minecraft name. False: nobody is bound to it, or their DMs are shut.
+        Raises when Discord itself failed."""
         uid = await asyncio.to_thread(names.discord_id_of, self.cfg.gateway_db, name)
         if uid is None:
             return False
@@ -232,8 +233,8 @@ class SmpBot(discord.Client):
             user = self.get_user(uid) or await self.fetch_user(uid)
             await user.send(content[:1900], allowed_mentions=NONE)
             return True
-        except discord.DiscordException as e:
-            log.warning("player DM failed: %s", e)
+        except (discord.Forbidden, discord.NotFound) as e:       # (anything else, Discord being down, is the caller's to handle)
+            log.warning("player DM refused: %s", e)
             return False
 
     # ---- #general -> game ------------------------------------------------------------------------------------

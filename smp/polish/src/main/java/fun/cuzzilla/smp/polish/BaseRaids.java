@@ -75,8 +75,8 @@ final class BaseRaids implements Listener {
     private static final NamespacedKey RAIDS = new NamespacedKey("smp", "raids");
     private static final String[] ARROWS = {"↑", "↗", "→", "↘", "↓", "↙", "←", "↖"};
 
-    /** What holding the button does: break the base block, squeeze past a block, get out of a base one is locked in. */
-    private enum What { BLOCK, PAST, OUT }
+    /** What holding the button does: break the base block, break the alarm, squeeze past a block, get out of a base one is locked in. */
+    private enum What { BLOCK, ALARM, PAST, OUT }
 
     private static final class Hold {
         final UUID owner;
@@ -140,6 +140,12 @@ final class BaseRaids implements Listener {
     private boolean afk(Player p) { return plugin.afk() != null && plugin.afk().isAfk(p); }
 
     boolean running(UUID owner) { return raids.containsKey(owner); }
+
+    /** Did this player dig, build, hit or start it in the raid that runs on this base? */
+    boolean raider(UUID owner, UUID who) {
+        Raid r = raids.get(owner);
+        return r != null && r.raiders.contains(who);
+    }
 
     private double num(String k, double def) { return plugin.settings().merged().getDouble("bases." + k, def); }
     private long minutes(String k, double def) { return (long) (num(k, def) * 60_000); }
@@ -349,6 +355,10 @@ final class BaseRaids implements Listener {
             normal(p);
             hold(h, me, new Hold(f.owner(), What.BLOCK, b, e.getBlockFace(), now), now);
             raider(r, f.owner(), p);
+        } else if (r != null && bases.alarm().ringing(f.owner(), b)) {
+            normal(p);
+            hold(h, me, new Hold(f.owner(), What.ALARM, b, e.getBlockFace(), now), now);
+            raider(r, f.owner(), p);
         } else if (r != null && diggable(b)) {
             normal(p);
             float speed = b.getBreakSpeed(p);
@@ -451,6 +461,21 @@ final class BaseRaids implements Listener {
         bases.log("past", p, Map.of("blocks", to.blocks));
     }
 
+    /** The alarm: held for its seconds, it is broken for the rest of the raid. More raiders aren't faster. */
+    private void smash(Player p, Hold h, long now) {
+        Raid r = raids.get(h.owner);
+        if (r == null || !mayRaid(p, h.owner) || !bases.alarm().ringing(h.owner, h.block)) { holds.remove(p.getUniqueId()); return; }
+        r.siege.act(now);
+        long left = h.since + bases.cfg("alarm.break-seconds", 10) * 1000L - now;
+        if (left > 0) {
+            bases.bar(p, "alarm-breaking", Bases.ph("seconds", (left + 999) / 1000));
+            if (now / 250 % 2 == 0) p.getWorld().playSound(h.block.getLocation(), Sound.BLOCK_BELL_USE, SoundCategory.BLOCKS, 1, 1.8f);
+            return;
+        }
+        holds.remove(p.getUniqueId());
+        bases.alarm().smash(h.owner, p);
+    }
+
     /** A visitor who holds on long enough gets out of a base they can't leave; only ever out, and not out of a fight. */
     private void out(Player p, Hold h, long now) {
         if (now - h.since < 3000) return;
@@ -483,6 +508,7 @@ final class BaseRaids implements Listener {
             if (!holding(p, h, now)) continue;
             switch (h.what) {
                 case BLOCK -> { if (mayRaid(p, h.owner)) at.computeIfAbsent(h.owner, k -> new HashSet<>()).add(p); }
+                case ALARM -> smash(p, h, now);
                 case PAST -> squeeze(p, h, now);
                 case OUT -> out(p, h, now);
             }
@@ -561,6 +587,7 @@ final class BaseRaids implements Listener {
     /** The bars go, and every raider who is still in there is put outside (whoever is offline at their next login). */
     private void close(UUID owner, Raid r) {
         raids.remove(owner);
+        bases.alarm().mend(owner);
         for (Player p : Set.copyOf(r.shown.keySet())) p.hideBossBar(r.shown.remove(p));
         for (Player p : Set.copyOf(r.cracks)) uncrack(r, p);
         for (UUID u : r.raiders) {
@@ -665,7 +692,9 @@ final class BaseRaids implements Listener {
             near |= raider && far < 8;
             if (second && far < wide && to.containsKey(p)) plugin.quiet().fighting(p);     // (no cards and tips in the middle of it)
             // the bar is the same for all raiders; the way there is each one's own (never over a hint or what a hold says)
-            if (second && !hit && raider && far > 6 && far < wide && !holds.containsKey(p.getUniqueId()) && !plugin.hints().holdsActionBar(p)) {
+            String bell = second && raider && now / 1000 % 4 < 2 && !holds.containsKey(p.getUniqueId()) && !plugin.hints().holdsActionBar(p) ? bases.alarm().near(p, owner) : null;
+            if (bell != null) bases.bar(p, "alarm-near", Bases.ph("way", bell));
+            else if (second && !hit && raider && far > 6 && far < wide && !holds.containsKey(p.getUniqueId()) && !plugin.hints().holdsActionBar(p)) {
                 Location l = p.getLocation();
                 bases.bar(p, plugin.messenger().keyFor(p, "base-way"), Bases.ph("way", way(l.getX(), l.getY(), l.getZ(), l.getYaw(), b)), Bases.ph("end", clock(r.siege.left(now))));
             } else if (second && to.containsKey(p) && "touch".equals(plugin.inputs().mode(p)) && !plugin.hints().holdsActionBar(p)

@@ -1,5 +1,6 @@
 package fun.cuzzilla.smp.polish;
 
+import fun.cuzzilla.smp.polish.core.Alarm;
 import fun.cuzzilla.smp.polish.core.BaseBook;
 import fun.cuzzilla.smp.polish.core.BaseBook.Base;
 import fun.cuzzilla.smp.polish.core.BaseBook.Journal;
@@ -69,7 +70,7 @@ import org.bukkit.persistence.PersistentDataType;
  * and every change that moves an item goes through core/BaseBook (exactly once, whenever the server dies). The menus are
  * {@link BaseMenu}'s, the border {@link BaseBorder}'s, raids {@link BaseRaids}', their holes {@link BaseWalls}'.
  * <p>
- * For what comes next (the base alarm, turrets): {@link #baseAt}, {@link #allowed}, and {@link #listen} for a base that
+ * For {@link BaseAlarm} and what comes next (turrets): {@link #baseAt}, {@link #allowed}, and {@link #listen} for a base that
  * starts, changes or ends and for players walking in and out. Nothing here tells a player they walked into someone's base.
  */
 final class Bases implements Listener {
@@ -119,6 +120,7 @@ final class Bases implements Listener {
     private final BaseJammer jammer;
     private final BaseSpots spots;
     private final BaseGuard guard;
+    private BaseAlarm alarm;                                 // (null while the file is read)
     private boolean broken, diskFails;
 
     Bases(SmpPolish plugin) {
@@ -137,12 +139,13 @@ final class Bases implements Listener {
         walls = new BaseWalls(plugin, this);
         raids = new BaseRaids(plugin, this, walls);
         guard = new BaseGuard(plugin, this);
+        alarm = new BaseAlarm(plugin, this);
         if (!broken) walls.load();
         plugin.howTo().add(HowTo.card("base", p -> item(0)).next(p -> {
             Base b = baseOf(p.getUniqueId());
             if (b != null) border.show(p, area(b), false, 30);
         }));
-        for (Listener l : new Listener[]{this, border, menu, items, walls, raids, guard}) Bukkit.getPluginManager().registerEvents(l, plugin);
+        for (Listener l : new Listener[]{this, border, menu, items, walls, raids, guard, alarm}) Bukkit.getPluginManager().registerEvents(l, plugin);
         Bukkit.getScheduler().runTaskTimer(plugin, () -> land = null, 20, 20);      // (sizes and switches from the config)
         Bukkit.getScheduler().runTaskTimer(plugin, this::verify, 20, 1200);
         Bukkit.getScheduler().runTaskTimer(plugin, this::handOver, 60, 60);
@@ -239,6 +242,22 @@ final class Bases implements Listener {
 
     boolean isBase(Block b) { return blockOf(b) != null; }
 
+    /** The base whose alarm this block is. */
+    Found alarmOf(Block b) {
+        if (b == null || b.getType() != BLOCK) return null;
+        String k = key(b);
+        for (var e : book.all().entrySet()) {
+            Alarm a = e.getValue().alarm();
+            if (a.up() && a.key().equals(k) && e.getValue().base() != null) return new Found(e.getKey(), e.getValue().base());
+        }
+        return null;
+    }
+
+    static String key(Block b) { return b.getWorld().getName() + ":" + b.getX() + ":" + b.getY() + ":" + b.getZ(); }
+
+    /** Bedrock that is a base block or an alarm, not the world's own. */
+    boolean isOurs(Block b) { return blockOf(b) != null || alarmOf(b) != null; }
+
     // ------------------------------------------------------------------ settings
 
     boolean on(World w) {
@@ -247,6 +266,8 @@ final class Bases implements Listener {
     }
 
     boolean enabled() { return plugin.settings().on("bases.enabled") && !plugin.sideServer(); }
+
+    boolean alarmsOn() { return plugin.settings().on("bases.alarm.enabled"); }
 
     int cfg(String k, int def) { return plugin.settings().merged().getInt("bases." + k, def); }
 
@@ -282,6 +303,8 @@ final class Bases implements Listener {
     BaseJammer jammer() { return jammer; }
     BaseSpots spots() { return spots; }
     BaseGuard guard() { return guard; }
+    BaseAlarm alarm() { return alarm; }
+    BaseMenu menu() { return menu; }
 
     /** "2 d 4 h", "23 h", "20 min": as much as anybody wants to know. */
     static String time(long ms) {
@@ -479,7 +502,7 @@ final class Bases implements Listener {
             bar(p, "base-failed");
             return;
         }
-        stand(base);
+        stand(p.getUniqueId());
         placedAt.put(p.getUniqueId(), now());
         b.getWorld().playSound(b.getLocation().add(0.5, 0.5, 0.5), Sound.BLOCK_BEACON_ACTIVATE, SoundCategory.BLOCKS, 0.8f, 1.2f);
         border.show(p, area(base), false, 20);
@@ -559,11 +582,14 @@ final class Bases implements Listener {
         Base b = baseOf(p.getUniqueId());
         if (b == null) return false;
         String no = raids.running(p.getUniqueId()) ? "base-down-raid" : walls.restoring(p.getUniqueId()) || busy(p) ? "base-busy" : null;
+        Alarm a = book.get(p.getUniqueId()).alarm();
         Stack[] after = no != null ? null : BaseBook.with(new Port(p).storage(), ShopFiles.stack(item(b.level())));
+        if (after != null && a.up()) after = BaseBook.with(after, ShopFiles.stack(items.alarm()));     // (its alarm comes along, in the same step)
         if (no == null && after == null) no = "base-down-room";
         if (no != null) { bar(p, no); return false; }
-        if (commit(p, after, r -> r.withBase(null), "down") != BaseBook.Result.OK) { bar(p, "base-failed"); return false; }
+        if (commit(p, after, r -> r.withBase(null).withAlarm(r.alarm().down()), "down") != BaseBook.Result.OK) { bar(p, "base-failed"); return false; }
         clear(b);
+        if (a.up()) clear(a);
         bar(p, "base-down");
         p.playSound(p.getLocation(), Sound.BLOCK_BEACON_DEACTIVATE, SoundCategory.PLAYERS, 0.7f, 1.2f);
         for (Events l : listeners) l.ended(p.getUniqueId(), b, false);
@@ -576,15 +602,18 @@ final class Bases implements Listener {
         Rec r = book.get(owner);
         Base b = r.base();
         if (b == null || busy(null)) return false;
-        String id = UUID.randomUUID().toString();
+        String id = UUID.randomUUID().toString(), alarmId = UUID.randomUUID().toString();
+        Alarm a = r.alarm();
         long until = now() + cfg("lock-minutes", 60) * 60_000L;
         boolean online = Bukkit.getPlayer(owner) != null;
         if (!settle(owner, x -> {
             Rec n = x.withBase(null).plus(new Owed(id, Kind.BASE, b.level(), null, true)).withNoBaseUntil(until).withShield(x.shield().fell(b));
+            if (a.up()) n = n.plus(new Owed(alarmId, Kind.ALARM, 0, null, true)).withAlarm(x.alarm().down());
             return online ? n : n.tell("base-news-fell").tell("base-fell-safe").tell("base-fell-next");
         }, starter, charge)) return false;
         crash("fell");
         clear(b);
+        if (a.up()) clear(a);
         for (Events l : listeners) l.ended(owner, b, true);
         return true;                                                     // (handOver, within 3 s: after the line that it fell)
     }
@@ -612,11 +641,13 @@ final class Bases implements Listener {
                     case BASE -> item(o.level());
                     case MAILBOX -> plugin.mailboxes().item();
                     case CHARGE -> items.charge();
+                    case ALARM -> items.alarm();
                 };
                 String letter = switch (o.kind()) {
                     case BASE -> "Your base fell. Here is its block, as big as it was.";
                     case MAILBOX -> "Your mailbox came back.";
                     case CHARGE -> "The server restarted during your raid. Here is your breach charge.";
+                    case ALARM -> "Your base fell. Here is its alarm: it works again in your next base.";
                 };
                 // the mail remembers which of these it has taken in, in the same write: a crash between the two files
                 // can't send one twice
@@ -629,7 +660,7 @@ final class Bases implements Listener {
                 Player p = Bukkit.getPlayer(u);
                 if (p == null || p.isDead() || !plugin.settings().play(p.getWorld()) || p.getGameMode() == GameMode.SPECTATOR || busy(p)) continue;
                 Stack[] after = BaseBook.with(new Port(p).storage(), ShopFiles.stack(it));
-                String what = switch (o.kind()) { case BASE -> "base block"; case MAILBOX -> "mailbox"; case CHARGE -> "breach charge"; };
+                String what = switch (o.kind()) { case BASE -> "base block"; case MAILBOX -> "mailbox"; case CHARGE -> "breach charge"; case ALARM -> "base alarm"; };
                 if (after == null) {
                     Long told = roomTold.get(u);
                     if (told == null || now() - told > 300_000) {
@@ -716,17 +747,38 @@ final class Bases implements Listener {
     }
 
     // ------------------------------------------------------------------ the block in the world
-    private void stand(Base b) {
+    /** A block of ours: bedrock wearing this model. {@code name}: the client's look-at panel names the block by it. */
+    private record Spot(String world, int x, int y, int z, NamespacedKey model, String name) {
+        String key() { return world + ":" + x + ":" + y + ":" + z; }
+        boolean in(String w, int cx, int cz) { return world.equals(w) && x >> 4 == cx && z >> 4 == cz; }
+    }
+
+    /** The base block and the alarm of this record, as far as they stand. */
+    private List<Spot> spotsOf(Rec r) {
+        List<Spot> l = new ArrayList<>();
+        Base b = r.base();
+        Alarm a = r.alarm();
+        if (b != null) l.add(new Spot(b.world(), b.x(), b.y(), b.z(), MODEL, "Base Block"));
+        if (a.up()) l.add(new Spot(a.world(), a.x(), a.y(), a.z(), alarm != null && alarm.broken(a) ? BaseItems.ALARM_BROKEN : a.on() ? BaseItems.ALARM : BaseItems.ALARM_OFF, "Base Alarm"));
+        return l;
+    }
+
+    /** Puts up whatever this player has standing (again), as it should look now. */
+    void stand(UUID owner) { spotsOf(book.get(owner)).forEach(this::stand); }
+
+    private void stand(Spot b) {
         World w = Bukkit.getWorld(b.world());
         if (w == null || !w.isChunkLoaded(b.x() >> 4, b.z() >> 4)) return;
         Block bl = w.getBlockAt(b.x(), b.y(), b.z());
         if (bl.getType() != BLOCK) bl.setType(BLOCK, false);
-        if (look(w, b.x(), b.y(), b.z()) != null) return;
+        ItemDisplay there = look(w, b.x(), b.y(), b.z());
+        if (there != null && b.model().equals(there.getItemStack().getItemMeta().getItemModel())) return;
         ItemStack model = new ItemStack(BLOCK);
         model.editMeta(m -> {
-            m.setItemModel(MODEL);
-            m.displayName(Component.text("Base Block"));               // (the client's look-at panel names the block by it)
+            m.setItemModel(b.model());
+            m.displayName(Component.text(b.name()));
         });
+        if (there != null) { there.setItemStack(model); return; }
         w.spawn(new Location(w, b.x() + 0.5, b.y() + 0.5, b.z() + 0.5), ItemDisplay.class, d -> {
             d.setItemStack(model);
             d.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.NONE);
@@ -746,12 +798,13 @@ final class Bases implements Listener {
 
     /** No base here any more: its block goes, now or when its chunk loads. */
     private void clear(Base b) { clear(b.world(), b.x(), b.y(), b.z()); }
+    void clear(Alarm a) { clear(a.world(), a.x(), a.y(), a.z()); }
 
     private void clear(String world, int x, int y, int z) {
         World w = Bukkit.getWorld(world);
         if (w == null || !w.isChunkLoaded(x >> 4, z >> 4)) return;
         for (Rec r : book.all().values())
-            if (r.base() != null && r.base().key().equals(world + ":" + x + ":" + y + ":" + z)) return;
+            for (Spot s : spotsOf(r)) if (s.key().equals(world + ":" + x + ":" + y + ":" + z)) return;
         ItemDisplay d = look(w, x, y, z);
         if (d != null) d.remove();
         Block b = w.getBlockAt(x, y, z);
@@ -768,7 +821,7 @@ final class Bases implements Listener {
                 clear(p[0], Integer.parseInt(p[1]), Integer.parseInt(p[2]), Integer.parseInt(p[3]));
             }
         }
-        for (Rec r : book.all().values()) if (r.base() != null) stand(r.base());
+        for (Rec r : book.all().values()) spotsOf(r).forEach(this::stand);
         book.flush();
     }
 
@@ -776,12 +829,11 @@ final class Bases implements Listener {
     void onChunk(ChunkLoadEvent e) {
         String w = e.getWorld().getName();
         int cx = e.getChunk().getX(), cz = e.getChunk().getZ();
-        for (Rec r : book.all().values()) {
-            Base b = r.base();
-            if (b != null && b.world().equals(w) && b.x() >> 4 == cx && b.z() >> 4 == cz) Bukkit.getScheduler().runTask(plugin, () -> {
-                for (Rec x : book.all().values()) if (b.equals(x.base())) stand(b);
-            });
-        }
+        for (var r : book.all().entrySet())
+            if (spotsOf(r.getValue()).stream().anyMatch(s -> s.in(w, cx, cz))) {
+                UUID u = r.getKey();
+                Bukkit.getScheduler().runTask(plugin, () -> stand(u));
+            }
         for (String k : gone) {
             String[] p = k.split(":");
             int x = Integer.parseInt(p[1]), y = Integer.parseInt(p[2]), z = Integer.parseInt(p[3]);
@@ -918,9 +970,9 @@ final class Bases implements Listener {
             return;
         }
         recs.values().forEach(r -> {
-            if (r.base() != null) written.add(r.base().key());
+            spotsOf(r).forEach(s -> written.add(s.key()));
             // (a change that was open when the server died: the place it left is empty once it is settled)
-            if (r.journal() != null && r.journal().before().base() != null) written.add(r.journal().before().base().key());
+            if (r.journal() != null) spotsOf(r.journal().before()).forEach(s -> written.add(s.key()));
         });
         int[] n = book.load(recs, u -> ShopFiles.savedPseq(playerDir, u, PSEQ.toString()));
         // a mailbox that was being sent back when the server died: gone = it's owed, still there = it isn't
@@ -943,8 +995,8 @@ final class Bases implements Listener {
         if (diskFails) throw new IOException("test: disk full");
         Set<String> now = new java.util.HashSet<>();
         for (Rec r : all.values()) {
-            if (r.base() != null) now.add(r.base().key());
-            if (r.journal() != null && r.journal().before().base() != null) now.add(r.journal().before().base().key());
+            spotsOf(r).forEach(s -> now.add(s.key()));
+            if (r.journal() != null) spotsOf(r.journal().before()).forEach(s -> now.add(s.key()));
         }
         Set<String> g = new LinkedHashSet<>(gone);
         for (String k : written) if (!now.contains(k)) g.add(k);
@@ -998,6 +1050,7 @@ final class Bases implements Listener {
             s.raided().forEach((u, t) -> h.set("raided." + u, t));
             if (s.ruin() != null) base(h.createSection("ruin"), s.ruin());
         }
+        if (!r.alarm().equals(Alarm.NONE)) alarm(c.createSection("alarm"), r.alarm());
         if (!r.news().isEmpty()) c.set("news", r.news());
     }
 
@@ -1014,6 +1067,30 @@ final class Bases implements Listener {
         return b == null ? null : new Base(java.util.Objects.requireNonNull(b.getString("world")), b.getInt("x"), b.getInt("y"), b.getInt("z"), b.getInt("level"), b.getLong("since"));
     }
 
+    private static void alarm(ConfigurationSection s, Alarm a) {
+        if (a.up()) {
+            s.set("world", a.world());
+            s.set("x", a.x());
+            s.set("y", a.y());
+            s.set("z", a.z());
+        }
+        s.set("on", a.on());
+        s.set("dm", a.dm().name());
+        if (!a.friends().isEmpty()) s.set("friends", a.friends().stream().map(UUID::toString).sorted().toList());
+        if (a.missed() > 0) {
+            s.set("missed", a.missed());
+            s.set("missed-at", a.missedAt());
+        }
+        if (a.closed()) s.set("closed", true);
+    }
+
+    private static Alarm alarm(ConfigurationSection s) {
+        if (s == null) return Alarm.NONE;
+        String w = s.getString("world");
+        return new Alarm(w != null, w == null ? "" : w, s.getInt("x"), s.getInt("y"), s.getInt("z"), s.getBoolean("on", true), Alarm.Dm.valueOf(s.getString("dm", "ALWAYS")),
+                new java.util.HashSet<>(s.getStringList("friends").stream().map(UUID::fromString).toList()), s.getInt("missed"), s.getLong("missed-at"), s.getBoolean("closed"));
+    }
+
     private static BaseShield shield(ConfigurationSection h) {
         if (h == null) return BaseShield.NONE;
         Map<UUID, Long> raided = new HashMap<>();
@@ -1028,7 +1105,7 @@ final class Bases implements Listener {
         if (s != null) for (String k : s.getKeys(false)) {
             ConfigurationSection c = s.getConfigurationSection(k), j = c.getConfigurationSection("journal");
             Rec r = rec(c);
-            if (j != null) r = new Rec(r.name(), r.base(), r.owed(), r.noBaseUntil(), r.news(), r.shield(),
+            if (j != null) r = new Rec(r.name(), r.base(), r.owed(), r.noBaseUntil(), r.news(), r.shield(), r.alarm(),
                     new Journal(j.getLong("pseq"), rec(j.getConfigurationSection("before")), j.getString("op", "")));
             recs.put(UUID.fromString(k), r);
         }
@@ -1042,7 +1119,7 @@ final class Bases implements Listener {
                     box.isEmpty() ? null : box, Boolean.TRUE.equals(m.get("ready"))));
         }
         return new Rec(c.getString("name", ""), base(c.getConfigurationSection("base")), owed, c.getLong("no-base-until"), c.getStringList("news"),
-                shield(c.getConfigurationSection("shield")), null);
+                shield(c.getConfigurationSection("shield")), alarm(c.getConfigurationSection("alarm")), null);
     }
 
     void shutdown() {
@@ -1050,11 +1127,12 @@ final class Bases implements Listener {
         raids.shutdown();
         walls.shutdown();
         jammer.shutdown();
+        alarm.shutdown();
         book.flush();
-        for (Rec r : book.all().values()) {
-            World w = r.base() == null ? null : Bukkit.getWorld(r.base().world());
-            if (w == null || !w.isChunkLoaded(r.base().x() >> 4, r.base().z() >> 4)) continue;
-            ItemDisplay d = look(w, r.base().x(), r.base().y(), r.base().z());
+        for (Rec r : book.all().values()) for (Spot s : spotsOf(r)) {
+            World w = Bukkit.getWorld(s.world());
+            if (w == null || !w.isChunkLoaded(s.x() >> 4, s.z() >> 4)) continue;
+            ItemDisplay d = look(w, s.x(), s.y(), s.z());
             if (d != null) d.remove();
         }
     }
@@ -1104,6 +1182,7 @@ final class Bases implements Listener {
                 m.put("jam", Math.max(0, r.shield().jamUntil() - now()));
                 m.put("jam-seen", jammer.visible(u));
                 m.put("dug", walls.dug(u));
+                m.put("alarm", alarm.state(u, r.alarm()));
                 m.put("restoring", walls.restoring(u));
                 all.put(r.name(), m);
             });
@@ -1202,6 +1281,18 @@ final class Bases implements Listener {
             });
             return out;
         });
+        t.state("base-drop", a -> {                                     // `<player> <x> <y> <z>`: what they hold lies there
+            String[] v = a.trim().split("\\s+");
+            Player p = Bukkit.getPlayerExact(v[0]);
+            ItemStack s = p.getInventory().getItem(0);
+            p.getInventory().setItem(0, null);
+            p.getWorld().dropItem(new Location(p.getWorld(), Integer.parseInt(v[1]) + 0.5, Integer.parseInt(v[2]), Integer.parseInt(v[3]) + 0.5), s, i -> i.setPickupDelay(200));
+            return Map.of("ok", true);
+        });
+        t.state("base-crafts-to", a -> {                                // `<9 materials, "-" = empty>`: what a crafting table makes of them, everybody's recipes counted
+            ItemStack[] grid = java.util.Arrays.stream(a.trim().split("\\s+")).map(m -> m.equals("-") ? null : new ItemStack(Material.valueOf(m))).toArray(ItemStack[]::new);
+            return Map.of("recipe", Bukkit.getCraftingRecipe(grid, Bukkit.getWorlds().getFirst()) instanceof org.bukkit.Keyed k ? k.getKey().toString() : "none");
+        });
         t.state("base-craft", a -> {                                    // `<player> <recipe>`: the event of taking it out of a crafting table
             String[] v = a.trim().split("\\s+");
             Player p = Bukkit.getPlayerExact(v[0]);
@@ -1251,8 +1342,10 @@ final class Bases implements Listener {
         t.reset("bases", () -> {
             for (UUID u : List.copyOf(book.all().keySet())) {
                 Base b = baseOf(u);
+                Alarm a = book.get(u).alarm();
                 if (!book.change(u, r -> Rec.NONE)) continue;
                 if (b != null) clear(b);
+                if (a.up()) clear(a);
             }
             saveFails.clear();
             diskFails = false;
@@ -1263,6 +1356,7 @@ final class Bases implements Listener {
             spots.forget();
             looking.clear();
             border.hideAll();
+            alarm.reset();
         });
     }
 }

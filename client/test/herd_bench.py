@@ -4,7 +4,7 @@ that stand still. Every row is a fresh server on a fresh copy of the same world,
 order of the rows doesn't matter. Only the standard library is needed, so it also runs on a test PC.
 
   herd_bench.py <folder> <jdk> prep                      once: compiles tickbench/, makes the wild world, picks the spots
-  herd_bench.py <folder> <jdk> <row> <run>               rows: empty apart stacked meadow · mobs-<limit>-<players 1 or 3>
+  herd_bench.py <folder> <jdk> <row> <run>               rows: empty apart stacked meadow · why (empty pens: what the slow ticks do) · mobs-<limit>-<players 1 or 3>
 
 <folder> holds paper.jar (its libraries/ versions/ cache/ too, if there is no internet) and smp-polish.jar. The result is one JSON line in
 <folder>/results.jsonl: every tick of MEASURE seconds (TickBench.java), in ms.
@@ -50,7 +50,7 @@ class Player(McClient):
 
 
 class Server:
-    def __init__(self, d: Path, jdk: Path, flat: bool, limit: int = 50, stacking: bool = True):
+    def __init__(self, d: Path, jdk: Path, flat: bool, limit: int = 70, stacking: bool = True):
         self.d, self.s, self.lines, self.players = d, d / "server", [], []
         s = self.s
         shutil.rmtree(s, ignore_errors=True)
@@ -74,7 +74,7 @@ class Server:
         assert a in glob
         glob = glob.replace(a, "  proxy-protocol: true\n  velocity:\n    enabled: false\n")
         (s / "config" / "paper-global.yml").write_text(glob)
-        defaults, n = re.subn(r"(?m)^(\s+monster: )50\b", rf"\g<1>{limit}", (CONFIG / "config" / "paper-world-defaults.yml").read_text())
+        defaults, n = re.subn(r"(?m)^(\s+monster: )\d+\b", rf"\g<1>{limit}", (CONFIG / "config" / "paper-world-defaults.yml").read_text())
         assert n == 1
         (s / "config" / "paper-world-defaults.yml").write_text(defaults)
         (s / "spigot.yml").write_text(fill_cfg_defaults((CONFIG / "spigot.yml").read_text()))
@@ -137,6 +137,13 @@ class Server:
         assert out["n"] > MEASURE * 19 or out["avg"] > 45, out
         return out
 
+    def why(self):
+        """No measurement: what the slowest ticks do."""
+        self.run(f"tick sprint {SPRINT}", "[Ss]print completed", 900)
+        time.sleep(SETTLE)
+        self.run("tickbench why 5 60", "WHYEND", 120)
+        return {"why": [x[x.index("[TickBench]") + 12:] for x in self.lines if re.search(r"(SLOW|WHY) ", x)]}
+
     def stop(self):
         if self.p.poll() is None:
             self.run("stop")
@@ -146,7 +153,7 @@ class Server:
                 self.p.kill()
 
 
-def prep(d, jdk):
+def compile_plugin(d, jdk):
     build = d / "tickbench-build"
     shutil.rmtree(build, ignore_errors=True)
     build.mkdir()
@@ -154,6 +161,10 @@ def prep(d, jdk):
     subprocess.run([str(jdk / "bin/javac"), "-nowarn", "-cp", cp, "-d", str(build), str(HERE / "tickbench/TickBench.java")], check=True)
     shutil.copy(HERE / "tickbench/plugin.yml", build)
     subprocess.run([str(jdk / "bin/jar"), "cf", str(d / "tickbench.jar"), "-C", str(build), "."], check=True)
+
+
+def prep(d, jdk):
+    compile_plugin(d, jdk)
     shutil.rmtree(d / "wild", ignore_errors=True)
     s = Server(d, jdk, flat=False)
     spots = []
@@ -202,11 +213,13 @@ def cows(s, row):
         for x, z in PENS:
             s.run(f"fill {x - 4} {GROUND} {z - 4} {x + 4} {GROUND} {z + 4} oak_fence")
             s.run(f"fill {x - 3} {GROUND} {z - 3} {x + 3} {GROUND} {z + 3} air")
-    if row != "empty":
+    if row not in ("empty", "why"):
         for x, z in PENS:
             for i in range(25):
                 s.run(f"summon cow {x - 2 + i % 5 + 0.5} {GROUND} {z - 2 + i // 5 + 0.5} {{variant:\"minecraft:temperate\"}}")
     time.sleep(5)
+    if row == "why":
+        return s.why()
     if row == "stacked":
         for _ in range(8):
             s.test("state", "herd-look")
@@ -219,27 +232,33 @@ def cows(s, row):
     return dict(out, animals=c["total"], entities=c["entities"])
 
 
-def mobs(s, spots):
-    for line in ("gamerule spawn_mobs true", "gamerule advance_time false", "gamerule advance_weather false", "time set 18000"):
+def mobs(s, spots, limit):
+    # (the wild world was saved with spawn_mobs off, and the game looks at that again only when spawn_monsters changes)
+    for line in ("gamerule spawn_mobs true", "gamerule spawn_monsters false", "gamerule spawn_monsters true",
+                 "gamerule advance_time false", "gamerule advance_weather false", "time set 18000"):
         s.run(line)
     for i, (x, y, z) in enumerate(spots):
         s.join(i, x, y, z)
     time.sleep(30)
     before = s.test("state", "monsters")
     out = s.measure()
-    return dict(out, monsters=s.test("state", "monsters"), at_first=before["all"])
+    after = s.test("state", "monsters")
+    assert after["all"] >= 0.8 * limit * len(spots), ("the limit isn't reached, so this says nothing about it", before, after)
+    return dict(out, monsters=after, at_first=before["all"])
 
 
 def main():
     d, jdk, row = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), sys.argv[3]
     if row == "prep":
         return prep(d, jdk)
+    if row == "compile":
+        return compile_plugin(d, jdk)
     wild = row.startswith("mobs-")
-    limit, players = map(int, row.split("-")[1:]) if wild else (50, 1)
+    limit, players = map(int, row.split("-")[1:]) if wild else (70, 1)
     s = Server(d, jdk, flat=not wild, limit=limit, stacking=row != "apart")
     try:
         s.wait(r"Done \(", timeout=900)
-        out = mobs(s, json.loads((d / "spots.json").read_text())[:players]) if wild else cows(s, row)
+        out = mobs(s, json.loads((d / "spots.json").read_text())[:players], limit) if wild else cows(s, row)
     finally:
         s.stop()
     line = json.dumps({"row": row, "run": int(sys.argv[4]), **out})

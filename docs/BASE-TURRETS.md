@@ -1,0 +1,95 @@
+# Base turrets: design (nothing is built)
+
+The owner approved the idea: turrets as a **deterrent**. Gun tracers with their own damage path, ammo, about 16 blocks of range, at most 4, destructible,
+targets monsters / non-friends / all, only inside your own base, no kill credit. This page fits that to bases as they are since release 3
+(docs/BASE-PROTECTION.md) and ends with the questions only the owner can answer. **R** = my recommendation, not decided. Every number is a starting
+point for config, not measured.
+
+## 1. What changed since the idea
+Bases protect now. An outsider can't break or open anything, so a turret isn't needed against griefers. Two jobs are left:
+1. **Monsters** on the land, all the time.
+2. **Raids**: make raiders bring cover, armour or a plan, without deciding the raid alone.
+
+And there is a new danger: outsiders can't break a turret outside a raid. A turret that kills whoever walks in is a death trap nobody can answer, on up to
+193 x 193 blocks of land that no sign announces. Most of the rules below come from that.
+
+## 2. The rules (all R)
+| What | Rule | Why |
+|---|---|---|
+| Where | inside your own base, on a full block; put up, loaded and taken down by the owner; friends may load it | like the alarm |
+| How many | 4 per base, whatever its size | as approved |
+| Whom it can hit | only who stands **on that base's land**, within 16 blocks, in plain sight (a ray from the barrel, blocks stop it) | 16 blocks reach over the border: nobody is shot on the road outside or in the neighbour's base |
+| Monsters | whatever is hostile by itself. Not: endermen, piglins and other neutral ones, anything with a name tag or a leash, bosses, animals, villagers, golems, pets | no angry hordes, no cheap wither kills, no dead pets |
+| Friends | never, in no mode. "All" means monsters and strangers | FriendFire's promise holds everywhere |
+| Strangers, no raid | it turns to them and beeps for 5 s, they get one line ("a turret is aiming at you: leave this base"), then it shoots, and **stops at 3 hearts** | it drives people out and can't kill. The line gives the base away; its owner chose that with the mode |
+| Raiders, raid on | shoots at once, and can kill | that is the deterrent |
+| Damage | about 2 hearts a second per turret against no armour, armour counts as with bullets; **all turrets together never do more than that to one player** | four turrets on one door would otherwise kill in two or three seconds, and nobody would raid at all |
+| Default mode | monsters only; strangers is a switch in its menu, with a line that says what it does | nobody shoots visitors by accident |
+
+## 3. How it meets everything else
+- **Raids.** Only raiders, only during the raid, can damage it: melee, guns and grenades, about 100 health, shown on it. At 0 it is off for the rest of the raid, not gone. Guns
+  reach 80 blocks and more, so a turret can be shot from outside its range: that is the answer to it, and it costs the raiders time and ammo.
+  - `SiegeTest` plays walls against diggers with equal sides. It needs turrets in it **before** anything is built: with 4 turrets, 2 against 2 must stay winnable for both.
+  - The raid fails: turrets come back with the walls, repaired, with the ammo that is left. The base falls: they go home with the block and the alarm.
+  - Offline owners gain nothing at raids, because no raid can start then.
+- **Digging past it.** A raider holding the button to squeeze past stands still for seconds. Turrets don't shoot while somebody squeezes, or that way in is dead.
+- **"Locked in? hold the mine button"** doesn't work within 15 s of a fight. Turret hits must not count as a fight there, or somebody shot at in a locked room could never leave.
+- **Signal Jammer.** It stops raids, not turrets. With a jammer running a turret can't be destroyed by anybody, which is one more reason for "stops at 3 hearts".
+- **Alarm.** It already reports a stranger once per visit and shows them through walls; a turret that fires adds no message. Turrets need the same plain sight with or without an alarm. Raid messages stay as they are.
+- **Shops and visitors.** Same quiet area as the alarm: nobody within 12 blocks of an open shop is a target, and in a base with a shop strangers get the alarm's 60 s
+  to find it. In the menu: "customers near a shop are safe".
+- **Cars.** Outside a raid somebody in a car is never a target (driving through). In a raid the hull takes the bullets, as with guns; empty cars are never aimed at.
+- **Death.** No killer: nobody gets the kill, a streak or a head. The death line says "was shot by a turret" and not whose, so the chat doesn't give a base away.
+  The grave goes just outside the border, as for raiders today, otherwise their things lie behind walls they can't open.
+- **Drops.** What a turret kills drops **nothing and gives no XP**. Otherwise four turrets over a dark room are a monster farm that pays for its own ammo (creepers drop the gunpowder).
+  A player who hit the monster first within a few seconds keeps their drops.
+- **Stealth.** Invisible players and sneaking don't help against it; blocks do. Spectators and creative are never targets.
+- **Lucky traps, elevators, seats, animals stacks** don't care. Pistons, blasts, fire: like the base block, nothing moves or breaks it.
+
+## 4. Ammo
+- It eats the **rifle rounds** that exist (5 for 1 copper, 1 gunpowder, 2 iron nuggets). No new item. Holds 256.
+- Loaded from its menu; the rounds leave the inventory through `BaseBook.commit`, like every item in a base. Taking it down gives the rest back, or is refused without room.
+- Shots are counted in memory and written every few seconds. After a kill -9 the last few rounds are back in it: a handful in the owner's favour, never fewer than they had, and no
+  player can cause it. Writing the file for every shot would cost a disk write several times a second.
+- Empty: a red lamp, a line for the owner when they are on their land, and in the base menu ("turrets · 1 empty"). No Discord message.
+
+## 5. How it would be built
+- **The block:** the base block's way (bedrock wearing a model, kept in bases.yml, one more kind of `Spot`), plus a second item display for the head that turns. Damage to it is a
+  number of ours, so no block can be lost or doubled.
+- **The shot:** the browser's gun tracer (`smp:guns` message 3) takes any entity as the shooter and starts at its eyes in the direction it looks. The turret's head can be that entity, so
+  tracers, the near-miss hiss and the sound should work **without a client change**. Not tried yet: whether an item display's eyes sit where the barrel is.
+- **The damage** can't use `Guns.apply`: that needs a player as the shooter and credits them. It gets its own path with a source that names nobody, but the same armour maths (`GunMath`).
+  Without a named attacker `BaseGuard`, `FriendFire` and the combat rules see "nobody did it", so who may be hit is decided before the shot, in one pure class with its own tests.
+- **Client build:** only for the pictures (block, head), as with the alarm.
+
+## 6. Cost on the server (a weak 4-core CPU; a tick must stay far under 50 ms)
+- A turret sleeps unless a player is within 48 blocks: monsters and visitors only exist around players anyway.
+- Awake: one look for targets every half second in a 16-block box, nearest first, and **at most one ray per look**; one more ray per shot, two shots a second. Turrets take turns
+  over the ticks, so 80 of them never look in the same one.
+- A ceiling for the whole server (for example 20 rays a tick). Over it turrets simply shoot slower.
+- The head is only turned when its target moved, so an idle turret sends nothing.
+- To measure before release, on the slow test PC and not on a desktop: 20 bases with 4 turrets, a night with 70 monsters per player, a raid with 8 people. Bar: under 0.5 ms a tick
+  on average, no tick over 5 ms because of turrets. Missed: fewer looks per second, before anything else.
+
+## 7. Phones and slow devices
+- A 16-block tracer is about a dozen small particles. Four turrets at two shots a second make about 100 a second: fine for one base, so tracers go only to players within 48 blocks.
+- The warning must work without sound and without colour: a line and a red ring at the edge of the screen (the arc for "hit from there" exists).
+- The menu is the alarm's layout: load, whom to shoot, take down; two columns, no scrolling, checked by mouse, touch and controller.
+
+## 8. What could go wrong
+- **Raids stop happening.** Raiding is already costly (charge, 8 minutes, a day's wait after failing). If the first weeks show nobody raids, turrets make that worse. So: after the alarm, and switched off
+  in config until the numbers from real raids are in.
+- **Bait.** Somebody builds a shop to lure people and shoots them on the way out: the quiet area, the 5 s and the 3 hearts are against that.
+- **Pushing people in.** A visitor at 3 hearts can still be finished by a player or a monster. Accepted: that player is there and can be fought.
+
+## 9. Questions for the owner
+1. **May a turret kill a visitor when no raid is on?** Recommendation: no, it warns for 5 s and stops at 3 hearts. In a raid it may kill.
+2. **"All": friends too?** Recommendation: no, never. It means monsters and strangers.
+3. **What does a new turret shoot at?** Recommendation: monsters only, until its owner switches strangers on.
+4. **Do monsters it kills drop anything?** Recommendation: nothing and no XP, otherwise it is an automatic farm.
+5. **How strong against raiders?** Recommendation: together at most 2 hearts a second on one player without armour, however many turrets see them.
+6. **What happens to one that was destroyed in a raid?** Recommendation: off until the raid ends, then back and repaired. The harder version: repairing costs iron, or it is gone for good.
+7. **Price and ammo?** Recommendation: about 8 iron ingots, 1 iron block, 1 diamond and 2 redstone each, and the rifle rounds that exist.
+8. **Should it shoot strangers while its owner's side is offline?** Recommendation: yes, with the rules of question 1. The alternative (monsters only then) is even gentler, but the base looks
+   undefended exactly when nobody is there.
+9. **Now or after the first real raids?** Recommendation: build it after people have raided for a week or two, so its strength is set from what happened and not from a guess.
