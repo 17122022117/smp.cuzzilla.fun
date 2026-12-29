@@ -349,6 +349,21 @@ qol4-client:
     enabled: true
   activity:                 # 1: an icon by your name tag while you type, look in a chest, read... (32 blocks)
     enabled: true
+  live:                     # what players are up to, on their bodies (LiveNet; DECISIONS.md § Live activity); each part has a switch
+    enabled: true           # all of it
+    menu:                   # the menu they have open floats in front of them, their hand where their mouse is
+      enabled: true
+    items: friends          # who sees what's IN it (12 blocks) and the flying items: friends | everyone | nobody
+    flying-items:           # items fly between them and the container
+      enabled: true
+    typing-pose:            # arms on a keyboard (chat, signs, books)
+      enabled: true
+    typing-names:           # "name is typing" above your chat line, server-wide
+      enabled: true
+    afk-pose:               # asleep on their feet, zZ over the name
+      enabled: true
+    sounds:                 # a quiet click when somebody nearby opens or clicks in a menu
+      enabled: true
 
 # Graves: on death, the drops + the XP vanilla would drop go into a grave (a player head) at the death spot.
 # 0..owner-only-minutes only the owner can open it, then anyone, and at lifetime-minutes it breaks open and the items
@@ -2284,7 +2299,7 @@ messages:
   hint-pickup-feed: "<glow>▚</glow> <text>what you pick up shows on the right</text> <iron>· SMP Settings → HUD</iron>"
   hint-ping: "<glow>▚</glow> <text>someone pinged a spot</text> <iron>· press O to ping one yourself</iron>"
   hint-typing: "<glow>▚</glow> <text>others nearby see what you type, never commands</text> <iron>· SMP Settings</iron>"
-  hint-activity: "<glow>▚</glow> <text>the icon by a name: what they're busy with</text> <iron>· typing, a chest, a book...</iron>"
+  hint-activity: "<glow>▚</glow> <text>you see what others have open, they see yours</text> <iron>· items: friends only</iron>"
   hint-mouse-tweaks: "<glow>▚</glow> <text>scroll over a stack to move one item across · shift-drag to move many</text>"
   qol-quick-stack: "<glow>▚</glow> <text><stacks> stack<s> into <chests> chest<cs></text>"
   qol-quick-stack-none: "<iron>▚ no chest nearby already holds those items</iron>"

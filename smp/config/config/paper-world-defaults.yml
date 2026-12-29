@@ -66,12 +66,12 @@ chunks:
     snowball: 16
     fireball: 16
     small_fireball: 16
-# Monsters per player (Bukkit's default: 70; DECISIONS: Fewer monsters per player). We simulate 6 chunks around a player,
-# vanilla spawns in 8: 70 in our smaller area is 1.7 x vanilla's density, 50 still 1.2 x. Applies to all three dimensions.
+# Monsters per player: 70, like normal Minecraft (owner 2026-12-28; DECISIONS: Monsters per player). Written out although it is
+# the default, because the live file said 50 for a day. Applies to all three dimensions.
 entities:
   spawning:
     spawn-limits:
-      monster: 50
+      monster: 70
 environment:
   optimize-explosions: true      # same result, cached exposure maths (TNT/creeper/wither lag)
 hopper:

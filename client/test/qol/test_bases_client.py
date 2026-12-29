@@ -2,6 +2,7 @@
 the menus by mouse, touch and controller, a raid with the mine button held, the hints. What the server decides is in
 test_bases.py. SMP_BASE_SHOTS=1 also takes the pictures (border from inside and outside, the menus, a raid).
 """
+import json
 import os
 import time
 
@@ -20,6 +21,7 @@ from .test_touch_controls import center
 X, Z = 4000, 4000
 A, B, C = "smptester", "smpalt", "smpthird"          # A owns the base, C raids it
 AT = (X, GROUND, Z)
+GENERIC = 22                                          # the plain panel (core/LiveMenus)
 
 
 @pytest.fixture
@@ -84,6 +86,15 @@ def open_menu(qol, p, east=False):
     n = len(p.g.screens)
     p.use()
     wait_screen(p, "Dialog", n, timeout=40)
+    p.page.wait_for_timeout(400)
+
+
+def open_shop(p, at):
+    """Their own shop's menu, whatever screen that is."""
+    p.aim(at[0], GROUND, at[2] + 2, at=at)
+    n = len(p.g.screens)
+    p.use()
+    wait(lambda: len(p.g.screens) > n, "the shop's menu")
     p.page.wait_for_timeout(400)
 
 
@@ -193,6 +204,41 @@ def test_a_stranger_gets_one_line_a_friend_the_border(qol, home):
     pc.screenshot("base-menu-friend")
     press(pc, "show the border")
     wait(lambda: border(qol, C)["shown"], "the border for a friend")
+
+
+def test_someone_beside_you_sees_your_base_and_shop_menu_only_as_an_empty_panel(qol, home):
+    """Live activity (docs/DECISIONS.md): that a menu is open shows; what it is, or one item of it, doesn't. Friends too."""
+    pa, pc = home
+    at = (X + 5, GROUND, Z + 3)
+    qol.con.run(f"tp {A} {X + 5}.5 {GROUND} {Z + 5}.5")
+    sell_shop(qol, A, at, stock=8)
+    qol.con.run(f"tp {C} {X + 30}.5 {GROUND} {Z + 30}.5")
+    put_up(qol, pa)
+    put(qol, A, "inventory.4", "diamond", 20)                       # (a real thing to leak: they pay with it)
+
+    def seen():
+        return json.loads(pc.g.js("() => window.__smpHud"))["live"]["bodies"].get(A, {})
+
+    for friends in (False, True):
+        if friends:
+            qol.con.test("state", "friends-make", A, C)
+        for what, open_it in (("base", lambda: open_menu(qol, pa)), ("shop", lambda: open_shop(pa, at))):
+            pa.aim(X - 2, GROUND, Z, at=AT)
+            wx, wz = (X - 2, Z + 5) if what == "base" else (X + 5, Z + 9)     # facing them
+            qol.con.run(f"tp {C} {wx}.5 {GROUND} {wz}.5 180 0")
+            open_it()
+            s = wait(lambda: (b := seen()).get("panel") and b["open"] > 0.95 and b, f"{what}: the panel")
+            time.sleep(1)
+            s = seen()
+            assert s["items"] == {} and not s["readable"], (what, friends, s)
+            assert what != "base" or s["kind"] == GENERIC, s
+            if what == "base" and not friends:
+                pc.screenshot("base-menu-seen-by-a-stranger")
+            if what == "shop" and not friends:
+                pc.screenshot("shop-menu-seen-by-a-stranger")
+            close_dialog(pa)
+            pa.close_any_screen()
+            wait(lambda: not seen(), f"{what}: gone")
 
 
 def test_the_menu_on_a_phone(qol, home):

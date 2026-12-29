@@ -55,7 +55,7 @@ final class CarMenus implements Listener {
         this.cars = cars;
     }
 
-    static final class Trunk implements InventoryHolder {
+    static final class Trunk implements InventoryHolder, LiveNet.Shown {
         final Live l;
         Inventory inv;
 
@@ -69,7 +69,7 @@ final class CarMenus implements Listener {
         }
     }
 
-    private static final class Menu implements InventoryHolder {
+    private static final class Menu implements InventoryHolder, LiveNet.Shown {
         Inventory inv;
         final String kind;
         final Block workshop;

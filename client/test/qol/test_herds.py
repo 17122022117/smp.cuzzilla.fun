@@ -484,6 +484,10 @@ def test_a_piston_and_water_move_the_whole_stack(qol, farm):
     qol.con.run(f"setblock {X + 1} {GROUND} {Z} air")
     qol.con.run(f"fill {X + 2} {GROUND} {Z - 1} {X + 5} {GROUND} {Z + 1} oak_fence")
     qol.con.run(f"fill {X + 2} {GROUND} {Z} {X + 4} {GROUND} {Z} air")
+    # a second row on top: a cow hops onto the piston (one block high, a fence is one and a half) and over the fence from
+    # there, alone or stacked (one in five within these 8 seconds)
+    qol.con.run(f"fill {X - 1} {GROUND + 1} {Z - 1} {X + 5} {GROUND + 1} {Z + 1} oak_fence")
+    qol.con.run(f"fill {X} {GROUND + 1} {Z} {X + 4} {GROUND + 1} {Z} air")
     h = stack(qol)
     qol.con.run(f"setblock {X - 1} {GROUND} {Z} piston[facing=east]")
     qol.con.run(f"setblock {X - 2} {GROUND} {Z} redstone_block")
@@ -643,3 +647,9 @@ def test_the_hint_comes_once(qol, farm):
     farm.c.interact(eid(qol, front(qol)))
     time.sleep(1)
     assert len([m for m in qol.con.logs("SMPMSG", mark) if m["key"] == "hint-herds"]) == 1
+
+
+def test_the_server_lets_seventy_monsters_near_a_player(qol, farm):
+    """DECISIONS § Monsters per player: 70, as Paper counts it for somebody who is there (with nobody online it says 0/0)."""
+    m = qol.con.run(f"paper playermobcaps {ME}", expect=r"monster: (\d+)/(\d+)")
+    assert int(m.group(2)) == 70, m.group(0)

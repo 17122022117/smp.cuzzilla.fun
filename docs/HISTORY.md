@@ -11,16 +11,33 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
 - Found by running a rollback for real (alarm jar a603f7ee -> 5a8bcaa7 -> a603f7ee): one owed item the old jar doesn't know and ALL bases were off, unprotected (the file itself
   stayed untouched); with nothing owed, its first write dropped every alarm. 5a8bcaa7 can't be helped: keep a copy of bases.yml before going back to it.
 - From this jar on: unknown sections, details and owed items are kept and written back as they were, with one warning in the log (core/BaseKept, DECISIONS). Must be live before the turrets.
+## 2026-12-29: small update 2 put together (branch small-update-2, not deployed)
+- On the live release 4: bases-keep-unknown + config-reread + raid-dig + base-pets. Plugin and help.yml only, no client, bot or gateway change.
+- Tests: Java 1564, 0 failed, 2 skipped; all base, raid, alarm and friends tests + config reads 257 passed, 0 failed, 2 skipped (one only takes pictures, one needs the real packs).
+- Rolled back to release 4 and forward again with the real jars, one alarm standing and one owed: nothing lost, doubled or changed in bases.yml. A plain jar swap.
+- Found while merging: git's rerere replayed an earlier wrong resolution of SiegeTest and dropped anAlarmDecidesNoRaid without a word. It is back, and also asks the new digging
+  rule. Merge raid-dig with `git -c rerere.enabled=false`.
 
-## 2026-12-28: base alarm (branch base-alarm, not deployed)
-- A block for your own base: a stranger on the land = one private Discord message to its owner and one line in the game (docs/BASE-PROTECTION.md § 3b).
-  The owner and their friends see strangers in there through walls (PrivateGlow) and on their maps, until raiders break the alarm.
-  BaseAlarm, core/Alarm, core/AlarmWatch; bot event `base-alarm`, awaited; `dm_player` now tells closed messages from a Discord that is down.
-  New block pictures (client/icons/make_base.py): needs a client build. Tests: AlarmWatchTest, qol/test_bases_alarm.py.
-  Intruders are a red diamond with a "!" on the maps, no face; an older client still shows a head (needs the client build for the diamond). Somebody in a car glows like on foot.
-- Seen once and never again: test_friends' bed-and-anchor test went red one time (15 of fire damage in the nether instead of the blast's). Ten runs alone were all green
-  and nobody burned in them, so the guess that the blast's fire did it is neither confirmed nor ruled out.
-- docs/BASE-TURRETS.md: how turrets would fit in (design only) and what the owner has to decide.
+## 2026-12-29 ~09:50: release 4 live (main 01591e36)
+- Owner's ok, 0 players on all five servers, backup world-20261229-054053. Order: bot, monster limit 50 -> 70 in data/smp/config/paper-world-defaults.yml, jar
+  (e32f63bc; smp healthy after 63 s, then race + fps, then kitpvp + museum), client `release4-prod` (wasm 96c7bf6b). 0 errors in the logs.
+- No bases.yml on the live server yet: nobody has placed a base, so the alarm's rollback trap has nothing to hit today.
+- Rollback: `rollback-5a8bcaa7.jar` + client `release3-prod`. As soon as alarms stand: owners take them down first, copy bases.yml with the server stopped, and
+  `grep "kind: ALARM" bases.yml` must find nothing, or the old jar switches all bases off. Gentler: keep the jar, `bases.alarm.enabled: false`.
+- Discord: the Signal Jammer + alarm message is posted.
+- The PC froze 03:48 the same night (USB4 controller didn't wake up, memory nearly full from our tests); no damage found, only running tests lost. `tools/heavy.sh`
+  now wants 10 GB free and a quarter of the swap before a test starts.
+
+## 2026-12-29: release 4 put together (branch release4)
+- forced-packs + activity + base-alarm + client-edits-check on main d102e9ab, and the monster limit back to 70 (owner). No text conflicts except two additions at one spot.
+- Found while merging: the new check in apply_smp ran before the "already edited" guard, so a second run said something about a missing file. Order swapped.
+- release 3's check of the monster limit (`/paper mobcaps`) says 0/0 for any limit while nobody is online. `paper playermobcaps <name>` tells it;
+  qol/test_herds.py asks that now.
+- Menu picture test, "2.84 off" now and then: the test looked in half-degree steps, and a perfect skyline picture between two steps measures up to 4.56.
+  It looks to 0.02 degrees now, same limit (2.5): 12 of 12 passed on the old and the new client, at most 0.96 off.
+- Clouds test (`renderClouds: fast`), 9 patches instead of 10: the clouds drift with the game time. Measured at the same 30 moments on the live and the
+  new client: 4 of 30 have fewer than 10 in all four directions, on both. The test is still like that (a fixed game time would cure it).
+
 ## 2026-12-28: thick walls buy less time in a raid (branch raid-dig, not deployed)
 - Owner's rule: after 90 s of digging (all raiders together) no block takes longer than 1 s; what defenders put back always takes its full time. Numbers in
   config `bases.raid.dig-warm-seconds`, `dig-fast-seconds`. Both sides get a line when it switches. docs/BASE-PROTECTION.md § 2.
@@ -29,7 +46,8 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
   - test_an_empty_car_in_a_base[peace], one block of soil too many: the test's fault, proven. It counted dirt, then grass; grass that spread in between was
     counted twice (21 of 60 such counts too high, never when both are counted in one tick). It counts in one tick now.
   - test_a_base_in_another_dimension[nether], C collecting the sent-back shop's items: CAUSE UNKNOWN. Not seen again in 38 repeats. Ruled out: the raid
-    rule (no raid in that step), items lost before it (`conserved` had just passed), deaths by mobs (peaceful world). Only a guess: "one moment · tap again"
+    rule (no raid in that step), items lost before it (`conserved` had just passed). NOT ruled out, as first said here: mobs. These
+    tests run on normal difficulty, and `spawn_mobs false` only held in the overworld; the test now switches it off in its own dimension too. Another guess: "one moment · tap again"
     (a save still pending) on a busy PC. The assertion now shows the refusal or the inventory, so a next time will tell.
 ## 2026-12-29: an outsider's wolves leave a base's animals alone (branch base-pets, not deployed)
 - They never could bite one, but an arrow that did no harm still sent them after it: the game notes who was shot before the damage is refused. Now they don't
@@ -59,6 +77,51 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
 - On the third PC (nearly the homelab's CPU, busy with another job): 349-600 ms, mean 491, 6 boots; the whole boot didn't get
   measurably longer (21.1 s with, 21.4 s without, 6 each).
 - Tests: qol/test_guns_skeptic.py, the first burst into the ground (it needs the 9 minutes of tests above it) and the log line.
+
+## 2026-12-28: our own resource packs are forced (branch forced-packs, not deployed)
+- Owner: the "server icon" packs showed in the Resource Packs menu and could be switched off. It was `smp-icons.zip` and `smp-guns.zip`
+  (the signs in texts, guns, cars). Off until the next page load, by mouse, touch and keyboard. Also found: a curated pack switched on landed ABOVE ours.
+- Now required, fixed, always on top and not listed (docs/DECISIONS.md § Our own resource packs). client/test/test_forced_packs.py reads
+  what the game itself says it loads, in which order.
+## 2026-12-27: live activity built (branch activity, not deployed)
+- Open menus float in front of players, items fly, arms type, AFK players sleep, "name is typing" over the chat line. The why and the
+  privacy rules: DECISIONS.md § Live activity. Server `LiveNet` + core `LiveLook`, `ItemFlow`, `LiveMenus`; client `SmpLive*`.
+  smp:qol type 12 both ways, feature bits 16384, 32768.
+- Tests: LiveActivityTest, qol/test_live_net.py (raw clients: what each player is sent), qol/test_live.py (two browsers, a controller, a
+  phone). By hand: probe_live_gifs.py (GIFs + pictures), probe_live_cost.py, probe_live_car.py.
+- Found on the way and fixed: a controller's cursor was drawn on a slot when a menu opened, but the game's own mouse stood in the corner
+  until the stick moved, so a first press missed the slot.
+## 2026-12-28: bases.yml keeps what a newer version wrote (branch bases-keep-unknown, not deployed)
+- Found by running a rollback for real (alarm jar a603f7ee -> 5a8bcaa7 -> a603f7ee): one owed item the old jar doesn't know and ALL bases were off, unprotected (the file itself
+  stayed untouched); with nothing owed, its first write dropped every alarm. 5a8bcaa7 can't be helped: keep a copy of bases.yml before going back to it.
+- From this jar on: unknown sections, details and owed items are kept and written back as they were, with one warning in the log (core/BaseKept, DECISIONS). Must be live before the turrets.
+
+## 2026-12-28: base alarm (branch base-alarm, not deployed)
+- A block for your own base: a stranger on the land = one private Discord message to its owner and one line in the game (docs/BASE-PROTECTION.md § 3b).
+  The owner and their friends see strangers in there through walls (PrivateGlow) and on their maps, until raiders break the alarm.
+  BaseAlarm, core/Alarm, core/AlarmWatch; bot event `base-alarm`, awaited; `dm_player` now tells closed messages from a Discord that is down.
+  New block pictures (client/icons/make_base.py): needs a client build. Tests: AlarmWatchTest, qol/test_bases_alarm.py.
+  Intruders are a red diamond with a "!" on the maps, no face; an older client still shows a head (needs the client build for the diamond). Somebody in a car glows like on foot.
+- Seen once and never again: test_friends' bed-and-anchor test went red one time (15 of fire damage in the nether instead of the blast's). Ten runs alone were all green
+  and nobody burned in them, so the guess that the blast's fire did it is neither confirmed nor ruled out.
+- docs/BASE-TURRETS.md: how turrets would fit in (design only) and what the owner has to decide.
+
+## 2026-12-28: client edits that never reached the game (branch client-edits-check, not deployed)
+- `client/apply_smp.py` changed three files as plain text (EDITS) that webcraft's build generates again from its patches right afterwards. The build
+  stayed green and four edits were missing: a new sound taking the slot of a less important one (since 12-20) and a settings page's last single option
+  (Video Settings: "Chunk Fade", since 12-23). They are PATCH_EDITS now.
+- Two checks stop the build: a plain edit to a generated file (before anything is built), and `apply_smp.py --verify` after `build.py all`: every file we
+  wrote or edited must be compiled as we left it (test_configs `lost_client_edit`).
+- Sounds: with all 30 slots taken a gunshot or horn plays and the least important sound ends. Never cut: repeating sounds (the engine wouldn't start them
+  again), and a long sound no longer loses rank just for being long. qol/test_sound_slots.py.
+## 2026-12-28: config.yml is parsed on a reload only (branch `config-reread`, plugin only, not live)
+- The test plot's timer asked every 5 s whether the test nether should exist, and that parsed the bundled config.yml (170 KB) again, on the
+  main thread, on every server without a test nether loaded. Every command tree sent to a player (a join) parsed it too.
+- Now `SmpPolish.publicConfig()` hands out the copy the last reload read; `/smppolish reload` reads the file again as before.
+- Third PC, nobody online, busy with another job, 3 runs of 3 minutes each: 36 parses before, 0 after; longest tick per minute (first minute
+  left out) 34-64 ms before, 8-33 ms after; 39-48 % of the main thread's samples before, 0 after. One parse there: 17-37 ms.
+- No other repeating task reads a config or yml. `/help` parses help.yml per use and per key typed after it (about 4 ms there): left alone.
+- Tests: qol/test_config_reads.py (counts the parses).
 
 ## 2026-12-28 ~13:35: release 3 live (main 02a4fd29)
 - Owner's yes, 0 players on all five servers, backup world-20261228-093049. Jar, velocity-return, nginx (/plots/), gateway, bot, plot server (asleep,

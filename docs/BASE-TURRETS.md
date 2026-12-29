@@ -126,7 +126,7 @@ And there is a new danger: outsiders can't break a turret outside a raid. A turr
   over the ticks, so 80 of them never look in the same one.
 - A ceiling for the whole server (for example 20 rays a tick). Over it turrets simply shoot slower.
 - The head is only turned when its target moved, so an idle turret sends nothing.
-- To measure before release, on the slow test PC and not on a desktop: 20 bases with 4 turrets, a night with 50 monsters per player, a raid with 8 people. Bar: under 0.5 ms a tick
+- To measure before release, on the slow test PC and not on a desktop: 20 bases with 4 turrets, a night with 70 monsters per player, a raid with 8 people. Bar: under 0.5 ms a tick
   on average, no tick over 5 ms because of turrets. Missed: fewer looks per second, before anything else.
 
 ### Measured (2026-12-29, the slow test PC, `client/test/turret_bench.py`)
