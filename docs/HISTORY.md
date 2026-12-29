@@ -8,6 +8,16 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
 - release 3's check of the monster limit (`/paper mobcaps`) says 0/0 for any limit while nobody is online. `paper playermobcaps <name>` tells it;
   qol/test_herds.py asks that now.
 
+## 2026-12-28: thick walls buy less time in a raid (branch raid-dig, not deployed)
+- Owner's rule: after 90 s of digging (all raiders together) no block takes longer than 1 s; what defenders put back always takes its full time. Numbers in
+  config `bases.raid.dig-warm-seconds`, `dig-fast-seconds`. Both sides get a line when it switches. docs/BASE-PROTECTION.md § 2.
+- One simulation for walls, alarm and turrets (`SiegeSim`, with the game's own clocks), results as ranges over the guesses.
+- Two reds in the full browser run of d509b1b7 (155 passed):
+  - test_an_empty_car_in_a_base[peace], one block of soil too many: the test's fault, proven. It counted dirt, then grass; grass that spread in between was
+    counted twice (21 of 60 such counts too high, never when both are counted in one tick). It counts in one tick now.
+  - test_a_base_in_another_dimension[nether], C collecting the sent-back shop's items: CAUSE UNKNOWN. Not seen again in 38 repeats. Ruled out: the raid
+    rule (no raid in that step), items lost before it (`conserved` had just passed), deaths by mobs (peaceful world). Only a guess: "one moment · tap again"
+    (a save still pending) on a busy PC. The assertion now shows the refusal or the inventory, so a next time will tell.
 ## 2026-12-28 ~21:20: small server update live (main 5a8bcaa7)
 - Owner's ok, 0 players on all five servers, backup world-20261228-171011. Plugin only (md5 9c5bfda8): the Signal Jammer's sign, the car card's text, the
   block state table at the start. smp first (healthy after 69 s), then race + fps, then kitpvp + museum. 0 errors; the table takes 418-1090 ms there.

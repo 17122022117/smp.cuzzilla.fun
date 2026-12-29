@@ -63,7 +63,15 @@ tip is on the action bar the line goes to chat, so nobody is refused without a w
   on, and there within the last 5 minutes (see AFK below); no jammer; no raid on it; 30 min since its last raid (**P**); 24 h since this player's last failed raid on it. Refused = charge kept.
 - **Raiders:** everybody not ours who digs, builds or hits in there. One who still has their 24 h can't.
 - **Digging:** twice as long as normal, but never over 4 s a block (**P**): obsidian is worth building with, yet a base made of nothing but obsidian can
-  still be dug through (96 blocks × 2 high = 13 min + 8 min at the block, of 30). No drops. The tool wears.
+  still be dug through. No drops. The tool wears, one use a block.
+- **Walls give way (owner, 2026-12-28): thickness alone buys little time.** The first 90 s of digging in a raid go as above (all raiders together, any block;
+  squeezing past counts too). After that no block takes longer than 1 s, and squeezing past costs 1 s a block. **What a defender puts back or builds during
+  the raid always takes its full time** and doesn't count towards the 90 s. Both sides are told in the same moment. Obsidian, one raider, nobody
+  defending, two high: 5 thick 40 s, 10 thick 80 s, 24 thick 2 min (was 3.2), 48 thick 2.7 min (was 6.4), 96 thick 4.4 min (was 13).
+  - The defenders' wait is unchanged: it is 2.5 times the full time, and what they put up always takes the full time.
+  - Raiders may dig around what was put back (about three blocks of 1 s instead of 4 s). Left like that on purpose: if the neighbours held too, one block
+    would slow down several and refilling would be faster than fair.
+  - Four raiders digging anywhere at once get there in 23 s instead of 90: also on purpose, "all raiders together". A new raid starts at 0.
 - **What can't be dug** (containers, signs, beds, shops, mailboxes, elevators...) would be a wall nobody can beat. So: hold the button on it for 3 s per
   block of thickness and you **squeeze past** to the first free spot behind it (**P**). Nothing is opened or moved.
 - **Raiders build** with plain blocks, ladders, torches (else a moat or a floating base block can't be beaten). Used up; gone after a failed raid.
@@ -74,8 +82,39 @@ tip is on the action bar the line goes to chat, so nobody is refused without a w
   That can't dupe or lose anything. Elsewhere they build as usual, and it stays.
 - **Holding out:** a flat "one block every 2 s" loses to obsidian (4 s to dig) with one defender against one raider. So the wait after a block is 2.5 times what
   digging **that** block takes a raider (dirt 0.5 s, stone 1.4 s, obsidian and things that can't be dug 10 s and 7.5 s). Then with equal numbers a raider who keeps
-  digging gets through whatever the wall is made of, and one who is kept off the wall for two thirds of the time doesn't. `SiegeTest` plays it for
-  1-4 on each side, walls 3 to 48 thick, stone and obsidian.
+  digging gets through whatever the wall is made of, and one who is kept off the wall for two thirds of the time doesn't (`SiegeTest`).
+- **Who wins** (`SiegeSim`, one model for walls, alarm and turrets; run its `main` for the full tables). Share of raids the raiders win, in %, obsidian walls: the
+  mean, and in brackets where 80 of 100 sets of guesses lie. The ranges are wide because the guesses decide a lot: compare columns, read none as a forecast.
+
+  | sides, wall | plain | alarm | 4 turrets | alarm + 4 turrets |
+  |---|---|---|---|---|
+  | 1:1, 3 thick | 7 (0-20) | 5 (0-16) | 6 (0-20) | 4 (0-12) |
+  | 1:1, 10 thick | 4 (0-12) | 3 (0-8) | 4 (0-12) | 3 (0-8) |
+  | 1:1, 48 thick | 3 (0-12) | 2 (0-8) | 3 (0-12) | 2 (0-8) |
+  | 2:2, 3 thick | 17 (0-44) | 14 (0-40) | 15 (0-40) | 14 (0-36) |
+  | 2:2, 10 thick | 13 (0-40) | 11 (0-32) | 12 (0-32) | 11 (0-32) |
+  | 2:2, 48 thick | 11 (0-36) | 10 (0-28) | 10 (0-32) | 10 (0-28) |
+  | 3:3, 3 thick | 16 (0-48) | 14 (0-44) | 15 (0-40) | 14 (0-40) |
+  | 3:3, 10 thick | 14 (0-40) | 13 (0-40) | 13 (0-40) | 12 (0-36) |
+  | 3:3, 48 thick | 12 (0-36) | 11 (0-32) | 11 (0-32) | 10 (0-32) |
+  | 4:4, 3 thick | 14 (0-40) | 13 (0-44) | 14 (0-40) | 13 (0-40) |
+  | 4:4, 10 thick | 12 (0-36) | 11 (0-36) | 12 (0-36) | 12 (0-36) |
+  | 4:4, 48 thick | 9 (0-28) | 9 (0-28) | 9 (0-32) | 9 (0-28) |
+  | 2:1, 10 thick | 100 (100-100) | 100 (100-100) | 100 (100-100) | 99 (96-100) |
+  | 1:2, 10 thick | 0 (0-0) | 0 (0-0) | 0 (0-0) | 0 (0-0) |
+
+  **Taken from the game:** all clocks (digging, waiting, 8 min at the block, its progress kept 30 s and then falling at half speed, idle and total time), 80 health a
+  turret, all turrets together 2 health a second on one player before armour (0.64 of it gets through), 10 s to break the alarm.
+  **Guessed, each drawn anew from its range:** a fight between two who do nothing else lasts 16 to 39 s; back 80 to 120 s after dying; how often the dead wait for
+  each other (never to always); defenders arrive up to 4 min after the start; raiders dig 0 to 50 % of the time while a defender is alive; defenders use 40 to 100 % of the refilling they may do;
+  raiders dig around 0 to 100 % of what was put back; up to 170 s to find the alarm; with it defenders hit 0 to 50 % more often; 2 to 4 of 4 turrets see the way in;
+  0 to 100 % of the shots at them come from out of their reach. Both sides fight equally well. Two can dig at one wall. Raiders kill turrets first, then the alarm, then dig.
+  **What it says:** numbers decide (two raiders against one defender nearly always win, one against two never). Whether raiders fight first or dig under fire
+  matters most, then whether the dead come back together. Alarm and turrets cost the raiders a few points, not the raid. The 77 % that BASE-TURRETS.md had for
+  plain raids came from a model where the block's progress never fell back.
+  **If even raids should be a bit more open** (an option, not decided): the block's progress kept 60 s instead of 30 and falling at 0.25 instead of 0.5 (`raid.keep-seconds`,
+  `raid.fall`) gives raiders 1 to 8 points more with even sides, and nothing at 2:1 or 1:2. The speed of the fall does more than the time it is kept. The softest
+  setting tried (120 s, 0.25) still leaves even sides at 8 to 28 %.
 - **AFK** protects exactly like being offline (no raid can start), never better, and only after 5 minutes of it: switching to AFK at the sight of a raider
   doesn't close the base, and going AFK or offline during a raid doesn't stop it.
 - **Logging off before the charge is used is a valid way out** (owner, 2026-12-28: "we should allow just that bit of cheese, raiders should be
