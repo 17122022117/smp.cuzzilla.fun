@@ -437,6 +437,8 @@ def test_a_base_in_another_dimension(qol, three, dim, world, y):
         return qol.con.block(*p, world=world)["type"]
 
     qol.con.run(there + f"forceload add {x - 16} {z - 16} {x + 16} {z + 16}", expect=r"(?i)chunk|force")
+    qol.con.run(there + "gamerule spawn_mobs false")         # (the harness only says so for the overworld)
+    qol.con.run(there + f"kill @e[type=!player,x={x},y={y},z={z},distance=..80]")
     qol.con.run(there + f"fill {x - 10} {y} {z - 10} {x + 10} {y + 5} {z + 10} air")
     qol.con.run(there + f"fill {x - 10} {y - 1} {z - 10} {x + 10} {y - 1} {z + 10} obsidian")
     try:
@@ -506,6 +508,7 @@ def test_a_base_in_another_dimension(qol, three, dim, world, y):
     finally:
         for n in (A, B, C):
             tp(qol, n, X, Z + 5)
+        qol.con.run(there + "gamerule spawn_mobs true")
         qol.con.run(there + "forceload remove all")
         time.sleep(4)
 

@@ -16,7 +16,8 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
   - test_an_empty_car_in_a_base[peace], one block of soil too many: the test's fault, proven. It counted dirt, then grass; grass that spread in between was
     counted twice (21 of 60 such counts too high, never when both are counted in one tick). It counts in one tick now.
   - test_a_base_in_another_dimension[nether], C collecting the sent-back shop's items: CAUSE UNKNOWN. Not seen again in 38 repeats. Ruled out: the raid
-    rule (no raid in that step), items lost before it (`conserved` had just passed), deaths by mobs (peaceful world). Only a guess: "one moment · tap again"
+    rule (no raid in that step), items lost before it (`conserved` had just passed). NOT ruled out, as first said here: mobs. These
+    tests run on normal difficulty, and `spawn_mobs false` only held in the overworld; the test now switches it off in its own dimension too. Another guess: "one moment · tap again"
     (a save still pending) on a busy PC. The assertion now shows the refusal or the inventory, so a next time will tell.
 ## 2026-12-28 ~21:20: small server update live (main 5a8bcaa7)
 - Owner's ok, 0 players on all five servers, backup world-20261228-171011. Plugin only (md5 9c5bfda8): the Signal Jammer's sign, the car card's text, the
