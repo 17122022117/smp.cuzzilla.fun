@@ -157,7 +157,14 @@ def test_its_kills_leave_nothing_but_what_was_somebodys(qol, guarded):
     for i in range(5):
         summon(qol, "skeleton", X + 7 + i, Z + 9, 'equipment:{head:{id:"stone_button",count:1}}')
     try:
-        wait(lambda: alive(qol) == 0, "five skeletons", 40)
+        for _ in range(8):                             # (they keep 15 blocks from A, so one often ends up behind A, out of the turret's 16: back in)
+            end = time.time() + 6
+            while alive(qol) and time.time() < end:
+                time.sleep(0.3)
+            if not alive(qol):
+                break
+            qol.con.run(W + f"tp @e[type=skeleton,tag=t] {X + 9} {G} {Z + 9}")
+        assert alive(qol) == 0, "five skeletons"
     finally:
         qol.con.run(f"attribute {A} minecraft:knockback_resistance base reset")
     assert n(items) == 0 and n(orbs) == 0, "no farm"
