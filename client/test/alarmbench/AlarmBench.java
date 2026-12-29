@@ -1,4 +1,6 @@
 import com.destroystokyo.paper.event.server.ServerTickEndEvent;
+import com.destroystokyo.paper.event.server.ServerTickStartEvent;
+import java.lang.management.ManagementFactory;
 import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.Locale;
@@ -15,17 +17,33 @@ import org.bukkit.plugin.java.JavaPlugin;
  * at who is where (twice a second) is called many times in a row, since one of them is lost in the noise of a tick.
  */
 public final class AlarmBench extends JavaPlugin implements Listener {
-    private final double[] ms = new double[100_000], end = new double[100_000];
+    private final double[] ms = new double[100_000], end = new double[100_000], inGc = new double[100_000];
     private int n = -1;
-    private long t0;
+    private long t0, gcAt;
 
     @Override public void onEnable() { getServer().getPluginManager().registerEvents(this, this); }
+
+    @EventHandler void begins(ServerTickStartEvent e) { gcAt = paused(); }
+
+    /** How long the garbage collector has stopped the server so far (whole ms, as Java counts them). */
+    private static long paused() {
+        long time = 0;
+        for (var b : ManagementFactory.getGarbageCollectorMXBeans()) if (!b.getName().contains("Concurrent")) time += b.getCollectionTime();
+        return time;
+    }
+
+    /** The six longest ticks: [ms, of these the collector, which tick]. */
+    private String worst(int k) {
+        return java.util.stream.IntStream.range(0, k).boxed().sorted((x, y) -> Double.compare(ms[y], ms[x])).limit(6)
+            .map(i -> String.format(Locale.ROOT, "[%.1f,%.0f,%d]", ms[i], inGc[i], i)).collect(java.util.stream.Collectors.joining(","));
+    }
 
     @EventHandler(priority = EventPriority.LOWEST) void first(ServerTickEndEvent e) { t0 = System.nanoTime(); }
 
     @EventHandler(priority = EventPriority.MONITOR) void last(ServerTickEndEvent e) {
         if (n < 0 || n >= ms.length) return;
         end[n] = (System.nanoTime() - t0) / 1e6;
+        inGc[n] = paused() - gcAt;
         ms[n++] = e.getTickDuration();
     }
 
@@ -43,7 +61,7 @@ public final class AlarmBench extends JavaPlugin implements Listener {
             n = -1;
             double[] m = numbers(ms, k), e = numbers(end, k);
             getLogger().info(String.format(Locale.ROOT, "TICKS {\"n\":%d,\"avg\":%.3f,\"p50\":%.3f,\"p99\":%.3f,\"max\":%.2f,"
-                + "\"end_avg\":%.4f,\"end_p50\":%.4f,\"end_p99\":%.4f,\"end_max\":%.3f}", k, m[0], m[1], m[2], m[3], e[0], e[1], e[2], e[3]));
+                + "\"end_avg\":%.4f,\"end_p50\":%.4f,\"end_p99\":%.4f,\"end_max\":%.3f,\"worst\":[%s]}", k, m[0], m[1], m[2], m[3], e[0], e[1], e[2], e[3], worst(k)));
             return true;
         }
         try {                                                                  // look: ms for one of the alarm's rounds

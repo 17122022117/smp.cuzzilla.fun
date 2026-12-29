@@ -91,6 +91,10 @@ def summon(qol, kind, x, z, extra="", tag="t"):
     qol.con.run(W + f'summon {kind} {x + 0.5} {G} {z + 0.5} {{Tags:["{tag}"],PersistenceRequired:1b{"," + extra if extra else ""}}}')
 
 
+# a monster that stays where it is. (Not NoAI: without a mind it is somebody's decoration, and no target anywhere.)
+STANDS = "attributes:[{id:\"minecraft:movement_speed\",base:0.0d}]"
+
+
 def alive(qol, tag="t"):
     return int(qol.con.run(W + f"execute if entity @e[tag={tag}]", expect=r"Test (?:passed\D*(\d+)|failed)")[1] or 0)
 
@@ -228,6 +232,46 @@ def test_whoever_only_watches_is_no_target(qol, guarded, mode):
     qol.con.run(f"gamemode survival {C}")
 
 
+@pytest.mark.parametrize("way", ["default", "each", "flag"])
+def test_a_hidden_admin_is_neither_shot_nor_given_away(qol, guarded, way):
+    """Hidden for everybody (Paper), from each player (what vanish plugins do), or only marked as "vanished" (their common sign)."""
+    do(qol, A, "strangers")
+    try:
+        qol.con.test("state", "turret-admin", C, way)
+        before, mark = gun(qol)["yaw"], qol.con.mark
+        tp(qol, C, GUN[0] + 5, GUN[2])
+        assert watch(qol, 7) == [], "it doesn't shoot at them"
+        assert gun(qol)["yaw"] == before, "nor turn to them"
+        assert events(qol, mark, "turret-warns") == [], "nor aim"
+        # standing in the line they don't stop it either: a gun that holds its fire for nobody shows that somebody is there
+        summon(qol, "husk", GUN[0] + 9, GUN[2], STANDS)
+        wait(lambda: any(e["type"] == "HUSK" for e in shots(qol, mark)), "it shoots a monster behind them", 12)
+        assert health(qol, C) == 20 and all(e["type"] == "HUSK" for e in shots(qol, mark))
+    finally:
+        qol.con.test("state", "turret-admin", C, "off")
+    qol.con.run(W + "kill @e[tag=t]")
+    mark = qol.con.mark
+    wait(lambda: any(e["type"] == "PLAYER" for e in shots(qol, mark)), "seen again, they are a stranger like any other", 15)
+
+
+def test_a_hidden_admin_alone_in_the_world(qol, guarded):
+    """Everybody who can't see them is in the Nether."""
+    do(qol, A, "strangers")
+    try:
+        for who in (A, B):
+            qol.con.run(f"gamemode spectator {who}")
+            qol.con.run(f"execute in minecraft:the_nether run tp {who} 0 100 0")
+        qol.con.test("state", "turret-admin", C, "each")
+        mark = qol.con.mark
+        tp(qol, C, GUN[0] + 5, GUN[2])
+        assert watch(qol, 7) == [] and events(qol, mark, "turret-warns") == []
+    finally:
+        qol.con.test("state", "turret-admin", C, "off")
+        for who in (A, B):
+            qol.con.run(W + f"tp {who} {X + 100} {G} {Z}")
+            qol.con.run(f"gamemode survival {who}")
+
+
 def test_shop_customers_are_safe(qol, guarded):
     do(qol, A, "strangers")
     tp(qol, A, X + 14, Z + 10)
@@ -255,7 +299,7 @@ def edge(qol, three):
 def test_never_at_anybody_outside_the_border_and_they_cant_hurt_it_from_there(qol, edge):
     at, a, b, c = edge
     tp(qol, C, EDGE + 1, Z)                            # one step outside, three blocks from the barrel
-    summon(qol, "husk", EDGE + 2, Z + 3, "NoAI:1b")
+    summon(qol, "husk", EDGE + 2, Z + 3, STANDS)
     assert watch(qol, 8) == [], "no stranger and no monster out there"
     # the same in a raid, for a raider who stands outside
     tp(qol, C, X + 3, Z + 3)

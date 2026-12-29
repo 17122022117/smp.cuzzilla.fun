@@ -457,9 +457,15 @@ final class BaseTurrets implements Listener, Bases.Events {
 
     /** Playing, alive and visible to the others: no spectators, nobody in creative, no admin who hides. */
     private static boolean plays(Player p) {
-        if (p.getGameMode() != GameMode.SURVIVAL && p.getGameMode() != GameMode.ADVENTURE || p.isDead() || p.isInvulnerable() || !p.isVisibleByDefault()) return false;
-        for (Player o : p.getWorld().getPlayers()) if (o != p && !o.canSee(p)) return false;
-        return true;
+        if (p.getGameMode() != GameMode.SURVIVAL && p.getGameMode() != GameMode.ADVENTURE || p.isDead() || p.isInvulnerable()) return false;
+        return !hides(p);
+    }
+
+    /** An admin who hides: from everybody, from anybody who is online (in whichever world), or with the sign vanish plugins share. */
+    private static boolean hides(Player p) {
+        if (!p.isVisibleByDefault()) return true;
+        for (Player o : Bukkit.getOnlinePlayers()) if (o != p && !o.canSee(p)) return true;
+        return p.getMetadata("vanished").stream().anyMatch(org.bukkit.metadata.MetadataValue::asBoolean);
     }
 
     private static TurretRules.Creature creature(LivingEntity e, boolean land) {
@@ -485,7 +491,7 @@ final class BaseTurrets implements Listener, Bases.Events {
         for (Entity e : w.getNearbyEntities(line)) {
             if (e == target || e == target.getVehicle() || !(e instanceof LivingEntity v) || v.isDead() || v instanceof org.bukkit.entity.ArmorStand) continue;
             if (all.stream().anyMatch(x -> x.it() == v)) continue;       // (a crowd of zombies isn't each other's cover)
-            if (v instanceof Player p && (p.getGameMode() == GameMode.SPECTATOR || !p.isVisibleByDefault())) continue;
+            if (v instanceof Player p && (p.getGameMode() == GameMode.SPECTATOR || hides(p))) continue;      // (holding its fire for nobody would show them)
             RayTraceResult hit = v.getBoundingBox().expand(0.35).rayTrace(from, dir, near);     // (wider than they are: a stray round mustn't look like a hit)
             if (hit != null) return false;
         }
@@ -1014,6 +1020,14 @@ final class BaseTurrets implements Listener, Bases.Events {
                 case "on", "off" -> { turnOn(p, v[1].equals("on")); yield 1; }
                 default -> { strangers(p, v[1].equals("strangers")); yield 1; }
             });
+        });
+        t.state("turret-admin", a -> {                                   // `<player> default|each|flag|off`: an admin hides, the ways there are for it
+            String[] v = a.trim().split("\\s+");
+            Player p = Bukkit.getPlayerExact(v[0]);
+            p.setVisibleByDefault(!v[1].equals("default"));
+            for (Player o : Bukkit.getOnlinePlayers()) if (o != p) { if (v[1].equals("each")) o.hidePlayer(plugin, p); else o.showPlayer(plugin, p); }
+            if (v[1].equals("flag")) p.setMetadata("vanished", new org.bukkit.metadata.FixedMetadataValue(plugin, true)); else p.removeMetadata("vanished", plugin);
+            return Map.of("ok", true);
         });
         t.state("turret-hurt", a -> {                                    // `<raider> <x> <y> <z> <damage>`
             String[] v = a.trim().split("\\s+");
