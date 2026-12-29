@@ -47,7 +47,7 @@ view distance.
   they are back in known terrain.
 - Applied on join, when a client changes its render distance (`PlayerClientOptionsChangeEvent`), and to everyone at
   every sample. A reload that switches it off puts everyone back on server.properties' value (`setViewDistance(-1)`).
-- `view-distance.enabled: auto` = on for the smp (season world, nether, end, test plot), off on kitpvp, the fps
+- `view-distance.enabled: auto` = on for the smp (season world, nether, end, test plot), off on racing, kitpvp, the fps
   deathmatch and the Season 0 museum (they keep their fixed server.properties value).
 - The old lag watch's world-wide view step-down (−1 per 20 s over 45 ms, min 6) is gone: per-player overrides beat the
   world value anyway. The lag watch keeps its owner alert (busiest chunk).
@@ -167,6 +167,12 @@ pregen edge is still generated when someone stands at the edge, so the effective
 - `test_configs.py` (shipped config sane, compose VIEW_DISTANCE = normal, side servers off, /help fits),
   `test_watchdog.py` (info line), gateway `test_stats_snapshots_and_page` (/stats line).
 - `client/test/view_bench.py`: the measuring tool (not part of any suite).
+
+## Every change blanks the client's world
+Measured 2026-12-30 (racing, Coldlight flat out on ground nobody had been on; the driver went 12 / 8 / 12 with every few new chunks):
+at each change the client throws its drawn world away, nothing but sky for about a third of a second, then it fades back in. 46 of 496
+pictures had no road; with the distance held 0 of 500. The racing server is out of `auto` since and keeps its 10 (docker-compose.yml).
+On the smp the same must happen to anyone whose distance changes, most often on never-generated ground; not measured there yet.
 
 ## Open (owner's call)
 - **Numbers:** floor 8 / normal 12 / ceiling 16 as above, or another balance (e.g. normal 10 if the homelab's real

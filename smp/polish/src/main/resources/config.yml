@@ -2794,7 +2794,7 @@ nudges:
 # Dynamic view distance (owner 12-23, docs/VIEW-DISTANCE-PLAN.md): every player gets min(their render distance, cap);
 # the cap follows the server's health. Tick time = Paper's average ms per tick (50 = full speed). The client's Render
 # Distance slider shows "(actual: N)" when the server gives less than the setting.
-# auto = on for the smp, off on the side servers (kitpvp, fps deathmatch, museum: they keep server.properties' value).
+# auto = on for the smp, off on the side servers (racing, kitpvp, fps deathmatch, museum, plots: they keep server.properties' value).
 view-distance:
   enabled: auto
   sample-seconds: 5

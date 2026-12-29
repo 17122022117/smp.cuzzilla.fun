@@ -1,6 +1,7 @@
 """The tracks laid out for the faster cars (docs/RACE-MAPS-PLAN.md), on a real server and in our real client: every one of
 them is driven for a whole lap, the lap counts and is recorded, a reset puts the car back, and at top speed the road ahead
 is there. Pictures (driver's seat, from above) go to RACE_SHOTS for the eye. RACE_ONLY=<id>: that track alone."""
+import io
 import math
 import os
 import re
@@ -8,6 +9,7 @@ import time
 
 import pytest
 import yaml
+from PIL import Image
 
 from conftest import Game
 from qol_fixtures import SMP
@@ -247,6 +249,49 @@ def flat_out(race, driver, track, name):
           f"(median {sorted(q[2] for q in quick)[len(quick) // 2]}); went {far:.0f} of {p['length']:.0f}; "
           f"in seconds at 36 b/s: {min(q[2] for q in quick) / 36:.1f} least, {sorted(q[2] for q in quick)[len(quick) // 2] / 36:.1f} median")
     return far, p, quick, thin, rows
+
+
+@pytest.mark.parametrize("track", [t for t in NEW if t == "coldlight"])
+def test_the_road_stays_drawn_at_speed(race, driver, quiet, track):
+    """Sent is not drawn (12-30: the world was gone for a third of a second whenever the server changed the driver's view distance,
+    every few seconds on fresh ground: so this stands before the other flat out drive). Flat out, seen from behind the car, as many pictures as the page gives: the road under the
+    horizon is never the sky's colour, and the view distance stays the one the container sets (docker-compose.yml, VIEW_DISTANCE)."""
+    act(race, D, "trial", track)
+    driving_real(race, D)
+    driver.grab()
+    level(driver, 12)
+    driver.page.keyboard.press("F5")                               # (the seat looks out sideways)
+    p = path(race, run_of(race, D)["copy"], track=track)
+    pts = runout(p["points"], p["circuit"])
+    drv = KeyLap(race, D, driver.page, pts, gain=1.3).paced(plan(pts, 40.0, lateral=9.0, circuit=p["circuit"]))
+    driver.page.wait_for_timeout(1500)
+    seen, gone, views, first, far, look, end = 0, [], set(), None, 0, 0, time.time() + 240
+    try:
+        while time.time() < end and far <= p["length"] * 0.9:
+            r = drv.step()
+            if r is None or r["along"] < 0:
+                time.sleep(0.05)
+                continue
+            first = r["along"] if first is None else first
+            far = (r["along"] - first) % p["length"]
+            if time.time() - look > 1:
+                look = time.time()
+                views.add(race.test("state", "view")["players"][D]["view"])
+            im = Image.open(io.BytesIO(driver.page.screenshot(type="jpeg", quality=80))).convert("RGB")
+            w, h = im.size
+            road = [im.getpixel((x, round(h * y))) for x in range(round(w * .46), round(w * .54), 8) for y in (.44, .455, .47)]
+            seen += 1
+            if sum(b > 140 and b > a + 25 for a, _, b in road) > len(road) / 2:
+                gone.append(round(r["along"]))
+                if len(gone) == 1:
+                    im.save(SHOTS / f"{track}-gone-{gone[0]}.jpg")
+    finally:
+        drv.stop()
+        driver.page.keyboard.press("F5")
+        driver.page.keyboard.press("F5")
+    print(f"DRAWN {track}: {seen} pictures over {far:.0f} blocks, gone at {gone}, view distance {views}")
+    assert far > p["length"] * 0.85 and seen > 100, (far, seen)
+    assert not gone and views == {10}, (gone, views)
 
 
 @pytest.mark.parametrize("track", NEW)

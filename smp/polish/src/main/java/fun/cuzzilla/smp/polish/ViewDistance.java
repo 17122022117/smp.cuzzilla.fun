@@ -91,7 +91,8 @@ final class ViewDistance implements Listener {
         String mode = String.valueOf(plugin.settings().merged().get("view-distance.enabled", "auto")).strip().toLowerCase();
         if (mode.equals("true") || mode.equals("on")) return true;
         if (!mode.equals("auto")) return false;
-        return !plugin.kitpvp().active() && !plugin.deathmatch().active() && !plugin.season0().active() && !plugin.plots().active();
+        return !plugin.kitpvp().active() && !plugin.deathmatch().active() && !plugin.season0().active() && !plugin.plots().active()
+                && !plugin.racing().active();      // every change makes the client draw its whole world again: gone for a third of a second, at 35 blocks/s
     }
 
     private ViewCap.Limits limits() {

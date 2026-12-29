@@ -38,6 +38,7 @@ def test_the_race_rules_govern_cars_from_the_start(race):
     assert st["rules"] == "race", st
     assert st["cars"] == {}
     assert race.test("state", "garage")["on"] is False, "no survival cars on the racing server"
+    assert race.test("state", "view")["on"] is False, "the view distance stays: every change blanks the road for a moment"
 
 
 def played_before(g, who):
