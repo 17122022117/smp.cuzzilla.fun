@@ -18,7 +18,7 @@ G = GROUND
 PX, PZ = X - 14, Z - 14                               # where the animals stand
 BIG = ',attributes:[{id:"minecraft:max_health",base:1000d}],Health:1000f'
 HOWS = ["melee", "sweep", "mace", "arrow", "trident", "wind", "wind-feet", "firework", "splash", "cloud", "tnt", "crystal", "crystal-arrow",
-        "lightning", "wolf", "rocket", "mace-beside", "ram"]
+        "lightning", "wolf", "arrow-wolf", "rocket", "mace-beside", "ram"]
 
 
 def home(qol, three, war):
@@ -58,6 +58,8 @@ def test_an_outsider_does_nothing_to_an_animal(qol, three, garage, war):
         for who in (A, B, C):
             qol.con.run(f"effect give {who} resistance 30 4 true")
             qol.con.food(who, 20)
+        # (a friend's lightning leaves fire that outlasts the next few hits: a cow in it burns, whoever hits it)
+        qol.con.run(f"execute in minecraft:overworld run fill {PX - 9} {G} {PZ - 9} {PX + 9} {G + 3} {PZ + 9} air replace fire")
         qol.con.run(f"execute in minecraft:overworld run tp {cow} {PX + 0.5} {G} {PZ + 0.5}")
         tp(qol, by, PX + 3, PZ)
         for n in three:                                # (their own blasts throw them about; a client that never lands is kicked)
@@ -65,15 +67,75 @@ def test_an_outsider_does_nothing_to_an_animal(qol, three, garage, war):
             n.c.move(p["x"], p["y"], p["z"], 0.0, 0.0, ground=True)
         qol.con.test("state", "friend-took", cow)
         qol.con.test("state", "friend-hit", how, by, cow, *((car,) if how == "ram" else ()))
-        time.sleep(3 if how == "wolf" else 1.2)
+        time.sleep(3 if "wolf" in how else 1.2)
         return {k: v for k, v in qol.con.test("state", "friend-took", cow).items() if v}
     ours = {h: sorted(took(h, B)) for h in HOWS}
     assert {h: t for h, t in ours.items() if not t} == {}, "a friend's works"
+    assert "targeted" in ours["arrow-wolf"], ours
     theirs = {h: took(h, C) for h in HOWS}
     assert {h: t for h, t in theirs.items() if t} == {}
     assert count(qol, PX, PZ)["ids"] == [cow]
     clean(qol, PX, PZ, r=6)
     qol.scene.fill(PX - 7, G - 1, PZ - 7, PX + 7, G - 1, PZ + 7, "grass_block")
+
+
+@pytest.mark.parametrize("war", [False, True], ids=["peace", "raid"])
+def test_wolves_in_a_base(qol, three, garage, war):
+    """An outsider's wolf that was after an animal before it came onto the land gives up there. For everybody else nothing changes: the
+    owner's and a friend's wolves go for their animals and defend them, and an outsider's wolf still defends its owner."""
+    pen(qol, PX, PZ)
+    home(qol, three, war)
+    after = lambda wolf: qol.con.test("state", "pet-target", wolf)["target"]
+
+    def wolf(by, to, *go):
+        w = qol.con.test("state", "pet-wolf", by, to, *go)["id"]
+        time.sleep(0.6)
+        return w
+    away = lambda who, x, z: qol.con.run(f"execute in minecraft:overworld run tp {who} {x + 0.5} {G} {z + 0.5}")
+    ox, oz = X + 58, Z                                     # ten blocks outside the border
+    try:
+        qol.con.run(f"execute in minecraft:overworld run forceload add {ox - 16} {oz - 16} {ox + 16} {oz + 16}")
+        time.sleep(1)
+        summon(qol, "cow", 1, SPECIES["cow"] + BIG, x=ox, z=oz)
+        cow = count(qol, ox, oz)["ids"][0]
+        tp(qol, C, ox + 3, oz)
+        w = wolf(C, cow, "go")
+        assert after(w) == cow, "outside they may"
+        away(cow, PX, PZ)
+        away(w, PX + 1, PZ)
+        tp(qol, C, PX + 4, PZ)                             # its owner walks in after it
+        qol.con.test("state", "friend-took", cow)
+        time.sleep(4)
+        got = {k: v for k, v in qol.con.test("state", "friend-took", cow).items() if v}
+        assert not got and after(w) == "", (got, after(w))
+        qol.con.run("kill @e[type=wolf]")
+        for who in (A, B):                                 # theirs may, in the same place
+            tp(qol, who, PX + 3, PZ)
+            away(cow, PX, PZ)                              # (the last wolf pushed it to the fence: this one would stand behind that)
+            w = wolf(who, cow, "go")
+            assert after(w) == cow, who
+            time.sleep(2.5)
+            assert qol.con.test("state", "friend-took", cow).get("damage"), f"{who}'s wolf bites"
+            qol.con.run("kill @e[type=wolf]")
+        # who hits its owner has the wolf after them: on either side
+        for hitter, owner in ((C, A), (C, B), (A, C)):
+            for i, who in enumerate((A, B, C)):
+                qol.con.run(f"effect clear {who}")
+                qol.con.run(f"effect give {who} instant_health 1 5 true")
+                tp(qol, who, PX + 4 + 2 * i, PZ + 5)
+            qol.con.test("state", "friend-hit", "melee", owner, cow)      # (a new wolf goes for whom its owner hit last: not this hitter, from before)
+            w = wolf(owner, owner)
+            assert after(w) != hitter, (hitter, owner)
+            qol.con.test("state", "friend-hit", "melee", hitter, owner)
+            wait(lambda: after(w) == hitter, f"{owner}'s wolf goes for {hitter}", 4)
+            qol.con.run("kill @e[type=wolf]")
+    finally:
+        qol.con.run("kill @e[type=wolf]")
+        for who in (A, B, C):
+            qol.con.run(f"effect give {who} instant_health 1 5 true")
+        clean(qol, PX, PZ, r=6)
+        clean(qol, ox, oz, r=6)
+        qol.con.run(f"execute in minecraft:overworld run forceload remove {ox - 16} {oz - 16} {ox + 16} {oz + 16}")
 
 
 def herd(qol, n=6):
