@@ -43,6 +43,11 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
   phone). By hand: probe_live_gifs.py (GIFs + pictures), probe_live_cost.py, probe_live_car.py.
 - Found on the way and fixed: a controller's cursor was drawn on a slot when a menu opened, but the game's own mouse stood in the corner
   until the stick moved, so a first press missed the slot.
+## 2026-12-28: bases.yml keeps what a newer version wrote (branch bases-keep-unknown, not deployed)
+- Found by running a rollback for real (alarm jar a603f7ee -> 5a8bcaa7 -> a603f7ee): one owed item the old jar doesn't know and ALL bases were off, unprotected (the file itself
+  stayed untouched); with nothing owed, its first write dropped every alarm. 5a8bcaa7 can't be helped: keep a copy of bases.yml before going back to it.
+- From this jar on: unknown sections, details and owed items are kept and written back as they were, with one warning in the log (core/BaseKept, DECISIONS). Must be live before the turrets.
+
 ## 2026-12-28: base alarm (branch base-alarm, not deployed)
 - A block for your own base: a stranger on the land = one private Discord message to its owner and one line in the game (docs/BASE-PROTECTION.md § 3b).
   The owner and their friends see strangers in there through walls (PrivateGlow) and on their maps, until raiders break the alarm.

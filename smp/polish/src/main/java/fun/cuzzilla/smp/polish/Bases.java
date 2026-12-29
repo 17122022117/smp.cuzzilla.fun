@@ -8,6 +8,7 @@ import fun.cuzzilla.smp.polish.core.BaseBook.Kind;
 import fun.cuzzilla.smp.polish.core.BaseBook.Owed;
 import fun.cuzzilla.smp.polish.core.BaseBook.Rec;
 import fun.cuzzilla.smp.polish.core.BaseLand;
+import fun.cuzzilla.smp.polish.core.BaseKept;
 import fun.cuzzilla.smp.polish.core.BaseRules;
 import fun.cuzzilla.smp.polish.core.BaseRules.Area;
 import fun.cuzzilla.smp.polish.core.BaseRules.Verdict;
@@ -121,6 +122,7 @@ final class Bases implements Listener {
     private final BaseSpots spots;
     private final BaseGuard guard;
     private BaseAlarm alarm;                                 // (null while the file is read)
+    private final Map<String, Object> rest = new LinkedHashMap<>();      // (a newer version's, beside "players" and "gone")
     private boolean broken, diskFails;
 
     Bases(SmpPolish plugin) {
@@ -808,7 +810,8 @@ final class Bases implements Listener {
         ItemDisplay d = look(w, x, y, z);
         if (d != null) d.remove();
         Block b = w.getBlockAt(x, y, z);
-        if (b.getType() == BLOCK) b.setType(Material.AIR, false);
+        // (a newer version's blocks are barriers: "gone" holds nothing but places where something of ours stood)
+        if (b.getType() == BLOCK || b.getType() == Material.BARRIER) b.setType(Material.AIR, false);
     }
 
     private boolean looked;
@@ -912,12 +915,13 @@ final class Bases implements Listener {
         if (r.news().isEmpty()) return;
         Bukkit.getScheduler().runTaskLater(plugin, () -> {               // after the welcome, the mail and the shops
             if (!p.isOnline()) return;
-            List<String> news = new ArrayList<>(new LinkedHashSet<>(book.get(u).news()));
+            var words = plugin.settings().messages();                     // (a newer version's news waits for its words)
+            List<String> news = new ArrayList<>(new LinkedHashSet<>(book.get(u).news().stream().filter(words::containsKey).toList()));
             if (news.isEmpty() || book.held(u)) return;
             // said first, then written down that it was: a crash in between says it twice, it is never lost
             for (String k : news) chat(p, k, fellValues());
             crash("heard");
-            book.change(u, x -> x.withNews(List.of()));
+            book.change(u, x -> x.withNews(x.news().stream().filter(k -> !words.containsKey(k)).toList()));
         }, 120);
     }
 
@@ -960,6 +964,7 @@ final class Bases implements Listener {
         if (!l.broken()) {
             try {
                 fromYaml(l.yaml(), recs, gone);
+                rest.putAll(others(l.yaml(), Set.of("players", "gone")));
             } catch (RuntimeException e) {
                 broken = true;
                 plugin.getLogger().log(java.util.logging.Level.SEVERE, "bases.yml", e);
@@ -969,6 +974,20 @@ final class Bases implements Listener {
             plugin.relay().admin("bases are OFF: bases.yml can't be read");
             return;
         }
+        Set<String> later = new java.util.TreeSet<>();
+        int entries = 0;
+        for (Rec r : recs.values()) for (Rec x : r.journal() == null ? List.of(r) : List.of(r, r.journal().before())) {
+            BaseKept k = x.kept();
+            entries += k.size();
+            later.addAll(k.record().keySet());
+            k.base().keySet().forEach(n -> later.add("base." + n));
+            k.shield().keySet().forEach(n -> later.add("shield." + n));
+            k.alarm().keySet().forEach(n -> later.add("alarm." + n));
+            k.owed().forEach(o -> later.add("owed " + o.get("kind")));
+        }
+        entries += rest.size();
+        later.addAll(rest.keySet());
+        if (entries > 0) plugin.getLogger().warning("bases.yml: " + entries + " entries of a newer version are kept as they are, and do nothing here: " + String.join(", ", later));
         recs.values().forEach(r -> {
             spotsOf(r).forEach(s -> written.add(s.key()));
             // (a change that was open when the server died: the place it left is empty once it is settled)
@@ -1001,7 +1020,9 @@ final class Bases implements Listener {
         Set<String> g = new LinkedHashSet<>(gone);
         for (String k : written) if (!now.contains(k)) g.add(k);
         g.removeAll(now);
-        SafeYaml.save(toYaml(all, g), file);
+        YamlConfiguration y = toYaml(all, g);
+        rest.forEach(y::set);
+        SafeYaml.save(y, file);
         gone.clear();
         gone.addAll(g);
         written.clear();
@@ -1038,6 +1059,7 @@ final class Bases implements Listener {
             m.put("ready", o.ready());
             l.add(m);
         }
+        l.addAll(r.kept().owed());
         if (!l.isEmpty()) c.set("owed", l);
         if (r.noBaseUntil() != 0) c.set("no-base-until", r.noBaseUntil());
         BaseShield s = r.shield();
@@ -1052,6 +1074,11 @@ final class Bases implements Listener {
         }
         if (!r.alarm().equals(Alarm.NONE)) alarm(c.createSection("alarm"), r.alarm());
         if (!r.news().isEmpty()) c.set("news", r.news());
+        BaseKept k = r.kept();
+        k.record().forEach(c::set);
+        k.base().forEach((n, v) -> c.set("base." + n, v));
+        k.shield().forEach((n, v) -> c.set("shield." + n, v));
+        k.alarm().forEach((n, v) -> c.set("alarm." + n, v));
     }
 
     private static void base(ConfigurationSection s, Base b) {
@@ -1105,7 +1132,7 @@ final class Bases implements Listener {
         if (s != null) for (String k : s.getKeys(false)) {
             ConfigurationSection c = s.getConfigurationSection(k), j = c.getConfigurationSection("journal");
             Rec r = rec(c);
-            if (j != null) r = new Rec(r.name(), r.base(), r.owed(), r.noBaseUntil(), r.news(), r.shield(), r.alarm(),
+            if (j != null) r = new Rec(r.name(), r.base(), r.owed(), r.noBaseUntil(), r.news(), r.shield(), r.alarm(), r.kept(),
                     new Journal(j.getLong("pseq"), rec(j.getConfigurationSection("before")), j.getString("op", "")));
             recs.put(UUID.fromString(k), r);
         }
@@ -1113,13 +1140,48 @@ final class Bases implements Listener {
 
     private static Rec rec(ConfigurationSection c) {
         List<Owed> owed = new ArrayList<>();
+        List<Map<String, Object>> later = new ArrayList<>();
         for (Map<?, ?> m : c.getMapList("owed")) {
+            if (newer(m)) { later.add(copy(m)); continue; }
             String box = String.valueOf(m.get("box"));
             owed.add(new Owed(String.valueOf(m.get("id")), Kind.valueOf(String.valueOf(m.get("kind"))), ((Number) m.get("level")).intValue(),
                     box.isEmpty() ? null : box, Boolean.TRUE.equals(m.get("ready"))));
         }
-        return new Rec(c.getString("name", ""), base(c.getConfigurationSection("base")), owed, c.getLong("no-base-until"), c.getStringList("news"),
-                shield(c.getConfigurationSection("shield")), alarm(c.getConfigurationSection("alarm")), null);
+        Base b = base(c.getConfigurationSection("base"));
+        BaseKept k = new BaseKept(others(c, RECORD), others(c.getConfigurationSection("base"), BASE),
+                others(c.getConfigurationSection("shield"), SHIELD), others(c.getConfigurationSection("alarm"), ALARM), later);
+        return new Rec(c.getString("name", ""), b, owed, c.getLong("no-base-until"), c.getStringList("news"),
+                shield(c.getConfigurationSection("shield")), alarm(c.getConfigurationSection("alarm")), k.size() == 0 ? BaseKept.NONE : k, null);
+    }
+
+    // What this version writes. Anything else in the file is a newer version's (BaseKept): add a key here when you add one above.
+    private static final Set<String> RECORD = Set.of("name", "base", "owed", "no-base-until", "shield", "alarm", "news", "journal"),
+            BASE = Set.of("world", "x", "y", "z", "level", "since"),
+            SHIELD = Set.of("jam-until", "jam-from", "free", "rest-until", "raided", "ruin"),
+            ALARM = Set.of("world", "x", "y", "z", "on", "dm", "friends", "missed", "missed-at", "closed"),
+            OWED = Set.of("id", "kind", "level", "box", "ready");
+
+    /** Something owed that a newer version wrote: in order, but of a kind (or with details) this one doesn't know. Without an
+     *  id or with something that is no kind at all it is damage, and stays one. */
+    private static boolean newer(Map<?, ?> m) {
+        if (!(m.get("id") instanceof String id) || id.isEmpty() || !(m.get("kind") instanceof String kind) || !kind.matches("[A-Z][A-Z_]*")) {
+            throw new IllegalArgumentException("owed: " + m);
+        }
+        return !OWED.containsAll(m.keySet()) || java.util.Arrays.stream(Kind.values()).noneMatch(k -> k.name().equals(kind));
+    }
+
+    private static Map<String, Object> others(ConfigurationSection c, Set<String> known) {
+        if (c == null) return Map.of();
+        Map<String, Object> m = new LinkedHashMap<>(copy(c.getValues(false)));
+        m.keySet().removeAll(known);
+        return m;
+    }
+
+    /** As plain maps, to be written again. */
+    private static Map<String, Object> copy(Map<?, ?> from) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        from.forEach((k, v) -> m.put(String.valueOf(k), v instanceof ConfigurationSection s ? copy(s.getValues(false)) : v));
+        return m;
     }
 
     void shutdown() {
@@ -1175,6 +1237,7 @@ final class Bases implements Listener {
                 m.put("base", b == null ? null : Map.of("world", b.world(), "x", b.x(), "y", b.y(), "z", b.z(), "level", b.level(),
                         "radius", level(b.level()).radius()));
                 m.put("owed", r.owed().stream().map(o -> Map.of("kind", o.kind().name(), "level", o.level(), "ready", o.ready())).toList());
+                m.put("kept", r.kept().owed().stream().map(o -> o.get("kind")).toList());
                 m.put("wait", Math.max(0, r.noBaseUntil() - now()));
                 m.put("news", r.news());
                 m.put("held", book.held(u));

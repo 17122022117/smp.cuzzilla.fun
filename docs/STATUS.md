@@ -31,6 +31,7 @@ why things are the way they are: docs/DECISIONS.md._
 - **LIVE 2026-12-27 ~04:00: main 07220af5: CHEST SHOPS** (plugin, gateway, bot, client and the backup container's shop
   pause). Hoppers feed shops (`disable-move-event: false`). The plugin before `fd00e536` doesn't know shops: empty them first
   if you ever roll back that far.
+- **bases.yml keeps what a newer version wrote (branch `bases-keep-unknown`, not deployed):** goes out with the small release after release 4 and must be live before the turrets.
 - **Base alarm (branch `base-alarm`, not deployed):** built and tested; needs a client build (block pictures, the red map mark) and the bot and the plugin together. The owner looks
   at the choices in docs/BASE-PROTECTION.md § 3b and answers the turret questions in docs/BASE-TURRETS.md.
 - **In a base, new in `release3`:** an outsider's lucky trap waits until they are out; stacks don't come apart; an empty car there can't be hurt,
