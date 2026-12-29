@@ -84,7 +84,11 @@ def test_wolves_in_a_base(qol, three, garage, war):
     pen(qol, PX, PZ)
     home(qol, three, war)
     after = lambda wolf: qol.con.test("state", "pet-target", wolf)["target"]
-    wolf = lambda by, to, *go: qol.con.test("state", "pet-wolf", by, to, *go)["id"]
+
+    def wolf(by, to, *go):
+        w = qol.con.test("state", "pet-wolf", by, to, *go)["id"]
+        time.sleep(0.6)
+        return w
     away = lambda who, x, z: qol.con.run(f"execute in minecraft:overworld run tp {who} {x + 0.5} {G} {z + 0.5}")
     ox, oz = X + 58, Z                                     # ten blocks outside the border
     try:
@@ -117,8 +121,7 @@ def test_wolves_in_a_base(qol, three, garage, war):
                 qol.con.run(f"effect give {who} instant_health 1 5 true")
                 tp(qol, who, PX + 4 + 2 * i, PZ + 5)
             w = wolf(owner, owner)
-            time.sleep(0.5)
-            assert after(w) == ""
+            assert after(w) != hitter, (hitter, owner)     # (it may be after somebody its owner hit before)
             qol.con.test("state", "friend-hit", "melee", hitter, owner)
             wait(lambda: after(w) == hitter, f"{owner}'s wolf goes for {hitter}", 4)
             qol.con.run("kill @e[type=wolf]")
