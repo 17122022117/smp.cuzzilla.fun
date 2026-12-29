@@ -5,12 +5,15 @@ why things are the way they are: docs/DECISIONS.md._
 ## NEXT SESSION
 - **Local files moved 2026-12-24:** the repo, every smp-* worktree and all webcraft-* folders now live in one work folder
   (CLAUDE.md § Work folder; path in CLAUDE.local.md), no longer in `~`. Start Claude Code there.
+- **LIVE 2026-12-29 ~10:50: main 053f2c72: small server update 2** (nobody online, backup world-20261229-064235; plugin e9dfe337 on the five Paper servers
+  and help.yml, client unchanged): raid digging gets faster after 90 s, an outsider's wolves leave a base's animals alone, bases.yml keeps what a newer version
+  wrote, config.yml is parsed on a reload only. Rollback on the homelab: `smp/polish/build/rollback-01591e36.jar`, a plain jar swap.
 - **LIVE 2026-12-29 ~09:50: main 01591e36: release 4** (nobody online, backup world-20261229-054053; plugin e32f63bc on the five Paper servers, bot, help pages,
   client `release4-prod` wasm 96c7bf6b): what players are doing is shown live (menus, typing, AFK), the base alarm, our resource packs forced, gunshots heard again +
   "Chunk Fade", monster limit 70 (set by hand in data/smp/config). Check still open: `paper playermobcaps <name>` ends in /70 with somebody online. Rollback on
   the homelab: `smp/polish/build/rollback-5a8bcaa7.jar`, client `release3-prod`; ALARMS COME DOWN FIRST (HISTORY 12-29).
-- **Next (owner's OK given 12-29):** small server update `small-update-2` (bases survive a rollback, raid digging, wolves, no config re-reads), then turrets and the racing
-  update, whichever is ready first; racing only after the owner has driven it, with the Server Links picture page and new record boards.
+- **Next (owner's OK given 12-29):** the turrets (branch `release5`, being put together and tested) and the racing update, whichever is ready first; racing only
+  after the owner has driven it, with the Server Links picture page and new record boards.
 - **LIVE 2026-12-28 ~21:20: main 5a8bcaa7: small server update** (owner's ok, nobody online, backup first; plugin only on the five Paper servers, client
   unchanged): the Signal Jammer's sign, the car card's `<n>`, no freeze at the first bullet. Rollback: `smp/polish/build/rollback-02a4fd29.jar`, plain swap.
   **Next, each with the owner's OK:** (1) client release: branch `release4` (`forced-packs`, `activity`, `base-alarm`, `client-edits-check`, 70 monsters per player); (2) racing update: `race-release`
