@@ -6,6 +6,8 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
 - They never could bite one, but an arrow that did no harm still sent them after it: the game notes who was shot before the damage is refused. Now they don't
   go for it at all (BaseGuard.onLure), and one that was after it before it came onto the land gives up at the first refused bite. Owners' and friends'
   wolves, wolves that defend their owner, and raids: as before. Found by a red run of test_bases_pairs in the race release; the new case "arrow-wolf" hits it every time.
+- The same test once had a cow burn "from an outsider's sword" (base-turrets). It was fire on the ground: a friend's lightning leaves it, and it outlasts the next few hits. The
+  outsider's fire sword did nothing 40 times out of 40 in a clean pen. The test puts the fire out before each hit now, and says "burn-fire" when a block did it.
 
 ## 2026-12-28 ~21:20: small server update live (main 5a8bcaa7)
 - Owner's ok, 0 players on all five servers, backup world-20261228-171011. Plugin only (md5 9c5bfda8): the Signal Jammer's sign, the car card's text, the

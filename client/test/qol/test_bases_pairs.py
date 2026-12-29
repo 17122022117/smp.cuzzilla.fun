@@ -58,6 +58,8 @@ def test_an_outsider_does_nothing_to_an_animal(qol, three, garage, war):
         for who in (A, B, C):
             qol.con.run(f"effect give {who} resistance 30 4 true")
             qol.con.food(who, 20)
+        # (a friend's lightning leaves fire that outlasts the next few hits: a cow in it burns, whoever hits it)
+        qol.con.run(f"execute in minecraft:overworld run fill {PX - 9} {G} {PZ - 9} {PX + 9} {G + 3} {PZ + 9} air replace fire")
         qol.con.run(f"execute in minecraft:overworld run tp {cow} {PX + 0.5} {G} {PZ + 0.5}")
         tp(qol, by, PX + 3, PZ)
         for n in three:                                # (their own blasts throw them about; a client that never lands is kicked)
