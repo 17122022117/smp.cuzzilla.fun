@@ -257,7 +257,7 @@ general-topics:
     fullText: |
       craft a base block, place it, right-click it for its menu
       only you + friends can break, build and open chests there
-      base turret: shoots raiders near it, and any who shoot at it
+      base turret: shoots monsters + raiders, load it: rifle rounds
       raid others: use a breach charge there while they're online
       dig in (soon it goes faster), hit the base block 8 min
       too slow? walls come back. defend: fill any hole they dug

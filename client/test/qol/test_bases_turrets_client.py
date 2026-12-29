@@ -269,6 +269,37 @@ def test_the_hint_comes_once(qol, home):
     assert said(qol, mark, A).count("hint-base-turret") == 1
 
 
+def test_the_first_turret_explains_itself(qol, home):
+    """The card opens by itself with the first one and never again; /help base has a line on it."""
+    p, pc = home
+    ui.put_up(qol, p)
+    qol.con.test("state", "card", A, "new")                       # (as if they never had any card; the base block's own came just now)
+    opened = lambda mark: [e["card"] for e in qol.con.logs("SMPCARD", mark) if e["player"] == A and e["event"] == "open"]
+    srv.WORLD[0] = base(qol, A)["world"]
+    for i, dx in enumerate((0, 3)):
+        qol.scene.clear_inv(A)
+        qol.con.test("state", "turret-item", A, 0)
+        time.sleep(0.3)
+        mark = qol.con.mark
+        p.aim(SPOT[0] + dx - 2, G, SPOT[2], at=(SPOT[0] + dx, G - 1, SPOT[2]), dy=0.95)
+        p.use()
+        wait(lambda: len(srv.guns(qol, A)) == i + 1, "it stands")
+        assert "turret-placed-empty" in said(qol, mark, A), "and says that it needs rounds"
+        if i == 0:
+            wait(lambda: opened(mark) == ["turret"], f"the card opens by itself: {opened(mark)}", 25)
+            p.page.wait_for_timeout(600)
+            p.screenshot("turret-card")
+            close_dialog(p)
+        else:
+            time.sleep(12)
+            assert opened(mark) == [], "once"
+    mark = qol.con.mark
+    p.chat("/help base")
+    wait(lambda: any("base turret" in e["plain"] and "rifle rounds" in e["plain"] for e in qol.con.logs("SMPHELP", mark)), "the line in /help base")
+    p.page.wait_for_timeout(500)
+    p.screenshot("turret-help")
+
+
 @pytest.mark.parametrize("pack", ["", "ComplementaryReimagined_r5.10.zip"])
 def test_how_it_looks(qol, home, pack):
     """Every side and every state, by day and by night: for looking at. Checked: the head is there and points at whom it shoots."""
