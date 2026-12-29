@@ -55,7 +55,12 @@ def difference(shot: np.ndarray, name: str) -> float:
     thumb = np.asarray(Image.fromarray(shot.astype(np.uint8)).resize((120, 68), Image.BOX), np.float32)[2:10]
     best = 2 * int(np.argmin([np.abs(v - thumb).mean() for v in small_turn(name)]))
     faces = legible.load(SETS[name])
-    return min(float(np.abs(legible.menu_view(faces, best + d)[SKY] - shot[SKY]).mean()) for d in np.arange(-2, 2.01, 0.5))
+    at, off = float(best), {}
+    for reach, step in ((2, 0.5), (0.4, 0.1), (0.08, 0.02)):        # finer and finer: skyline is thin bright lines, a perfect
+        for d in np.arange(-reach, reach + step / 2, step):         # picture a quarter of a degree beside the guess was "off" by 4.5
+            off[at + d] = float(np.abs(legible.menu_view(faces, at + d)[SKY] - shot[SKY]).mean())
+        at = min(off, key=off.get)
+    return off[at]
 
 
 def assert_whole(m, name: str) -> None:
@@ -63,6 +68,24 @@ def assert_whole(m, name: str) -> None:
     off = {n: round(difference(shot, n), 2) for n in SETS}
     print(name, off)
     assert off[name] < 2.5 and off[name] == min(off.values()), off
+
+
+@pytest.mark.parametrize("name", list(SETS))
+def test_the_measure_itself(name):
+    """A perfect picture from any direction is far below the limit of 2.5, one with a face missing above it."""
+    faces = legible.load(SETS[name])
+    for yaw in (12.25, 126.27, 174.71, 318.13):
+        assert difference(legible.menu_view(faces, yaw), name) < 0.6, yaw
+        ahead = max(range(6), key=lambda i: difference_without(faces, i, yaw))
+        off = difference(legible.menu_view(np.where(np.arange(6)[:, None, None, None] == ahead, 0, faces), yaw), name)
+        assert off > 2.5, (yaw, off)
+
+
+def difference_without(faces, i: int, yaw: float) -> float:
+    """How much of this view is face i."""
+    less = faces.copy()
+    less[i] = 0
+    return float(np.abs(legible.menu_view(less, yaw)[SKY] - legible.menu_view(faces, yaw)[SKY]).mean())
 
 
 def cubes(m) -> dict:
