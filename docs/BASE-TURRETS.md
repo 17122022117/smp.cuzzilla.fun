@@ -129,6 +129,26 @@ And there is a new danger: outsiders can't break a turret outside a raid. A turr
 - To measure before release, on the slow test PC and not on a desktop: 20 bases with 4 turrets, a night with 50 monsters per player, a raid with 8 people. Bar: under 0.5 ms a tick
   on average, no tick over 5 ms because of turrets. Missed: fewer looks per second, before anything else.
 
+### Measured (2026-12-29, the slow test PC, `client/test/turret_bench.py`)
+"Own" is what the turrets' code takes in a tick, their shots and the damage of these included; "tick" is the whole server's tick. Two minutes a run.
+
+| What | Runs | Own, average | Own, longest | Tick, average |
+|---|---|---|---|---|
+| Three raids at once, no turrets | 3 | – | – | 3.22-3.23 ms |
+| 12 turrets, everybody far away | 2 | 0.01 ms | 0.03-0.09 ms | 2.84 ms |
+| 12 turrets, players near, nothing to shoot at | 3 | 0.09 ms | 0.25-0.31 ms | 3.73-3.86 ms |
+| 12 turrets, three raids at once, a raider 8 blocks away | 3 | 0.69-0.70 ms | 4.4-6.5 ms | 4.01-4.07 ms |
+| The same, the raiders 30 blocks away and hitting the turrets (they shoot back) | 3 | 0.68-0.70 ms | 4.2-5.4 ms | 4.32-4.39 ms |
+| **The big case:** 20 bases with 80 turrets, night, 12 players, limit 70, a raid by 8 | 1 | 0.40 ms | 1.7 ms | 15.8 ms (p99 34.6) |
+| The big case without turrets | 2 | – | – | 15.1-15.4 ms (p99 32.3-33.4) |
+
+- The big case is within the bar. It was measured with the limit of 70 monsters per player that is live from release 4 on, not the 50 planned above; 234 to 271 monsters were there.
+  A tick in it swings by more than the turrets cost, so read their part from "own", not from the difference of the ticks.
+- **Known deviation: three raids at once** take 0.7 ms a tick instead of 0.5, and single ticks reach 6.5 ms instead of 5. Accepted: it is rare and far from the 50 ms a tick has. Fewer looks
+  wouldn't help: about half of it is the shots, and most of that the game's own damage. A tenth is a log line that only test servers write.
+- Every row in the table had the machine to itself and started with at least 95 % idle. One more run of the big case doesn't count,
+  because a check over the network ran into it: 0.44 ms on average, longest 7.7 ms. That peak wasn't repeated to see whether it was the check, so single ticks up to there are possible.
+
 ## 7. Phones and slow devices
 - A 16-block tracer is about a dozen small particles. Four turrets at two shots a second make about 100 a second: fine for one base, so tracers go only to players within 48 blocks.
 - The warning must work without sound and without colour: a line and a red ring at the edge of the screen (the arc for "hit from there" exists).

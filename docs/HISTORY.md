@@ -5,6 +5,7 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
 ## 2026-12-28: base turrets (branch base-turrets, not deployed)
 - Up to four guns in one's own base: monsters and raiders, strangers after a warning if the owner wants it. BaseTurrets, core/Turrets, core/TurretRules; docs/BASE-TURRETS.md § 0.
   Hit by a raider it shoots back, up to 48 blocks (`back-range`, `back-seconds`, `back-lead`).
+  Cost on the slow test PC: 0.4 ms a tick in the big case (80 turrets, night, a raid), 0.7 with three raids at once (known deviation, docs/BASE-TURRETS.md § 6).
   New models (client/icons/make_turret.py): needs a client build. Tests: TurretRulesTest, TurretBalanceTest (raids played out), qol/test_bases_turrets.py.
 ## 2026-12-28: bases.yml keeps what a newer version wrote (branch bases-keep-unknown, not deployed)
 - Found by running a rollback for real (alarm jar a603f7ee -> 5a8bcaa7 -> a603f7ee): one owed item the old jar doesn't know and ALL bases were off, unprotected (the file itself
