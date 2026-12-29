@@ -111,6 +111,7 @@ def test_wolves_in_a_base(qol, three, garage, war):
         qol.con.run("kill @e[type=wolf]")
         for who in (A, B):                                 # theirs may, in the same place
             tp(qol, who, PX + 3, PZ)
+            away(cow, PX, PZ)                              # (the last wolf pushed it to the fence: this one would stand behind that)
             w = wolf(who, cow, "go")
             assert after(w) == cow, who
             time.sleep(2.5)
@@ -122,8 +123,9 @@ def test_wolves_in_a_base(qol, three, garage, war):
                 qol.con.run(f"effect clear {who}")
                 qol.con.run(f"effect give {who} instant_health 1 5 true")
                 tp(qol, who, PX + 4 + 2 * i, PZ + 5)
+            qol.con.test("state", "friend-hit", "melee", owner, cow)      # (a new wolf goes for whom its owner hit last: not this hitter, from before)
             w = wolf(owner, owner)
-            assert after(w) != hitter, (hitter, owner)     # (it may be after somebody its owner hit before)
+            assert after(w) != hitter, (hitter, owner)
             qol.con.test("state", "friend-hit", "melee", hitter, owner)
             wait(lambda: after(w) == hitter, f"{owner}'s wolf goes for {hitter}", 4)
             qol.con.run("kill @e[type=wolf]")
