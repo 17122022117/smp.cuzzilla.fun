@@ -373,6 +373,23 @@ def test_fps_server_is_wired_like_kitpvp():
     assert "FPS_EVENT_SECRET" in ops and "RCON_PASSWORD_FPS" in ops, "./ops.sh secrets makes its own"
 
 
+def test_every_player_server_has_the_tab_list():
+    """The owner's rule of 12-23: the same tab menu on every server. A server players are on is one that runs our plugin; racing opened
+    without the tab list (found 12-29), so a new server is measured here by itself, not by a list of names."""
+    services = yaml.safe_load((SMP / "docker-compose.yml").read_text())["services"]
+    servers = {n: s for n, s in services.items() if any(str(v).split(":")[0] in ("./smp/plugins", "./smp/plugins/smp-polish.jar")
+                                                          for v in s.get("volumes", []))}
+    assert {"smp", "museum", "kitpvp", "fps", "race", "plots"} <= set(servers), sorted(servers)
+    pins = {n: {m.split(":")[0]: m for m in str(s["environment"].get("MODRINTH_PROJECTS", "")).split()} for n, s in servers.items()}
+    for name, s in servers.items():
+        for plugin in ("tab-was-taken", "placeholderapi"):
+            assert pins[name].get(plugin) and pins[name][plugin] == pins["smp"][plugin], f"{name}: {plugin} missing or another version"
+        # the one shared config (the smp mounts the whole plugins folder)
+        assert any(v in ("./smp/plugins:/plugins:ro", "./smp/plugins/TAB:/plugins/TAB:ro") for v in s["volumes"]), f"{name}: no TAB config"
+    labels = yaml.safe_load((SMP / "smp/polish/src/main/resources/config.yml").read_text())["tab"]["network"]["labels"]
+    assert set(servers) <= set(labels), "a name for each in the network line"
+
+
 def test_race_server_is_wired_like_fps():
     """The racing server (docs/RACING-PLAN.md): its own Paper like the deathmatch, a flat void world, cars on (race cars
     only), routed by Velocity's forced host race.track from /connect/race, behind the login like every game page."""

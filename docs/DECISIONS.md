@@ -1108,7 +1108,10 @@ time). Button menus cancel every click and hold no items. e2e: `test_menu_reopen
   waiting room counts as "reconnecting"; your own server glows.
 - Supersedes the 12-09 "kitpvp + museum: vanilla tab list, VoiceTags teams / InputBadges list names" path: TAB owns the
   teams and list names everywhere now (the old code stays as the fallback for a server without TAB).
-- Racing (later): plugs in with `TabLines.source("racing", ...)` (best lap), see smp/plugins/README.md.
+- Racing (2026-12-29; forgotten when it opened, the owner asked): the footer has the track you are on and your own best there (a time
+  trial lap, a race lap or a drift run), in the lobby your races, wins and podiums; after each name 🏆 wins, on a drift map their best
+  run there. Only what is kept for good, never the running race's order: the standings stay away while driving (DriveHud). Nothing
+  under name tags: everybody sits in a car. A compose test now asks every server with our plugin for the tab list.
 
 ## QoL batch 4 (owner 2026-12-23; docs/QOL4-PLAN.md)
 ### Server group (worker A)

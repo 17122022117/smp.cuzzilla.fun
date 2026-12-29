@@ -1,12 +1,12 @@
 # smp.cuzzilla.fun: TAB 6.2.1 default config with our edits (header/footer, sorting, ping, belowname, proxy-support).
 # Diff against the stock file when upgrading TAB.
-# ONE config for every server (owner 2026-12-23: the same tab menu on the smp, kitpvp, the deathmatch and Season 0):
+# ONE config for every server (owner 2026-12-23: the same tab menu on every server):
 # docker-compose mounts this folder on each. What differs per server comes from smp-polish placeholders (TabLines.java):
 #   %smppolish_tab_info%   footer: smp = the day; kitpvp = your kills, K/D, best streak; deathmatch = time left, your
-#                          score, the leader; Season 0 = last year's world + visitors so far
+#                          score, the leader; Season 0 = last year's world + visitors so far; racing = the track + your best
 #   %smppolish_network%    footer: "5 online: 3 smp · 1 kitpvp · 1 deathmatch" (counts from Velocity's smp-return)
-#   %smppolish_tab_suffix% after names (groups.yml): smp = ☠ deaths ⏱ playtime; arenas = ⚔ kills ☠ deaths
-#   %smppolish_below%      under name tags: smp = deaths; arenas = kills; off on Season 0 (%smppolish_server%=museum)
+#   %smppolish_tab_suffix% after names (groups.yml): smp = ☠ deaths ⏱ playtime; arenas = ⚔ kills ☠ deaths; racing = 🏆 wins
+#   %smppolish_below%      under name tags: smp = deaths; arenas = kills; off on Season 0 and racing (%smppolish_server%)
 # so the files never drift apart. Per-server switches use %smppolish_server% (smp, kitpvp, fps, museum, race).
 # https://github.com/NEZNAMY/TAB/wiki/Feature-guide:-Header-&-Footer
 header-footer:
@@ -55,7 +55,8 @@ belowname-objective:
   fancy-value: "%smppolish_below_fancy%"
   fancy-value-default: ""
   title: ""                      # 1.20.3+ clients draw only fancy-value; a title would show after it
-  disable-condition: '%smppolish_server%=museum'   # Season 0: spectators, nothing to count
+  # Season 0: spectators, nothing to count; racing: drivers sit in cars
+  disable-condition: '%smppolish_server%=museum|%smppolish_server%=race'
   view-distance: 10
 
 # https://github.com/NEZNAMY/TAB/wiki/Feature-guide:-Spectator-fix

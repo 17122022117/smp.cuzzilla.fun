@@ -121,6 +121,16 @@ public final class DriftRecords {
         return b == null ? null : b.best.get(uuid);
     }
 
+    /** This player's best points on this map in any car (0: no run yet). */
+    public double best(String map, String uuid) {
+        double top = 0;
+        for (Board b : d.boards.getOrDefault(map, Map.of()).values()) {
+            Best x = b.best.get(uuid);
+            if (x != null) top = Math.max(top, x.points());
+        }
+        return top;
+    }
+
     /** Everyone's best in this car, the highest first. */
     public List<Best> board(String map, String car) {
         Board b = d.boards.getOrDefault(map, Map.of()).get(car);

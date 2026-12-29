@@ -392,6 +392,10 @@ services:
       SPAWN_PROTECTION: "0"
       ENABLE_WHITELIST: "FALSE"         # the Discord gateway is the whitelist
       OPS: ${SMP_OPS:-}
+      # the tab list, the same as the smp's (smp/plugins/README.md)
+      MODRINTH_PROJECTS: |
+        tab-was-taken:HlsRTW5F
+        placeholderapi:pIvQcXW8
       RCON_PASSWORD: ${RCON_PASSWORD_RACE:-${RCON_PASSWORD}}   # its own (review REG-13; ./ops.sh secrets)
       REPLACE_ENV_VARIABLES: "TRUE"
       REPLACE_ENV_IN_PLACE: "FALSE"     # like the smp: only synced /config files are interpolated
@@ -411,6 +415,7 @@ services:
       - ${SMP_DATA_DIR:-./data}/race:/data
       - ./race/config:/config:ro                       # config/paper-global.yml (Velocity forwarding), help.yml
       - ./smp/plugins/smp-polish.jar:/plugins/smp-polish.jar:ro
+      - ./smp/plugins/TAB:/plugins/TAB:ro                # the tab list: ONE config for every server (TabLines)
       - ./race/polish.yml:/private/polish.yml:ro          # race.server: true (racing mode), cars on
       - ./race/tracks:/tracks:ro                          # the track files (tracked: our own designs)
       - ./smp/private/cars-geometry.json:/cars/cars-geometry.json:ro

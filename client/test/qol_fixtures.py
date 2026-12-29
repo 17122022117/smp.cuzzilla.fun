@@ -338,6 +338,7 @@ class QolStack(stack_mod.Stack):
         plugins = k / "plugins"
         (plugins / "SmpPolish").mkdir(parents=True)
         shutil.copy(stack_mod.build_polish(), plugins / "smp-polish.jar")
+        install_tab(plugins)
         self.race_private = stack_mod.STACK / "race-polish.yml"
         shutil.copy(SMP / "race" / "polish.yml", self.race_private)
         # the race menu's dialogs, which every race test presses through: what a client without the picture cards gets. The cards have

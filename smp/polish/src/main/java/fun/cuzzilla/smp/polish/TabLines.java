@@ -3,6 +3,7 @@ package fun.cuzzilla.smp.polish;
 import fun.cuzzilla.smp.polish.core.Fmt;
 import fun.cuzzilla.smp.polish.core.NetworkLine;
 import fun.cuzzilla.smp.polish.core.TabText;
+import fun.cuzzilla.smp.polish.core.race.Records;
 import org.bukkit.Bukkit;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Player;
@@ -23,16 +24,18 @@ import java.util.concurrent.ConcurrentHashMap;
  * <ul>
  *   <li>%smppolish_server%: this server's Velocity name (smp, kitpvp, fps, museum, race, plots): TAB conditions use it</li>
  *   <li>%smppolish_tab_info%: footer line (smp: the day; kitpvp: your kills, K/D, best streak; deathmatch: time left,
- *       your score, the leader; Season 0: last year's world + visitors so far)</li>
- *   <li>%smppolish_tab_suffix%: after each name (smp: ☠ deaths ⏱ playtime; the arenas: ⚔ kills ☠ deaths)</li>
+ *       your score, the leader; Season 0: last year's world + visitors so far; racing: the track you are on and your best
+ *       there, in the lobby your races, wins and podiums)</li>
+ *   <li>%smppolish_tab_suffix%: after each name (smp: ☠ deaths ⏱ playtime; the arenas: ⚔ kills ☠ deaths; racing: 🏆 wins,
+ *       on a drift map their best run there)</li>
  *   <li>%smppolish_below% / %smppolish_below_fancy%: under name tags (smp: ☠ deaths; the arenas: ⚔ kills)</li>
  *   <li>%smppolish_network%: "5 online: 3 smp · 1 kitpvp · 1 deathmatch", counts from smp-return (channel smp:network)</li>
  * </ul>
  * Season stats (day, playtime, deaths) stay on the smp only. Everything is worked out on the main thread twice a second
  * for the few players online and handed to TAB's threads from a cache: features keep plain (non thread-safe) maps.
  * <p>
- * A future server plugs in its own numbers with {@link #source(String, Source)} (the racing server: best lap), keyed by
- * its Velocity name; without one it shows just its name.
+ * A future server plugs in its own numbers with {@link #source(String, Source)}, keyed by its Velocity name; without one
+ * it shows just its name.
  */
 final class TabLines implements PluginMessageListener {
     static final String CHANNEL = "smp:network";
@@ -65,6 +68,7 @@ final class TabLines implements PluginMessageListener {
         sources.put("kitpvp", kitpvp());
         sources.put("fps", deathmatch());
         sources.put("museum", museum());
+        sources.put("race", race());
     }
 
     /** This server's Velocity name, from its mode (the private config of each side server switches one on). */
@@ -82,7 +86,7 @@ final class TabLines implements PluginMessageListener {
         return server;
     }
 
-    /** The hook for a server's own numbers (e.g. racing: best lap). Replaces any earlier source for that server. */
+    /** The hook for a server's own numbers. Replaces any earlier source for that server. */
     void source(String server, Source s) {
         sources.put(server, s);
     }
@@ -235,6 +239,44 @@ final class TabLines implements PluginMessageListener {
             public String info(Player p) { return TabText.museumInfo(plugin.season0().visitors()); }
             public String suffix(Player p) { return ""; }          // spectators: nothing to count
             public long below(Player p) { return 0; }              // (TAB's belowname is off here: config.yml condition)
+            public String belowFancy(Player p) { return ""; }
+        };
+    }
+
+    /**
+     * Racing. Only what is kept for good: wins, podiums and bests change when a race, a lap or a run is over, so a driver who
+     * holds Tab reads nothing about the race that is on (its standings stay out of the way while driving, DriveHud).
+     */
+    private Source race() {
+        return new Source() {
+            private RaceRun run(Player p) {
+                RaceGame g = plugin.racing().game();             // (null with the cars off)
+                return g == null ? null : g.run(p);
+            }
+            private String drift(Player p, RaceRun r) {
+                double best = plugin.racing().game().drift.records().best(r.track.id, p.getUniqueId().toString());
+                return best > 0 ? DriftRuns.number(best) : null;
+            }
+            public String info(Player p) {
+                RaceRun r = run(p);
+                String id = p.getUniqueId().toString();
+                if (r == null) {
+                    var t = plugin.racing().records().tally(id);
+                    return TabText.raceLobbyInfo(t.races, t.wins, t.podiums);
+                }
+                if (r.track.drift()) return DriftRuns.practice(r.track) ? TabText.raceInfo(r.track.name, null, null)
+                        : TabText.raceInfo(r.track.name, "best run", drift(p, r));
+                if (r.track.proving()) return TabText.raceInfo(r.track.name, null, null);
+                boolean race = r.mode == RaceRun.Mode.RACE;        // (laps of a race and of a time trial never share a board)
+                var best = plugin.racing().records().personalOnTrack(race ? Records.Board.RACE : Records.Board.TRIAL, r.track.id, id);
+                return TabText.raceInfo(r.track.name, race ? "best race lap" : "best lap", best == null ? null : best.time());
+            }
+            public String suffix(Player p) {
+                RaceRun r = run(p);
+                long wins = plugin.racing().records().tally(p.getUniqueId().toString()).wins;
+                return r != null && r.track.drift() ? TabText.driftSuffix(drift(p, r), wins) : TabText.raceSuffix(wins);
+            }
+            public long below(Player p) { return 0; }              // (nothing over a car's roof: config.yml condition)
             public String belowFancy(Player p) { return ""; }
         };
     }

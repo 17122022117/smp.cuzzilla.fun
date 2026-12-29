@@ -8,7 +8,7 @@ import java.util.Locale;
  * in TAB's legacy hex colours and the brand palette (docs/BRANDING.md). Pure logic, unit-tested.
  * <ul>
  *   <li>info: footer line before the ping ("day 3", "⚔ kitpvp · 12 kills · K/D 2.40 · best streak 7", ...)</li>
- *   <li>suffix: after each name in the list (smp: ☠ deaths ⏱ playtime; arenas: ⚔ kills ☠ deaths)</li>
+ *   <li>suffix: after each name in the list (smp: ☠ deaths ⏱ playtime; arenas: ⚔ kills ☠ deaths; racing: 🏆 wins)</li>
  *   <li>below: the number under name tags, fancy = how it's drawn (smp: ☠ deaths; arenas: ⚔ kills)</li>
  * </ul>
  */
@@ -74,6 +74,30 @@ public final class TabText {
         return head + TEXT + clock(leftMs) + " " + IRON + "left" + SEP + IRON + "you " + TEXT + mine + SEP + lead;
     }
 
+    // ------------------------------------------------------------------ racing
+
+    /** After a name on the racing server: the races they won. */
+    public static String raceSuffix(long wins) {
+        return "  " + EMBER + "🏆 " + wins;
+    }
+
+    /** After a name of somebody on a drift map: their best run there; before their first one, their wins as everywhere. */
+    public static String driftSuffix(String points, long wins) {
+        return points == null ? raceSuffix(wins) : "  " + GLOW + "drift " + points;
+    }
+
+    /** In the lobby: what the one reading the list has done here. */
+    public static String raceLobbyInfo(long races, long wins, long podiums) {
+        return EMBER + "racing" + SEP + TEXT + races + " " + IRON + plural(races, "race", "races") + SEP + TEXT + wins + " " + IRON
+                + plural(wins, "win", "wins") + SEP + TEXT + podiums + " " + IRON + plural(podiums, "podium", "podiums");
+    }
+
+    /** On a track: its name and their own best there ({@code what}: "best lap", "best race lap", "best run"; null: this place keeps none). */
+    public static String raceInfo(String track, String what, String best) {
+        String at = EMBER + "racing" + SEP + TEXT + track;
+        return what == null ? at : at + SEP + IRON + "your " + what + " " + TEXT + (best == null ? "none yet" : best);
+    }
+
     // ------------------------------------------------------------------ season 0
 
     public static String museumInfo(int visitors) {
@@ -83,7 +107,7 @@ public final class TabText {
 
     // ------------------------------------------------------------------ a server with no numbers of its own (yet)
 
-    /** E.g. a future racing server before its source is registered: just the place's name. */
+    /** Just the place's name. */
     public static String placeInfo(String label) {
         return EMBER + label;
     }

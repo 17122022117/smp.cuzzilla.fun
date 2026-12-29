@@ -70,6 +70,19 @@ class TabTextTest {
     }
 
     @Test
+    void racingShowsTheTrackAndYourBestThere() {
+        assertEquals("racing  ·  Foundry  ·  your best lap 1:02.346", plain(TabText.raceInfo("Foundry", "best lap", "1:02.346")));
+        assertEquals("racing  ·  Foundry  ·  your best race lap none yet", plain(TabText.raceInfo("Foundry", "best race lap", null)));
+        assertEquals("racing  ·  The Lot", plain(TabText.raceInfo("The Lot", null, null)));
+        assertEquals("racing  ·  12 races  ·  1 win  ·  4 podiums", plain(TabText.raceLobbyInfo(12, 1, 4)));
+        assertEquals("racing  ·  1 race  ·  0 wins  ·  1 podium", plain(TabText.raceLobbyInfo(1, 0, 1)));
+        assertEquals("  🏆 3", plain(TabText.raceSuffix(3)));
+        assertEquals("  drift 12,340", plain(TabText.driftSuffix("12,340", 3)));
+        assertEquals("  🏆 3", plain(TabText.driftSuffix(null, 3)), "no run on this map yet");
+        for (String s : new String[] {TabText.raceInfo("a", "b", "c"), TabText.raceLobbyInfo(1, 2, 3), TabText.raceSuffix(1), TabText.driftSuffix("1", 1)}) brandOnly(s);
+    }
+
+    @Test
     void seasonZeroIsLastYearsWorldAndItsVisitors() {
         assertEquals("season 0  ·  last year's world  ·  12 visitors so far", plain(TabText.museumInfo(12)));
         assertEquals("season 0  ·  last year's world  ·  1 visitor so far", plain(TabText.museumInfo(1)));

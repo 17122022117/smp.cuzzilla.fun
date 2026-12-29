@@ -222,13 +222,8 @@ final class Racing implements Listener {
 
     /** Somebody drove since the records were last saved. */
     private boolean droveSinceSave;
-    /** Track each player last picked in the race menu (the tab list's best lap is on that one). Main thread. */
+    /** Track each player last picked in the race menu. Main thread. */
     private final Map<UUID, String> pickedTrack = new HashMap<>();
-    /**
-     * The tab list's best lap per player, worked out on the main thread whenever it can change (a pick, a lap), so TAB's
-     * placeholder thread reads a finished string and never the records while they change.
-     */
-    private final Map<UUID, String> bestLabel = new java.util.concurrent.ConcurrentHashMap<>();
 
     String pickedTrack(Player p) {
         return pickedTrack.get(p.getUniqueId());
@@ -261,19 +256,6 @@ final class Racing implements Listener {
 
     void picked(Player p, String track) {
         pickedTrack.put(p.getUniqueId(), track);
-        refreshBest(p.getUniqueId());
-    }
-
-    private void refreshBest(UUID id) {
-        String track = pickedTrack.get(id);
-        Records.Best b = track == null ? null : records.personalOnTrack(track, id.toString());
-        if (b == null) bestLabel.remove(id);
-        else bestLabel.put(id, b.time());
-    }
-
-    /** %smppolish_race_best%: this player's best lap on the track they picked (any car), "" without one. */
-    String bestLapLabel(UUID id) {
-        return bestLabel.getOrDefault(id, "");
     }
 
     void trackName(String id, String name) {
@@ -300,10 +282,7 @@ final class Racing implements Listener {
             plugin.getLogger().info(String.format(java.util.Locale.ROOT, "race: %s %s %s %s %s %.3f (%s reference)",
                     board.label, r.carRecord() ? "record" : "best", track, car, p.getName(), lap,
                     Double.isNaN(refRatio) ? "no" : String.format(java.util.Locale.ROOT, "%.3f ×", refRatio)));
-        if (r.any()) {
-            save();
-            refreshBest(p.getUniqueId());
-        }
+        if (r.any()) save();
         if (board != Records.Board.DISTANCE && (r.classRecord() || r.carRecord()) && cfg().getBoolean("record-posts") && plugin.relay() != null)
             plugin.relay().record(p.getName(), trackNames.getOrDefault(track, track), car,
                     r.classRecord() ? classOf().get(car) : null, lap, board);
@@ -613,7 +592,6 @@ final class Racing implements Listener {
         if (menus != null) menus.quit(e.getPlayer());
         lastNag.remove(e.getPlayer().getUniqueId());
         pickedTrack.remove(e.getPlayer().getUniqueId());
-        bestLabel.remove(e.getPlayer().getUniqueId());
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)

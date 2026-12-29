@@ -2,6 +2,12 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-30: the racing server has the tab list (server only, not deployed)
+- It was the only player server without TAB: forgotten when racing opened, no reason written down anywhere. test_configs now asks every player server for it.
+- Its own numbers: wins after each name (on a drift map the best run), in the footer the track you are on with your best there, in the lobby races, wins and podiums.
+  Nothing under the names over the cars.
+- Measured with two cars racing: about 4 MB more memory, no difference in start time, tick 1.2-1.4 ms with and 1.1-1.2 ms without.
+
 ## 2026-12-29: the menu picture only on the reconnect screen, and under every resource pack (client only, not deployed)
 - Owner: only when a player left or lost the connection. Loading and the first connecting are plain dark and fetch nothing any more.
 - With Faithful 32x (it has a panorama of its own) nobody ever saw ours. No panorama file is read any more, the plain dark one is made in the client.

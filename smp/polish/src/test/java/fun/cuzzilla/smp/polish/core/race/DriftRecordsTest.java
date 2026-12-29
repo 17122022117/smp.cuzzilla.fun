@@ -28,6 +28,10 @@ class DriftRecordsTest {
         assertTrue(bob.personal() && bob.carRecord() && !bob.record());
         assertFalse(r.submit("dockyard", "quad", "a", "Ann", 700, 3).personal(), "a worse run changes nothing");
         assertEquals(900, r.submit("dockyard", "quad", "a", "Ann", 1200, 4).before().points());
+        r.submit("dockyard", "vandal", "a", "Ann", 500, 5);
+        assertEquals(1200, r.best("dockyard", "a"), "in any car (the tab list)");
+        assertEquals(0, r.best("dockyard", "nobody"));
+        assertEquals(0, r.best("nowhere", "a"));
         r.submit("dockyard", "vandal", "a", "Ann", 1000, 5);
         r.submit("dockyard", "quad", "c", "Cat", 1200, 6);
         assertEquals(List.of("Ann quad 1200", "Cat quad 1200", "Bob vandal 800"), names(r.board("dockyard")), "each player once, the earlier of equals first");

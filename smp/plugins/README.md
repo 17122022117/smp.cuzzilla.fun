@@ -12,21 +12,21 @@ Plugins available on Modrinth go in `MODRINTH_PROJECTS` in docker-compose.yml in
 
 `TAB/*.yml` is TAB's stock 6.2.1 config with our edits (see the header comment in `TAB/config.yml`): diff against the new stock
 file when upgrading. The sync does not overwrite a file that is newer in `data/<server>/plugins`, so after editing one here,
-delete the copies in `data/{smp,kitpvp,fps,museum}/plugins/TAB/` before restarting those servers.
+delete the copies in `data/{smp,kitpvp,fps,museum,race,plots}/plugins/TAB/` before restarting those servers.
 
 ## The tab list on every server (owner 2026-12-23)
-The smp, the KitPvP arena (kitpvp), the deathmatch (fps) and Season 0 (museum) all run TAB + PlaceholderAPI (same pinned
+The smp, the KitPvP arena (kitpvp), the deathmatch (fps), Season 0 (museum), the racing server (race) and the plots all run TAB + PlaceholderAPI (same pinned
 Modrinth versions, `MODRINTH_PROJECTS` of each service) with **one shared config**: docker-compose mounts this `TAB/` folder
-on every server (`./smp/plugins/TAB:/plugins/TAB:ro`), so the four can never drift apart. Never copy it per server: what
+on every server (`./smp/plugins/TAB:/plugins/TAB:ro`), so they can never drift apart. Never copy it per server: what
 differs comes from smp-polish placeholders (`TabLines.java`), which know which server they run on:
 
-| Placeholder | smp | kitpvp | fps (deathmatch) | museum (Season 0) |
-|---|---|---|---|---|
-| `%smppolish_tab_info%` (footer) | day N | ⚔ kitpvp · kills · K/D · best streak | time left · your score · the leader | last year's world · N visitors so far |
-| `%smppolish_tab_suffix%` (after names) | ☠ deaths ⏱ playtime | ⚔ kills ☠ deaths | ⚔ kills ☠ deaths (this round) | nothing |
-| `%smppolish_below%` / `_below_fancy%` | ☠ deaths | ⚔ kills | ⚔ kills (this round) | off (`disable-condition`) |
-| `%smppolish_network%` (footer) | "5 online: 3 smp · 1 kitpvp · 1 deathmatch" on all four | | | |
-| `%smppolish_server%` | `smp` | `kitpvp` | `fps` | `museum` (for TAB conditions) |
+| Placeholder | smp | kitpvp | fps (deathmatch) | museum (Season 0) | race |
+|---|---|---|---|---|---|
+| `%smppolish_tab_info%` (footer) | day N | ⚔ kitpvp · kills · K/D · best streak | time left · your score · the leader | last year's world · N visitors so far | the track · your best lap, race lap or drift run there; in the lobby races · wins · podiums |
+| `%smppolish_tab_suffix%` (after names) | ☠ deaths ⏱ playtime | ⚔ kills ☠ deaths | ⚔ kills ☠ deaths (this round) | nothing | 🏆 wins; on a drift map their best run |
+| `%smppolish_below%` / `_below_fancy%` | ☠ deaths | ⚔ kills | ⚔ kills (this round) | off (`disable-condition`) | off |
+| `%smppolish_network%` (footer) | "5 online: 3 smp · 1 kitpvp · 1 deathmatch" on all of them | | | | |
+| `%smppolish_server%` | `smp` | `kitpvp` | `fps` | `museum` (for TAB conditions) | `race` |
 
 The shared parts are the same everywhere: header (wordmark + brand line), ping column, input badge before names
 (`%smppolish_input%`), AFK mark.
@@ -38,18 +38,15 @@ message a client sends on that channel, so the counts can't be forged. smp-polis
 labels, order and hidden servers in its config.yml `tab.network`; the waiting room shows as "reconnecting"; the server
 you are on is drawn in the glow colour). No counts for 20 s (an old smp-return) = "N online" for that server alone.
 
-**A new server** (e.g. racing): give it smp-polish (a `racing.server: true` private config makes `%smppolish_server%`
-`racing`), TAB + PlaceholderAPI in `MODRINTH_PROJECTS`, the `TAB/` mount, a label in `tab.network.labels` keyed by its
-Velocity name, and its own numbers through `TabLines.source("racing", ...)`; without a source it shows just its name.
-The racing branch (not on main yet, so nothing in the live config refers to it) exposes `%smppolish_race_best%` (best
-lap on the track the player last picked, any car; empty without one; cached on the main thread, safe from TAB's
-thread): the racing source's footer info should read it there, e.g. `TabText.placeInfo("racing")` + `SEP` + "best lap "
-+ that value, and its name suffix the same value, so the shared TAB config needs no change. Commands stay hidden on their own (see below: side servers allow-list the command tree).
+**A new server**: give it smp-polish (and a line in `TabLines.serverName`), TAB + PlaceholderAPI in `MODRINTH_PROJECTS`, the `TAB/`
+mount, a label in `tab.network.labels` keyed by its Velocity name, and its own numbers through `TabLines.source(...)`; without a
+source it shows just its name. `test_configs.py` fails for a server with our plugin and no tab list (racing opened without one, 12-29).
+Commands stay hidden on their own (see below: side servers allow-list the command tree).
 
 Side servers have no LuckPerms: TAB's and PlaceholderAPI's commands are hidden there by smp-polish alone (`hide-commands`
 puts `/tab` and `/papi` behind `smppolish.admin` on every server; the side servers send a non-op an allow-listed
-command tree; Bukkit's own commands are denied per player). `qol/test_hidden_commands.py` types the hidden list on all
-four servers and pins each one's tree.
+command tree; Bukkit's own commands are denied per player). `qol/test_hidden_commands.py` types the hidden list on
+the servers and pins each one's tree.
 
 smp-polish reads its private overrides (season start, inside-joke lines, extra blocked flair words) from `smp/private/polish.yml`
 (gitignored, mounted at `/private`). Every key in `smp/polish/src/main/resources/config.yml` can be overridden there.

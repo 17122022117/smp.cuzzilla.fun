@@ -1,5 +1,5 @@
 # smp.cuzzilla.fun: everyone is equal, no rank prefixes. Row = [input icon] name  <this server's numbers>  (ping on the right).
-# The same file on every server: %smppolish_tab_suffix% is ☠ deaths ⏱ playtime on the smp, ⚔ kills ☠ deaths in the arenas.
+# The same file on every server: %smppolish_tab_suffix% is ☠ deaths ⏱ playtime on the smp, ⚔ kills ☠ deaths in the arenas, 🏆 wins on racing.
 _DEFAULT_:
   tabprefix: "%smppolish_input%"        # input badge icon (smp-polish InputBadges), or nothing
   tagprefix: ""
