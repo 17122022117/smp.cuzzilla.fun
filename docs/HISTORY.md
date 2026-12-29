@@ -2,7 +2,7 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
-## 2026-12-29: the racing update passed its complete gate (one squashed commit, not deployed yet)
+## 2026-12-29: the racing update passed its complete gate (one squashed commit, live 20:55)
 - Code of the gate = the released code; after it only tests, docs, a comment in docker-compose.yml and one line in tools/launch.py (the race server's medal times file is kept at
   a season start) changed.
 - Browser and server tests: 212 files, 2627 passed, 7 failed, 1 error, 61 skipped (tests for the real packs, measurements, one set-up miss). Of the reds one is known on main (cars_lean) and one

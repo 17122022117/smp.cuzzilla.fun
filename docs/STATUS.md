@@ -5,6 +5,11 @@ why things are the way they are: docs/DECISIONS.md._
 ## NEXT SESSION
 - **Local files moved 2026-12-24:** the repo, every smp-* worktree and all webcraft-* folders now live in one work folder
   (CLAUDE.md § Work folder; path in CLAUDE.local.md), no longer in `~`. Start Claude Code there.
+- **LIVE 2026-12-29 ~20:55: main 9ec97b09: the RACING UPDATE with DRIFT MODE** (nobody online at the restarts, backup world-20261229-163430; plugin bc6fd672 on the
+  five Paper servers, race container recreated, bot, gateway, help.yml, client `race-release8real` wasm 210967bb). Lap boards start over, old times archived, medals kept.
+  It first went up without the drift maps (`race.drift-trial` was missing in race/polish.yml), fixed ten minutes later, test_configs asks for it now.
+  Rollback on the homelab: `smp/polish/build/rollback-c4d8a1f0.jar`, `~/rollback-racing/` (race-records.json, private config and help.yml from before), client `release5-prod`; all together.
+  Next: client-only controller fix (`pad-fps`), TVs (`tv-merge`), a highway drift map (`drift-highway`).
 - **LIVE 2026-12-29 ~13:50: main c4d8a1f0: release 5, the BASE TURRETS** (nobody online, backup world-20261229-094233; plugin 8df05a30 on the five Paper servers,
   help.yml, client `release5-prod` wasm cbdd2007). Trouble with them: `bases.turret.enabled: false` in the private config + `/smppolish reload`. Rollback on the homelab:
   `smp/polish/build/rollback-053f2c72.jar` + client `release4-prod`; while the old jar runs nobody may place a turret item, and never further back with turrets standing
