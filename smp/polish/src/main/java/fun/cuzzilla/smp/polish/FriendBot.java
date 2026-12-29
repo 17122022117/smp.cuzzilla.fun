@@ -81,6 +81,20 @@ final class FriendBot implements Listener {
             out.put("shield-down", p instanceof Player pl && pl.hasCooldown(Material.SHIELD) ? 1 : 0);
             return out;
         });
+        // `state pet-wolf <owner> <next to whom> [go]`: a wolf of theirs; "go": after them a quarter second later. `state pet-target <wolf>`: whom it is after now
+        plugin.testHooks().state("pet-wolf", a -> {
+            String[] v = a.trim().split("\\s+");
+            LivingEntity by = victim(v[0]), to = victim(v[1]);
+            if (!(to instanceof Player)) watched.add(to.getUniqueId());
+            Wolf wolf = to.getWorld().spawn(to.getLocation().add(0.8, 0, 0), Wolf.class, x -> x.setOwner((Player) by));
+            // (not at once: a new wolf first goes for whom its owner hit last, however long ago, and drops that one again)
+            if (v.length > 2) Bukkit.getScheduler().runTaskLater(plugin, () -> wolf.setTarget(to), 5);
+            return Map.of("id", wolf.getUniqueId().toString());
+        });
+        plugin.testHooks().state("pet-target", a -> {
+            LivingEntity t = ((Wolf) victim(a.trim())).getTarget();
+            return Map.of("target", t == null ? "" : t instanceof Player p ? p.getName() : t.getUniqueId().toString());
+        });
         // `state car-hit <how> <by> <car> [their car]`: what somebody can do to a car (bases: an outsider to one that stands there)
         plugin.testHooks().state("car-hit", a -> {
             String[] v = a.trim().split("\\s+");
@@ -149,7 +163,11 @@ final class FriendBot implements Listener {
     void onShip(org.bukkit.event.vehicle.VehicleEnterEvent e) { note(e.getEntered(), "shipped", 1); }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    void onBurn(EntityCombustEvent e) { note(e.getEntity(), "burn", e.getDuration()); }
+    void onBurn(EntityCombustEvent e) {                             // ("burn-fire": a fire block it stands in, not somebody's blow)
+        boolean block = e instanceof org.bukkit.event.entity.EntityCombustByBlockEvent;
+        org.bukkit.block.Block by = block ? ((org.bukkit.event.entity.EntityCombustByBlockEvent) e).getCombuster() : null;
+        note(e.getEntity(), !block ? "burn" : "burn-" + (by == null ? "block" : by.getType().getKey().getKey()), e.getDuration());
+    }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     void onEffect(EntityPotionEffectEvent e) {
@@ -255,6 +273,14 @@ final class FriendBot implements Listener {
             case "lightning" -> {
                 LightningStrike l = w.strikeLightning(at);
                 l.setCausingPlayer(by);
+            }
+            case "arrow-wolf" -> {                                  // an arrow says who its shooter's wolves go for, even where it does no harm
+                shoot(Arrow.class, by, to);
+                Wolf wolf = w.spawn(near, Wolf.class, x -> x.setOwner(by));
+                Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                    if (to.equals(wolf.getTarget())) note(to, "targeted", 1);
+                    wolf.remove();
+                }, 40);
             }
             case "wolf" -> {
                 Wolf wolf = w.spawn(near, Wolf.class, x -> x.setOwner(by));
