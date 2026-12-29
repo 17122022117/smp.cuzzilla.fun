@@ -48,6 +48,22 @@ class DriftCarsTest {
 
     private static void none(List<String> bad) { assertTrue(bad.isEmpty(), String.join("\n", bad)); }
 
+    /** The engine is solved once a car and kept: whoever changes the car they got changes nobody else's, and the first and the kept one are the same to the byte (the boards' key). */
+    @Test
+    void theKeptEngineIsTheSolvedOne() {
+        for (String id : Cars.IDS) {
+            CarSpec m = model(id), solved = fun.cuzzilla.smp.polish.core.race.RaceSpec.of(CarGeometry.classic(m), Pull.FULL);
+            CarSpec first = DriftSpec.of(m);
+            byte[] was = first.encode();
+            assertEquals(solved.finalDrive, first.finalDrive, id);
+            assertArrayEquals(solved.torqueNm, first.torqueNm, id);
+            first.torqueScale *= 2;
+            first.torqueNm[0] += 1;
+            first.wheels[0].steer += 1;
+            assertArrayEquals(was, DriftSpec.of(m).encode(), id);
+        }
+    }
+
     /** Every way in, both sides, every kind of driver: it slides, never spins, comes out straight; all but one hold it and link it. */
     @Test
     void everyKindOfDriverHoldsASlideInEveryCar() {

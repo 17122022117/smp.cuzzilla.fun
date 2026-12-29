@@ -46,9 +46,12 @@ public final class DriftSpec {
 
     public static CarSpec of(CarSpec model, Feel feel) { return of(model, feel, DriftTuning.SHIPPED); }
 
+    /** The classic cars by their model's exact bytes: solving the engine runs the simulation some forty times, and every drift map's boards ask for every car on the start. */
+    private static final java.util.Map<java.nio.ByteBuffer, byte[]> CLASSIC = new java.util.concurrent.ConcurrentHashMap<>();
+
     private static CarSpec of(CarSpec model, Feel feel, DriftTuning tuning) {
         // the engine and the few, tall gears of the owner's drift drives, whatever the smp's or racing's cars get (the owner, 2026-12-27)
-        CarSpec s = RaceSpec.of(CarGeometry.classic(model), Pull.FULL);
+        CarSpec s = RaceSpec.of(CarSpec.decode(CLASSIC.computeIfAbsent(java.nio.ByteBuffer.wrap(model.encode()), k -> CarGeometry.classic(model).encode())), Pull.FULL);
         s.spinCatch = null;                                   // the drift handling holds its slides itself
         s.drift = new CarSpec.Drift();
         s.drift.free = feel.free();
