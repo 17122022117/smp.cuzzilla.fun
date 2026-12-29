@@ -6,6 +6,7 @@ G3.2 (cars supervisor's condition): on the racing server CarNet's rules are the 
 CarNet's placeholder (which hurts players on foot by speed), and every rule is safe for a car that isn't a race car
 and a player with no race session: a click or a seat is refused, nobody is hurt, nothing throws.
 """
+import json
 import time
 
 import pytest
@@ -601,10 +602,42 @@ def click_menu(race, drv, scr, button):
     return got
 
 
+def dialog_button(drv, scr, button):
+    """The client's own rect of a racing dialog's button (GUI px, by its place in what the server logged) and whether all of it
+    lies between the title and the footer, where it can be pressed."""
+    raw = drv.g.js("() => window.__smpHud || '{}'")
+    ws = [w for w in (json.loads(raw).get("widgets") or []) if w["h"] == 20 and w["w"] >= 150]
+    assert len(ws) == len(scr["buttons"]) + 1, f"{len(scr['buttons'])} buttons and the exit: {ws}"
+    w = ws[scr["buttons"].index(button)]
+    return w, w["y"] >= DIALOG_HEADER and w["y"] + w["h"] <= drv.gui()[3] - DIALOG_FOOTER
+
+
+def bring_button(drv, scr, button, scroll):
+    """Scrolls a list longer than the screen, as a player would, until the button is whole and at rest: its page position.
+    scroll(down) is one turn of the wheel, a swipe, a push of the stick."""
+    for _ in range(40):
+        a, _in = dialog_button(drv, scr, button)
+        drv.page.wait_for_timeout(300)                            # (the client's list of rects is some frames old)
+        b, whole = dialog_button(drv, scr, button)
+        if a == b and whole:
+            return drv.gui_xy(b["x"] + b["w"] / 2, b["y"] + b["h"] / 2)
+        if a == b:
+            scroll(b["y"] >= DIALOG_HEADER)
+            drv.page.wait_for_timeout(200)
+    raise AssertionError(f"{button} never came onto the screen: {b}")
+
+
 def click_dialog(race, drv, scr, button):
-    """A real click on the button in the driver's client; the server must hear exactly that button."""
+    """A real click on the button in the driver's client, scrolled to when the list is longer than the screen; the server must
+    hear exactly that button."""
     since = mark(race)
-    drv.click(dialog_xy(drv, scr, button))
+    x, y = dialog_xy(drv, scr, button)
+    if button != scr["exit"] and y > drv.gui_xy(0, drv.gui()[3] - DIALOG_FOOTER - 10)[1]:
+        def wheel(down):
+            drv.page.mouse.move(*drv.gui_xy(drv.gui()[2] / 2, drv.gui()[3] / 2))
+            drv.page.mouse.wheel(0, 60 if down else -60)
+        x, y = bring_button(drv, scr, button, wheel)
+    drv.click((x, y))
     got = wait_for(lambda: events(race, since, "choose", drv.name), f"{drv.name}'s click on {button} ({scr['kind']})", 10)[0]
     assert got["button"] == button and got["kind"] == scr["kind"], f"clicked {button} on {scr}, the server heard {got}"
     return got
