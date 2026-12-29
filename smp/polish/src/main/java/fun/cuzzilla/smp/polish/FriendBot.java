@@ -81,6 +81,19 @@ final class FriendBot implements Listener {
             out.put("shield-down", p instanceof Player pl && pl.hasCooldown(Material.SHIELD) ? 1 : 0);
             return out;
         });
+        // `state pet-wolf <owner> <next to whom> [go]`: a wolf of theirs; "go": already after them. `state pet-target <wolf>`: whom it is after now
+        plugin.testHooks().state("pet-wolf", a -> {
+            String[] v = a.trim().split("\\s+");
+            LivingEntity by = victim(v[0]), to = victim(v[1]);
+            if (!(to instanceof Player)) watched.add(to.getUniqueId());
+            Wolf wolf = to.getWorld().spawn(to.getLocation().add(0.8, 0, 0), Wolf.class, x -> x.setOwner((Player) by));
+            if (v.length > 2) wolf.setTarget(to);
+            return Map.of("id", wolf.getUniqueId().toString());
+        });
+        plugin.testHooks().state("pet-target", a -> {
+            LivingEntity t = ((Wolf) victim(a.trim())).getTarget();
+            return Map.of("target", t == null ? "" : t instanceof Player p ? p.getName() : t.getUniqueId().toString());
+        });
         // `state car-hit <how> <by> <car> [their car]`: what somebody can do to a car (bases: an outsider to one that stands there)
         plugin.testHooks().state("car-hit", a -> {
             String[] v = a.trim().split("\\s+");
@@ -255,6 +268,14 @@ final class FriendBot implements Listener {
             case "lightning" -> {
                 LightningStrike l = w.strikeLightning(at);
                 l.setCausingPlayer(by);
+            }
+            case "arrow-wolf" -> {                                  // an arrow says who its shooter's wolves go for, even where it does no harm
+                shoot(Arrow.class, by, to);
+                Wolf wolf = w.spawn(near, Wolf.class, x -> x.setOwner(by));
+                Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                    if (to.equals(wolf.getTarget())) note(to, "targeted", 1);
+                    wolf.remove();
+                }, 40);
             }
             case "wolf" -> {
                 Wolf wolf = w.spawn(near, Wolf.class, x -> x.setOwner(by));

@@ -34,6 +34,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
 import org.bukkit.entity.Shulker;
 import org.bukkit.entity.TNTPrimed;
+import org.bukkit.entity.Mob;
 import org.bukkit.entity.Tameable;
 import org.bukkit.entity.Vehicle;
 import org.bukkit.entity.WaterMob;
@@ -398,6 +399,8 @@ final class BaseGuard implements Listener {
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
     void onLure(EntityTargetEvent e) {
         if (e.getReason() == EntityTargetEvent.TargetReason.TEMPT && e.getTarget() instanceof Player p && refuses(p, e.getEntity())) e.setCancelled(true);
+        // nor do their wolves chase one: they couldn't bite it, but an arrow that did no harm would send them after it
+        else if (e.getEntity() instanceof Tameable && e.getTarget() != null && refuses(behind(e.getEntity()), e.getTarget())) e.setCancelled(true);
     }
 
     /** Wind charges, blasts and blows push nothing over the fence. */
@@ -469,7 +472,12 @@ final class BaseGuard implements Listener {
         Player p = cause == null ? null : behind(cause);
         if (p == null && direct != null) p = behind(direct);
         if (p == null && e instanceof EntityDamageByEntityEvent by) p = behind(by.getDamager());       // (lightning is only named here)
-        if (p != null) { if (!own(p, x)) need(e, p, f); return; }
+        if (p != null) {
+            if (!own(p, x)) need(e, p, f);
+            // (a wolf that was after it before they came onto the land: it gives up at the first bite; next tick, it is in the middle of it)
+            if (e.isCancelled() && direct instanceof Mob m && m instanceof Tameable) plugin.getServer().getScheduler().runTask(plugin, () -> { if (x.equals(m.getTarget())) m.setTarget(null); });
+            return;
+        }
         if (e.getCause() == EntityDamageEvent.DamageCause.ENTITY_EXPLOSION) { if (direct == null || !blast(direct, f)) e.setCancelled(true); }
         else if (e.getCause() == EntityDamageEvent.DamageCause.BLOCK_EXPLOSION) {
             Location o = e.getDamageSource().getSourceLocation();
