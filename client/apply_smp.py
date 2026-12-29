@@ -626,32 +626,55 @@ INDEX_EDITS = [
 # Mojang-class patch edits: (manifest family, [(anchor, replacement), ...]) applied to the generated source.
 TWIN = "target_teavm_263/"   # an edit for a class's browser twin only (it can reference our classes)
 PATCH_EDITS = [
-    # --- menu background: one of our pictures in place of the bundle's plain dark faces (SmpMenu, client/smp-menu.js)
+    # --- menu background: plain dark, made here, and one of our pictures when SmpMenu asks for it (client/smp-menu.js). No
+    #     panorama is read from a file, so a resource pack's own (Faithful 32x has one) is never decoded, uploaded or seen.
     ("net/minecraft/client/renderer/texture/CubeMapTexture", [
         ("   private static boolean isVanillaPanoramaLocation(final Identifier location) {\n",
-         "   private boolean smpPlain; // SmpMenu: what the bundle (or a resource pack) has is in the texture\n\n"
-         "   public static boolean smpWantsPicture(final @Nullable Minecraft mc) {\n"
+         "   private boolean smpPlain; // SmpMenu: the plain dark cube is in the texture, a picture may take its place\n\n"
+         "   public static boolean smpWantsPicture() {\n"
          "      CubeMapTexture inst = vanillaInstance;\n"
-         "      if (inst == null || !inst.smpPlain || inst.evictedForWorld || inst.texture == null || mc == null) {\n"
-         "         return false;\n      }\n"
-         "      if (!canUploadExternalCubemap() || !isUnoverriddenVanillaPanorama(mc.getResourceManager(), inst.resourceId())) {\n"
-         "         inst.smpPlain = false; // a pack's own panorama stays\n"
-         "      }\n"
-         "      return inst.smpPlain;\n   }\n\n"
-         "   public static boolean smpShowPicture(final Minecraft mc, final int size) {\n"
+         "      return inst != null && inst.smpPlain && !inst.evictedForWorld && inst.texture != null && canUploadExternalCubemap();\n   }\n\n"
+         "   public static boolean smpShowPicture(final int size) {\n"
          "      CubeMapTexture inst = vanillaInstance;\n"
          "      if (inst.doLoadPredecodedPanorama(size)) {\n"
          "         inst.smpPlain = false;\n         return true;\n      }\n"
          "      releasePanoramaBitmaps();\n"
-         "      inst.evictedForWorld = true;\n"
-         "      inst.ensurePanoramaLoaded(mc.getResourceManager());\n"
-         "      if (inst.texture == null) {\n         inst.installDummyCubemap();\n      }\n"
+         "      inst.smpDark();\n"
          "      return false;\n   }\n\n"
+         "   /** Six faces of one pixel in the splash colour. */\n"
+         "   private void smpDark() {\n"
+         "      this.installDummyCubemap();\n"
+         "      if (this.texture == null) {\n         return;\n      }\n"
+         "      GpuDevice device = RenderSystem.getDevice();\n"
+         "      try (NativeImage dot = new NativeImage(1, 1, false)) {\n"
+         "         dot.setPixel(0, 0, 0xFF000000 | net.minecraft.client.web.smp.SmpMenu.DARK);\n"
+         "         for (int face = 0; face < 6; face++) {\n"
+         "            GpuBufferSlice staging = device.createCommandEncoder().transientMemory().uploadStaging(dot.getPixelBytes(), 1L, 16);\n"
+         "            device.createCommandEncoder().copyBufferToTexture(staging, 0, 0, 1, 1, this.texture, 0, 0, 1, 1, 0, face);\n"
+         "         }\n      }\n"
+         "      this.evictedForWorld = false;\n"
+         "      this.smpPlain = true;\n   }\n\n"
+         "   /** The game starts, or its resources are read again (a pack switched on or off, F3+T). */\n"
+         "   private void smpReload() {\n"
+         "      Minecraft mc = Minecraft.getInstance();\n"
+         "      if (mc != null && mc.level != null) {\n"
+         "         if (!isWorldLoadScreenOpen(mc)) {\n"
+         "            this.installDummyCubemap(); // in a world nobody sees it\n            return;\n         }\n"
+         "         this.pendingEvictForWorld = true;\n      }\n"
+         "      if (this.texture == null || this.evictedForWorld || this.smpPlain) {\n"
+         "         this.smpDark();\n"
+         "      } // else one of our pictures is there: no pack changes it, it stays\n   }\n\n"
          "   private static boolean isVanillaPanoramaLocation(final Identifier location) {\n"),
-        ("         this.doLoadFaceByFace(resourceManager);\n         this.evictedForWorld = false;\n",
-         "         this.doLoadFaceByFace(resourceManager);\n         this.evictedForWorld = false;\n         this.smpPlain = true; // SmpMenu\n"),
+        ("      if (!this.evictedForWorld || resourceManager == null || RenderSystem.tryGetDevice() == null) {\n         return;\n      }\n",
+         "      if (!this.evictedForWorld || resourceManager == null || RenderSystem.tryGetDevice() == null) {\n         return;\n      }\n"
+         "      if (isVanillaPanoramaLocation(this.resourceId())) { // SmpMenu\n         this.smpDark();\n         return;\n      }\n"),
+        ("   public TextureContents loadContents(final ResourceManager resourceManager) throws IOException {\n",
+         "   public TextureContents loadContents(final ResourceManager resourceManager) throws IOException {\n"
+         "      if (isVanillaPanoramaLocation(this.resourceId())) { // SmpMenu: nothing to read, doLoad knows what to do\n"
+         "         return new TextureContents(new NativeImage(1, 1, false), new TextureMetadataSection(true, false, MipmapStrategy.MEAN, 0.0F));\n      }\n"),
         ("   protected void doLoad(final NativeImage image) {\n",
-         "   protected void doLoad(final NativeImage image) {\n      this.smpPlain = true; // SmpMenu\n"),
+         "   protected void doLoad(final NativeImage image) {\n"
+         "      if (isVanillaPanoramaLocation(this.resourceId())) { // SmpMenu\n         this.smpReload();\n         return;\n      }\n"),
     ]),
     # Cars (SmpCarPick): the moment a mouse button goes down (between frames), the car picture on screen is noted, so the
     # click on a passing car is judged on what the player saw, not on the tick that runs it up to 50 ms later.

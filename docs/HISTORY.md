@@ -2,6 +2,13 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-29: the menu picture only on the reconnect screen, and under every resource pack (client only, not deployed)
+- Owner: only when a player left or lost the connection. Loading and the first connecting are plain dark and fetch nothing any more.
+- With Faithful 32x (it has a panorama of its own) nobody ever saw ours. No panorama file is read any more, the plain dark one is made in the client.
+- A resource reload (pack switch, F3+T) on that screen keeps the picture that is there; it was thrown away and another one fetched.
+- Tests: test_menu_background.py. Also: with the drift maps open the race menu's plain list is longer than the screen, and test_race.py pressed where
+  the button would have been; it scrolls now, and qol/test_race_list.py presses every map with a thumb and a controller.
+
 ## 2026-12-29: controllers and phones keep their frame rate (client only, built and tested, not deployed)
 - The game draws 30 frames a second after a minute without input and 10 after ten (pinned on in SmpOptions), and it only heard key and button events and
   the mouse. Playing with a controller or on a phone, or holding one key down, counted as away. `SmpPresent` tells it every frame. Really away still

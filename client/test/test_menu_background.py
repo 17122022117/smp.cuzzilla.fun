@@ -1,11 +1,16 @@
-"""The pictures behind the menus in the real client: which one, when it can't be fetched, in and out of a world, on a phone.
+"""The picture behind the reconnect screen in the real client: which one, when it can't be fetched, that nothing shows or is fetched
+before a player lands there, in and out of a world, on a phone, under a resource pack with a panorama of its own.
 (The choice itself over hundreds of loads, and the files in the site: test_panorama.py.)
 
   SMP_GPU=1 SMP_STACK=stack-panorama SMP_SITE=<built site> tools/heavy.sh .venv/bin/python -m pytest -q test_menu_background.py
 """
 import functools
+import hashlib
 import io
+import json
+import os
 import sys
+import zipfile
 from pathlib import Path
 
 import numpy as np
@@ -22,15 +27,15 @@ SETS = {d.name: d for d in sorted((REPO / "client" / "menu-background").iterdir(
 STAGED = SITE / "objects" / "menu"
 SKY = slice(8, 40)                                  # GUI rows above the text and its shade at 1920x1080
 
-# every cube texture alive on the GPU: its side. (The game's own dummy in a world is 1 px, the bundle's plain faces 16.)
-CUBES = """(() => { const P = WebGL2RenderingContext.prototype, live = new Map(), CUBE = 0x8513; let most = 0;
+# every cube texture alive on the GPU: its side, and every side there ever was. (Plain dark is 1 px, and so is the game's dummy in a world.)
+CUBES = """(() => { const P = WebGL2RenderingContext.prototype, live = new Map(), ever = new Set(), CUBE = 0x8513; let most = 0;
   const bound = gl => gl.getParameter(gl.TEXTURE_BINDING_CUBE_MAP);
-  const note = (gl, w) => { const t = bound(gl); if (t) { live.set(t, w); most = Math.max(most, [...live.values()].filter(n => n > 16).length); } };
+  const note = (gl, w) => { const t = bound(gl); if (t) { live.set(t, w); ever.add(w); most = Math.max(most, [...live.values()].filter(n => n > 1).length); } };
   const st = P.texStorage2D, im = P.texImage2D, del = P.deleteTexture;
   P.texStorage2D = function (t, l, f, w, h) { if (t === CUBE) note(this, w); return st.apply(this, arguments); };
   P.texImage2D = function (t, l, f, w, h) { if (t > CUBE && t < CUBE + 8 && l === 0 && arguments.length > 6) note(this, w); return im.apply(this, arguments); };
   P.deleteTexture = function (t) { live.delete(t); return del.apply(this, arguments); };
-  window.__testCubes = () => ({ live: [...live.values()].sort((a, b) => a - b), most }); })();"""
+  window.__testCubes = () => ({ live: [...live.values()].sort((a, b) => a - b), most }); window.__testCubesEver = () => [...ever].sort((a, b) => a - b); })();"""
 
 
 def look(m) -> np.ndarray:
@@ -151,7 +156,7 @@ def test_no_picture_is_harmless(browser, server, how):
         m.settle()
         m.g.wait_until(lambda: sum("menu background" in c for c in m.g.console) >= 3, "all three sets tried")
         m.page.wait_for_timeout(1500)
-        assert dark(m) and cubes(m) == {"live": [16], "most": 0}
+        assert dark(m) and cubes(m) == {"live": [1], "most": 0}
         assert m.page.evaluate("localStorage.getItem('smp.menu-set')") is None
         n = len(fetched(m))
         m.page.wait_for_timeout(5000)
@@ -181,7 +186,7 @@ def test_a_slow_line_shows_the_dark_one_until_all_six_are_there(browser, server)
         m.settle()
         m.g.wait_until(lambda: len(held) == 2, "two faces held back")
         for i in range(8):                             # four faces are there, two are not
-            assert dark(m) and cubes(m) == {"live": [16], "most": 0}, i
+            assert dark(m) and cubes(m) == {"live": [1], "most": 0}, i
             m.page.wait_for_timeout(250)
         held[0].fallback()
         m.page.wait_for_timeout(1000)
@@ -220,6 +225,7 @@ def test_in_and_out_of_a_world_with_every_set(browser):
         m = menu(browser, s.base, only=order[0], refuse=False, cookie=s.cookie())
         try:
             m.g.wait_until(lambda: m.g.in_world, "being in the world")
+            assert not fetched(m) and cubes(m)["most"] == 0, "nothing on the way in"
             m.page.wait_for_timeout(3000)
             for i in range(1, 7):
                 assert cubes(m)["live"] == [1], cubes(m)
@@ -231,11 +237,180 @@ def test_in_and_out_of_a_world_with_every_set(browser):
                 m.page.wait_for_timeout(1300)
                 assert_whole(m, m.only)
                 assert cubes(m) == {"live": [768], "most": 1}
+                n = len(fetched(m))
                 seen = len(m.g.screens)
                 m.page.mouse.click(960, (135 + 24 + 10) * 4)              # Reconnect
                 m.g.wait_until(lambda: len(m.g.screens) > seen and m.g.screens[-1] == "-", "being back in the world")
+                assert len(fetched(m)) == n, "Reconnect fetches nothing"
                 m.page.wait_for_timeout(3000)
         finally:
             m.close()
     finally:
         s.stop()
+
+
+# ------------------------------------------------------------------- only behind the reconnect screen (owner 2026-12-29)
+def test_loading_and_the_first_connecting_are_dark_and_fetch_nothing(browser, server):
+    """The start hangs on "connecting": dark, not one byte of a picture. Cancel lands on the reconnect screen: there it is."""
+    m = menu(browser, server, refuse=False, before=lambda page: (
+        page.route("**/connect-status*", lambda r: r.fulfill(json={"ok": True})), page.route_web_socket("**/*", lambda ws: None)))
+    try:
+        m.g.wait_until(lambda: m.g.screens[-1] == "ConnectScreen", "the connecting screen")
+        m.page.wait_for_timeout(1500)                                             # the page's own splash fades out
+        for i in range(12):
+            assert dark(m) and cubes(m) == {"live": [1], "most": 0} and not fetched(m), i
+            m.page.wait_for_timeout(400)
+        for n in (1, 2):                                                          # Cancel, its only button (the first one: the start tries once more)
+            seen = len(m.g.screens)
+            m.page.keyboard.press("Tab")
+            m.page.keyboard.press("Enter")
+            m.g.wait_until(lambda: len(m.g.screens) > seen and m.g.screens[-1] == ("ConnectScreen" if n == 1 else "SmpScreen"), f"Cancel {n}")
+            m.page.wait_for_timeout(700)
+            assert n == 2 or (dark(m) and not fetched(m))
+        assert_whole(m, m.picture())
+    finally:
+        m.close()
+
+
+class Line:
+    """The way to the server: dead (every socket closes at once, the login refused), then up but silent (connecting for good)."""
+
+    def __init__(self, page):
+        self.up = False
+        self.page = page
+        page.route_web_socket("**/*", lambda ws: None if self.up else ws.close())
+
+    def silent(self):
+        self.up = True
+        self.page.unroute("**/connect-status*")
+        self.page.route("**/connect-status*", lambda r: r.fulfill(json={"ok": True}))
+
+
+def test_it_stays_behind_the_options_and_after_reconnect(browser, server):
+    line = []
+    m = menu(browser, server, before=lambda page: line.append(Line(page)))
+    try:
+        m.settle()
+        name, n = m.picture(), len(fetched(m))
+        there = lambda: cubes(m) == {"live": [768], "most": 1} and len(fetched(m)) == n
+        m.page.mouse.click(960, (135 + 48 + 10) * 4)
+        m.g.wait_until(lambda: m.g.screens[-1] == "OptionsScreen", "Options")
+        for _ in range(6):
+            assert there() and look(m)[SKY].max() > 30
+            m.page.wait_for_timeout(300)
+        m.page.keyboard.press("Escape")
+        m.g.wait_until(lambda: m.g.screens[-1] == "SmpScreen", "back")
+        assert there()
+        assert_whole(m, name)
+        line[0].silent()
+        m.page.mouse.click(960, (135 + 24 + 10) * 4)                               # Reconnect, and the server never answers
+        m.g.wait_until(lambda: m.g.screens[-1] == "ConnectScreen", "connecting")
+        for _ in range(6):
+            assert there() and look(m)[SKY].max() > 30
+            m.page.wait_for_timeout(300)
+    finally:
+        m.close()
+
+
+def test_reconnect_before_it_is_there_starts_nothing(browser, server):
+    held, line = [], []
+    m = menu(browser, server, before=lambda page: (page.route("**/objects/menu/*/*", lambda r: held.append(r)), line.append(Line(page))))
+    try:
+        m.settle()
+        m.g.wait_until(lambda: len(held) == 6, "six faces asked for")
+        line[0].silent()
+        m.page.mouse.click(960, (135 + 24 + 10) * 4)
+        m.g.wait_until(lambda: m.g.screens[-1] == "ConnectScreen", "connecting")
+        for r in held[:]:
+            r.fallback()
+        m.page.wait_for_timeout(3000)
+        assert dark(m) and cubes(m) == {"live": [1], "most": 0} and len(held) == 6
+    finally:
+        m.close()
+
+
+# ------------------------------------------------------------------- a resource pack with a panorama of its own
+def pack_with_a_panorama() -> bytes:
+    """Six bright orange faces, 64 px: a side nothing else has."""
+    face, buf = io.BytesIO(), io.BytesIO()
+    Image.new("RGB", (64, 64), (255, 140, 0)).save(face, "PNG")
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("pack.mcmeta", '{"pack":{"description":"a panorama","min_format":1,"max_format":999}}')
+        for i in range(6):
+            z.writestr(f"assets/minecraft/textures/gui/title/background/panorama_{i}.png", face.getvalue())
+    return buf.getvalue()
+
+
+PANO = "Panorama.zip"
+
+
+def with_pack(ctx) -> None:
+    """The site offers the pack: a real Faithful 32x (SMP_PANORAMA_PACK=<zip>) or the small one."""
+    data = Path(os.environ["SMP_PANORAMA_PACK"]).read_bytes() if os.environ.get("SMP_PANORAMA_PACK") else pack_with_a_panorama()
+    man = json.loads((SITE / "smp-packs" / "manifest.json").read_text())
+    man["resourcepacks"].append({"file": PANO, "url": f"smp-packs/resourcepacks/{PANO}", "sha1": hashlib.sha1(data).hexdigest(), "size": len(data)})
+    ctx.route("**/smp-packs/manifest.json", lambda r: r.fulfill(json=man))
+    ctx.route(f"**/smp-packs/resourcepacks/{PANO}", lambda r: r.fulfill(body=data, content_type="application/zip"))
+
+
+def switch(m, on: bool) -> None:
+    """The pack in the real Resource Packs menu, from the reconnect screen and back to it (GUI scale 3)."""
+    from test_forced_packs import done, loads, pack_menu, row, search, LEFT, RIGHT, S
+    before = len(loads(m.g))
+    pack_menu(m.g)
+    if on:
+        search(m.g, PANO[:8])
+        m.page.mouse.click((LEFT + 2 + 16) * S, row(0) * S)
+    else:
+        m.page.mouse.click((RIGHT + 2 + 6) * S, row(0) * S)                       # (our own two, always on, aren't listed)
+    m.page.wait_for_timeout(500)
+    if m.g.screens[-1] == "ConfirmScreen":                                        # "made for another version"
+        m.page.keyboard.press("Tab")
+        m.page.keyboard.press("Enter")                                            # Yes
+        m.g.wait_until(lambda: m.g.screens[-1] == "PackSelectionScreen", "back in the menu")
+        m.page.wait_for_timeout(500)
+    done(m.g)
+    m.g.wait_until(lambda: len(loads(m.g)) > before, "the packs loaded again")
+    assert ("file/" + PANO in loads(m.g)[-1]) == on, loads(m.g)
+    m.page.keyboard.press("Escape")
+    m.g.wait_until(lambda: m.g.screens[-1] == "SmpScreen", "back")
+    m.g.wait_until(lambda: not m.g.overlay, "loaded")
+    m.page.wait_for_timeout(1500)
+
+
+@pytest.mark.parametrize("net", ["fine", "no pictures"])
+def test_a_packs_own_panorama_never_shows(browser, server, net):
+    """Switched on, at the next start, switched off: ours or plain dark, and the pack's faces never reach the GPU."""
+    m = menu(browser, server, 1280, 720, gui=3, before=lambda page: (
+        with_pack(page.context), net == "fine" or page.route("**/objects/menu/*/*", lambda r: r.abort())))
+
+    def right(name):
+        ever = m.page.evaluate("window.__testCubesEver()")
+        assert not {64, 1024} & set(ever), f"the pack's faces (64, Faithful 1024) are on the GPU: {ever}"
+        if name:
+            assert_whole(m, name)
+        else:
+            assert dark(m)
+    try:
+        m.settle()
+        m.g.wait_until(lambda: any(f"[smp] installed resourcepacks/{PANO}" in c for c in m.g.console), "the pack stored")
+        name = m.picture() if net == "fine" else None
+        right(name)
+        n = len(fetched(m))
+        switch(m, True)
+        right(name)                                                                # the same one: a pack switch changes nothing
+        assert net != "fine" or len(fetched(m)) == n
+        m.page.wait_for_timeout(5000)                                              # the browser writes the options down
+        m.page.reload()
+        m.g.wait_until(lambda: name is None or m.page.evaluate("localStorage.getItem('smp.menu-set')") != name, "another one")
+        m.settle()
+        m.page.wait_for_timeout(1500)
+        assert "file/" + PANO in [c for c in m.g.console if "Reloading ResourceManager: " in c][-1], "still on"
+        name = m.picture() if net == "fine" else None
+        right(name)
+        if os.environ.get("SMP_SHOTS"):
+            m.shot(Path(os.environ["SMP_SHOTS"]) / f"pack-panorama-{net.replace(' ', '-')}.png")
+        switch(m, False)
+        right(name)
+    finally:
+        m.close()

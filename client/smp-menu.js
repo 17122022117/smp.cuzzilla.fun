@@ -1,7 +1,7 @@
-// SMP menu background (smp overlay, not upstream): which of our pictures is behind the menus this time, and fetching it.
-// The asset bundle holds only plain dark faces; one set (six faces, ~2 MB) is fetched from objects/menu/<set>-<hash>/, which
-// nginx lets the browser keep forever, and decoded off the main thread. SmpMenu (Java) polls once a frame while a menu wants
-// a picture. All six faces or nothing: a missing file, a login page or a dead line leaves the dark one.
+// SMP menu background (smp overlay, not upstream): which of our pictures is behind the reconnect screen this time, and fetching it.
+// The game itself has only a plain dark one; one set (six faces, ~2 MB) is fetched from objects/menu/<set>-<hash>/, which
+// nginx lets the browser keep forever, and decoded off the main thread. SmpMenu (Java) polls once a frame while that screen
+// wants a picture. All six faces or nothing: a missing file, a login page or a dead line leaves the dark one.
 (function () {
 	"use strict";
 	var KEY = "smp.menu-set", AGAIN = 60000;

@@ -56,6 +56,7 @@ public final class SmpScreen extends Screen {
 	private final Component status;
 	private final boolean error;
 	private boolean auto;
+	private boolean first;                 // the start's own connecting screen
 	private int countdownTicks;
 
 	private SmpScreen(final Component status, final boolean error, final boolean auto, final int delaySeconds) {
@@ -68,7 +69,9 @@ public final class SmpScreen extends Screen {
 
 	/** First boot (no quick-play) or anything odd before ever joining: connect right away. */
 	static SmpScreen connecting() {
-		return new SmpScreen(Component.literal("Connecting to smp.cuzzilla.fun…"), false, true, 0);
+		SmpScreen s = new SmpScreen(Component.literal("Connecting to smp.cuzzilla.fun…"), false, true, 0);
+		s.first = true;
+		return s;
 	}
 
 	/** Couldn't reach / was dropped before joining (server restarting, network): retry with backoff. */
@@ -87,6 +90,12 @@ public final class SmpScreen extends Screen {
 	/** Kicked, or left via the pause menu: show why and wait for Reconnect. */
 	static SmpScreen stopped(final Component why) {
 		return new SmpScreen(why, false, false, 0);
+	}
+
+	/** The player landed here with a Reconnect button to press, not the start on its way in (SmpMenu: a picture). Cancel on
+	 *  the first connecting screen comes back here too. */
+	boolean isReconnect() {
+		return !this.first || !this.auto;
 	}
 
 	static void resetBackoff() {

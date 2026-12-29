@@ -70,8 +70,9 @@ matches**, and the build stops with `apply_smp: anchor found 0x ...` (or `fix_te
      A memory kill (owner 12-24, no failed frames): overlay `SmpCrashRecover` (from `SmpRecover.frameOk`) undoes a heavy
      change at the next boot from `smp-crash.js`'s verdict; `Options.webPresetGate`, `ShaderPacks.webSelectGate` and
      `ShaderPackScreen.onApplyAndReload` let overlay `SmpHeavy` ask a phone before High or a shader pack.
-   - Menu background (owner 12-27): `CubeMapTexture` (`smpWantsPicture`/`smpShowPicture` use upstream's own predecoded-bitmap
-     upload, `window.__minecraftPanoramaBitmaps`), `Gui.webScreenUnder` (fade and shade between panorama and screen), overlay
+   - Menu background (owner 12-27, 12-29): `CubeMapTexture` (never reads a panorama file, the bundle's or a pack's: `smpDark`
+     makes a plain one, `smpReload` keeps our picture through a resource reload; `smpWantsPicture`/`smpShowPicture` use upstream's
+     own predecoded-bitmap upload, `window.__minecraftPanoramaBitmaps`), `Gui.webScreenUnder` (fade and shade between panorama and screen), overlay
      `SmpMenu`, `client/smp-menu.js`; `client/menu_background.py` rewrites the asset bundle, so a new bundle format stops the
      build there. Tests: `test_panorama.py` (fast), `test_menu_background.py` (browser).
    - Branding touch points (docs/BRANDING.md): `index.html` (title, meta, wordmark instead of the Mojang boot logo,

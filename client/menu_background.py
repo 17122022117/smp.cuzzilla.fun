@@ -2,10 +2,11 @@
 """The pictures behind the menus, put into a staged client (post_stage.py calls this last on every build).
 
 Every folder in client/menu-background/ is one set: 0.webp .. 5.webp, the six faces of the game's panorama (made by
-tools/panorama/). The client shows another one each time (client/smp-menu.js, overlay SmpMenu):
+tools/panorama/). The client shows another one each time a player lands on the reconnect screen (client/smp-menu.js, overlay
+SmpMenu):
 
-- the asset bundle every player downloads gets six tiny plain dark faces instead of the game's own (4.1 MB of its 5.7):
-  that is what is behind the menu until a picture is there, and what stays when it can't be fetched;
+- the asset bundle every player downloads gets six tiny plain dark faces instead of the game's own (4.1 MB of its 5.7).
+  Nothing reads them: the plain dark until a picture is there, or when none can be fetched, is made in the client;
 - each set goes to objects/menu/<set>-<hash>/: behind the login like all of /game/, and nginx lets a browser keep
   objects/ forever (a changed picture gets another folder name), so a set is downloaded once;
 - the names go into index.html, in place of smp-menu.js's marker.

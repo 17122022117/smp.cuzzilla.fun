@@ -1679,12 +1679,18 @@ Rules and numbers: docs/DRIFT-PLAN.md § Points; values: `race.drift-points`.
 - A new ceiling is part of the boards' key: the old scores are set aside, never mixed.
 
 ## Menu background: three pictures, one at a time (owner 2026-12-27)
-- **Another one at every load and every time a player is back in a menu after a world**, never the one seen last. No change while
-  somebody sits in a menu: a crossfade needs two sets on the GPU at once and a second panorama pass; not worth it.
-- **Not in the asset bundle.** Everybody downloads that, so it holds only plain dark faces in the splash colour (the game's own were
-  4.1 MB). The chosen set comes from `objects/menu/<set>-<hash>/`: the one folder nginx already lets browsers keep for good, behind
+- **Only on the reconnect screen** (owner 2026-12-29; before, also while the game loaded and connected): left, kicked, connection
+  lost, server restarting, not let in. Loading and the first "connecting" are plain dark and fetch nothing (2 MB less at every start).
+  The options opened from there keep the picture, and after Reconnect it stays until the world shows; one that is still being
+  fetched then doesn't come any more.
+- **Another one each time**, never the one seen last. No change while somebody sits there, also not when a pack is switched: a
+  crossfade needs two sets on the GPU at once and a second panorama pass; not worth it.
+- **Ours, whichever resource pack is on** (2026-12-29). Faithful 32x has a panorama of its own, and "a pack's own stays" meant its
+  players never saw ours. No panorama file is read any more, so a pack's six faces (1024 px, 24 MB of video memory) aren't
+  even decoded: the plain dark cube is made in the client, and ours comes from the page.
+- **Not in the asset bundle.** Everybody downloads that, so it holds only tiny placeholders (the game's own were 4.1 MB). The chosen set comes from `objects/menu/<set>-<hash>/`: the one folder nginx already lets browsers keep for good, behind
   the login, so nginx needs no change. A page and files from different builds only mean the dark background.
-- **All six faces or none**, decoded off the main thread, then faded in from exactly the plain faces' colour.
+- **All six faces or none**, decoded off the main thread, then faded in from exactly the plain cube's colour.
 - **Phones and devices with little memory get 512 px** (6 MB of video memory instead of 14; the game's own took 25 everywhere).
 - **A soft shade behind the text** instead of darker pictures: the text has a contrast of at least 4.5 all the way round.
 

@@ -13,18 +13,20 @@ import net.minecraft.client.renderer.texture.CubeMapTexture;
 import org.teavm.jso.JSBody;
 
 /**
- * Another of our panoramas each time the game loads and each time a player is back in a menu after a world (the game throws
- * the picture out of video memory in a world anyway). client/smp-menu.js chooses and fetches; here it goes into the game's
- * one cube texture in place of the bundle's plain dark faces, and fades in from exactly that colour. The old texture
- * is closed first: there is never a second set on the GPU. A resource pack with its own panorama keeps it.
+ * One of our panoramas behind the reconnect screen, another one each time somebody lands there: left, kicked, connection lost,
+ * server restarting, not let in (owner 2026-12-29). It stays behind the options opened from there, and after Reconnect until
+ * the world shows (the game throws it out of video memory then anyway). Loading and the first connecting are plain dark and
+ * fetch nothing. client/smp-menu.js chooses and fetches; here the picture goes into the game's one cube texture in place of the
+ * plain dark one (CubeMapTexture.smpDark) and fades in from exactly that colour. The old texture is closed first: there is
+ * never a second set on the GPU. A resource pack's own panorama is never read.
  */
 public final class SmpMenu {
-	/** The bundle's faces (client/menu_background.py DARK), the page's splash colour. */
-	private static final int DARK = 0x050607;
+	/** The plain dark cube (and client/menu_background.py DARK), the page's splash colour. */
+	public static final int DARK = 0x050607;
 	private static final long FADE_MS = 900;
 	/** A face's side on phones and other devices with little memory: 6 MB of video memory instead of 14. */
 	private static final int SMALL = 512;
-	private static boolean asking, broken;
+	private static boolean landed, asking, broken;
 	private static long shownAt;
 
 	private SmpMenu() {
@@ -32,7 +34,13 @@ public final class SmpMenu {
 
 	/** Every frame (SmpLock.frame), between two frames of the game. */
 	static void frame(final Minecraft mc) {
-		if (broken || !CubeMapTexture.smpWantsPicture(mc)) {
+		Screen screen = mc == null || mc.gui == null ? null : mc.gui.screen();
+		if (screen instanceof SmpScreen smp) {
+			landed = smp.isReconnect();
+		} else if (screen instanceof ConnectScreen || mc != null && mc.level != null) {
+			landed = false;                             // on the way into a world: what is there stays, nothing new starts
+		}
+		if (broken || !landed || !CubeMapTexture.smpWantsPicture()) {
 			if (asking) {
 				asking = false;
 				drop();
@@ -46,11 +54,11 @@ public final class SmpMenu {
 		}
 		asking = false;
 		take();
-		if (CubeMapTexture.smpShowPicture(mc, size)) {
+		if (CubeMapTexture.smpShowPicture(size)) {
 			shownAt = System.currentTimeMillis();
 			shown();
 		} else {
-			broken = true;                               // this browser can't: the dark faces are back, no more tries
+			broken = true;                               // this browser can't: the dark one is back, no more tries
 			System.out.println("[smp] menu background: upload failed");
 		}
 	}
