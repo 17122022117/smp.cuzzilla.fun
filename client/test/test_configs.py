@@ -391,6 +391,8 @@ def test_race_server_is_wired_like_fps():
     assert "race" not in compose["services"]["velocity"].get("depends_on", [])
     vols = k["volumes"]
     assert any("race/polish.yml:/private/polish.yml:ro" in v for v in vols)
+    # the drift maps ship in race/tracks and stay shut without this (12-29: the racing release went live without it)
+    assert yaml.safe_load((SMP / "race/polish.yml").read_text())["race"]["drift-trial"] is True
     assert any(v.startswith("./race/tracks:/tracks:ro") for v in vols)
     geo = next(v for v in vols if v.endswith(":/cars/cars-geometry.json:ro"))
     assert geo.startswith("./smp/private/"), "the private geometry stays in the gitignored dir, read-only"

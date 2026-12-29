@@ -3,6 +3,7 @@
 # worlds is off because there are none here.
 race:
   server: true
+  drift-trial: true      # the drift maps are open (docs/DRIFT-PLAN.md): read on start only
 cars:
   enabled: true
 qol:
