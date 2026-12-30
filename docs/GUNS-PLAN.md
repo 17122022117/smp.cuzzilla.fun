@@ -1,5 +1,9 @@
 # Guns — plan (owner, 2026-12-14)
 
+> **Status:** LIVE on the smp and the deathmatch since 2026-12-15, attachments included. This is the plan from before building; some names in it never came to be:
+> `tools/guns/import_tacz.py` became `tools/guns_pack.py`; `GunItems`, `GunSpec`, `LagComp`, `docs/CREDITS.md` and `tools/fps_arena.py` don't exist. The code is the truth:
+> `Guns`, `Gunsmith`, `GunBench`, `AttachMenu` in smp-polish.
+
 ## Context
 The owner has had guns on earlier SMPs and always had to remove them. They were clunky, unbalanced (a pistol killed a
 wither), needed resource-pack consent, and had silly recipes. Here we control both ends: the Paper server (smp-polish)
@@ -383,7 +387,7 @@ What a gun does when is no longer our guess at TaCZ's animations: it runs TaCZ's
   (5) Gunsmith screen: in the deathmatch compass menu everything is free; in survival at the bench (craft cost per
   type); (6) e2e: mounted model visible (screenshot diff), scope zoom, silencer range, mag size.
 
-## Attachments plan (owner asked 2026-12-14; not built yet)
+## Attachments plan (owner asked 2026-12-14; built, `attachments:` in config.yml, `qol/test_attachments.py`)
 TaCZ's default pack has 129 attachments with their own models (5.4 MB geo + 2.6 MB textures): optics (red dots,
 holos, ACOGs, sniper scopes with a real zoomed sight picture), muzzles (silencers, brakes, compensators, chokes),
 grips (vertical/angled), lasers, extended mags (3 sizes), stocks, ammo mods (FMJ/HP/HE), bayonets. Each gun's model has

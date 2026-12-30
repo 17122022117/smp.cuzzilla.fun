@@ -1,8 +1,7 @@
 # Racing — plan (side server, after the cars)
 
-> **`race-release` is a TEST STATE ONLY: never deploy it** (coordinator, 12-28). It holds `wave3` with bases that don't protect yet, by way of
-> drift-next and race-maps. Release 3 goes live before racing: `release3` is merged in here as a whole once its final gate has passed; only then does
-> the complete racing gate run, and only what passed it can go live.
+> **Status:** LIVE since 2026-12-24, the big update (calmer cars, gears, drift, new tracks, picture menus) since 2026-12-29 20:55 as main 57263458 / 9ec97b09. The old
+> branches `race-release*` and what is built on them must never be pushed (history from before the squash).
 
 Owner 2026-12-22/23: a racing side server for smp.cuzzilla.fun with tracks, a car selection menu, time trials, sprints and
 circuits, and a proving ground for tuning the cars. Tracks are built around the cars we made, and so the gamemode can

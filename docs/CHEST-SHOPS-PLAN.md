@@ -1,7 +1,6 @@
 # Chest shops: plan (2026-12-24)
 
-Status (2026-12-26): BUILT on branch `chest-shops` (core, menus, displays, map, hints), not deployed: it waits for the
-owner's review. Every finding of the review of the built code is fixed; its hopper dupe was reproduced end to end with
+Status: LIVE since 2026-12-27 (core, menus, displays, map, hints). Every finding of the review of the built code is fixed; its hopper dupe was reproduced end to end with
 the old code (§ 8b). The answers in § 9 (and § 9.2: arriving items, closing a shop, the
 unique-item display) are the spec. **The owner's top rule: no dupes, ever.
 "Avoiding something is better than fixing it later."** So the design starts from item conservation (§ 2) and the

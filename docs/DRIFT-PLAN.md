@@ -1,12 +1,13 @@
 # Drift mode: plan
 
 Asked for by the owner (2026-12-27): the handbrake is "unusable" in racing, so make a mode that is about drifting. The smp's cars
-stay as they are. **Status: the handling, the spin catcher for normal racing and four maps are built (The Lot is in the first drive). Next: the owner
-drives them (§ First drive). Points and the menu are planned here; the points wait for that drive.**
+stay as they are. **Status: LIVE since 2026-12-29 20:55 (main 9ec97b09) with points, boards
+and the picture menu. The owner drove it: the MIX of the handling stays for now, but "it'll probably have to be changed later".** In work on branches:
+drifting with others and a time limit (`drift-together`), two highways (`drift-highway`).
 
 **In short**
 - You can now hold a slide with plain keys, in every car, as long as you like. The computer's test drivers never spun out of one.
-- Next step is you: `client/test/drive.sh drift`, then drive The Lot. If the feel is right, points and a new race menu follow.
+- (Done: the owner's drives, the points, the race menu.)
 - The handbrake in normal racing has its spin catcher, and races (only races) a slipstream. Both are in the same drive.
 
 **Decided by the owner (2026-12-27)**
@@ -121,7 +122,7 @@ Feel 1 had a high `help` and was the "complete garbage" one (its free swing in o
 If "magnet" comes back, ask first whether it is in the swing (`help`, `swing-speed`) or on the way in (`turn-in`).
 
 ## Points
-**Built on branch `drift-points` (2026-12-28), not driven by the owner yet.** Code: `DriftScore` (rules), `DriftRecords` (boards), `DriftTip`,
+**LIVE since 2026-12-29.** Code: `DriftScore` (rules), `DriftRecords` (boards), `DriftTip`,
 `DriftRuns` (server), `SmpDriftHud` (client). What changed against the plan below while building:
 - **Depth pays later:** nothing up to 20°, 1.4 at 25°, 3 at 30°, 4 at 35°, 5 from 43° (owner, 2026-12-29;
   docs/DECISIONS.md § Drift points). With the first numbers holding only the throttle earned 55 % of a good run in the quad on Cedar Pass.
@@ -253,7 +254,7 @@ count for the wall bonus); `links:` marked bends for the judging line that is dr
 their choices wrong): sideways for at least 60 % of the bends, no spin, no wall.
 
 ## Race menu
-**Built on branch `drift-points` (2026-12-28)** as described, except: no class filter chips (no mode has eight tracks yet), a class race asks for the
+**LIVE since 2026-12-29**, as described, except: no class filter chips (no mode has eight tracks yet), a class race asks for the
 car in the old dialog after Drive, and on a phone the car row leaves room for smaller cards, so more of them are in sight than one and a half.
 Server: `RaceCards`, client: `SmpCards`, `race.menus.cards: false` brings the dialogs back. Server Links uses the same cards since 2026-12-29.
 Today: buttons in a list, a new one per track, and the modes a level further down. At 15 tracks that is a wall of text.

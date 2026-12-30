@@ -1,9 +1,9 @@
-# Gearbox: real gears, automatic or manual (branch `gearbox`)
+# Gearbox: real gears, automatic or manual (LIVE since 2026-12-29 20:55)
 
 Owner, 2026-12-27: "There should be more gears. Why does a [thunderclap] only have like 3 shifts?", the drag strip manual, drift
 and the smp with a choice, and "the top speed is 130, but it reaches there so fast, it feels like terminal velocity".
-Status 2026-12-27: physics, client and menus built (what changed from the first plan is written in here); tests, browser e2e and the
-owner's drive are open. Speeds: 1 block/s = 3.6 km/h; game gravity is 16 m/s².
+Status: LIVE since 2026-12-29 20:55 with the racing update, acceleration CALM (what changed from the first plan is written in here). The owner's last test drive
+was cancelled by the owner; they had chosen CALM in an earlier one. Speeds: 1 block/s = 3.6 km/h; game gravity is 16 m/s².
 
 ## 1. What is wrong (measured on the code of 32e6adb3: flat road, full throttle, the pack's geometry)
 

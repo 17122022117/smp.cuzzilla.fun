@@ -36,7 +36,7 @@ Being built side by side since 12-30 (each goes live alone, with the owner's yes
 | What | Branches | State 12-30 noon |
 |---|---|---|
 | Brawl: remake of SethBling's 1.4.7 Super Craft Bros map as its own mode; the map files never go into this repo | `brawl`, `brawl-arenas`, `brawl-player` | full match runs on a test server with bots; the eight fighters' look and a test evening come next |
-| World boss (engagement wave D) | local notes only | model walks in the client; fight being written |
+| World boss (engagement wave D) | local branches, see the notes | model walks in the client; fight being written |
 | Browse skins and schematics: docs/BROWSE-PLAN.md | `browse`, `browse-schem` | started |
 | Game console for the TV: docs/CONSOLE-PLAN.md, tank battle first; tried by the owner before anything is announced | `console`, `console-games`, `console-screen`, on top of the TVs | started |
 | PvP (wave E): KitPvP spawn-edge bug, duels and more; deathmatch killcam | `pvp`, `pvp-killcam` | started |
@@ -65,7 +65,7 @@ close, did leading feel pointless; two players at 250+ ping.
 - The world map can lose its last change at an F5 within seconds of it (1 of 48 rounds on a busy PC); the game reads the spot again later.
 - A driver dropped out of a race once in a test, cause unknown; `drift-together` logs the reason from then on. A car one lap down can finish a lap early in a rare case.
 - One client NullPointerException when switching servers from the wheel, seen once. No recovery from a lost GPU context upstream.
-- Known red on main: TrackRulesTest on The Cauldron with the private car shapes (6.7 s at top speed, the test wants 7; new measured limit 5.5 s on `race-maps`, not merged yet), so `./ops.sh build-polish` stops without a jar:
+- Known red on main: TrackRulesTest on The Cauldron with the private car shapes (6.7 s at top speed, the test wants 7; new measured limit 5.5 s on `drift-highway`, 2c115e3e, comes with that release), so `./ops.sh build-polish` stops without a jar:
   build with the `jar` task alone and compare the contents (names, CRC, size): the md5 differs between machines because of the compression. `test_cars_lean` is red too.
 - The headless TEST browser makes 100,000+ mouse moves a second while the mouse is locked, also on a blank page; its memory ran away twice. A real Chromium window makes none.
 
@@ -73,8 +73,9 @@ close, did leading feel pointless; two players at 250+ ping.
 slow suite: `tools/build-sites.sh`, then `tools/test-all.sh --slow`.
 
 ## Owner to-do / to-try (tick when confirmed)
+All of this is live by now, whatever the old wording says; none of it is urgent.
 - [ ] Bolt-action rifles (Kar98, M700): your own arm and hand come right up to the camera while working the bolt and reloading. Owner 12-22: "cool", kept as is; look at it in game and say what you think.
-- [ ] **After the testplot-everything deploy, all on the test plot:** lucky block spins incl. traps, a mailbox to a friend,
+- [ ] **On the test plot:** lucky block spins incl. traps, a mailbox to a friend,
       `/gamemode survival` for gun repair, attachment half-back and frags, `/gamemode creative` back, a thermal sight at night.
 - [ ] **12-22 now live** (with the 12-21 list below): 1) first visit on a fresh browser waits for the gun pack; 2) Gunsmith's
       Bench: craft a tier-1 gun, repair one; 3) a lucky block (recipe in the recipe book), a few spins; 4) mailbox: post to a
@@ -82,21 +83,13 @@ slow suite: `tools/build-sites.sh`, then `tools/test-all.sh --slow`.
       blocks; 6) a thermal sight at night; 7) deathmatch: join, touch nothing (no auto-deploy), DEPLOY, rejoin (one-line
       welcome), Esc → Server Links → back to the smp; 8) chat on kitpvp/deathmatch/Season 0 shows on the smp + Discord;
       9) iPhone: a few minutes with guns + radio; 10) Kar98 bolt arm close to the camera: your verdict.
-- [ ] **12-21 after the next deploy** (scopes, actions, fixes): 1) a scoped gun at the hip: the spot under the crosshair is in
+- [ ] **12-21** (scopes, actions, fixes): 1) a scoped gun at the hip: the spot under the crosshair is in
       the middle of the glass; 2) aim in/out, reload, run with a few scopes, red dots stay on the sight; 3) HAMR/Vudu: Z
       switches sights; 4) remove an attachment in survival: half the materials back; 5) shoot while running, reload while
       running; 6) deathmatch: a round to the end (10 s results), change the loadout after dying; 7) a frag right next to
       someone at full health kills; 8) push-to-talk with the inventory open; 9) elytra + chestplate at a smithing table,
       split at a grindstone; 10) a scope on the phone still runs smoothly
 - [x] 12-15 new food bar look: saturation = gold outlines hugging the drumsticks (owner 12-16 on phone: "way better")
-- Slow suite 12-21 (full order, one stack, site `glass`, software rendering, machine load 12-36): **414 passed / 8 failed**.
-  The four old order-dependent failures are gone: `test_season0` x3, `test_signal_drops` sealed pod and `test_mods` felled
-  tree passed in two full-order runs (the 12-20 condition waits / parked pages / chat helper hold); `test_kitpvp` phone hop
-  measured wall time (4.7 s under load although the game did the switch) → now checks the 4 s fallback didn't fire
-  (mutation-checked). New in that run: SmpLens on software rendering logs WebGL errors (`getParameter` INVALID_ENUM for
-  DRAW_BUFFERi beyond MAX_DRAW_BUFFERS, and a blit from a missing colour attachment) → 2 attachments tests fail without
-  SMP_GPU; plus load-timing failures (2 guns reload, 2 touch, veinminer cap 13/64, crash-tip "backgrounded") to recheck
-  on a quiet machine.
 - [x] 12-15 iPhone (owner, 2026-12-15): loads fast, guns work as on PC (incl. the first-visit gun pack). Still worth
       noticing in longer play: does Safari ever reload the page ("a problem repeatedly occurred") after ~10 min of
       switching guns + attachments?
@@ -141,6 +134,13 @@ slow suite: `tools/build-sites.sh`, then `tools/test-all.sh --slow`.
 | Discord bot (bridge on all servers, recaps, drops, gallery, slash commands) | bot | DECISIONS | bot/tests |
 | Gallery, schematics uploads, stats page | gateway | DECISIONS § Member uploads | gateway/tests |
 | Launch automation, watchdog + outside heartbeat, backups + restore drill | homelab | LAUNCH-PLAN, DEPLOY § 7 | test_launch.py, test_watchdog.py |
+| Guns on the smp, deathmatch server | smp, fps, client | GUNS-PLAN, fps/README.md | qol/test_guns*.py, test_gunsmith.py, test_attachments.py, test_fps*.py |
+| Cars on the smp (fuel, repairs, gears) | smp, client | CARS-PLAN, GEARBOX-PLAN | cars/, qol/test_cars*.py, test_gearbox.py |
+| Racing server: races, time trials, drift, picture menus | race, client | race/README.md, RACING-PLAN, DRIFT-PLAN | qol/test_race*.py, test_drift*.py |
+| Friends, bases with raids, alarm, Signal Jammer, turrets | smp, client, bot | FRIENDS-BASES-PLAN, BASE-PROTECTION, BASE-TURRETS | qol/test_friends*.py, test_bases*.py |
+| Chest shops, mailboxes, hand radios, animal stacking | smp, client | CHEST-SHOPS-PLAN, QOL4-PLAN | qol/test_shops*.py and neighbours |
+| Lucky blocks with the reel | smp, client | LUCKY-PLAN | qol/test_lucky*.py, test_reel*.py |
+| What players are doing, shown live (typing, inventory, AFK) | smp, client | DECISIONS | qol/test_activity*.py |
 | Teaser site | Cloudflare Worker | teaser/README.md | `cd teaser && npm test` |
 
 ## Launch checklist

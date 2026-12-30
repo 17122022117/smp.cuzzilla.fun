@@ -14,7 +14,7 @@ Where we are + what's open: `docs/STATUS.md` "NEXT SESSION". 1.8 combat (LIVE ev
 `docs/LAUNCH-PLAN.md` (user cron: `./ops.sh launch-plan|launch-status|launch-unschedule`), health watchdog
 (`./ops.sh watchdog-show`) + outside heartbeat Worker (`heartbeat/`), backups + restore drill (DEPLOY.md § 7), stats page (/stats), bot slash commands.
 Tests: `client/test` (QoL e2e `qol/`, `test_launch.py`, `test_watchdog.py`, `test_configs.py`), `gateway/tests`,
-`bot/tests`, `smp/polish` (gradle check), `teaser` (npm test). Every suite: **`tools/test-all.sh`** (fast, ~1 min) / `tools/test-all.sh --slow` (+ real-server e2e, ≈ 25 min).
+`bot/tests`, `smp/polish` (gradle check), `teaser` (npm test). Every suite: **`tools/test-all.sh`** (fast, ~1 min) / `tools/test-all.sh --slow` (+ real-server e2e; about 7 h for a full release gate on 2026-12-30, so run the touched files first).
 Client lockdown (done): `docs/CLIENT-LOCKDOWN-PLAN.md`, `client/UPSTREAM.md` (how our layer sits on upstream webcraft). Lockdown tests: `cd client/test && .venv/bin/python -m pytest -v`
 (build with `PACKS_DIR=$PWD/client/test/packs client/build.sh` first, from the repo root).
 The full original plan is in `docs/PLAN.md`.

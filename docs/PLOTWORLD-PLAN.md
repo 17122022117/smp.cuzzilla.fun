@@ -5,7 +5,7 @@ limit per edit, light (the homelab has 4 weak cores) so it starts on demand; a p
 plot into their Schematics list and as a file, never someone else's, never from the smp. Only blocks are saved, not chest
 contents or sign text.
 
-**Built** on branch `plotworld`, off until `PLOTS_LIVE=1`: everything here. How to run it: `plots/README.md`.
+**Built**, on main and installed on the homelab since 2026-12-28, but closed until `PLOTS_LIVE=1`: everything here. How to run it: `plots/README.md`.
 
 ## Decided
 | # | Question | Decision |

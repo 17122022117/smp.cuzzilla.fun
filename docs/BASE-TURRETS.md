@@ -1,6 +1,6 @@
 # Base turrets
 
-Built on branch `base-turrets` (2026-12-28), on top of the base alarm. The owner decided to build them now, before the first real raids: so every number is in
+LIVE since 2026-12-29 13:50 (main c4d8a1f0), on top of the base alarm. The owner decided to build them now, before the first real raids: so every number is in
 config.yml `bases.turret`, and `bases.turret.enabled: false` stops all of them at once. **P** = a proposal of mine that is built like that and can be changed.
 Sections 1-8 are the design it was built from; where the two differ, this first part is right.
 

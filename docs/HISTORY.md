@@ -1,6 +1,17 @@
 # History (append-only, newest first)
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
+Titles and "not deployed" notes give the state on that day; most of it went live later.
+
+## 2026-12-30: moved here from the status page (a test result of 12-21)
+- Slow suite 12-21 (full order, one stack, site `glass`, software rendering, machine load 12-36): **414 passed / 8 failed**.
+  The four old order-dependent failures are gone: `test_season0` x3, `test_signal_drops` sealed pod and `test_mods` felled
+  tree passed in two full-order runs (the 12-20 condition waits / parked pages / chat helper hold); `test_kitpvp` phone hop
+  measured wall time (4.7 s under load although the game did the switch) → now checks the 4 s fallback didn't fire
+  (mutation-checked). New in that run: SmpLens on software rendering logs WebGL errors (`getParameter` INVALID_ENUM for
+  DRAW_BUFFERi beyond MAX_DRAW_BUFFERS, and a blit from a missing colour attachment) → 2 attachments tests fail without
+  SMP_GPU; plus load-timing failures (2 guns reload, 2 touch, veinminer cap 13/64, crash-tip "backgrounded") to recheck
+  on a quiet machine.
 
 ## 2026-12-30: the racing server has the tab list (server only, LIVE ~08:45, main f2aab076)
 - It was the only player server without TAB: forgotten when racing opened, no reason written down anywhere. test_configs now asks every player server for it.
