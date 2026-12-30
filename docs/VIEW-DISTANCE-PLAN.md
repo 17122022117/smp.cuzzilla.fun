@@ -5,7 +5,7 @@
 > depending on server performance. And if possible the slider should show the actual amount loading beside the number
 > you set, like '32 (Actual: 18)'; this number changes with the server's limits at that time."
 
-**Status:** branch `view-distance`, not deployed (waits for the owner's yes). Decision record: DECISIONS.md § Dynamic
+**Status:** live since 2026-12-24 (branch `view-distance`). Decision record: DECISIONS.md § Dynamic
 view distance.
 
 ## What a player sees

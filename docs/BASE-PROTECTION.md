@@ -374,5 +374,5 @@ strangers, everybody walking, 2,400 ticks a run. ms per tick, mean of the runs (
 | three strangers, each shown to four | 3 | 2.23 | 2.32 | 0.00 | 0.54 |
 | the same as raiders who hit the block | 3 | 3.04 | 3.14 | 0.01 | 0.48 |
 
-So about 0.6 ms a tick while strangers are on the land, and nothing otherwise. Its 99th percentile is 1.2 ms. One single tick of the 14,400 with strangers and an alarm took 69 ms (the
+So about 0.6 ms a tick while strangers are on the land, and nothing otherwise. (Too low: the test clients were never sent our plugin's own messages, so the real figure is higher; found 12-30, to be repeated.) Its 99th percentile is 1.2 ms. One single tick of the 14,400 with strangers and an alarm took 69 ms (the
 next longest 2.2 ms); it came once and its cause isn't known.

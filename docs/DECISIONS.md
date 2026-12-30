@@ -1841,6 +1841,8 @@ Why: every animal costs a tick and every viewer's client a model; a farm is the 
 | 50 | 3 | 161-165 | 16.2 | 19.4 | 68 |
 | 40 | 3 | 128-130 | 15.6 | 19.1 | 56 |
 
+- **These averages are too low** (the test clients were never sent our plugin's own messages, so the real figure is higher; found 12-30, to be repeated).
+  The difference between the limits should hold, because every row lacks the same.
 - So 50 instead of 70 saves about 0.5 ms with one player and 0.8 ms with three (5-7 %): small. An earlier single run on a faster PC,
   without a proper warm-up, had shown far more (4.1 against 2.6 ms); don't use it. The worst ticks don't follow the limit.
 - Spawners, raids, patrols and trial chambers don't count and aren't touched. A dark-room farm makes at most as much less as the limit is

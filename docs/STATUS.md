@@ -19,28 +19,31 @@ Jars are in `smp/polish/build/` there. Before any older rollback read that relea
 
 **In work, in the order they go live. Every deploy needs the owner's own yes and nobody online:**
 1. `tv-release-merge2`: TVs (docs/TV-PLAN.md). YouTube only, five sizes, everybody sees the same moment; 3 per player; the builder decides whether viewers may vote to skip. Off until `tvs.enabled: true` (needs a restart); help.yml goes
-   up with the switch; nginx must be synced or every TV stays black.
+   up with the switch; nginx must be synced or every TV stays black. Waits for (12-30 evening): blocks left behind beside power (fix tested, not committed), the server cost (over its limits),
+   and a season night measured again with and without TVs: the earlier measurements were too low.
 2. `drift-together`: drifting with up to 8 on one map (cars pass through each other), race menu with gold = with others and green = solo (look approved by the owner),
    a Practice tab, The Lot also with others without records, a time limit for drift runs, places at a photo finish only once they are certain.
    Goes live together with 3, as one release.
 3. `drift-highway`: two long drift maps, a straight one and a coast road (Long Mile and Bayline, names final). Left out for easy points: Cagouille on both, Hippo and Diplomat Estate on Bayline.
+   Only Long Mile goes out for now. Bayline is closed by config (`race.tracks-off`): too few cars passed its test drives; the owner chooses between a wider road and fewer cars.
 4. `car-lag`: other cars are always drawn where they are now, instead of switching between past and present (seen as "boosting" at 250-300 ping).
 Also: the world vanishes for a moment on the smp too, at nearly every change of the view distance (19 times in 15 min in a test, never at a fixed distance): client fix on `client-view-keep`,
 proven standing still (0 of 1,973 frames without ground, before 197 of 1,967), but it holds far more graphics memory after
-travelling (PC 699 MB against 251, 12-30): not going out until that is solved. Being checked: whether today's client grows the same way at the racing server's fixed distance.
+travelling (PC 699 MB against 251, 12-30): not going out until that is solved. Today's client levels off at the racing server's fixed distance: no live problem there.
+Car sounds: `car-sound` (much less memory on phones; a car that ran for long no longer comes back silent), a small client release of its own after the TVs, not measured in the game yet.
 Branches of the race work before the squash (`race-release*`, `drift-lazy`, `action-bar`, `links-gallery` and what sits on them) must never be pushed.
 
 **After that:**
 
 Being built side by side since 12-30 (each goes live alone, with the owner's yes):
-| What | Branches | State 12-30 noon |
+| What | Branches | State 12-30, 18:08 |
 |---|---|---|
-| Brawl: remake of SethBling's 1.4.7 Super Craft Bros map as its own mode; the map files never go into this repo | `brawl`, `brawl-arenas`, `brawl-player` | full match runs on a test server with bots; the eight fighters' look and a test evening come next |
-| World boss (engagement wave D) | local branches, see the notes | model walks in the client; fight being written |
-| Browse skins and schematics: docs/BROWSE-PLAN.md | `browse`, `browse-schem` | started |
-| Game console for the TV: docs/CONSOLE-PLAN.md, tank battle first; tried by the owner before anything is announced | `console`, `console-games`, `console-screen`, on top of the TVs | started |
-| PvP (wave E): KitPvP spawn-edge bug, duels and more; deathmatch killcam | `pvp`, `pvp-killcam` | started |
-| Car culture (wave F): counter store, speed traps, km, deliveries; chase races, track of the week, night series | `culture`; `culture-races` on top of `drift-together` | started |
+| Brawl: remake of SethBling's 1.4.7 Super Craft Bros map as its own mode; the map files never go into this repo | `brawl`, `brawl-arenas`, `brawl-player` | arenas, items and fighters done; 200 rounds in a row, phone and controller tests and a test evening come next |
+| World boss (engagement wave D) | local branches, see the notes | fight, model and sounds work on test servers; cost being measured again |
+| Browse skins and schematics: docs/BROWSE-PLAN.md | `browse`, `browse-schem` | both screens work in the client on PC and phone size; five timing tests open |
+| Game console for the TV: docs/CONSOLE-PLAN.md, tank battle first; tried by the owner before anything is announced | `console`, `console-games`, `console-screen`, on top of the TVs | 42 of 44 server tests passed, both faults have a fix (not run); first client built |
+| PvP (wave E): KitPvP spawn-edge bug, duels and more; deathmatch killcam | `pvp`, `pvp-killcam` | `pvp` (spawn edge, duels) ready to merge after the TVs; killcam being built and measured |
+| Car culture (wave F): counter store, speed traps, km, deliveries; chase races, track of the week, night series | `culture`; `culture-races` on top of `drift-together` | counter store ready to merge after the TVs; traps and chase work, being measured |
 
 Notes, tasks, who does what, the owner's decisions and the reviewers' open concerns are on the owner's PC, not in this repo: `../webcraft-sites/`
 (`wave1-notes/approvals.md`, `wave1-notes/`, `teams/`, `skeptics/LOG.md`). Read those first when picking up any of this.
@@ -60,7 +63,8 @@ close, did leading feel pointless; two players at 250+ ping.
 
 **Known and open:**
 - Raids: where two bases touch, a raider squeezing past blocks in the raided one can end up in the other (found by reading, 12-30); fixed on `tv-release-merge2`.
-- KitPvP: somebody on the very edge of the spawn can get stuck between spawn and arena; the entered-arena check and the spawn boundary must agree.
+- Mailboxes under a base that was set up later, and gun scopes asking the graphics card in the middle of a frame (can stutter while aiming): both live, fixes planned right after the TVs.
+- KitPvP: somebody on the very edge of the spawn can get stuck between spawn and arena; fixed on `pvp`.
 - Phone: the pickup feed lies partly under the jump and use buttons. LOW AMMO, click-to-play and the schematic arrow share one spot.
 - The world map can lose its last change at an F5 within seconds of it (1 of 48 rounds on a busy PC); the game reads the spot again later.
 - A driver dropped out of a race once in a test, cause unknown; `drift-together` logs the reason from then on. A car one lap down can finish a lap early in a rare case.
