@@ -57,6 +57,8 @@ tasks.withType<Test>().configureEach {
     inputs.files(shapes).withPropertyName("carShapes").withPathSensitivity(PathSensitivity.NONE)
     inputs.files(fileTree("../../race"), fileTree("../config"), "../../client/cars/smp-cars.zip")
         .withPropertyName("filesReadByTests").withPathSensitivity(PathSensitivity.RELATIVE)
+    // Coverage is only judged for core/ (below). Counting inside the car physics too made every drive in the tests 2 to 4 times slower.
+    extensions.configure<JacocoTaskExtension> { includes = listOf("fun.cuzzilla.smp.polish.core.*") }
 }
 tasks.test {
     useJUnitPlatform()
