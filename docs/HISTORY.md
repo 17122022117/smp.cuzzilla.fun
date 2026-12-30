@@ -2,7 +2,7 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
-## 2026-12-30: the racing server has the tab list (server only, not deployed)
+## 2026-12-30: the racing server has the tab list (server only, LIVE ~08:45, main f2aab076)
 - It was the only player server without TAB: forgotten when racing opened, no reason written down anywhere. test_configs now asks every player server for it.
 - Its own numbers: wins after each name (on a drift map the best run), in the footer the track you are on with your best there, in the lobby races, wins and podiums.
   Nothing under the names over the cars.

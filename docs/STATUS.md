@@ -5,9 +5,10 @@ why things are the way they are: docs/DECISIONS.md._
 ## NEXT SESSION
 Where the work stands on 2026-12-30. Older "live" notes and decisions that used to sit here: HISTORY, 2026-12-30 "the status page was cleaned up".
 
-**Live now: main 1b3f3efc** (client `menu-prod`, wasm 0c884e5b; plugin bc6fd672 on the five Paper servers). The last releases, newest first:
+**Live now: main f2aab076** (client `menu-prod`, wasm 0c884e5b; plugin 9fcf6521 on the five Paper servers). The last releases, newest first:
 | When | What | Rollback (homelab) |
 |---|---|---|
+| 12-30 08:45 | racing server: Tab list, fixed view distance (the world vanished for a moment while driving), no server stop for drift cars | `rollback-1b3f3efc.jar` + compose and TAB config from 4d0b0e57, race recreated, no data involved |
 | 12-30 06:45 | controllers and phones keep their frame rate, held buttons at the wheel, our picture on the reconnect screen | client `race-release8real`, no data involved |
 | 12-29 20:55 | racing update: calmer cars with real gears, drift mode, new tracks, picture menus (main 9ec97b09) | all together: `rollback-c4d8a1f0.jar`, `~/rollback-racing/`, client `release5-prod` |
 | 12-29 13:50 | base turrets (main c4d8a1f0) | `rollback-053f2c72.jar` + client `release4-prod`; no turret item may be placed on the old jar. In trouble: `bases.turret.enabled: false` + `/smppolish reload` |
@@ -17,14 +18,13 @@ Where the work stands on 2026-12-30. Older "live" notes and decisions that used 
 Jars are in `smp/polish/build/` there. Before any older rollback read that release's HISTORY entry.
 
 **In work, in the order they go live. Every deploy needs the owner's own yes and nobody online:**
-1. `race-tab`: Tab list on the racing server; fixed view distance there (the world vanished for a moment while driving); no stop of the server when somebody
-   gets a drift car or ends a drift run. New plugin jar, race container recreated.
-2. `tv-release-merge2`: TVs (docs/TV-PLAN.md). YouTube only, five sizes, everybody sees the same moment. Off until `tvs.enabled: true` (needs a restart); help.yml goes
+1. `tv-release-merge2`: TVs (docs/TV-PLAN.md). YouTube only, five sizes, everybody sees the same moment. Off until `tvs.enabled: true` (needs a restart); help.yml goes
    up with the switch; nginx must be synced or every TV stays black.
-3. `drift-together`: drifting with up to 8 on one map (cars pass through each other), race menu with gold = with others and green = solo (look approved by the owner),
+2. `drift-together`: drifting with up to 8 on one map (cars pass through each other), race menu with gold = with others and green = solo (look approved by the owner),
    a Practice tab, The Lot also with others without records, a time limit for drift runs, places at a photo finish only once they are certain.
-4. `drift-highway`: two long drift maps, a straight one and a coast road (working names Long Mile and Bayline). Left out for easy points: Cagouille on both, Hippo on Bayline.
-5. `car-lag`: other cars are always drawn where they are now, instead of switching between past and present (seen as "boosting" at 250-300 ping).
+3. `drift-highway`: two long drift maps, a straight one and a coast road (working names Long Mile and Bayline). Left out for easy points: Cagouille on both, Hippo on Bayline.
+4. `car-lag`: other cars are always drawn where they are now, instead of switching between past and present (seen as "boosting" at 250-300 ping).
+Also: the world vanishes for a moment on the smp too, at nearly every change of the view distance (19 times in 15 min in a test, never at a fixed distance): client fix being built.
 Branches of the race work before the squash (`race-release*`, `drift-lazy`, `action-bar`, `links-gallery` and what sits on them) must never be pushed.
 
 **After that:**
