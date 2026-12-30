@@ -9,6 +9,8 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
 - Measured with two cars racing: about 4 MB more memory, no difference in start time, tick 1.2-1.4 ms with and 1.1-1.2 ms without.
 - Also in this release: the dynamic view distance leaves the racing server alone. At speed on new ground it went 12 -> 8 -> 12 and the client drew its whole world again
   each time, sky only for about a third of a second. Coldlight: 48 of 576 pictures without a road before, 0 of 588 after (docs/VIEW-DISTANCE-PLAN.md).
+- And: each drift car's engine is worked out once and kept. It was worked out again at every spawn of a drift car and at the end of every drift run, on the main thread:
+  220 to 1465 ms a call on the test PC (as slow as the homelab), under 1 ms now. The cars' values are the same to the byte.
 
 ## 2026-12-29: the menu picture only on the reconnect screen, and under every resource pack (client only, not deployed)
 - Owner: only when a player left or lost the connection. Loading and the first connecting are plain dark and fetch nothing any more.
