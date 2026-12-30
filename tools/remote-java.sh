@@ -41,16 +41,23 @@ far="$base/tree/$name/smp/private/cars-geometry.json"
 if [[ -n $sum ]]; then ssh "$host" "mkdir -p $(dirname "$far")"; rsync -aL "${lim[@]}" "$shapes" "$host:$far"
 else ssh "$host" "rm -f $far"; fi
 rc=0
+# Without a terminal the far side hears nothing when this ssh is gone (a stopped task): it kept its place at the lock, ran for
+# hours and nobody read the result (twice on 2026-12-30). So it looks at its ssh session itself, and stops its own unit only.
 # (the shapes are looked at again once the lock is ours, right before the tests: another run may have used the folder meanwhile)
 ssh "$host" bash -s <<EOF || rc=$?
+session=\$PPID unit=remote-java-\$\$-\$(date +%s)
 cd ~/$base && exec 9>>.lock && flock 9 || exit 1
+kill -0 \$session 2>/dev/null || exit 4
 there="\$(sha256sum tree/$name/smp/private/cars-geometry.json 2>/dev/null | cut -c1-12)"
 [ "\$there" = "$sum" ] || { echo "remote-java: the car shapes on $host are not the ones asked for (there: \${there:-none})" >&2; exit 3; }
 if [ -n "$sum" ]; then export SMP_CARS_GEOMETRY=\$PWD/tree/$name/smp/private/cars-geometry.json; else unset SMP_CARS_GEOMETRY; fi
 export JAVA_HOME=\$PWD/jdk GRADLE_USER_HOME=\$PWD/gradle
 cd tree/$name/smp/polish || exit 1
 rm -rf build/test-results      # so every test asked for really runs: gradle calls a green run of before "up to date"
-exec systemd-run --user --scope -q -p CPUWeight=idle -p CPUQuota=$((cores * 100))% -p MemoryMax=7G -p MemorySwapMax=0 nice -n 19 ionice -c 3 \
+( exec 9>&- < /dev/null > /dev/null 2>&1
+  while kill -0 \$session; do sleep 10; done
+  for i in 1 2 3; do systemctl --user stop \$unit.scope; sleep 5; done ) &
+exec systemd-run --user --scope -q --unit=\$unit -p CPUWeight=idle -p CPUQuota=$((cores * 100))% -p MemoryMax=7G -p MemorySwapMax=0 nice -n 19 ionice -c 3 \
   ./gradlew --no-daemon -PtestForks=$cores --max-workers=$cores --console=plain $* < /dev/null
 EOF
 res="$root/smp/polish/build/remote-test-results"; rm -rf "${res:?}"; mkdir -p "$res"      # only this run's results

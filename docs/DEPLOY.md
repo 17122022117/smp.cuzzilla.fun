@@ -49,7 +49,8 @@ On the exact commit that gets released, with a clean tree, both runs:
 1. `tools/remote-java.sh <host> check jar`: the first and the last line must say **`car shapes: PRIVATE`**, and the last one
    `exit 0` and the usual number after `tests run:` (over 1,500; a handful means the suite didn't run). Without that line the run doesn't count: with the built-in stand-in shapes many car tests are skipped or judge
    other cars, so a green run says nothing about the cars players drive. (The script stops when the private file is missing;
-   a run by hand with gradle falls back to the stand-ins without a word.)
+   a run by hand with gradle falls back to the stand-ins without a word.) Stopping the script here, or losing the connection,
+   also stops the run on the other PC within half a minute; one that was still waiting for its turn never starts.
 2. `SMP_REMOTE_SHAPES=builtin tools/remote-java.sh <host> check jar`: the same suite as GitHub runs it (`car shapes:` names the
    built-in ones). Red here means GitHub goes red after the push.
 
