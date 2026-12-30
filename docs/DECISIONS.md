@@ -1876,3 +1876,11 @@ Why: every animal costs a tick and every viewer's client a model; a farm is the 
 - A medal is stored when it is won and never taken: stricter times, another layout and a records reset leave it. The other way round, times that are too easy for a
   day give medals that stay, so a line far from the car's known lap (gold under half of it, bronze over three times) is not used.
 - Medals from before the update (worked out from the boards then, by the simple driver's lap) are taken over once, on the first start.
+
+## Rounding off the race update (owner, 2026-12-29/30)
+- **Cars have our own names everywhere** (menus, chat, Discord, docs): never a real brand, because the reader has to recognise one name for one car.
+- **A race menu says at first sight whether you drive alone or with others:** gold and two people = with others, green and one person = solo.
+- **A new side server gets everything the others have,** checked against the list of places that name an existing one (`grep -rn kitpvp`): cross-server chat, Tab list,
+  Server Links and wheel, velocity-return, gateway, /help and hints, friends, stats, bot, watchdog, backup, launch rehearsal, phone and controller. Racing went live
+  without its Tab list and first without its drift maps, both because nobody compared.
+- **No finish place is announced before it is certain:** the time at once, the place when nobody can still come in ahead (`drift-together`).
