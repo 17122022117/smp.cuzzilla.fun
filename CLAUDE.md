@@ -50,6 +50,8 @@ browser ─(smp.cuzzilla.fun Worker → link/redirect)→ https://play.smp.cuzzi
                                                         ├─ limbo  (NanoLimbo, fallback/waiting room)
                                                         ├─ museum (Season 0, forced host season0.museum)
                                                         ├─ kitpvp (arena, forced host kitpvp.arena)
+                                                        ├─ fps    (gun deathmatch)
+                                                        ├─ race   (races, time trials, drifting: race/README.md)
                                                         └─ plots  (everyone's creative plot, asleep until wanted: plots/README.md)
 ```
 - Client: https://github.com/chiikabu/webcraft, **pinned at `7852f0e72294c99cf772c73f90d1de1174e4d26f`**
@@ -67,11 +69,13 @@ browser ─(smp.cuzzilla.fun Worker → link/redirect)→ https://play.smp.cuzzi
 ```
 CLAUDE.md            this file (+ gitignored CLAUDE.local.md: machine/ops specifics)
 docs/                STATUS (where we are), DECISIONS (why), DEPLOY (runbook), SETUP (owner-only steps), PLAN, *-PLAN
-docker-compose.yml   velocity, smp, limbo, museum, kitpvp, gateway, bot, backup
+docker-compose.yml   velocity, smp, limbo, museum, kitpvp, fps, race, plots, gateway, bot, backup
 .env.example         every setting + secret name (the real .env is gitignored)
 velocity/            velocity.toml            velocity-return/  our Velocity plugin (limbo return, newest tab wins)
 smp/                 config/ (Paper yml, help.yml), plugins/, polish/ (our Paper plugin smp-polish)
 museum/, kitpvp/     Season 0 and the arena (config + install helpers)
+fps/, race/          gun deathmatch; racing + drifting (race/tracks/*.yml)
+cars/                vehicle physics + netcode, shared by the server plugin and the client (docs/CARS-PLAN.md)
 plots/               the plot server: run.sh (sleeps until the gateway touches a file), config, README
 limbo/               NanoLimbo settings.yml + Dockerfile (jar pinned by sha256)
 gateway/             Python aiohttp: login, WS bridge, voice relay, skins, stats, self-backup + tests
