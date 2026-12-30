@@ -12,7 +12,6 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
 - And: each drift car's engine is worked out once and kept. It was worked out again at every spawn of a drift car and at the end of every drift run, on the main thread:
   220 to 1465 ms a call on the test PC (as slow as the homelab), under 1 ms now. The cars' values are the same to the byte.
 
-## 2026-12-29: the menu picture only on the reconnect screen, and under every resource pack (client only, not deployed)
 ## 2026-12-30: the status page was cleaned up
 STATUS.md had grown to a pile of old notes, some of them long overtaken ("TVs not started", "racing: idea only"). Its "NEXT SESSION" part was written anew.
 What stood there until then, verbatim and NOT current any more:
