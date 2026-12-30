@@ -22,10 +22,12 @@ Jars are in `smp/polish/build/` there. Before any older rollback read that relea
    up with the switch; nginx must be synced or every TV stays black.
 2. `drift-together`: drifting with up to 8 on one map (cars pass through each other), race menu with gold = with others and green = solo (look approved by the owner),
    a Practice tab, The Lot also with others without records, a time limit for drift runs, places at a photo finish only once they are certain.
+   Goes live together with 3, as one release.
 3. `drift-highway`: two long drift maps, a straight one and a coast road (Long Mile and Bayline, names final). Left out for easy points: Cagouille on both, Hippo and Diplomat Estate on Bayline.
 4. `car-lag`: other cars are always drawn where they are now, instead of switching between past and present (seen as "boosting" at 250-300 ping).
 Also: the world vanishes for a moment on the smp too, at nearly every change of the view distance (19 times in 15 min in a test, never at a fixed distance): client fix on `client-view-keep`,
-proven standing still (0 of 1,973 frames without ground, before 197 of 1,967), not yet while driving or for memory on phones.
+proven standing still (0 of 1,973 frames without ground, before 197 of 1,967), but it holds far more graphics memory after
+travelling (PC 699 MB against 251, 12-30): not going out until that is solved. Being checked: whether today's client grows the same way at the racing server's fixed distance.
 Branches of the race work before the squash (`race-release*`, `drift-lazy`, `action-bar`, `links-gallery` and what sits on them) must never be pushed.
 
 **After that:**
