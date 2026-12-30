@@ -14,10 +14,13 @@ build=0
 [[ $# -gt 0 ]] || { echo "usage: tools/heavy.sh [--build] <cmd...>" >&2; exit 2; }
 locks="$("$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/workdir.sh")/.locks"
 mkdir -p "$locks/queue" || exit 1
+# the turn counts from here, also for a build that waits for the build lock first: with a ticket from after the lock every build
+# waited a second time, behind all tests, while the other builds waited for it (12-30: seven builds, hours)
+came=$(date +%s%N)
 # the build lock first: a build waiting for another build must not sit on a slot
 if [[ $build == 1 ]]; then exec 8>"$locks/build"; flock 8; fi
 # one ticket per waiting job, named so that it sorts by turn: <0 first, 1 normal>-<time>-<pid>
-ticket="$([[ -n ${SMP_HEAVY_FIRST:-} ]] && echo 0 || echo 1)-$(date +%s%N)-$$"
+ticket="$([[ -n ${SMP_HEAVY_FIRST:-} ]] && echo 0 || echo 1)-$came-$$"
 : > "$locks/queue/$ticket" || exit 1
 trap 'rm -f -- "$locks/queue/$ticket"' EXIT
 my_turn() {
