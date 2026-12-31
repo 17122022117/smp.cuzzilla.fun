@@ -14,6 +14,9 @@ build=0
 [[ $# -gt 0 ]] || { echo "usage: tools/heavy.sh [--build] <cmd...>" >&2; exit 2; }
 locks="$("$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/workdir.sh")/.locks"
 mkdir -p "$locks/queue" || exit 1
+# A Gradle daemon started by a job ends after 3 idle minutes instead of 3 hours: idle ones kept over 1 GB of swap each, and with
+# the swap full no job starts (12-31)
+export GRADLE_OPTS="${GRADLE_OPTS:-} -Dorg.gradle.daemon.idletimeout=180000"
 # the turn counts from here, also for a build that waits for the build lock first: with a ticket from after the lock every build
 # waited a second time, behind all tests, while the other builds waited for it (12-30: seven builds, hours)
 came=$(date +%s%N)
