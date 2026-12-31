@@ -3,11 +3,12 @@ _Short current state, overwritten each session (not appended). The dated history
 why things are the way they are: docs/DECISIONS.md._
 
 ## NEXT SESSION
-Where the work stands on 2026-12-30. Older "live" notes and decisions that used to sit here: HISTORY, 2026-12-30 "the status page was cleaned up".
+Where the work stands on 2026-12-31. Older "live" notes and decisions that used to sit here: HISTORY, 2026-12-30 "the status page was cleaned up".
 
-**Live now: main f2aab076** (client `menu-prod`, wasm 0c884e5b; plugin 9fcf6521 on the five Paper servers). The last releases, newest first:
+**Live now: main 34eed880** (client `tv-release5-real`, wasm 8c723458; plugin 2d96f82a on the five Paper servers). The last releases, newest first:
 | When | What | Rollback (homelab) |
 |---|---|---|
+| 12-31 13:08 | TVs, switched on (YouTube on a screen you build, five sizes); a raider can't squeeze into the base next door any more | `tvs.enabled: false` in the private polish.yml + restart of smp, on the new jar. Last resort: `rollback-9fcf6521.jar` + client `menu-prod` (that jar takes TVs for plain trapdoors) |
 | 12-30 08:45 | racing server: Tab list, fixed view distance (the world vanished for a moment while driving), no server stop for drift cars | `rollback-1b3f3efc.jar` + compose and TAB config from 4d0b0e57, race recreated, no data involved |
 | 12-30 06:45 | controllers and phones keep their frame rate, held buttons at the wheel, our picture on the reconnect screen | client `race-release8real`, no data involved |
 | 12-29 20:55 | racing update: calmer cars with real gears, drift mode, new tracks, picture menus (main 9ec97b09) | all together: `rollback-c4d8a1f0.jar`, `~/rollback-racing/`, client `release5-prod` |
@@ -18,9 +19,7 @@ Where the work stands on 2026-12-30. Older "live" notes and decisions that used 
 Jars are in `smp/polish/build/` there. Before any older rollback read that release's HISTORY entry.
 
 **In work, in the order they go live. Every deploy needs the owner's own yes and nobody online:**
-1. `tv-release-merge2`: TVs (docs/TV-PLAN.md). YouTube only, five sizes, everybody sees the same moment; 3 per player; the builder decides whether viewers may vote to skip. Off until `tvs.enabled: true` (needs a restart); help.yml goes
-   up with the switch; nginx must be synced or every TV stays black. Waits for (12-30 evening): blocks left behind beside power (fix tested, not committed), the server cost (over its limits),
-   and a season night measured again with and without TVs: the earlier measurements were too low.
+1. Small server fixes: trading that can't lose or double items (`trade-journal`), then the ones already waiting (see "Known and open").
 2. `drift-together`: drifting with up to 8 on one map (cars pass through each other), race menu with gold = with others and green = solo (look approved by the owner),
    a Practice tab, The Lot also with others without records, a time limit for drift runs, places at a photo finish only once they are certain.
    Goes live together with 3, as one release.
@@ -62,8 +61,8 @@ Not started:
 close, did leading feel pointless; two players at 250+ ping.
 
 **Known and open:**
-- Raids: where two bases touch, a raider squeezing past blocks in the raided one can end up in the other (found by reading, 12-30); fixed on `tv-release-merge2`.
-- Mailboxes under a base that was set up later, and gun scopes asking the graphics card in the middle of a frame (can stutter while aiming): both live, fixes planned right after the TVs.
+- TVs: not tried on a real phone or between two PCs over the internet yet; the TV page's buttons move when a film starts or ends; nothing is said when YouTube is unreachable. A small TV update collects these.
+- Mailboxes under a base that was set up later, and gun scopes asking the graphics card in the middle of a frame (can stutter while aiming): both live, fixes come next.
 - KitPvP: somebody on the very edge of the spawn can get stuck between spawn and arena; fixed on `pvp`.
 - Phone: the pickup feed lies partly under the jump and use buttons. LOW AMMO, click-to-play and the schematic arrow share one spot.
 - The world map can lose its last change at an F5 within seconds of it (1 of 48 rounds on a busy PC); the game reads the spot again later.

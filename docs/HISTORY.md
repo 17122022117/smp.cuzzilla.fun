@@ -3,6 +3,15 @@ Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated s
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 Titles and "not deployed" notes give the state on that day; most of it went live later.
 
+## 2026-12-31: TVs are live (13:08, main 34eed880, `tvs.enabled` on)
+- Went up together, nobody online: plugin 2d96f82a on the five Paper servers (homelab's build compared with the tested jar: 954 entries, 0 different), client
+  `tv-release5-real` (wasm 8c723458), gateway, nginx (`smp-csp.conf` allows YouTube's frame and thumbnails), help.yml, the switch in the private polish.yml. Backup world-20261231-090024.
+- Fixed on the last day: a TV taken down before its chunk was loaded left blocks behind; a film cut off by a lost connection comes back by itself.
+- The last run used exactly the final jar and client: 25 of 25 (ways out of the world, real packs, a TV taken down while somebody watches). One of them was red
+  once because the test looked too early (the closing card stays 3 s on purpose). Not run on that jar: the full browser files, shader packs, real YouTube and the season night (they
+  ran on the build before, which differs in one class and the config).
+- Not checked yet: a real TV on the live server, a real phone, two PCs over the internet.
+
 ## 2026-12-30: TVs, last changes before the release (not deployed, `tvs.enabled` off)
 - The builder decides on the TV's page whether viewers may vote to skip (owner's wish). On at first, two thirds. Off: the builder skips anything, a viewer only
   their own running video, nobody votes; the others read who can skip.
