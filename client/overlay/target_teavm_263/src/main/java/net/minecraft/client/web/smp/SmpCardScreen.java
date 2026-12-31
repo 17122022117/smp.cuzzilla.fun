@@ -30,7 +30,7 @@ abstract class SmpCardScreen extends Screen {
 
 	/** The phone's "back" button when the menu was last laid out (SmpTouch.backButton). */
 	int back;
-	private double drawnAt = SmpCarNet.now();
+	private double drawnAt = SmpCarNet.now(), drawnBefore = this.drawnAt;
 
 	SmpCardScreen(final Component title) {
 		super(title);
@@ -39,6 +39,16 @@ abstract class SmpCardScreen extends Screen {
 	/** Something that slides: where it is, where it wants to be, how fast a flick left it. */
 	static final class Slide {
 		double x, v, want = Double.NaN;
+		/** It slides from side to side, not up and down. */
+		final boolean across;
+
+		Slide() {
+			this(false);
+		}
+
+		Slide(final boolean across) {
+			this.across = across;
+		}
 
 		void step(final double dt, final double most) {
 			if (!Double.isNaN(this.want)) {
@@ -99,11 +109,18 @@ abstract class SmpCardScreen extends Screen {
 	}
 
 	final void dragged(final Slide s, final double d) {
-		double now = SmpCarNet.now(), dt = Math.max(0.004, now - this.dragAt);
+		double now = SmpCarNet.now(), dt = now - this.dragAt;
+		if (dt < 0.004) {
+			// A way that began and ended between two frames is heard of all at once. How long it took is not known, at most since the frame
+			// before the last: SmpTouch reads the fingers in one frame and the game hears of them in the next.
+			dt = Math.max(0.004, now - this.drawnBefore);
+		}
 		this.dragAt = now;
 		this.dragged += Math.abs(d);
 		s.x -= d;
-		s.v = 0.5 * s.v - 0.5 * d / dt;
+		// (let go, it glides on by a quarter to a third of v: never further than what the screen shows)
+		double most = 3.0 * (s.across ? this.width : this.height);
+		s.v = clamp(0.5 * s.v - 0.5 * d / dt, -most, most);
 	}
 
 	/** Let go: true when it was a press on the spot, not a drag. */
@@ -149,6 +166,7 @@ abstract class SmpCardScreen extends Screen {
 	/** At the start of every frame: one picture that arrived, "back", the dark ground. Seconds since the last one. */
 	final double frame(final GuiGraphicsExtractor g) {
 		double now = SmpCarNet.now(), dt = Math.min(0.1, now - this.drawnAt);
+		this.drawnBefore = this.drawnAt;
 		this.drawnAt = now;
 		unpack();
 		int b = SmpTouch.backButton(this.width);
@@ -236,8 +254,28 @@ abstract class SmpCardScreen extends Screen {
 
 	// ------------------------------------------------------------------ drawing
 
-	/** What a card shows. {@code live}: the badge glows; {@code locked}: the picture is dimmed. */
-	record Face(String picture, String title, String line, String second, String badge, boolean live, boolean locked) {
+	/** One driver, two drivers: alone or with others, wherever a menu says which. */
+	static final char[][] ONE = SmpHudKit.grid(new String[] {".......", "..WWW..", "..WWW..", "..WWW..", ".......", ".WWWWW.", ".WWWWW.", "......."}),
+		TWO = SmpHudKit.grid(new String[] {"...............", "..WWW.....III..", "..WWW.....III..", "..WWW.....III..", "...............", ".WWWWW...IIIII.",
+			".WWWWW...IIIII.", "..............."});
+
+	/** What a card shows. {@code live}: the badge glows; {@code locked}: the picture is dimmed; {@code icon}: a small mark on the picture (or
+	 *  null) in the colour {@code tone}, which the chosen card's frame has too. */
+	record Face(String picture, String title, String line, String second, String badge, boolean live, boolean locked, char[][] icon, int tone) {
+		Face(final String picture, final String title, final String line, final String second, final String badge, final boolean live, final boolean locked) {
+			this(picture, title, line, second, badge, live, locked, null, SmpHudKit.GLOW);
+		}
+	}
+
+	/** For the tests: what had no room in this frame. */
+	final List<String> cut = new ArrayList<>();
+
+	final String fit(final String s, final int room) {
+		String out = SmpHudKit.fit(this.font, s, room);
+		if (!out.equals(s)) {
+			this.cut.add(s);
+		}
+		return out;
 	}
 
 	/** The height of a card's text: its name and one line, or two. */
@@ -247,7 +285,7 @@ abstract class SmpCardScreen extends Screen {
 
 	final void face(final GuiGraphicsExtractor g, final Face c, final int x, final int top, final int w, final int picH, final int textH, final boolean on,
 			final boolean over) {
-		int y = top - (over && !on ? 2 : 0), h = picH + textH, edge = on ? SmpHudKit.GLOW : over ? SmpHudKit.DOOM : 0xFF2A3136;
+		int y = top - (over && !on ? 2 : 0), h = picH + textH, edge = on ? c.tone : over ? deep(c.tone) : 0xFF2A3136;
 		g.fill(x - 1, y - 1, x + w + 1, y + h + 1, edge);
 		g.fill(x, y, x + w, y + h, on ? 0xFF16201A : 0xFF101417);
 		Picture p = picture(c.picture);
@@ -265,24 +303,66 @@ abstract class SmpCardScreen extends Screen {
 		if (c.locked) {
 			g.fill(x, y, x + w, y + picH, 0x90101417);
 		}
+		if (c.icon != null) {
+			g.fill(x + 3, y + 3, x + 7 + c.icon[0].length, y + 15, 0xD0050607);
+			SmpHudKit.drawGrid(g, x + 5, y + 5, c.icon, (k, r, col) -> c.tone);
+		}
 		if (!c.badge.isEmpty()) {
 			int bw = this.font.width(c.badge) + 8;
-			g.fill(x + w - bw - 3, y + 3, x + w - 3, y + 15, c.live ? SmpHudKit.DOOM : 0xD0050607);
+			g.fill(x + w - bw - 3, y + 3, x + w - 3, y + 15, c.live ? deep(c.tone) : 0xD0050607);
 			SmpHudKit.text(g, c.badge, x + w - bw + 1, y + 5, c.live ? 0xFFFFFFFF : SmpHudKit.EMBER);
 		}
 		int room = w - 10;
-		SmpHudKit.text(g, SmpHudKit.fit(this.font, c.title, room), x + 5, y + picH + 4, SmpHudKit.TEXT);
-		SmpHudKit.text(g, SmpHudKit.fit(this.font, c.line, room), x + 5, y + picH + 14, SmpHudKit.IRON);
+		SmpHudKit.text(g, this.fit(c.title, room), x + 5, y + picH + 4, SmpHudKit.TEXT);
+		SmpHudKit.text(g, this.fit(c.line, room), x + 5, y + picH + 14, SmpHudKit.IRON);
 		if (!c.second.isEmpty()) {
-			SmpHudKit.text(g, SmpHudKit.fit(this.font, c.second, room), x + 5, y + picH + 24, SmpHudKit.GLOW);
+			SmpHudKit.text(g, this.fit(c.second, room), x + 5, y + picH + 24, SmpHudKit.GLOW);
 		}
 	}
 
+	/** There is more of a row on this side: a shade and an arrow, which can be pressed (SmpCards). */
+	final void more(final GuiGraphicsExtractor g, final boolean right, final int y, final int h, final int tone, final boolean over) {
+		int x = right ? this.width - EDGE : 0;
+		for (int i = 0; i < EDGE; i += 2) {
+			int a = 0xE0 * (right ? i + 2 : EDGE - i) / EDGE;
+			g.fill(x + i, y, x + i + 2, y + h, a << 24 | 0x050607);
+		}
+		int cx = x + EDGE / 2, cy = y + h / 2, way = right ? 1 : -1;
+		for (int i = -4; i <= 4; i++) {                         // the arrow: a column for each step away from its tip
+			int far = 2 - Math.abs(i);
+			g.fill(cx + way * far - 1, cy + i, cx + way * far + 1, cy + i + 1, over ? 0xFFFFFFFF : tone);
+		}
+	}
+
+	static final int EDGE = 16;
+
 	final void button(final GuiGraphicsExtractor g, final String s, final int x, final int y, final int w, final boolean main, final boolean over) {
+		this.button(g, s, x, y, w, main, over, null, SmpHudKit.GLOW);
+	}
+
+	final void button(final GuiGraphicsExtractor g, final String s, final int x, final int y, final int w, final boolean main, final boolean over, final char[][] icon,
+			final int tone) {
 		if (s.isEmpty()) {
 			return;
 		}
-		g.fill(x, y, x + w, y + 20, main ? over ? 0xFF6BA277 : SmpHudKit.DOOM : over ? 0xE02A3136 : PANEL);
-		SmpHudKit.text(g, s, x + (w - this.font.width(s)) / 2, y + 6, main || over ? 0xFFFFFFFF : SmpHudKit.IRON);
+		int iw = icon == null ? 0 : icon[0].length + 3, at = x + (w - this.font.width(s) - iw) / 2;
+		g.fill(x, y, x + w, y + 20, main ? over ? mix(deep(tone), 0xFFFFFFFF, 0.2) : deep(tone) : over ? 0xE02A3136 : PANEL);
+		if (icon != null) {
+			SmpHudKit.drawGrid(g, at, y + 6, icon, (k, r, col) -> 0xFFFFFFFF);
+		}
+		SmpHudKit.text(g, s, at + iw, y + 6, main || over ? 0xFFFFFFFF : SmpHudKit.IRON);
+	}
+
+	/** A colour's darker brother, for white text on it. */
+	static int deep(final int tone) {
+		return tone == SmpHudKit.GLOW ? SmpHudKit.DOOM : mix(tone, 0xFF000000, 0.35);
+	}
+
+	static int mix(final int a, final int b, final double much) {
+		int out = 0xFF000000;
+		for (int sh = 0; sh <= 16; sh += 8) {
+			out |= (int) Math.round((a >> sh & 255) * (1 - much) + (b >> sh & 255) * much) << sh;
+		}
+		return out;
 	}
 }

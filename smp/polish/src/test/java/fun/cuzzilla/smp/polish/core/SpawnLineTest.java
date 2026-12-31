@@ -50,7 +50,7 @@ class SpawnLineTest {
 
     @Test void theLineIsAWallToSlideAlong() {
         SpawnLine line = SpawnLine.platform(SpawnLineTest::floor, -940, -90, 32);
-        double out = X2 + 1 + 0.31;                      // in the arena, right beside the platform
+        double out = X2 + 1 + 0.39;                      // in the arena, right beside the platform
         assertFalse(line.inside(out, CZ));
         assertArrayEquals(new double[]{out, CZ + 0.2}, line.slide(false, out, CZ, out - 0.2, CZ + 0.2), 1e-9, "walking into it at an angle goes on along it");
         assertArrayEquals(new double[]{out, CZ}, line.slide(false, out, CZ, out - 0.2, CZ), 1e-9, "straight into it stops");
@@ -61,6 +61,29 @@ class SpawnLineTest {
             boolean side = line.inside(x, z);
             double[] to = line.slide(side, x, z, x + 0.6 * Math.cos(Math.toRadians(a)), z + 0.6 * Math.sin(Math.toRadians(a)));
             assertEquals(side, line.inside(to[0], to[1]));
+            if (!side) assertFalse(line.near(to[0], to[1]), "so close that a step nobody is told of leads in");
+        }
+    }
+
+    @Test void theShortestWayOff() {
+        SpawnLine l = SpawnLine.box(0, 0, 9, 9);
+        assertArrayEquals(new double[]{10.6, 5}, l.off(10.4, 5, 0.3), 0.011, "straight out");
+        assertArrayEquals(new double[]{5, -0.6}, l.off(5, -0.35, 0.3), 0.011);
+        assertArrayEquals(new double[]{12, 5}, l.off(12, 5, 0.3), 1e-9, "far enough already");
+    }
+
+    /** Paper tells of a step only when more than 1/16 block has come together: in smaller ones nobody with a kit may get in (12-31). */
+    @Test void creepingInCentimetresGetsNobodyIn() {
+        SpawnLine line = SpawnLine.platform(SpawnLineTest::floor, -940, -90, 32);
+        for (double step : new double[]{0.005, 0.02, 0.05, 0.0624}) {
+            double told = X2 + 2, x = told;
+            for (int i = 0; i < 2000; i++) {
+                x -= step;
+                assertFalse(line.inside(x, CZ), "in with steps of " + step + " at " + x);
+                if (told - x <= 0.0625) continue;                // counts, and no event
+                if (line.near(x, CZ)) x = line.slide(false, told, CZ, x, CZ)[0];
+                told = x;
+            }
         }
     }
 
@@ -70,7 +93,7 @@ class SpawnLineTest {
         assertTrue(l.inside(x, 5));
         double[] at = l.slide(false, x, 5, x, 5);
         assertFalse(l.inside(at[0], at[1]));
-        assertEquals(x, at[0], 0.05);
+        assertEquals(x, at[0], SpawnLine.GAP + 0.02);
         assertEquals(5, at[1], 1e-9);
         assertArrayEquals(new double[]{x, 5}, l.slide(true, x, 5, 12, 5), 1e-9, "from inside nothing pushes out");
     }

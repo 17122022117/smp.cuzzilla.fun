@@ -581,6 +581,9 @@ public final class CarCodec {
             o.i32(Float.floatToIntBits((float) c.boxes[i]));
         }
         o.i32((int) Math.max(0, Math.min(0xffffffffL, m.odometer)));
+        if (c.apart) {
+            o.u8(1);                                     // only then: every other car is told as before (a page from before it reads on)
+        }
         return o.bytes();
     }
 
@@ -617,6 +620,7 @@ public final class CarCodec {
             c.boxes[i] = Float.intBitsToFloat(in.i32());
         }
         m.odometer = in.i32() & 0xffffffffL;
+        c.apart = in.left() > 0 && in.u8() == 1;
     }
 
     public static byte[] remove(int car) {

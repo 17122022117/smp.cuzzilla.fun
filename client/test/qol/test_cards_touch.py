@@ -111,6 +111,12 @@ def test_a_flick_between_two_frames_picks_no_card(race, phone):                 
     d.page.wait_for_timeout(1200)
     after = cards(d)
     assert after["card"] == c["card"], f"a flick that ends on {other[0]} picks nothing"
-    f.tap(*d.gui_xy(*after["cards"][other[0]][:2]))                # and a tap is still a tap
-    wait_for(lambda: d.page.wait_for_timeout(100) or cards(d)["card"] == other[0], f"{other[0]} is chosen", 5)
+    way, went = abs(d.gui_xy(120, 0)[0] - d.gui_xy(0, 0)[0]), abs(after["cards"][c["card"]][0] - c["cards"][c["card"]][0])
+    way = 120 * 120 / way                                          # the finger's 120 px in the menu's own
+    print("FLICK", {"finger": round(way, 1), "list": round(went, 1), "wide": wide})
+    assert way / 2 < went <= way + wide / 2, f"the list goes with the finger and glides on a little: {went:.0f}, finger {way:.0f}, screen {wide}"      # (518 with the whole way in 4 ms)
+    half = after["cardW"] / 2
+    to = next(k for k, v in after["cards"].items() if k != after["card"] and half + 16 < v[0] < wide - half - 16)      # whole, beside the arrows at the edges
+    f.tap(*d.gui_xy(*after["cards"][to][:2]))                      # and a tap is still a tap
+    wait_for(lambda: d.page.wait_for_timeout(100) or cards(d)["card"] == to, f"{to} is chosen", 5)
     act(race, R, "lobby")

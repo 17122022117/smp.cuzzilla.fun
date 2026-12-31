@@ -25,6 +25,11 @@ public final class CarSpec {
     public double[] boxes = new double[0];
     /** Added to every half extent (the server's "was it near enough to have touched" check). */
     public double grow;
+    /**
+     * This car and any other go through each other (drift together, docs/DRIFT-PLAN.md): no push, no crash, no joint
+     * simulation, on the server and in every client (S_ADD carries it). One of the two having it is enough.
+     */
+    public boolean apart;
     public double restitution = 0.15;
     public double friction = 0.4;
 
@@ -65,6 +70,7 @@ public final class CarSpec {
         s.maxAngVel = maxAngVel;
         s.boxes = boxes.clone();
         s.grow = grow;
+        s.apart = apart;
         s.restitution = restitution;
         s.friction = friction;
         return s;

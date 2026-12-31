@@ -9,13 +9,13 @@ import java.util.Locale;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
-/** Every drift map (tracks with {@code mode: drift}) driven by scripted people (docs/DRIFT-PLAN.md § Drift maps). */
+/** Every drift map (tracks with {@code mode: drift}) with bends, driven by scripted people (docs/DRIFT-PLAN.md § Drift maps); the ones without: {@link HighwayTest}. */
 class DriftMapTest {
     private static List<BuiltTrack> maps() throws Exception {
         List<BuiltTrack> out = new ArrayList<>();
         for (var p : TrackLapTest.tracks()) {
             BuiltTrack t = TrackLapTest.load(p);
-            if (t.spec.drift && t.spec.id.matches(System.getProperty("drift.map", ".*"))) out.add(t);
+            if (t.spec.drift && !HighwayTest.straight(t) && t.spec.id.matches(System.getProperty("drift.map", ".*"))) out.add(t);
         }
         return out;
     }

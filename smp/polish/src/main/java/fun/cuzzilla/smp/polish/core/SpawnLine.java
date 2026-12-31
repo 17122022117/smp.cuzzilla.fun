@@ -15,6 +15,11 @@ public final class SpawnLine {
     /** Half a player's width. */
     public static final double HALF = 0.3;
     private static final double EPS = 1e-6;
+    /**
+     * Who has to stay out is held this far off the line. Paper tells of a step only when more than 1/16 block has come together; a smaller one counts
+     * without anybody being asked, and then somebody with a kit stood safe on the very edge (12-31, on a slow PC).
+     */
+    public static final double GAP = 0.08;
 
     @FunctionalInterface public interface Columns { boolean at(int x, int z); }
 
@@ -78,8 +83,17 @@ public final class SpawnLine {
 
     /** In the spawn (any height). */
     public boolean inside(double x, double z) {
-        if (floor == null) return KitSpec.inZone(x, z, cx, cz, radius);
-        double h = HALF - EPS;
+        return within(x, z, 0);
+    }
+
+    /** In the spawn or so close to it that an untold step could lead in. */
+    public boolean near(double x, double z) {
+        return within(x, z, GAP);
+    }
+
+    private boolean within(double x, double z, double gap) {
+        if (floor == null) return KitSpec.inZone(x, z, cx, cz, radius + gap);
+        double h = HALF - EPS + gap;
         int x2 = (int) Math.floor(x + h), z2 = (int) Math.floor(z + h);
         for (int bx = (int) Math.floor(x - h); bx <= x2; bx++)
             for (int bz = (int) Math.floor(z - h); bz <= z2; bz++) if (floor.contains(key(bx, bz))) return true;
@@ -88,23 +102,28 @@ public final class SpawnLine {
 
     /**
      * Somebody on side {@code in} of the line tries to cross it: where they end up instead. The line is a wall you slide along:
-     * the part of the step that stays on their side is kept.
+     * the part of the step that stays on their side is kept. For who has to stay out it stands {@link #GAP} further out.
      */
     public double[] slide(boolean in, double fx, double fz, double tx, double tz) {
         boolean xFirst = Math.abs(tx - fx) >= Math.abs(tz - fz);
         for (int i = 0; i < 2; i++) {
             boolean alongX = xFirst == (i == 0);
             double x = alongX ? tx : fx, z = alongX ? fz : tz;
-            if (inside(x, z) == in) return new double[]{x, z};
+            if (in ? inside(x, z) : !near(x, z)) return new double[]{x, z};
         }
-        return in || !inside(fx, fz) ? new double[]{fx, fz} : nextTo(fx, fz);
+        return in || !near(fx, fz) ? new double[]{fx, fz} : nextTo(fx, fz);
+    }
+
+    /** From a place at the line the shortest way to one {@code gap} off it (straight out on one side); the place itself when it is that far off already. */
+    public double[] off(double x, double z, double gap) {
+        for (double d = 0; d <= 2 * HALF + gap + 0.05; d += 0.01)
+            for (int[] s : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}})
+                if (!within(x + s[0] * d, z + s[1] * d, gap)) return new double[]{x + s[0] * d, z + s[1] * d};
+        return new double[]{x, z};
     }
 
     /** Somebody who has to stay out rises along the platform's side: a hair's breadth off it, so they come up beside it and not on it. */
     private double[] nextTo(double x, double z) {
-        for (double d = 0.01; d <= 2 * HALF + 0.05; d += 0.01)
-            for (int[] s : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}})
-                if (!inside(x + s[0] * d, z + s[1] * d)) return new double[]{x + s[0] * d, z + s[1] * d};
-        return new double[]{x, z};
+        return off(x, z, GAP);
     }
 }

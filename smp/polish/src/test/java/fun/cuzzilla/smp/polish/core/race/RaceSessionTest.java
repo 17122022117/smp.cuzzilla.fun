@@ -140,10 +140,14 @@ class RaceSessionTest {
         }
         s.lap("b", 1, 50, true, go + 50, t);
         List<Out> fin = s.lap("a", 3, 40, true, go + 120, t);
-        assertEquals(1.0, of(fin, Kind.FINISHED).get(0).value(), "the winner");
+        assertEquals(1, of(fin, Kind.FINISHED).size());
+        assertTrue(of(fin, Kind.PLACE).isEmpty(), "c was last heard of before that: it could still have been first");
         List<Out> lapped = s.lap("b", 2, 50, true, go + 121, t);       // b crosses the line on lap 2 after the winner
-        assertEquals(3.0, of(lapped, Kind.FINISHED).get(0).value(), "finished a lap down: behind everyone on the lead lap");
+        assertEquals(List.of("b"), of(lapped, Kind.PLACE).stream().map(Out::who).toList());
+        assertEquals(3.0, of(lapped, Kind.PLACE).get(0).value(), "finished a lap down: behind everyone on the lead lap");
         List<Out> end = s.lap("c", 3, 40.5, true, go + 121.5, t);
+        assertEquals(List.of("a 1.0", "c 2.0"), of(end, Kind.PLACE).stream().map(o -> o.who() + " " + o.value()).toList(), "every place is said before the results");
+        assertTrue(of(end, Kind.PLACE).stream().allMatch(o -> end.indexOf(o) < end.indexOf(of(end, Kind.RESULTS).get(0))));
         Out res = of(end, Kind.RESULTS).get(0);
         assertEquals(List.of("a", "c", "b"), res.order());
         assertEquals(Phase.RESULTS, s.phase());
@@ -173,6 +177,82 @@ class RaceSessionTest {
         assertEquals(1, s.finalPlace("b"));
         assertEquals(0, s.finalPlace("c"));
         assertEquals(0, s.finalPlace("ghost"));
+    }
+
+    /** A race on its way, one lap: a, b and c drove off. */
+    private static RaceSession underWay() {
+        RaceSession s = formed(Rules.defaults(1), 0);
+        for (String d : List.of("a", "b", "c")) s.ready(d, true, 0);
+        run(s, 0, 10, new ArrayList<>());
+        return s;
+    }
+
+    private static List<String> places(List<Out> out) {
+        return of(out, Kind.PLACE).stream().map(o -> o.who() + " " + (int) o.value()).toList();
+    }
+
+    /** Two cars over the line 14 ms apart, and the news of the first one arrives last (race-tab's gate, 2026-12-30: both were told "1st"). */
+    @Test void inAPhotoFinishNobodyIsToldAPlaceThatIsTakenBack() {
+        RaceSession s = underWay();
+        double go = s.start(), t = go + 106;
+        List<Out> out = new ArrayList<>();
+        out.addAll(s.soonest("a", go + 105.40));
+        out.addAll(s.soonest("b", go + 105.52));
+        out.addAll(s.soonest("c", go + 90));
+        out.addAll(s.lap("b", 1, 105.563, true, go + 105.563, t));
+        assertEquals(1, of(out, Kind.FINISHED).size(), "that it is over, and the time, at once");
+        assertTrue(places(out).isEmpty(), "a's last word is from before that");
+        assertEquals(0, s.finalPlace("b"), "nothing to show yet");
+        out.addAll(s.lap("a", 1, 105.549, true, go + 105.549, t + 0.2));
+        assertTrue(places(out).isEmpty(), "c could be first too, as far as we know");
+        out.addAll(s.soonest("c", go + 105.6));
+        assertTrue(places(out).isEmpty(), "a car's clock may still be put right by some hundredths");
+        out.addAll(s.soonest("c", go + 105.75));
+        assertEquals(List.of("a 1", "b 2"), places(out), "best first, once each");
+        assertEquals(1, s.finalPlace("a"));
+        out.clear();
+        out.addAll(s.soonest("c", go + 107));
+        out.addAll(s.lap("c", 1, 108, true, go + 108, t + 3));
+        assertEquals(List.of("c 3"), places(out));
+    }
+
+    /** A car far from the line can't be first any more, although nothing has been heard of it for seconds. */
+    @Test void aDriverFarAwayHoldsNobodyUp() {
+        RaceSession s = underWay();
+        double go = s.start();
+        List<Out> out = new ArrayList<>();
+        s.soonest("b", go + 44);                                      // the last word at 38 s, 6 s from the line at best
+        s.soonest("c", go + 43);
+        out.addAll(s.lap("a", 1, 40, true, go + 40, go + 40.1));
+        assertEquals(List.of("a 1"), places(out), "in the same moment");
+    }
+
+    /** With a penalty the place is open until whoever is behind has lost more than that. */
+    @Test void aPenaltyKeepsThePlaceOpenForThatLong() {
+        RaceSession s = underWay();
+        double go = s.start();
+        for (int w = 0; w < 4; w++) s.cut("a");                       // +5 s
+        List<Out> out = new ArrayList<>();
+        s.soonest("b", go + 39);
+        s.soonest("c", go + 39);
+        out.addAll(s.lap("a", 1, 40, true, go + 40, go + 40.1));
+        out.addAll(s.soonest("b", go + 44));
+        out.addAll(s.soonest("c", go + 46));
+        assertTrue(places(out).isEmpty(), "b can still beat 45 s");
+        out.addAll(s.lap("b", 1, 44.5, true, go + 44.5, go + 44.6));
+        assertEquals(List.of("b 1", "a 2"), places(out));
+    }
+
+    /** Whoever the others wait for leaves: the places are said then. */
+    @Test void aDriverWhoLeavesHoldsNobodyUp() {
+        RaceSession s = underWay();
+        double go = s.start();
+        List<Out> out = new ArrayList<>();
+        s.soonest("c", go + 60);
+        out.addAll(s.lap("a", 1, 40, true, go + 40, go + 40.1));
+        assertTrue(places(out).isEmpty(), "never heard of b");
+        out.addAll(s.leave("b", go + 41));
+        assertEquals(List.of("a 1"), places(out));
     }
 
     @Test void leavingIsADnfAndTheLastOneOutEndsIt() {

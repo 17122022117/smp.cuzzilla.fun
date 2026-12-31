@@ -136,7 +136,8 @@ def the_next_race(race, who, timeout):
 
 def test_all_three_race_again_on_the_next_track(race, three, driver):
     since = to_results(race, ALL)
-    assert [e["place"] for e in events(race, since, "finished")] == [1, 2, 3]
+    places = events(race, since, "place")
+    assert [e["place"] for e in places] == [1, 2, 3] and [e["player"] for e in places] == events(race, since, "results")[0]["order"], places
     voted = mark(race)
     for w in ALL:
         act(race, w, "vote", "next")

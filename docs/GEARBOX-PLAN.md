@@ -116,6 +116,13 @@ Taken at the wheel today: W A S D, Space, Shift, H, K, R, F5, E, T, 1-9 and the 
 | controller | RB | LB | what racing games use; the hotbar moves to d-pad down (tap) |
 | phone | a button above the throttle | a button above the brake | only shown in manual; the drag strip has one big "up" for the other thumb |
 
+The racing menu's item and the restart item (always in the hand while racing) take a right-click or a tap only while the car stands;
+rolling, the right-click is a shift down (a phone's tap does nothing). A phone's taps on the picture only look unless "Screen taps" is set
+to use; as it comes, its way to the race menu at the wheel is the car menu button. The client then tells the server (C_NOTE, NOTE_WHEEL_CLICK), which
+says it once per player (`hint-race-menu-rolling`): R, X on a controller or the car menu button. The car menu has "Race menu" in time
+trials, on drift maps and in the proving ground. The item's name over the hotbar ends in "when stopped" there: the client only draws it
+so, the item isn't changed (a changed item would swap in the hand). In automatic the item works at any speed.
+
 ### Screen, sound, feel
 - HUD: the gear large, the revs bar with a shift light from 88 % of the limiter, red at it and on a refused change; no light in the last gear.
   One line when needed: how to change up on the first drive, on the limiter, in too high a gear.

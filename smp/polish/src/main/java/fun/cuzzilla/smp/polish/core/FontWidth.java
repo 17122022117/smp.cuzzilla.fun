@@ -29,6 +29,15 @@ public final class FontWidth {
         return w;
     }
 
+    /** As many names as fit, the first ones whole, then how many more: "mira, tobi +3". */
+    public static String names(java.util.List<String> names, int px) {
+        for (int n = names.size(); n > 1; n--) {
+            String s = String.join(", ", names.subList(0, n)) + (n < names.size() ? " +" + (names.size() - n) : "");
+            if (px(s) <= px) return s;
+        }
+        return names.isEmpty() ? "" : names.get(0) + (names.size() > 1 ? " +" + (names.size() - 1) : "");
+    }
+
     private static int advance(int cp) {
         if ("!',.:;i|·".indexOf(cp) >= 0) return 2;
         if (cp == 'l' || cp == '`') return 3;

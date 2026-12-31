@@ -1709,6 +1709,9 @@ Rules and numbers: docs/DRIFT-PLAN.md § Points; values: `race.drift-points`.
 - **The scale is a config value** (`race.drift-points.scale`): it moves how soon the hype lines come, by a reload, without touching what pays best.
 - **One small word at a time**, under the points: what just happened, why little comes in, a beginner's next step, or that the combo is full.
 - A new ceiling is part of the boards' key: the old scores are set aside, never mixed.
+- **A run on a map with a finish has a time limit (owner, 2026-12-29), against farming points; who isn't there in time gets nothing.** Per map and car, by a formula instead of a
+  list, so a new map has one without anybody entering it. Meant to be missed only by crawling, waiting or driving about: a slow honest run with a wall in it has time to spare
+  (numbers: docs/DRIFT-PLAN.md § The time limit). The clock is the car's own steps, not the server's, so a lagging server never takes more than the time they drove. The boards stay.
 
 ## TVs (owner 2026-12-27; docs/TV-PLAN.md, off by default: `tvs.enabled`)
 - **The picture is on the TV and everybody near sees the same moment.** The server keeps start time, pause, queue and votes (`core/TvClock`,
@@ -1948,12 +1951,28 @@ Why: every animal costs a tick and every viewer's client a model; a farm is the 
   day give medals that stay, so a line far from the car's known lap (gold under half of it, bronze over three times) is not used.
 - Medals from before the update (worked out from the boards then, by the simple driver's lap) are taken over once, on the first start.
 
+## A finish says the time at once, the place when it is certain (2026-12-30)
+- Two cars 14 ms apart were both told "1st": the news of the earlier crossing came in last. Now the line says "finished" and the time, and the place follows once
+  nobody still driving can come in before it: every car's report says how soon it could be at the line (its own time, plus the straight way there at 120 blocks/s, plus its
+  penalties; 0.1 s of margin for its clock). Usually that is one report later; after a time penalty it can take as long as the penalty. A car that goes silent near the
+  line keeps it open until it is back, out, or out of time; the results always have the place. Wins and podiums are counted from the results, medals only in time trials.
+- Whoever drops out of a running race leaves one line in the server's log with the reason and where they were (`race: … is out on …`).
+
+## Drift together and the menu's tabs (2026-12-30)
+- Owner: drifting is for several players too, and the menu must make obvious whether one goes in alone. The Lot was taken for a drift map with a hidden end: it and the
+  Proving Ground have a Practice tab of their own.
+- Cars go through each other on drift maps (owner, 2026-12-30): with contact one player can end another's run, and the runs with others would need boards of their own.
+- The Lot is open with others too, as practice without records (owner, 2026-12-30); the Proving Ground stays solo.
+- Gold is with others, green is solo, everywhere in the menu, also what the mouse is on (owner, 2026-12-30: "very clear").
+
 ## Rounding off the race update (owner, 2026-12-29/30)
 - **Cars have our own names everywhere** (menus, chat, Discord, docs): never a real brand, because the reader has to recognise one name for one car.
 - **A race menu says at first sight whether you drive alone or with others:** gold and two people = with others, green and one person = solo.
 - **A new side server gets everything the others have,** checked against the list of places that name an existing one (`grep -rn kitpvp`): cross-server chat, Tab list,
   Server Links and wheel, velocity-return, gateway, /help and hints, friends, stats, bot, watchdog, backup, launch rehearsal, phone and controller. Racing went live
   without its Tab list and first without its drift maps, both because nobody compared.
+- **A map that fails its drivability test stays closed, the test keeps its marks** (2026-12-30, Bayline): `race.tracks-off` leaves it out of the build, the menu and the boards, and the
+  other highway doesn't wait for it. Opening it makes `HighwayTest` ask for it again.
 - **No finish place is announced before it is certain:** the time at once, the place when nobody can still come in ahead (`drift-together`).
 
 ## Other cars are drawn where they are now (2026-12-30)

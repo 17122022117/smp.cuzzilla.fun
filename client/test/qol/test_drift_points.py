@@ -29,28 +29,33 @@ def swing(d, name):
     def look():
         seen.append(hud(d))
         return s.look()
-    gas(True)
-    wait_for(lambda: look() is not None and s.rows and s.rows[-1][4] >= 16, "up to speed", 25)
-    steer(1)
-    hand(True)
-    d.page.wait_for_timeout(350)
-    hand(False)
-    wait_for(lambda: look() > 20, "a slide to the right", 4)
-    end = time.time() + 0.8
-    while time.time() < end:
-        look()
-    shot(d, name + "-slide")
-    steer(-1)
-    wait_for(lambda: look() < -20, "a slide to the left", 4)
-    end = time.time() + 0.9
-    while time.time() < end:
-        look()
-    shot(d, name + "-swing")
-    steer(0)
-    gas(False)
-    end = time.time() + 2.6
-    while time.time() < end:
-        look()
+    try:
+        gas(True)
+        wait_for(lambda: look() is not None and s.rows and s.rows[-1][4] >= 16, "up to speed", 25)
+        steer(1)
+        hand(True)
+        d.page.wait_for_timeout(350)
+        hand(False)
+        wait_for(lambda: look() > 20, "a slide to the right", 4)
+        end = time.time() + 0.8
+        while time.time() < end:
+            look()
+        shot(d, name + "-slide")
+        steer(-1)
+        wait_for(lambda: look() < -20, "a slide to the left", 4)
+        end = time.time() + 0.9
+        while time.time() < end:
+            look()
+        shot(d, name + "-swing")
+        steer(0)
+        gas(False)
+        end = time.time() + 2.6
+        while time.time() < end:
+            look()
+    finally:                                                      # (a key left down drove on in the next test)
+        gas(False)
+        steer(0)
+        hand(False)
     return seen
 
 

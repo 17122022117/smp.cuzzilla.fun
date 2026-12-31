@@ -2,6 +2,7 @@ package fun.cuzzilla.smp.polish.core.race;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
@@ -83,6 +84,31 @@ class DriftScoreTest {
         assertEquals(0, s.running());
         go(5, 30, 16);
         assertTrue(s.running() > 0);
+    }
+
+    /** A map's own factor (race.drift-points.maps.<id>.pay) goes in with the scale: the number on the screen has it at every moment, not only the sum; 1 is exactly as without one. */
+    @Test
+    void aMapsFactorIsInTheLiveNumberAndOneChangesNothing() {
+        List<List<Double>> live = new ArrayList<>();
+        for (double scale : new double[] {DriftScore.SCALE, DriftScore.SCALE * 1.0, DriftScore.SCALE * 0.35}) {
+            s = new DriftScore(t, OWN, false, DriftScore.OneSide.NEVER, new DriftScore.Rules(8, 0.25, 25, new DriftScore.Grass(0.1, 0.1, 2)), scale);
+            x = 12;
+            time = 0;
+            z = 0;
+            List<Double> l = new ArrayList<>();
+            for (int i = 0; i < 40; i++) {
+                go(5, i == 39 ? 0 : i / 8 % 2 == 0 ? 35 : -35, 16);
+                z = i > 25 && i < 29 ? 10 : 0;                       // off the road for a moment, too
+                l.add(s.stake());
+                l.add(s.total());
+            }
+            go(20, 0, 16);
+            l.add(s.total());
+            live.add(l);
+        }
+        assertEquals(live.get(0), live.get(1), "a factor of 1: to the point");
+        assertTrue(live.get(0).get(20) > 1000, "a slide is running: " + live.get(0));
+        for (int i = 0; i < live.get(0).size(); i++) assertEquals(0.35 * live.get(0).get(i), live.get(2).get(i), 2, "number " + i);
     }
 
     /** The scale moves every number alike and nothing else. */
@@ -280,5 +306,101 @@ class DriftScoreTest {
         java.util.Set<Integer> rows = new java.util.TreeSet<>();
         t.forEachBlock((bx, by, bz, id) -> { if (id.equals("yellow_concrete")) rows.add(bz); });
         assertEquals(new java.util.TreeSet<>(List.of(-8, -7, -6, -5)), rows);
+    }
+
+    // ------------------------------------------------------------------ a map with rules of its own (the highways)
+
+    private static final DriftScore.Rules HIGHWAY = new DriftScore.Rules(3, 0.25, 20, new DriftScore.Grass(0.1, 0.1, 0.5));
+
+    @Test
+    void aSwingAddsTheMapsOwnStep() {
+        s = new DriftScore(t, OWN, false, DriftScore.OneSide.NEVER, HIGHWAY, 1);
+        go(40, 35, 18);
+        go(40, -35, 18);
+        assertEquals(1.25, s.combo(), 1e-9);
+        go(40, 35, 18);
+        assertEquals(1.5, s.combo(), 1e-9);
+    }
+
+    @Test
+    void aMapCanAskForDeeperSwings() {
+        s = new DriftScore(t, OWN, false, DriftScore.OneSide.NEVER, new DriftScore.Rules(3, 0.25, 28, null), 1);
+        go(5, 26, 18);
+        assertEquals(DriftScore.State.NONE, s.state(), "a moment ago it began: nothing to say yet");
+        for (int i = 0; i < 4; i++) go(35, i % 2 == 0 ? 26 : -26, 18);
+        assertEquals(DriftScore.State.SHALLOW, s.state(), "and the screen says why");
+        assertEquals(1, s.combo(), 1e-9, "26 degrees each way are no swing here");
+        go(35, 30, 18);
+        go(35, -30, 18);
+        assertEquals(1.25, s.combo(), 1e-9);
+        go(35, -26, 18);
+        assertNotEquals(DriftScore.State.SHALLOW, s.state(), "this side has been held already");
+        assertEquals(":x3.0:s0.25:a28.0", new DriftScore.Rules(3, 0.25, 28, null).key());
+    }
+
+    @Test
+    void aSlipOntoTheGrassCostsAShareAndTheSlideGoesOn() {
+        s = new DriftScore(t, OWN, false, DriftScore.OneSide.NEVER, HIGHWAY, 1);
+        go(40, 35, 18);
+        go(40, -35, 18);
+        go(40, 35, 18);
+        double running = s.running(), stake = s.stake();
+        z = 10;                                                  // two blocks past the edge, all wheels
+        pose(35, 18, 0);
+        assertTrue(s.sliding());
+        assertEquals(DriftScore.State.GRASS, s.state());
+        assertFalse(s.deep(), "nothing is well paid out there");
+        assertEquals(running * 0.9 * 0.995, s.running(), 1e-6, "a tenth at once, a tenth a second");
+        assertEquals(1, s.combo(), 1e-9, "1.5 - 0.5 and no lower than 1");
+        assertEquals(1, count(DriftScore.Kind.GRASS));
+        assertEquals(stake - s.stake(), sum(DriftScore.Kind.GRASS), 1e-9, "the event says what the number lost");
+        go(18, 35, 18);                                          // a second out there: nothing comes in
+        assertEquals(running * 0.9 * Math.pow(0.995, 21), s.running(), running * 0.01);
+        z = 0;
+        double back = s.running();
+        go(20, 35, 18);
+        assertTrue(s.running() > back, "on the road again it pays again");
+        assertEquals(0, sum(DriftScore.Kind.LOST_OFF));
+        z = 10;
+        pose(35, 18, 0);
+        assertEquals(2, count(DriftScore.Kind.GRASS), "after a while on the road it is a new trip");
+    }
+
+    @Test
+    void flickeringOverTheEdgeIsPaidForOnce() {
+        s = new DriftScore(t, OWN, false, DriftScore.OneSide.NEVER, HIGHWAY, 1);
+        go(40, 35, 18);
+        for (int i = 0; i < 8; i++) {
+            z = i % 2 == 0 ? 10 : 0;
+            pose(35, 18, 0);
+        }
+        assertEquals(1, count(DriftScore.Kind.GRASS));
+    }
+
+    @Test
+    void noSwingIsEarnedBesideTheRoad() {
+        s = new DriftScore(t, OWN, false, DriftScore.OneSide.NEVER, HIGHWAY, 1);
+        go(40, 35, 18);
+        z = 10;
+        go(40, -35, 18);
+        assertEquals(1, s.combo(), 1e-9);
+        assertEquals(0, count(DriftScore.Kind.LINK));
+    }
+
+    @Test
+    void elsewhereTheGrassStillLosesTheSlide() {
+        go(40, 35, 18);
+        z = 10;
+        pose(35, 18, 0);
+        assertFalse(s.sliding());
+        assertEquals(1, count(DriftScore.Kind.LOST_OFF));
+        assertEquals(0, count(DriftScore.Kind.GRASS));
+    }
+
+    @Test
+    void aMapWithoutRulesOfItsOwnKeepsItsBoardsKey() {
+        assertEquals(":x8.0", new DriftScore.Rules(8).key(), "the live boards' key: another text would set every board aside");
+        assertEquals(":x5.0", new DriftScore.Rules(5, 0.5, 20, null).key());
+        assertEquals(":x3.0:s0.25:g0.1/0.1/0.5", HIGHWAY.key());
     }
 }

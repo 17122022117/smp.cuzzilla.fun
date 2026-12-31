@@ -3,6 +3,33 @@ Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated s
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 Titles and "not deployed" notes give the state on that day; most of it went live later.
 
+## 2026-12-31: update 2, drift together and Long Mile (branch drift-week-next, not deployed)
+- Drifting with up to 8 on one map (docs/DRIFT-PLAN.md § Drift together), a time limit for drift runs, the race menu with gold = with others and green = solo, Long Mile. Bayline is
+  built but closed (`race.tracks-off`). Words for keys follow the device: phone and controller read their own.
+- Our car, put aside by another car's picture, is drawn easing there (PutAsideTest).
+- Card menus: a flick that fits between two frames counted as its whole way in 4 ms. It is timed from the frame before the last one now: `SmpTouch` reads the fingers in one frame,
+  the game hears of them in the next, so the last frame alone was still too near (479 pixels instead of 518, the test allows 338).
+- F11 gave the BROWSER's fullscreen instead of the game's in two cases: while the game loads, and with the focus in the address bar (`smp-guard.js` section 14). In the browser's own fullscreen the page never hears F11 again and
+  the keys are not locked (Ctrl+W closes the tab). While loading F11 is the page's now, and the game starts in the fullscreen it finds. From the address bar nothing can stop it: the next click or key in the game makes it the
+  game's fullscreen, once each time. After that takeover leaving needs F11 twice. `qol/test_fullscreen_keys.py` presses real keys on a real window manager (needs docker); `test_fullscreen.py` can't see this fault.
+- Controller: a tap on Y that was over before the inventory was there opened it without the pad's cursor, until the stick moved. A screen that comes within half a second of the pad gets it now.
+- Name servers of their own (`dns:`) for every container that talks to somebody outside, and a watchdog check (`net:names`) that looks a name up in each. On 12-31 the homelab started without its
+  network; Docker gave every container a DNS server nobody reaches, and they kept it after the network was back, until they were restarted. Built again with the same image: that server = no name found, these two = found, the
+  services' own names either way. The owner's message goes from the homelab itself, so it needs no container; with the homelab's own network down it goes out once that is back and the fault is still there.
+- The plots and Brawl start without the internet when their files are there: `plots/run.sh` leaves out the image's question to Modrinth (all plugins there in the versions asked for) and to Mojang (everybody in OPS already on
+  the list). Paper itself never stopped a start. Shown with the real image and no network: before, given up; now up after 27 s.
+- The race server's /help pages modes, drifting and driving were longer than closed chat shows (11, 13 and 11 lines, 10 fit): shortened.
+- Tests that were wrong, not the game: the leap check took a leap's own speed for its limit; the one who waited on Long Mile lost their place after 100 s, as set in that test.
+- A client built in a fresh worktree has no cars unless the gitignored `client/cars.local.json` is there, and the build doesn't fail: look for 718 files in `smp-cars/`.
+
+## 2026-12-31: the scope's glass asks the graphics card nothing (branch scope-fix, not deployed)
+- With a scope or thermal sight in hand, also at the hip, the game asked the graphics card 30-32 things in every frame, and each answer waits until the card has done what
+  is queued (the TV's fault of 12-30). `SmpLens` takes all of it from the engine's books now; new there (apply_smp.py, GlApi): which textures hang on which framebuffer, its read
+  buffer, and which textures have an integer format. `qol/test_lens_waits.py` counts, and compares the books with the card at every draw of the lens.
+- Every pack tried (test pack, MakeUp, Complementary) gives the hand pass ONE colour target. The code for several is there, but no run has used it.
+- `test_lens_bench.py` reads about 0 ms since then, most likely because `gl.finish` alone doesn't wait in Chromium and the questions did. Its numbers from before and after don't compare.
+
+## 2026-12-31: first small TV update (on branches, not deployed)
 ## 2026-12-31: the week release is live (22:51-22:57, main a348a367)
 - **New for players:** Brawl and the plot world are open (Server Links), Browse on the skins and schematics pages, other cars drawn where they are now (no more jumping ahead at a high ping),
   trades that survive a crash, the counter store and shop menus on a phone, base fixes, the KitPvP spawn edge, a controller button starts the sound, a limiter for sudden loud noises, the

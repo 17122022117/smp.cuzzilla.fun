@@ -11,6 +11,11 @@ public enum DriftTip {
     private record Cost(DriftTip tip, double points) {
     }
 
+    /** Its line (race-drift-tip-...): a road without corners to score in has its own words where the usual ones speak of bends. */
+    public String line(DriftScore.Sum s) {
+        return "race-drift-tip-" + name().toLowerCase(java.util.Locale.ROOT) + (s.zonesOf() == 0 && (this == HIT || this == OFF || this == LINKS) ? "-straight" : "");
+    }
+
     /** {@code before}: the tip after their last run (never the same twice in a row); null: none yet. */
     public static DriftTip of(DriftScore.Sum s, DriftTip before) {
         List<Cost> c = new ArrayList<>();

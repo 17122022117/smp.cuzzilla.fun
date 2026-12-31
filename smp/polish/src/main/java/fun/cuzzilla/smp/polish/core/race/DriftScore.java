@@ -12,15 +12,15 @@ public final class DriftScore {
     /** The rules' version: part of the boards' key, so new rules start new boards. */
     public static final int VERSION = 2;
 
-    /** LINK, ZONE: the combo went up by value. ENTRY: value points for the way in. BANKED: value points. The LOST ones: value points gone. DONE: the run's total. */
-    public enum Kind { ENTRY, LINK, ZONE, BANKED, LOST_HIT, LOST_SPIN, LOST_OFF, LOST_RESET, DONE }
+    /** LINK, ZONE: the combo went up by value. GRASS: a trip off the road cost value points (maps with that rule). ENTRY: value points for the way in. BANKED: value points. The LOST ones: value points gone. DONE: the run's total. */
+    public enum Kind { ENTRY, LINK, ZONE, GRASS, BANKED, LOST_HIT, LOST_SPIN, LOST_OFF, LOST_RESET, DONE }
 
     public record Event(Kind kind, double value, double combo) {
         public boolean lost() { return kind.name().startsWith("LOST"); }
     }
 
-    /** What the number does right now, beside a combo's own events: well paid, paid more for the wall, why nothing or little comes in although the car slides, or that the combo goes no higher. */
-    public enum State { NONE, DEEP, WALL, SLOW, OLD_ROAD, ONE_SIDE, FULL }
+    /** What the number does right now, beside a combo's own events: well paid, paid more for the wall, why nothing or little comes in although the car slides, that the combo goes no higher, that it runs out beside the road ({@link Grass}), or that this side isn't deep enough yet to count as a swing ({@link Rules#swung}). */
+    public enum State { NONE, DEEP, WALL, SLOW, OLD_ROAD, ONE_SIDE, FULL, GRASS, SHALLOW }
 
     /**
      * Practice only, where the same ground pays again and circling would never end: a slide held to one side pays in full for {@code full}
@@ -31,6 +31,25 @@ public final class DriftScore {
 
         /** The share still paid after so many seconds on one side. */
         double pays(double seconds) { return seconds <= full ? 1 : Math.exp((full - seconds) / Math.max(1, fade)); }
+    }
+
+    /**
+     * A map whose road is one long run: all wheels beside it don't end the slide. They cost {@code once} of what isn't banked and a combo
+     * of {@code drop}, and the same again every second out there, where nothing is earned. It counts as a new trip only after
+     * {@link #BACK} seconds back on the road, so flickering over the edge isn't paid for twice.
+     */
+    public record Grass(double once, double second, double drop) {
+        static final double BACK = 0.5;
+    }
+
+    /** What a map may set for itself: the combo's ceiling, what a swing adds to it, from how many degrees a side counts for one, what leaving the road costs (null: the slide). */
+    public record Rules(double most, double step, double swung, Grass grass) {
+        public Rules(double most) { this(most, LINK, SWUNG, null); }
+
+        /** Their part of a board's key: other rules are another board. Without a step or a grass rule of its own a map's key is what it was before there were any. */
+        public String key() {
+            return ":x" + most + (step == LINK ? "" : ":s" + step) + (swung == SWUNG ? "" : ":a" + swung) + (grass == null ? "" : ":g" + grass.once + "/" + grass.second + "/" + grass.drop);
+        }
     }
 
     /** Under this share of the pay the game says to swing over. */
@@ -47,15 +66,17 @@ public final class DriftScore {
      */
     public static final double SCALE = 40;
 
-    /** Degrees: a slide starts, goes on, is a zone counts, a side counts for a swing, is a spin. */
-    static final double START = 15, ON = 10, SIDE = 15, SWUNG = 20, SPUN = 100;
+    /** Degrees: a slide starts, goes on, is a zone counts, is a spin. */
+    static final double START = 15, ON = 10, SIDE = 15, SPUN = 100;
     /** Degrees from where the HUD says deep; seconds: a dip that doesn't end the slide, a link's side, the way in. */
     static final double DEEP = 35, DIP = 0.8, HELD = 0.5, ENTRY = 0.7;
     /** Blocks/s under which nothing pays; blocks between two links or two entries; blocks/s of a hit that costs the combo. */
     static final double SLOW = 8, APART = 30, HIT = 3;
     /** The combo's ceiling where nobody says another (config race.drift-points.combo-most). */
     static final double MOST = 8;
-    static final double LINK = 0.5, ZONE = 0.5, WALL = 1.5, WALL_NEAR = 1.5, FASTEST = 1.25, ENTRY_PAY = 0.4;
+    /** What a swing adds to the combo, and the degrees from which a side counts for one, where nobody says another number. */
+    public static final double LINK = 0.5, SWUNG = 20;
+    static final double ZONE = 0.5, WALL = 1.5, WALL_NEAR = 1.5, FASTEST = 1.25, ENTRY_PAY = 0.4;
     /** Degrees from which the way in pays: gas and a key alone slip out to about 20. */
     static final double ENTRY_FROM = 22;
     private static final double[] AT = {10, 20, 25, 30, 35, 43}, PAYS = {0, 0, 1.4, 3, 4, 5};
@@ -91,7 +112,13 @@ public final class DriftScore {
     /** Practice: no start, no end, anywhere it can be driven, and the same ground pays again. */
     private final boolean free;
     private final OneSide rule;
-    private final double most, scale;
+    private final double most, scale, step, swung;
+    /** null: all wheels off the road lose the slide. */
+    private final Grass grass;
+    private boolean trip;
+    private double backFor;
+    /** Seconds on a side that isn't the last one held, sideways but not as far as this map asks for a swing. */
+    private double shallow;
     private double same;                                        // seconds since the slide began or was last swung over
     // the run
     private double total, best, lostHit, lostSpin, lostOff, slid, angles, paces;
@@ -101,13 +128,18 @@ public final class DriftScore {
     public DriftScore(BuiltTrack t, double own) { this(t, own, false, OneSide.NEVER, MOST, SCALE); }
 
     /** {@code free}: practice (The Lot): every block driven sideways pays, on the road or beside it, and the run never ends. {@code scale}: all points are times this. */
-    public DriftScore(BuiltTrack t, double own, boolean free, OneSide rule, double most, double scale) {
+    public DriftScore(BuiltTrack t, double own, boolean free, OneSide rule, double most, double scale) { this(t, own, free, rule, new Rules(most), scale); }
+
+    public DriftScore(BuiltTrack t, double own, boolean free, OneSide rule, Rules rules, double scale) {
         this.t = t;
         this.own = own;
         this.free = free;
         this.rule = rule;
-        this.most = Math.max(1, most);
+        this.most = Math.max(1, rules.most);
         this.scale = scale > 0 ? scale : SCALE;
+        this.step = rules.step > 0 ? rules.step : LINK;
+        this.swung = rules.swung > 0 ? rules.swung : SWUNG;
+        this.grass = rules.grass;
         this.from = t.gates(BuiltTrack.GateKind.START).get(0).s();
         this.to = t.gates(BuiltTrack.GateKind.FINISH).get(0).s();
         this.zones = t.spec.zones;
@@ -122,6 +154,7 @@ public final class DriftScore {
     public double stake() { return Math.rint(running * combo); }
     public double combo() { return combo; }
     public double scale() { return scale; }
+    public Rules rules() { return new Rules(most, step, swung, grass); }
     public double total() { return total; }
     public boolean sliding() { return sliding; }
     public boolean begun() { return begun; }
@@ -130,7 +163,7 @@ public final class DriftScore {
     public double angle() { return angle; }
     public State state() { return state; }
     /** In the well-paid part of the angle. */
-    public boolean deep() { return sliding && Math.abs(angle) >= DEEP; }
+    public boolean deep() { return sliding && state != State.GRASS && Math.abs(angle) >= DEEP; }
 
     public Sum sum() {
         int hit = 0;
@@ -169,10 +202,11 @@ public final class DriftScore {
 
         double a = Math.abs(angle);
         wall = false;
+        boolean beside = false;
         old = !free && a >= START && speed >= SLOW && road == 0 ? old + dt : 0;
         if (sliding && hit > HIT) lose(out, Kind.LOST_HIT);
         else if (sliding && a > SPUN && speed > 3) lose(out, Kind.LOST_SPIN);
-        else if (sliding && off(wheels)) lose(out, Kind.LOST_OFF);
+        else if (sliding && grass == null && off(wheels)) lose(out, Kind.LOST_OFF);
         else if (!sliding) {
             if (a >= START && a <= SPUN && speed >= SLOW && !off(wheels) && hit <= HIT) {
                 sliding = true;
@@ -187,12 +221,19 @@ public final class DriftScore {
                 heldSide = 0;
                 sideFor = 0;
                 same = 0;
+                trip = false;
+                shallow = 0;
             }
         } else {
             same += dt;
+            beside = grass != null && off(wheels);
+            if (beside) beside(out, dt);
+            else if (trip && (backFor += dt) >= Grass.BACK) trip = false;
             if (a < ON || speed < SLOW) {
                 dip += dt;
                 if (dip > DIP) bank(out);
+            } else if (beside) {
+                dip = 0;
             } else {
                 dip = 0;
                 double pace = Math.min(FASTEST, speed / own);
@@ -202,7 +243,9 @@ public final class DriftScore {
                 angles += road * a;
                 paces += road * pace;
             }
-            if (sliding) {
+            boolean almost = swung > SWUNG && !beside && a >= START && a < swung && heldSide != (int) Math.signum(angle);
+            shallow = almost ? shallow + dt : 0;
+            if (sliding && !beside) {
                 if (!entered) {
                     beganMost = Math.max(beganMost, a);
                     if (time - began >= ENTRY) {
@@ -217,8 +260,8 @@ public final class DriftScore {
                 zone(out, wheels);
             }
         }
-        state = a >= START && a <= SPUN && speed > 3 && speed < SLOW ? State.SLOW : !sliding || a < ON ? State.NONE
-                : old > 0.7 ? State.OLD_ROAD : rule.pays(same) < TELL ? State.ONE_SIDE : wall ? State.WALL : combo >= most ? State.FULL : a >= DEEP ? State.DEEP : State.NONE;
+        state = sliding && beside ? State.GRASS : a >= START && a <= SPUN && speed > 3 && speed < SLOW ? State.SLOW : !sliding || a < ON ? State.NONE
+                : old > 0.7 ? State.OLD_ROAD : rule.pays(same) < TELL ? State.ONE_SIDE : shallow > HELD ? State.SHALLOW : wall ? State.WALL : combo >= most ? State.FULL : a >= DEEP ? State.DEEP : State.NONE;
         if (!free && along >= to) {
             if (sliding) bank(out);
             done = true;
@@ -227,8 +270,25 @@ public final class DriftScore {
         return out;
     }
 
+    /** All wheels beside the road, on a map where that doesn't end the slide. */
+    private void beside(List<Event> out, double dt) {
+        double was = stake();
+        if (!trip) {
+            running *= 1 - grass.once;
+            combo = Math.max(1, combo - grass.drop);
+        }
+        running *= Math.max(0, 1 - grass.second * dt);
+        combo = Math.max(1, combo - grass.drop * dt);
+        lostOff += was - stake();
+        if (!trip) out.add(new Event(Kind.GRASS, was - stake(), combo));
+        trip = true;
+        backFor = 0;
+        sideFor = 0;                                            // (no swing, corner or way in is earned out there)
+        entered = true;
+    }
+
     private void link(List<Event> out, double a, double along, double dt) {
-        int now = a >= SWUNG ? (int) Math.signum(angle) : 0;
+        int now = a >= swung ? (int) Math.signum(angle) : 0;
         if (now == 0) return;                                   // (crossing over: the time on a side stays as it is)
         if (now != side) {
             side = now;
@@ -242,7 +302,7 @@ public final class DriftScore {
         if (!swung || along - lastLink < APART) return;
         lastLink = along;
         links++;
-        up(out, Kind.LINK, LINK);
+        up(out, Kind.LINK, step);
     }
 
     /** The wheel deepest in the painted strip counts: what a driver sees themselves clip. */

@@ -3,10 +3,9 @@
 Asked for by the owner (2026-12-27): the race cars got 1.2 times faster, so racing needs new tracks "scaled kind of bigger to
 accommodate for the increased speed". The fastest two now do 130 km/h (36 blocks/s).
 
-**State 2026-12-27, late evening:** the owner chose the "calm" acceleration; it comes with the `gearbox` branch. Night Shift and Rust Canyon have new
-corners for it. The lap times below are the key search's quickest
-flying laps on the final acceleration (12-28, a keyboard's keys only, solo; `race/tracks/<id>.keys.json`; Rust Canyon from the lights). Not all
-cars are searched yet. Medals are measured by them and stay off until the owner's laps have set the ratios.
+**State:** live since 2026-12-29 with the calm acceleration, medals on (DECISIONS § Race medals). Night Shift and Rust Canyon have corners made for that
+acceleration. The lap times below are the key search's quickest flying laps on it (12-28, a keyboard's keys only, solo;
+`race/tracks/<id>.keys.json`; Rust Canyon from the lights). Not all cars are searched yet.
 
 ## The tracks
 
@@ -15,7 +14,7 @@ cars are searched yet. Medals are measured by them and stay off until the owner'
 | **Coldlight Circuit** | sport, road | 2346 | 70.9 / 72.1 s | 8.1-8.7 s | The showpiece: an island circuit, 400-block straight along the sea, a lighthouse, a left-right by the boathouse, a tunnel through a hill |
 | **Night Shift** | sport, road | 2297 | 73.5 / 74.9 s | 7.8-8.7 s | A street circuit through a city at night: walls close, green lights along the edge, long avenues with a tower at the end, and three real braking corners: a hairpin, a street corner and the last right |
 | **Rust Canyon** | off-road | 2249 | prospector 94.2, crocodile 114.6, quad 121.5 s | (hills: 1-2 s) | Point to point through red buttes, two jumps, one left that asks for a hard stop, home under a rock arch |
-| **The Cauldron** | sport, road | 976 | 26.9 / 27.1 s | 6.7-7.0 s (the check asks for 7: known red, `TrackRulesTest`) | A bowl for pack racing, 22 wide, four corners of three sizes, a glowing pool in the middle, at dusk |
+| **The Cauldron** | sport, road | 976 | 26.9 / 27.1 s | 6.7-7.0 s | A bowl for pack racing, 22 wide, four corners of three sizes, a glowing pool in the middle, at dusk |
 
 Laps are the lap bot's references, recorded with the spin catcher and without a tow. Race length: 2 laps on Coldlight
 and Night Shift, 6 on The Cauldron.
@@ -45,6 +44,34 @@ All are our own designs. Foundry Loop and the Proving Ground are unchanged; Ridg
 - **The Cauldron is level** (our builder has no banking). A pack stays together there because everybody is nearly flat out; the slipstream
   for races (owner: yes) helps it a little (docs/DECISIONS.md § The slipstream has the numbers).
 
+### Slipstream on them (12-28/29, with the racing reviewer)
+
+- **Catching up works:** a car 10 blocks behind at the exit of the last corner is on the bumper before the braking boards on Coldlight, Night Shift
+  and The Cauldron (`TowOnTrackTest`); from 30 blocks it never gets alongside.
+- **72 races of 8 equal bots:** the car in front at the start of the main straight is still in front at the board in 66 of 99 cases with 0-6 blocks
+  between them, 70 of 77 with 6-10, 272 of 273 with 10-20. The race leader always was, but was hardly ever that close.
+- **That leading is no disadvantage is NOT SHOWN:** the bots catch up well and pass badly. The tow stays as it is until people have raced. Then: pairs under
+  10 blocks, at least 30 of them; the front car should stay ahead in 35-65 %. And ask: could you get past when you were close? Did leading feel pointless?
+
+### How long at top speed (2026-12-30, rule fixed with the racing reviewer before measuring)
+
+A track for speed keeps its pace-setters at 97 % of their top speed for 5.5 s in one go, without a tow (`TrackRulesTest`). How the 5.5 came about: the key search
+drove the full tracks and the same with a third of the longest straight cut out, thunderclap and vandal, three searches each. A search whose lap was
+more than 1 % slower than the best of its three was replaced once by a new one, whatever came out. Limit = midway between the lowest full and
+the highest cut value, to the nearest half second.
+
+| Seconds in one go | Thunderclap | Vandal |
+|---|---|---|
+| Coldlight, full | 8.80, 8.90, 8.80 | 6.80, 8.15, 7.55 |
+| Night Shift, full | 8.05, 8.10, 7.75 | 7.15, 7.10, 7.30 → **6.30** |
+| Coldlight, cut | **4.85**, 2.70, 3.20 | 2.30 → 3.90, 3.25, 2.05 |
+| Night Shift, cut | 2.40, 2.40, 2.90 | 1.30, 2.20, 2.35 → 2.75 |
+| The Cauldron, cut | 3.90, 3.95, 2.65 → 4.05 | 2.95, 2.75, 3.20 |
+| The Cauldron, full (not in the group) | 6.25, 6.90, 6.30 | 6.55, 6.00, 5.85 |
+
+6.30 and 4.85 give 5.58, so 5.5. (→: replaced; the first value doesn't count. Without replacements it would be 6.80 and 4.85, so 6.0.) The Cauldron passes with its stored laps
+(6.70 and 6.95 s) and would with each of the six searches here. A part of the full values was known when the rule was written, the cut side wasn't.
+
 ## Are the old tracks still good at the new speed?
 
 | Track | At top speed | Verdict |
@@ -68,7 +95,8 @@ Measured 2026-12-27 on the PC, before Night Shift and Rust Canyon grew (they hav
 - **Building happens once**: a stamp file remembers it, and later starts skip it. It uses at most 15 ms of each tick. On a test PC with a slow
   processor like the server's: 5 min 7 s for everything (measured before Night Shift and Rust Canyon grew).
 - **A full race on that slow PC**: 8 cars lapping Coldlight take 22 ms of the 50 ms a tick has (worst 5 seconds: 24 ms), about half of it the server
-  itself; it never fell behind. If the real server struggles, look at `CarServer.receive` first (26 % of the tick).
+  itself; it never fell behind. **To be measured again (2026-12-30):** the eight were bots inside the server, so nothing went over the wire and our own messages
+  to the client were missing. The real cost may be higher. If the real server struggles, look at `CarServer.receive` first (26 % of the tick).
 - **Disk** 367-389 MB of region files (two builds) for everything. **Memory** 425 MB of heap after a full collection, of 1536 MB; the block lists are
   dropped once the copies stand.
 - **Copies**: 4 each stays affordable, no need for fewer. If the homelab's first build turns out too slow, 2 copies of the three

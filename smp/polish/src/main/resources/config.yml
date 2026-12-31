@@ -874,6 +874,11 @@ race:
   acceleration: calm          # how strongly race cars accelerate: calm or full (as cars.acceleration; a change is a new layout: boards are archived)
   balance-version: 1          # part of every record's layout key: bump when RaceMods' balance changes (old boards archived)
   time: 6000
+  # Drift together (docs/DRIFT-PLAN.md § Drift together): one shared copy of each drift map, The Lot too. Read on start.
+  drift-together:
+    most: 8                   # drivers on a map
+    away: 180                 # seconds without a pedal or the wheel: back to the lobby, the place is free
+    quiet: 300                # the others hear that somebody opened a map; not again about the same map within these seconds
   # The points on the drift maps (docs/DRIFT-PLAN.md § On screen): a line of hype over the points at stake, another one from each of
   # these scores on (0: the line while nobody slides). Read on start.
   drift-points:
@@ -883,6 +888,22 @@ race:
     combo-most:               # the combo's ceiling; another one starts new boards (what is on them was scored under the old one)
       roads: 8                # (owner, 2026-12-28)
       the-lot: 5
+    time:                     # a run on a map with a finish must get there in time or it doesn't count (against farming; docs/DRIFT-PLAN.md
+      factor: 1.6             # § The time limit): factor x the road at the car's own drift speed + extra seconds, in steps of 5. Factor 0: no
+      extra: 10               # limit. The boards stay when this changes; read when a run begins
+    maps:                     # a map's own rules, over the ones above (another rule starts new boards for that map only)
+      long_mile:              # one long run: the combo climbs slowly, a swing has to be deep, and all wheels on the grass cost a share instead of the
+        combo-step: 0.25      # slide: `once` of what isn't banked and `combo` of the combo at once, then `second` and `combo` again every second
+        swing-from: 25        # degrees
+        grass: {once: 0.1, second: 0.1, combo: 2}
+        pay: 0.35             # every point there is times this too, so a long run lands where the older maps' best do (without it: 1)
+        without: [cagouille]  # cars this map doesn't offer (weaving with the key held paid them too much); their old scores stay
+      bayline:
+        combo-step: 0.25
+        swing-from: 25
+        grass: {once: 0.1, second: 0.1, combo: 2}
+        pay: 0.45
+        without: [cagouille, hippo, diplomat_estate]
     one-side:                 # The Lot only: a slide held to one side pays in full for so many seconds, then fades (to 37 % every
       full: 4                 # `fade` seconds) until it is swung over; read when a drive begins
       fade: 15
@@ -906,6 +927,8 @@ race:
       "400000": "كفوؤوؤو يآ ملكـ"
       "500000": "الهنادي تطلب والصوفي يطرب"
       "600000": "اقدح وخــلي العذال مقهوره"
+  tracks-off: [bayline]       # tracks that are there but not open: not built, in no menu, no board (after a restart). Bayline: phones hit its rail too
+                              # often and some cars don't slide enough there (docs/DRIFT-PLAN.md § Drift maps)
   drift-trial: false          # opens the drift maps (tracks with mode: drift; docs/DRIFT-PLAN.md § First drive), whose cars drift: only
                               # with a client built from the same code. Races, time trials and the Proving Ground are never touched.
 
@@ -2372,7 +2395,7 @@ messages:
   fps-end-you: "<text><place> · <kills> kills · <deaths> deaths</text>"
   fps-end-next: "<iron>next round in <s> · pick your guns with the compass</iron>"
   fps-not-here: "<iron>▚ that's an smp thing · here it's just guns</iron>"
-  race-welcome: "<glow>▚</glow> <text>racing.</text> <iron>the race menu in your hotbar: track, mode, car</iron><newline><iron>every lap is timed · all four wheels off: it doesn't count</iron><newline><iron>stuck or upside down? R, then reset to track · /help racing</iron>"
+  race-welcome: "<glow>▚</glow> <text>racing.</text> <iron>the race menu in your hotbar: track, mode, car</iron><newline><iron>every lap is timed · all four wheels off: it doesn't count</iron><newline><iron>stuck or upside down? car menu: reset to track · /help racing</iron>"
   race-welcome-short: "<glow>▚</glow> <text>racing.</text> <iron>the race menu is in your hotbar · /help racing</iron>"
   race-not-here: "<iron>▚ that's an smp thing · here it's the race menu in your hotbar</iron>"
   race-menu-item: "<glow>race menu</glow> <iron>· right-click</iron>"
@@ -2391,10 +2414,8 @@ messages:
   race-hud-sep: "  <iron>·</iron>  "
   race-hud-ahead: "<iron>▲</iron> <text><g></text>"
   race-hud-behind: "<iron>▼</iron> <text><g></text>"
-  race-hud-forming: "<text>race forming · <s> s</text> <iron>· R: ready</iron>"
   race-hud-forming-ready: "<glow>ready</glow> <iron>· starts when everyone is, or in <s> s</iron>"
   race-hud-held: "<iron>held on the grid · it lets go when the lights go out</iron>"
-  race-hud-finished: "<glow>finished <place></glow> <iron>· R: race again or the lobby</iron>"
   race-delta-glow: "<glow><d></glow>"
   race-delta-blood: "<blood><d></blood>"
   race-delta-iron: "<iron><d></iron>"
@@ -2408,12 +2429,29 @@ messages:
   race-lap-invalid: "<iron>lap <t> · not counted: <why></iron>"
   race-cut-trial: "<blood>lap invalid</blood> <iron>· all four wheels off, <s> s gained</iron>"
   race-missed: "<blood>missed a checkpoint</blood> <iron>· go back or reset (R)</iron>"
+  race-missed-touch: "<blood>missed a checkpoint</blood> <iron>· go back or car menu: reset</iron>"
+  race-missed-pad: "<blood>missed a checkpoint</blood> <iron>· go back or reset (X)</iron>"
   race-wrong-way: "<blood>wrong way</blood>"
   race-gap-wait: "<iron>waiting for a gap…</iron>"
   race-warning: "<ember>track limits <n>/<max></ember> <iron>· then +<p> s each</iron>"
   race-penalty: "<blood>+<p> s</blood> <iron>· track limits</iron>"
   race-medal: "<ember><medal></ember> <text>on <track> in the <car></text> <iron>· <t></iron>"
   race-sprint-again: "<iron>again from the start…</iron>"
+  race-enter-trial: "<glow>solo</glow> <text>on <track></text> <iron>· nobody else on your track</iron>"
+  race-enter-drift: "<glow>solo</glow> <text>on <track></text> <iron>· you alone<within></iron>"
+  race-enter-practice: "<glow>practice</glow> <text>on <track></text> <iron>· solo, no finish, no records</iron>"
+  race-enter-together: "<ember>with others</ember> <text>on <track></text> <iron>· <n> here · come and go any time<within></iron>"
+  race-enter-together-first: "<ember>with others</ember> <text>on <track></text> <iron>· nobody else yet · come and go any time<within></iron>"
+  race-enter-within: "<iron> · finish each run within <t></iron>"
+  race-enter-no-records: "<iron> · practice, no records</iron>"
+  race-together-opened: "<glow>▚</glow> <text><who> is drifting on <track></text> <iron>· race menu → With others → Drift</iron>"
+  race-together-came: "<iron><who> is here too (<n> drifting)</iron>"
+  race-together-full: "<iron><track> is full (<n> drivers) · pick another map, or drift it solo</iron>"
+  race-together-away: "<iron>nothing happened for a while: your place on <track> is free again</iron>"
+  race-side-together: "<text><who></text> <ember><n></ember>"
+  race-side-together-practice: "<text><who></text>"          # The Lot: nothing to be best at
+  race-side-together-none: "<text><who></text> <iron>no run yet</iron>"
+  race-car-left-out: "<text>the <car> scores too easily on this map, so you drive the <other></text> <iron>· you can take <cars></iron>"
   race-copies-full: "<iron>every copy of <track> is taken · try again in a minute</iron>"
   race-copy-moved: "<iron>a race is starting on <track>: you're on another copy of it now</iron>"
   race-proving-drag: "<text>drag</text> <iron>100</iron> <text><a> s</text> <iron>· 201</iron> <text><b> s</text> <iron>· quarter</iron> <text><q> s</text> <iron>· trap</iron> <text><v> b/s</text>"
@@ -2422,13 +2460,28 @@ messages:
   # (the boss bar is all a driver has while driving, and never wraps: ConfigTest keeps every line within 320 px)
   race-bar-trial: "<text>lap <n></text> <iron>·</iron> <lap> <iron>· best</iron> <text><best></text>"
   race-bar-proving: "<text><car></text> <iron>· R: drag strip or braking box</iron>"
-  race-bar-drift-points: "<glow>DRIFT</glow> <text><track></text> <iron>·</iron> <ember><n></ember>"
+  race-bar-proving-touch: "<text><car></text> <iron>· car menu: drag strip or braking box</iron>"
+  race-bar-proving-pad: "<text><car></text> <iron>· X: drag strip or braking box</iron>"
+  race-bar-practice: "<glow>PRACTICE</glow> <text><track></text> <iron>·</iron> <ember><n></ember>"
+  race-bar-drift-run: "<glow>DRIFT</glow> <text><track></text> <iron>·</iron> <ember><n></ember> <iron>· <m> m left ·</iron> <time>"
+  race-bar-drift-late: "<glow>DRIFT</glow> <text><track></text> <iron>·</iron> <blood>out of time</blood>"
+  race-drift-time: "<text><t></text>"
+  race-drift-time-last: "<blood><t></blood>"   # the last ten seconds
+  race-drift-time-start: "reach the finish in <t> or it doesn't count"   # until the car moves
+  race-drift-late: "out of time, this run doesn't count"
+  race-drift-late-by: "<text>the finish was <m> m away</text> <iron>· time limit <limit></iron>"
+  race-drift-late-title: "<blood>out of time</blood>"
+  race-drift-late-sub: "<text>this run doesn't count</text>"
+  race-drift-result-time: "<iron>time <t> of <limit></iron>"
   race-drift-why-link: "swing +<n>"            # beside the running points (plain text, the client colours it)
   race-drift-why-zone: "corner +<n>"
   race-drift-why-banked: "+<n> banked"
   race-drift-why-lost-hit: "hit the wall, <n> lost"
   race-drift-why-lost-spin: "spun out, <n> lost"
   race-drift-why-lost-off: "off the road, <n> lost"
+  race-drift-why-shallow: "go deeper to count as a swing"   # a map that asks for more degrees (race.drift-points.maps.<id>.swing-from)
+  race-drift-why-grass-cost: "off the road, -<n>"
+  race-drift-why-grass: "off the road: points running out"   # while all wheels are beside it (race.drift-points.maps)
   race-drift-why-lost-reset: "reset, <n> lost"
   race-drift-why-deep: "deep"
   race-drift-why-wall: "wall x1.5"
@@ -2448,11 +2501,15 @@ messages:
   race-drift-result-best: "<ember><n></ember> <glow>personal best</glow> <iron>· before <best></iron>"
   race-drift-result-record: "<ember><n></ember> <ember>new record</ember> <iron>· before <best></iron>"
   race-drift-result-slide: "<iron>best slide <n> · swings <links> · corners <zones> of <of></iron>"
+  race-drift-result-slide-straight: "<iron>best slide <n> · swings <links></iron>"      # a road without corners to score in
   race-drift-result-old-car: "<text>the cars were retuned: take a new car to score</text>"
   race-drift-tip-hit: "<text>you lost <n> to walls. bank before the tight ones</text>"
+  race-drift-tip-hit-straight: "<text>you lost <n> to walls. swing back earlier</text>"      # -straight: the same on a road without corners
   race-drift-tip-spin: "<text>you lost <n> to spins. counter earlier, keep the gas down</text>"
   race-drift-tip-off: "<text>you lost <n> beside the road. enter slower</text>"
+  race-drift-tip-off-straight: "<text>you lost <n> beside the road. swing back before the edge</text>"
   race-drift-tip-links: "<text>swing straight into the next bend, it keeps the combo</text>"
+  race-drift-tip-links-straight: "<text>swing to the other side before the slide ends, it keeps the combo</text>"
   race-drift-tip-angle: "<text>steer in a bit longer for more angle</text>"
   race-drift-tip-pace: "<text>stay on the gas, slow slides pay less</text>"
   race-drift-tip-zones: "<text>slide over the yellow corners for combo (<zones> of <of>)</text>"
@@ -2461,21 +2518,38 @@ messages:
   race-bar-final: "<blood>FINAL LAP</blood> <iron>·</iron> <text><place></text> <iron>·</iron> <clock><gaps>"
   race-bar-forming: "<text>forming</text> <iron>· <n>/<max> · <ready> ready · <s> s</iron>"
   race-bar-grid: "<text>you start <place></text> <iron>· held until the lights go out</iron>"
+  race-bar-finished-open: "<glow>finished</glow> <iron>·</iron> <text><t></text>"   # the place follows when it is certain
   race-bar-finished: "<glow>finished <place></glow> <iron>·</iron> <text><t></text>"
   race-bar-out: "<iron>out of the race</iron>"
   race-checkpoint: "<iron>checkpoint</iron> <delta>"
   race-seated-trial: "<text>Shift: back to the lobby</text> <iron>· R: restart or reset</iron>"
+  race-seated-trial-touch: "<text>get out: back to the lobby</text> <iron>· car menu: restart or reset</iron>"
+  race-seated-trial-pad: "<text>B: back to the lobby</text> <iron>· X: restart or reset</iron>"
   race-seated-proving: "<text>Shift: back to the lobby</text> <iron>· R: drag strip or braking box</iron>"
+  race-seated-proving-touch: "<text>get out: back to the lobby</text> <iron>· car menu: drag strip</iron>"
+  race-seated-proving-pad: "<text>B: back to the lobby</text> <iron>· X: drag strip or braking box</iron>"
   race-bar-warm-up: "<text>warm-up</text> <iron>· the race forms when someone joins</iron>"
   race-seated-warm-up: "<text>drive</text> <iron>· the race forms when someone joins · Shift leaves</iron>"
+  race-seated-warm-up-touch: "<text>drive</text> <iron>· the race forms when someone joins · get out: leave</iron>"
+  race-seated-warm-up-pad: "<text>drive</text> <iron>· the race forms when someone joins · B leaves</iron>"
   race-warm-up: "<iron>you're the only one left: drive on, the race forms when someone joins</iron>"
   race-gather: "<text>someone joined: to the grid</text> <iron>· R: ready</iron>"
+  race-gather-touch: "<text>someone joined: to the grid</text> <iron>· car menu button: ready</iron>"
+  race-gather-pad: "<text>someone joined: to the grid</text> <iron>· X: ready</iron>"
   race-gather-ready: "<text>someone joined: to the grid</text> <iron>· it starts in a moment</iron>"
   race-seated-ready: "<text>you're ready</text> <iron>· it starts in a moment · Shift leaves the race</iron>"
+  race-seated-ready-touch: "<text>you're ready</text> <iron>· it starts in a moment · get out: leave the race</iron>"
+  race-seated-ready-pad: "<text>you're ready</text> <iron>· it starts in a moment · B leaves the race</iron>"
   race-seated-drift: "<text>gas + turn + a tap of the handbrake</text> <iron>· then keep the gas down</iron>"
   race-strip: "<glow>▚</glow> <text>drag strip: you change gear here</text> <iron>· hold the gas so the revs sit in the green mark, then shift up when the gear lights up · R: braking box</iron>"
+  race-strip-touch: "<glow>▚</glow> <text>drag strip: you change gear here</text> <iron>· hold the gas so the revs sit in the green mark, then shift up when the gear lights up · car menu button: braking box</iron>"
+  race-strip-pad: "<glow>▚</glow> <text>drag strip: you change gear here</text> <iron>· hold the gas so the revs sit in the green mark, then shift up when the gear lights up · X: braking box</iron>"
   race-seated-forming: "<text>R: ready</text> <iron>· Shift leaves the race</iron>"
+  race-seated-forming-touch: "<text>car menu: ready</text> <iron>· get out: leave the race</iron>"
+  race-seated-forming-pad: "<text>X: ready</text> <iron>· B leaves the race</iron>"
   race-seated-race: "<text>Shift twice = leave the race</text>"
+  race-seated-race-touch: "<text>get out twice = leave the race</text>"
+  race-seated-race-pad: "<text>B twice = leave the race</text>"
   race-bar-results: "<text><track></text> <iron>· results</iron>"
   race-side-title: "<glow><track></glow>"
   race-side-row: "<iron><p>.</iron> <text><name></text> <iron><gap></iron><pen>"
@@ -2492,6 +2566,7 @@ messages:
   race-side-bronze: "<ember>bronze</ember> <iron><t></iron><glow><got></glow>"
   race-side-medals-none: "<iron>no medal times for this car yet</iron>"
   race-side-session: "<iron>this run: <n> laps, best</iron> <text><t></text>"
+  race-side-drift-time: "<text>time limit</text> <iron><t></iron>"
   race-side-drift-best: "<text>your best</text> <ember><n></ember>"
   race-side-drift-top: "<iron><place></iron> <text><n></text> <iron><who></iron>"
   race-side-drift-1: "<text>gas + turn + handbrake</text> <iron>slide</iron>"
@@ -2507,7 +2582,12 @@ messages:
   race-full: "<iron>that race is full or already started</iron>"
   race-cancelled: "<iron>nobody joined and nobody drove, so the race is off · a time trial works alone</iron>"
   race-already-in: "<iron>you're in that race already · R: ready</iron>"
+  race-already-in-touch: "<iron>you're in that race already · car menu button: ready</iron>"
+  race-already-in-pad: "<iron>you're in that race already · X: ready</iron>"
   race-grid-slot: "<text>you start <place></text> <iron>· held until lights out · Shift twice leaves</iron>"   # action bar, GRID
+  race-grid-slot-touch: "<text>you start <place></text> <iron>· held until lights out · get out twice: leave</iron>"
+  race-grid-slot-pad: "<text>you start <place></text> <iron>· held until lights out · B twice leaves</iron>"
+  race-finished-title-open: "<glow>finished</glow>"   # at the line; the place a moment later, when nobody can come in before it any more
   race-finished-title: "<glow><place></glow>"
   race-finished-sub: "<text><t></text>"
   race-dnf: "<iron><who> is out</iron>"
@@ -2533,6 +2613,8 @@ messages:
   race-vote-title: "<doom>race again?</doom>"
   race-vote-note: "<iron>no answer: you race again with the others</iron>"
   race-vote-later: "<iron>Close</iron> <iron>· R opens it again</iron>"
+  race-vote-later-touch: "<iron>Close</iron> <iron>· the car menu button opens it again</iron>"
+  race-vote-later-pad: "<iron>Close</iron> <iron>· X opens it again</iron>"
   race-vote-same: "<glow>Race again</glow> <text>· same track</text>"
   race-vote-next: "<text>Next track</text>"
   race-cards-race: "Race"                      # the cards' texts are plain: the client colours them
@@ -2541,11 +2623,33 @@ messages:
   race-cards-quick: "Quick race"
   race-cards-again: "Drive again"
   race-cards-join-title: "Join the race"
-  race-cards-join: "Join"
-  race-cards-drive: "Drive"
+  race-cards-others: "With others"             # the two groups of tabs
+  race-cards-solo: "Solo"
+  race-cards-race-note: "with others · first over the line wins, 2 drivers or more"
+  race-cards-race-alone: "with others · only you are here: start one, the others get a message"
+  race-cards-together-note: "with others · one map for all, come and go any time"
+  race-cards-together-alone: "with others · nobody else is here yet, they can join you any time"
+  race-cards-trial-note: "solo · you against the clock, nobody else on your track"
+  race-cards-drift-note: "solo · you alone on the map, slide for points and reach the finish in time"
+  race-cards-drift-new: "solo · new to drifting? The Lot under Practice shows you how"
+  race-cards-practice: "Practice"
+  race-cards-practice-note: "solo · try things out, nothing counts and nothing ends"
+  race-cards-practice-card: "no finish, no records"
+  race-cards-practice-together: "practice · no records"   # The Lot under With others
+  race-cards-practice-solo: "Practice solo"
+  race-cards-drift-line: "finish in <t>"
+  race-cards-join: "Join · <n>"
+  race-cards-start: "Start a race"
+  race-cards-drive-solo: "Drive solo"
+  race-cards-drift-solo: "Drift solo"
+  race-cards-together-open: "Drift with others"
+  race-cards-there: "<n> there"
+  race-cards-full: "full: <n> drivers"
+  race-cards-nobody: "nobody there yet"
   race-cards-waiting: "<n> waiting"
   race-cards-racing: "racing now: <n>"
   race-cards-best: "best <t>"
+  race-cards-left-out: "no <car> here"      # where the best stands, when their last car is one this map leaves out (a narrow card: about 120 px)
   race-cards-medal: "<t> · <medal>"
   race-cards-medal-kept: "<medal> medal"    # won with a time that has started over since
   race-cards-circuit: "<km> km · <laps> laps"
@@ -2554,20 +2658,20 @@ messages:
   race-cards-class: "any <class> car"
   race-cards-own-car: "you pick next"
   race-menu-building: "<iron>the tracks are being built · a minute</iron>"
-  race-menu-quick: "<glow>Quick race</glow>"
+  race-menu-quick: "<glow>Quick race</glow> <text>· with others</text>"
   race-menu-quick-join-button: "<glow>Quick race</glow> <text>· join</text>"
   race-menu-quick-join: "<text>join the race on <track></text> <iron>(<n>/<max>, <s> s)</iron>"
   race-menu-quick-open: "<text>opens a race on <track></text>"
   race-menu-quick-alone: "<iron>a race needs 2 drivers · you're the only one here</iron>"
   race-menu-car: "<iron>car: <car></iron>"
   race-menu-one-click: "<iron>one click: you're in the car</iron>"
-  race-menu-trial-last: "<glow>Time trial:</glow> <text><track></text>"
-  race-menu-proving: "<text>Proving ground</text>"
+  race-menu-trial-last: "<glow>Time trial, solo:</glow> <text><track></text>"
+  race-menu-practice: "<glow>Practice, solo</glow> <text>· <track></text>"
   race-menu-lobby-body: "<text>one tap and you're in the car</text>"
   race-menu-track-button: "<text><track></text>"
   race-menu-track-button-forming: "<text><track></text> <glow>· race forming</glow>"
   race-menu-track-button-racing: "<text><track></text> <ember>· racing</ember>"
-  race-menu-drift: "<glow>Drift</glow> <text>· <track></text>"
+  race-menu-drift: "<glow>Drift, solo</glow> <text>· <track></text>"
   race-menu-drift-lore: "<iron>slide for points</iron>"
   race-menu-drift-lore-practice: "<iron>learn to drift here, nothing to hit</iron>"
   race-menu-drift-best: "<text>your best <n></text>"
@@ -2622,7 +2726,7 @@ messages:
   race-car-reset-lore-trial: "<iron>back at the last checkpoint · this lap won't count</iron>"
   race-car-reset-lore-race: "<iron>back at the last checkpoint, when there's a gap</iron>"
   race-car-change: "<text>Change car</text>"
-  race-car-other-track: "<text>Other track</text>"
+  race-car-other-track: "<text>Race menu</text> <iron>· other tracks</iron>"
   race-car-lobby: "<iron>Back to the lobby</iron>"
   race-car-drift-start: "<text>Back to the start</text>"
   race-car-box-auto: "<text>Gearbox: automatic</text>"
@@ -2639,6 +2743,8 @@ messages:
   race-car-leave-race: "<iron>Leave the race</iron>"
   race-car-retire: "<blood>Retire</blood>"
   race-car-retire-lore: "<iron>out of the race, back to the lobby · Shift twice does the same</iron>"
+  race-car-retire-lore-touch: "<iron>out of the race, back to the lobby · get out twice does the same</iron>"
+  race-car-retire-lore-pad: "<iron>out of the race, back to the lobby · B twice does the same</iron>"
   race-car-drive-on: "<text>Drive on</text>"
   race-car-menu-body-trial: "<text><car></text> <iron>· a reset or restart voids the lap</iron>"
   race-car-menu-body-proving: "<text><car></text> <iron>· results land in chat</iron>"
@@ -2650,6 +2756,10 @@ messages:
   hint-race-trial: "<glow>▚</glow> <text>each checkpoint shows you against your best</text> <iron>· R: restart or reset</iron>"
   hint-race-drive-hud: "<glow>▚</glow> <text>map and standings hide while you drive</text> <iron>· stand still to see them</iron>"
   hint-race-warm-up: "<glow>▚</glow> <text>warm-up: drive until someone joins</text> <iron>· these laps don't count</iron>"
+  # (a right-click with the race menu in hand, rolling in manual: it changed gear. Once.)
+  hint-race-menu-rolling: "<glow>▚</glow> <text>right-click shifts down while you roll</text> <iron>· R for the menu</iron>"
+  hint-race-menu-rolling-touch: "<glow>▚</glow> <text>that works when you stand</text> <iron>· rolling: the car menu button</iron>"
+  hint-race-menu-rolling-pad: "<glow>▚</glow> <text>that works when you stand</text> <iron>· rolling: X for the menu</iron>"
   hint-race-gearbox: "<glow>▚</glow> <text>want to change gear yourself?</text> <iron>· R: Gearbox · done well it's a little faster</iron>"
   hint-race-gearbox-touch: "<glow>▚</glow> <text>want to change gear yourself?</text> <iron>· car menu button: Gearbox</iron>"
   hint-race-gearbox-pad: "<glow>▚</glow> <text>want to change gear yourself?</text> <iron>· X: Gearbox · done well it's a little faster</iron>"
@@ -2665,6 +2775,8 @@ messages:
   hint-race-fresh-times: "<glow>▚</glow> <text>the cars drive differently now</text> <iron>· lap times start over, medals stay</iron>"
   hint-race-medal: "<glow>▚</glow> <text>medals: beat the times in the menu</text> <iron>· one set for every car</iron>"
   hint-drift-lost: "<glow>▚</glow> <text>straighten up to bank before it gets risky</text>"
+  hint-race-drift-together: "<glow>▚</glow> <text>cars go through each other here</text> <iron>· over each car: its slide's points</iron>"
+  hint-drift-time: "<glow>▚</glow> <text>reach the finish in <t></text> <iron>· too late and the run doesn't count</iron>"
   hint-race-drift: "<glow>▚</glow> <text>a drift car</text> <iron>· gas + turn, tap the handbrake, keep the gas down</iron>"
   hint-race-proving: "<glow>▚</glow> <text>proving ground</text> <iron>· R for the drag strip or the braking box · results in chat</iron>"
   hint-race-proving-touch: "<glow>▚</glow> <text>proving ground</text> <iron>· menu button: drag strip or braking box</iron>"

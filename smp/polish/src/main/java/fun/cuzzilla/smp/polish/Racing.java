@@ -131,7 +131,7 @@ final class Racing implements Listener {
         Bukkit.getScheduler().runTask(plugin, () -> {
             setUp(Bukkit.getWorlds().get(0));
             if (world != null) {
-                world.load(Bukkit.getWorlds().get(0), Math.max(1, cfg().getInt("instances")), cfg().getBoolean("drift-trial"));
+                world.load(Bukkit.getWorlds().get(0), Math.max(1, cfg().getInt("instances")), cfg().getBoolean("drift-trial"), cfg().getStringList("tracks-off"));
                 for (RaceWorld.Track t : world.tracks().values()) trackName(t.id, t.name);
                 game.layouts();
             }
@@ -169,6 +169,7 @@ final class Racing implements Listener {
     /** `smppolish reload`: the medal times as the config has them now. The records don't notice. */
     void reloaded() {
         if (game != null && !world.tracks().isEmpty()) game.readMedals();
+        if (game != null) game.drift.reloaded();
     }
 
     /** The medal times in force, for the operator's report (tools/race_laps.py): track → car → [gold, silver, bronze]. */
@@ -310,6 +311,7 @@ final class Racing implements Listener {
 
     void shutdown() {
         keepDistance();
+        if (game != null) game.drift.finish.clear();
     }
 
     void save() {
@@ -381,7 +383,7 @@ final class Racing implements Listener {
     void toLobby(Player p) {
         if (game != null) {
             RaceRun run = game.run(p);
-            if (run != null && !run.ending) game.end(run, false);
+            if (run != null && !run.ending) game.end(run, false, "sent to the lobby");
         }
         onFoot(p);
     }

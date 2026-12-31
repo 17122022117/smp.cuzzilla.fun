@@ -216,6 +216,11 @@ public final class TrackSpec {
         return n < 0 ? s : s.substring(0, n);
     }
 
+    /** Whether one of its signs says exactly this. */
+    public boolean sign(String text) {
+        return scenery.stream().anyMatch(i -> i.type().equals("sign") && text.equals(i.word("text")));
+    }
+
     private static final class B {
         String id, name, file;
         Kind kind;

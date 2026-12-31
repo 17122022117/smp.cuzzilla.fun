@@ -14,7 +14,8 @@ import java.util.function.DoubleSupplier;
  * then a random hold, then all out (server-side random, so lights out can't be timed). There is no jump start (car-game
  * review): the cars are held on the grid with the engine running and the brakes on (RaceMods) and all released at GO,
  * so revving during the lights gains nothing. Laps come from each car's {@link Timing}; the first to finish them wins, everyone else
- * finishes when they next cross the line. Whoever hasn't after {@code finishTimeout}, or {@link #FINISH_LAPS} reference
+ * finishes when they next cross the line. That it is over and the time are said at once, the place once nobody can come in before it any more
+ * ({@link #soonest}: news of an earlier crossing may arrive later), so no place is ever taken back for a better one's sake. Whoever hasn't after {@code finishTimeout}, or {@link #FINISH_LAPS} reference
  * laps of their own car where that is longer, is placed by the distance they drove; leaving = DNF. Track
  * limits in a race: {@code warnings} free warnings, then each further cut costs {@code cutPenalty} s.
  *
@@ -51,11 +52,13 @@ public final class RaceSession {
 
     public enum Kind {
         JOINED, LEFT, READY, FORMING_LEFT, WARM_UP, GATHER, CANCELLED, GRID, GET_READY, LIGHT, GO, WARNING, PENALTY, LAP, POSITIONS,
-        FINISHED, TIMED_OUT, DNF, RESULTS, AGAIN, CLOSED
+        FINISHED, PLACE, TIMED_OUT, DNF, RESULTS, AGAIN, CLOSED
     }
 
     /** After the winner, a car still on its way gets this many reference laps of its own (at least {@code finishTimeout}). */
     public static final double FINISH_LAPS = 1.3;
+    /** A driver's clock can still be put right by this much (s) after we read it (CarServer.serverMs follows the quickest reports). */
+    static final double CLOCK_MARGIN = 0.1;
     /** Nobody has finished and no car has reached a gate for this long (or {@link #FINISH_LAPS}): nobody is driving any more. */
     public static final double STALL = 120;
 
@@ -75,6 +78,10 @@ public final class RaceSession {
         public final String name;
         public final int joined;
         public boolean ready, finished, dnf;
+        /** Their place has been said: nobody can come in before them any more. */
+        boolean placed;
+        /** Not over the line before this time, for certain. */
+        double soonest = Double.NEGATIVE_INFINITY;
         /** Still driving when the time after the winner was up: placed by distance. */
         public boolean timedOut;
         /** Drove off the start (stays true for a car put back there: reset after reset, over the gates backwards). */
@@ -437,10 +444,40 @@ public final class RaceSession {
             d.finished = true;
             d.finishTime = at;
             if (Double.isNaN(winnerAt)) winnerAt = at;
-            out.add(new Out(Kind.FINISHED, id, place(d), List.of()));
+            out.add(new Out(Kind.FINISHED, id, 0, List.of()));
+            settle(out);
             maybeEnd(now, out);
         }
         return out;
+    }
+
+    /**
+     * From every report of a car: its driver isn't over the line before {@code at} (their own time now and the way that is left). Says
+     * the places that are certain with that. A car that goes silent near the line keeps them open, until it is heard of, out, or out
+     * of time; the results have them in any case.
+     */
+    public List<Out> soonest(String id, double at) {
+        List<Out> out = new ArrayList<>();
+        Driver d = drivers.get(id);
+        if (d == null || phase != Phase.RACING || d.done()) return out;
+        d.soonest = Math.max(d.soonest, at);
+        settle(out);
+        return out;
+    }
+
+    private void settle(List<Out> out) {
+        if (drivers.values().stream().noneMatch(d -> d.finished && !d.placed)) return;
+        for (String id : positions()) {
+            Driver d = drivers.get(id);
+            if (!d.finished || d.placed || drivers.values().stream().anyMatch(x -> mayBeat(x, d))) continue;
+            d.placed = true;
+            out.add(new Out(Kind.PLACE, id, place(d), List.of()));
+        }
+    }
+
+    /** {@code x} still drives, will have as many laps as {@code d} at the line, and may be there in less time, penalties and all. */
+    private boolean mayBeat(Driver x, Driver d) {
+        return !x.done() && x.laps + 1 == d.laps && Math.max(x.soonest, x.progressAt) + x.penalty < d.finishTime + d.penalty + CLOCK_MARGIN;
     }
 
     /** A cut (Limits) in the race: a warning, or once they're used up, a time penalty. */
@@ -484,7 +521,9 @@ public final class RaceSession {
     }
 
     private void maybeEnd(double now, List<Out> out) {
-        if (phase != Phase.RACING || running() > 0) return;
+        if (phase != Phase.RACING) return;
+        settle(out);
+        if (running() > 0) return;
         phase = Phase.RESULTS;
         phaseAt = now;
         List<String> order = positions();
@@ -498,10 +537,10 @@ public final class RaceSession {
         out.add(Out.all(Kind.CLOSED, now));
     }
 
-    /** Final place of a driver (1-based; 0 = did not finish). */
+    /** Final place of a driver (1-based; 0 = did not finish, or not certain yet). */
     public int finalPlace(String id) {
         Driver d = drivers.get(id);
-        if (d == null || !d.finished && !d.timedOut) return 0;
+        if (d == null || !d.finished && !d.timedOut || d.finished && !d.placed) return 0;
         return place(d);
     }
 }

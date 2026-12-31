@@ -65,6 +65,23 @@ fresh() {
   rm -rf "${DATA:?}/$NAME" && cp -a "$DATA/$NAME-map" "$DATA/$NAME" || { say "could not copy the map (disk full?)"; return 1; }
 }
 
+# Are the plugins of MODRINTH_PROJECTS all here, in the versions asked for? The image keeps a list of what it downloaded. Then it
+# isn't told to look again: it would ask Modrinth first and give the start up when there is no answer (2026-12-31). Paper needs
+# no such care, the image goes on with the one it has.
+plugins_here() {
+  local list="$DATA/.modrinth-manifest.json" file files
+  [[ -n "${MODRINTH_PROJECTS:-}" && -s "$list" ]] || return 1
+  jq -e --arg want "$MODRINTH_PROJECTS" '($want | [splits("[,\n]") | gsub("^\\s+|\\s+$"; "") | select(. != "")] | sort) == (.projects | sort)' "$list" >/dev/null 2>&1 || return 1
+  files="$(jq -er '.files[]' "$list" 2>/dev/null)" || return 1
+  while read -r file; do [[ -s "$DATA/$file" ]] || return 1; done <<< "$files"
+}
+
+# Is everybody in OPS an operator already? The image asks Mojang about each name at every start, and gives up without an answer too.
+ops_here() {
+  [[ -n "${OPS:-}" && -s "$DATA/ops.json" ]] || return 1
+  jq -e --arg want "$OPS" '[.[] | .name, .uuid | ascii_downcase] as $have | [$want | splits("[,\\s]+") | select(. != "") | ascii_downcase] - $have == []' "$DATA/ops.json" >/dev/null 2>&1
+}
+
 # Is there memory for a start? Says how much is missing. A computer that doesn't say counts as yes.
 room() {
   local left
@@ -110,14 +127,18 @@ live_backup() {
 
 # One run of the server, from start to stop. 0 = it was up (and has stopped by itself or crashed), 1 = it never got there.
 run() {
-  local why began up=0 packed code
+  local why began up=0 packed code here=0 known=0
   if ! why="$(ready)"; then say "$why"; state broken "$why"; failed=3; return 1; fi
   [[ "$NAME" == plots ]] && rm -f "$DATA"/plugins/FastAsyncWorldEdit*.jar         # the image copies the pinned one in again
   began="$(now)"; packed="$began"
   state starting
   say "starting"
   fresh || return 1
-  ( { echo "$OOM_POINTS" > "/proc/$BASHPID/oom_score_adj"; } 2>/dev/null; exec "$START" ) & child=$!
+  plugins_here && here=1
+  ops_here && known=1
+  ( (( here )) && unset MODRINTH_PROJECTS
+    (( known )) && unset OPS
+    { echo "$OOM_POINTS" > "/proc/$BASHPID/oom_score_adj"; } 2>/dev/null; exec "$START" ) & child=$!
   while kill -0 "$child" 2>/dev/null; do
     seen="$(signal)"                                    # whoever rings while it is up needs no other start afterwards
     if (( ! up )); then

@@ -58,10 +58,15 @@ final class SmpCarSkid {
 		double x, y, z, vx, vy, vz, born, life;
 		float size, grow, alpha, turn;
 		int rgb;
+		boolean mine;
 		double away;                                          // this frame: from the camera
 	}
 
-	private static final ArrayDeque<Mark> LAID = new ArrayDeque<>();
+	/**
+	 * Our own car's marks, and everybody else's. There are never more than MARKS and PUFFS of all together; when it gets tight our own
+	 * car keeps half of each: a slide is read from one's own marks, and eight cars would leave one second of them.
+	 */
+	private static final ArrayDeque<Mark> LAID = new ArrayDeque<>(), OTHERS = new ArrayDeque<>();
 	private static final List<Puff> AIR = new ArrayList<>();
 	private static final Random RND = new Random(5);
 	private static final double[] P = new double[3], V = new double[3];
@@ -75,6 +80,11 @@ final class SmpCarSkid {
 	}
 
 	static int marks() {
+		return LAID.size() + OTHERS.size();
+	}
+
+	/** Marks of our own car. */
+	static int mine() {
 		return LAID.size();
 	}
 
@@ -84,13 +94,18 @@ final class SmpCarSkid {
 
 	static void clear() {
 		LAID.clear();
+		OTHERS.clear();
 		AIR.clear();
 	}
 
 	/** One car this frame ({@code now} in seconds). The trails are the car's own; returns them. */
-	static Trail[] car(final Trail[] had, final ClientLevel world, final CarSpec spec, final CarView view, final double now, final double dt) {
+	static Trail[] car(final Trail[] had, final ClientLevel world, final CarSpec spec, final CarView view, final double now, final double dt, final boolean mine) {
 		if (spec.drift == null || world == null) {
 			return had;
+		}
+		double away = mine ? 0 : Minecraft.getInstance().gameRenderer.mainCamera().position().distanceTo(new net.minecraft.world.phys.Vec3(view.px, view.py, view.pz));
+		if (away > FAR) {
+			return null;                                      // nobody would see it: nothing is laid, and nothing joined up later
 		}
 		Trail[] trails = had;
 		if (trails == null || trails.length != view.wheels) {
@@ -125,7 +140,7 @@ final class SmpCarSkid {
 				continue;
 			}
 			M.rotate(view.qx, view.qy, view.qz, view.qw, w.x, w.y - (w.restLength - view.compression[i]) - w.radius, w.z, P);
-			ground(world, t, view.px + P[0], view.py + P[1], view.pz + P[2], view, w, now, dt);
+			ground(world, t, view.px + P[0], view.py + P[1], view.pz + P[2], view, w, now, dt, mine, away);
 		}
 		return trails;
 	}
@@ -133,7 +148,7 @@ final class SmpCarSkid {
 	private static final BlockPos.MutableBlockPos AT = new BlockPos.MutableBlockPos();
 
 	private static void ground(final ClientLevel world, final Trail t, final double x, final double y, final double z, final CarView view,
-			final CarSpec.Wheel w, final double now, final double dt) {
+			final CarSpec.Wheel w, final double now, final double dt, final boolean mine, final double away) {
 		// the block the tyre stands on, and its top (a carpet or a slab counts, a flower doesn't)
 		BlockState on = null;
 		double top = y;
@@ -170,17 +185,17 @@ final class SmpCarSkid {
 			t.y = top;
 			t.z = z;
 			t.alpha = 0;                                      // (it starts from nothing: no hard edge)
-		} else if (d >= STEP) {
+		} else if (d >= STEP * (1 + away / 25)) {                 // (longer strips far away: the near ones keep more of the room)
 			double half = 0.12 * w.tyres, lx = dz / d * half, lz = -dx / d * half;
 			if (t.lx == 0 && t.lz == 0) {
 				t.lx = lx;
 				t.lz = lz;
 			}
-			LAID.add(new Mark(new double[] {t.x + t.lx, t.y, t.z + t.lz, t.x - t.lx, x - lx, top, z - lz, x + lx, t.z - t.lz, z + lz},
+			(mine ? LAID : OTHERS).add(new Mark(new double[] {t.x + t.lx, t.y, t.z + t.lz, t.x - t.lx, x - lx, top, z - lz, x + lx, t.z - t.lz, z + lz},
 				t.alpha, dark, loose ? shade(rgb, 0.35) : 0x0B0B0D, now));
 			laid++;
-			if (LAID.size() > MARKS) {
-				LAID.poll();
+			if (marks() > MARKS) {
+				(LAID.size() > MARKS / 2 || OTHERS.isEmpty() ? LAID : OTHERS).poll();
 			}
 			t.x = x;
 			t.y = top;
@@ -191,10 +206,10 @@ final class SmpCarSkid {
 		}
 
 		// ---- the smoke
-		t.smoke += dt * t.k * (loose ? 9 : 17);
+		t.smoke += dt * t.k * (loose ? 9 : 17) / (1 + away / 25);
 		while (t.smoke >= 1) {
 			t.smoke -= 1;
-			if (AIR.size() >= PUFFS) {
+			if (!room(mine)) {
 				continue;
 			}
 			Puff p = new Puff();
@@ -211,9 +226,31 @@ final class SmpCarSkid {
 			p.alpha = (float) ((loose ? 0.30 : 0.26) * (0.35 + 0.65 * t.k));
 			p.turn = (float) (RND.nextDouble() * Math.PI * 2);
 			p.rgb = rgb;
+			p.mine = mine;
 			AIR.add(p);
 			puffed++;
 		}
+	}
+
+	/** Room for one more puff: the others together never have more than half, and ours takes the place of one of theirs. */
+	private static boolean room(final boolean mine) {
+		int theirs = 0, old = -1;
+		for (int i = 0; i < AIR.size(); i++) {
+			if (!AIR.get(i).mine) {
+				theirs++;
+				if (old < 0 || AIR.get(i).born < AIR.get(old).born) {
+					old = i;
+				}
+			}
+		}
+		if (AIR.size() < PUFFS) {
+			return mine || theirs < PUFFS / 2;
+		}
+		if (mine && old >= 0) {
+			AIR.remove(old);
+			return true;
+		}
+		return false;
 	}
 
 	private static int shade(final int rgb, final double k) {
@@ -246,6 +283,9 @@ final class SmpCarSkid {
 		while (!LAID.isEmpty() && now - LAID.peek().born > STAY) {
 			LAID.poll();
 		}
+		while (!OTHERS.isEmpty() && now - OTHERS.peek().born > STAY) {
+			OTHERS.poll();
+		}
 		for (Iterator<Puff> it = AIR.iterator(); it.hasNext(); ) {
 			Puff p = it.next();
 			if (now - p.born > p.life) {
@@ -260,7 +300,7 @@ final class SmpCarSkid {
 			p.vz *= slow;
 			p.away = Math.sqrt((p.x - cam.pos.x) * (p.x - cam.pos.x) + (p.y - cam.pos.y) * (p.y - cam.pos.y) + (p.z - cam.pos.z) * (p.z - cam.pos.z));
 		}
-		if (LAID.isEmpty() && AIR.isEmpty()) {
+		if (marks() == 0 && AIR.isEmpty()) {
 			return;
 		}
 		if (strip == null) {
@@ -277,9 +317,12 @@ final class SmpCarSkid {
 		int kind = EntityRenderDispatcher.web263SkipBlobShadows ? SmpRenderTypes.CAR_TRANSLUCENT : SmpRenderTypes.CAR_LIT;
 		RenderType flat = SmpRenderTypes.car(kind, 1, strip), round = SmpRenderTypes.car(kind, 0, puff);
 		Vector3f ahead = cam.orientation.transform(new Vector3f(0, 0, -1));
-		if (!LAID.isEmpty()) {
+		if (marks() > 0) {
 			collector.submitCustomGeometry(new PoseStack(), flat, (pose, vc) -> {
 				for (Mark m : LAID) {
+					strip(m, cam, ahead, now, vc);
+				}
+				for (Mark m : OTHERS) {
 					strip(m, cam, ahead, now, vc);
 				}
 			});

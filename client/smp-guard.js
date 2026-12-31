@@ -346,6 +346,52 @@
 		}) });
 	} catch (e) {}
 
+	// 14. F11 (owner, 2026-12-31). A page that lets F11 through gets the BROWSER's fullscreen: from then on the browser keeps F11 for
+	//     itself, the page never hears of it, and there is no keyboard lock (Ctrl+W closes the tab). Two ways led there:
+	//     a) F11 while the game loads. Until the game names its key (window.__smpF11, SmpFullscreen, every frame) F11 is ours, and
+	//        nobody else hears of it; from then on it is the game's, with whatever key is set. The whole page goes fullscreen, not
+	//        the canvas: that would hide the loading screen.
+	//     b) F11 with the focus outside the page (address bar): nothing can stop that. The next click or key in the page makes it the
+	//        page's own fullscreen, once each time the browser went there. It waits a moment first: a click may want its right to
+	//        open something (a file dialog, a link, the mouse) for itself, and then the next one is taken.
+	//     Leaving after b) needs F11 twice, the browser goes back to where it was. Not on touch devices.
+	try {
+		var root = document.documentElement;
+		var ownFull = function () {
+			try {
+				var p = root.requestFullscreen();
+				if (p && p.catch) { p.catch(function () {}); }
+			} catch (e) {}
+		};
+		window.addEventListener("keydown", function (e) {
+			if (e.code !== "F11" || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || window.__smpF11 || !root.requestFullscreen) { return; }
+			e.preventDefault();
+			e.stopImmediatePropagation();
+			if (e.repeat) { return; }
+			if (document.fullscreenElement) { document.exitFullscreen().catch(function () {}); } else { ownFull(); }
+		}, true);
+		var wide = window.matchMedia("(display-mode: fullscreen)"), taken = false, waits = false;
+		var browserFull = function () { return wide.matches && !document.fullscreenElement; };
+		var typing = function () {
+			var a = document.activeElement;
+			return !!a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "IFRAME" || a.isContentEditable);
+		};
+		var take = function (e) {
+			if (!e.isTrusted || e.repeat || taken || waits || !browserFull() || !root.requestFullscreen || !navigator.userActivation) { return; }
+			if (matchMedia("(pointer: coarse)").matches || e.key === "Escape" || e.code === "F11") { return; }
+			waits = true;
+			setTimeout(function () {
+				waits = false;
+				if (taken || !browserFull() || !document.hasFocus() || typing() || !navigator.userActivation.isActive) { return; }
+				ownFull();
+			}, 300);
+		};
+		window.addEventListener("mousedown", take, true);
+		window.addEventListener("keydown", take, true);
+		document.addEventListener("fullscreenchange", function () { if (document.fullscreenElement) { taken = true; } });
+		wide.addEventListener("change", function () { if (!wide.matches) { taken = false; } });
+	} catch (e) {}
+
 	// Pointer lock released by the page itself (the game opening a screen, SmpLock, touch controls) is stamped, so the
 	// SDLBrowser "lock lost = the user's Esc" rule (apply_smp.py, port of upstream #8) never mistakes it for an Esc: a
 	// screen that opens and closes again before the browser's unlock event arrives would otherwise pop the pause menu.

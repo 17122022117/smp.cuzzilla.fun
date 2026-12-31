@@ -1,6 +1,7 @@
 """Fast checks on shipped config files (no server): a YAML typo silently disables a whole file in Bukkit/Paper."""
 import json
 import re
+import sys
 from pathlib import Path
 
 import pytest
@@ -1652,3 +1653,14 @@ def test_a_lost_client_edit_stops_the_build(tmp_path, monkeypatch, capsys):
         apply_smp.verify(tmp_path)
     build = (SMP / "client" / "build.sh").read_text()
     assert build.index("build.py all") < build.index("apply_smp.py\" --verify"), "and the build asks"
+
+
+def test_containers_have_dns_servers_of_their_own():
+    """12-31: without `dns:` Docker hands on what the computer had when the container started. The homelab came up without its
+    network, and every container kept a DNS server nobody could reach. Names between the services are Docker's either way."""
+    sys.path.insert(0, str(SMP / "tools"))
+    import watchdog
+    services = yaml.safe_load((SMP / "docker-compose.yml").read_text())["services"]
+    assert set(watchdog.ONLINE) == set(services) - {"limbo", "backup"}, "these two talk to nobody outside"
+    for name in watchdog.ONLINE:
+        assert services[name].get("dns") == ["8.8.8.8", "1.1.1.1"], name

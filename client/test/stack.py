@@ -267,7 +267,8 @@ class Stack:
                     BOT_URL=f"http://127.0.0.1:{self.ports['bot']}",      # gallery posts reach the fake bot
                     MUSEUM_EVENT_SECRET=self.bot_secret + "-museum", KITPVP_EVENT_SECRET=self.bot_secret + "-kitpvp",
                     FPS_EVENT_SECRET=self.bot_secret + "-fps", RACE_EVENT_SECRET=self.bot_secret + "-race",
-                    BROWSE_OUTSIDE="1" if os.environ.get("SMP_BROWSE_REAL") == "1" else "0")      # no test asks another site unless it is told to
+                    BROWSE_OUTSIDE="1" if os.environ.get("SMP_BROWSE_REAL") == "1" else "0",      # no test asks another site unless it is told to
+                    RACE_LIVE="1")                                        # (as it is live: the /race/ page gets in)
         for suffix in ("", "-wal", "-shm"):      # a leftover WAL from the previous stack corrupts a fresh DB ("disk I/O error")
             (STACK / f"gateway.db{suffix}").unlink(missing_ok=True)
         gw_py = SMP / "gateway" / ".venv" / "bin" / "python"

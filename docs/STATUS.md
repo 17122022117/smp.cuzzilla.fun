@@ -20,8 +20,10 @@ Where the work stands on 2026-12-31. Older "live" notes and decisions that used 
 Jars are in `smp/polish/build/` there. Before any older rollback read that release's HISTORY entry.
 
 **In work, in the order they go live. Every deploy needs the owner's own yes and nobody online:**
-1. **Update 2** (`drift-week-next`; both clients built, last tests running 12-31 evening): drifting with up to 8 on one map, the race menu with gold = with others and green = solo, a Practice tab,
-   a time limit for drift runs, the long drift map Long Mile, gun scopes that no longer ask the graphics card in the middle of a frame, two fixes for what went out with the week release (see "Known and open").
+1. **Update 2** (`drift-week-merge`; client built from 5058242b, wasm 067f6474): drifting with up to 8 on one map, the race menu with gold = with others and green = solo, a Practice tab,
+   a time limit for drift runs, the long drift map Long Mile, gun scopes that no longer ask the graphics card in the middle of a frame, two fixes for what went out with the week release (see "Known and open"),
+   F11 while loading and from the address bar, name servers for the containers + a watchdog check, the plots and Brawl start without the internet. `dns:` in the compose file recreates ten containers.
+   Rollback: the whole repo, not the jar alone (the old one doesn't know `race.tracks-off` and would open both long maps).
    Bayline, the second long map, stays closed by config (`race.tracks-off`): too few cars passed its test drives; the owner chooses between a wider road and fewer cars.
 2. **Some servers move to a second computer** (approved by the owner, after update 2): racing first, then shooter and KitPvP, then Brawl and the plots. Plan: on the owner's PC.
 3. The world vanishes for a moment on the smp at nearly every change of the view distance: client fix on `client-view-keep`, goes out only once its memory limit is met (peak 700 MB on a PC). The racing server's fixed distance has no such problem.
@@ -63,8 +65,8 @@ close, did leading feel pointless; two players at 250+ ping.
 - The world map can lose its last change at an F5 within seconds of it (1 of 48 rounds on a busy PC); the game reads the spot again later.
 - A driver dropped out of a race once in a test, cause unknown; `drift-together` logs the reason from then on. A car one lap down can finish a lap early in a rare case.
 - One client NullPointerException when switching servers from the wheel, seen once. No recovery from a lost GPU context upstream.
-- Known red on main: TrackRulesTest on The Cauldron with the private car shapes (6.7 s at top speed, the test wants 7; new measured limit 5.5 s on `drift-highway`, 2c115e3e, comes with that release), so `./ops.sh build-polish` stops without a jar:
-  build with the `jar` task alone and compare the contents (names, CRC, size): the md5 differs between machines because of the compression. `test_cars_lean` is red too.
+- Known red: `test_cars_lean` (the car lands on its wheels instead of leaning; cause not looked for).
+- The jar's md5 differs between machines because of the compression: compare the contents (names, CRC, size).
 - The headless TEST browser makes 100,000+ mouse moves a second while the mouse is locked, also on a blank page; its memory ran away twice. A real Chromium window makes none.
 
 **How to work:** heavy jobs (gradle, client builds, browser tests) go through `tools/heavy.sh` (first come, first served; `--build` = one client build at a time);

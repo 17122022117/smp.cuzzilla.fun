@@ -12,6 +12,7 @@ index-topics:
       - Rules
       - Modes
       - Driving
+      - Drifting
       - /msg
 general-topics:
   Racing:
@@ -42,7 +43,7 @@ general-topics:
     shortText: time trial, races, proving ground
     permission: bukkit.command.help
     fullText: |
-      time trial: your own copy of the track, laps until you stop
+      gold tabs: with others · green: solo, on a track of your own
       [[medals:medals per track and car: bronze, silver, gold]]
       race: join while it forms · alone: drive until someone joins
       grid: reverse of time trial bests, no time yet: the middle
@@ -50,13 +51,25 @@ general-topics:
       races: one-make or a class (Sport, Road, Off-road, Heavy)
       after a race: same track or next, no answer: you come along
       proving ground: drag strip (manual), braking, slalom
+  Drifting:
+    shortText: points, combo, the time limit
+    permission: bukkit.command.help
+    fullText: |
+      gas + turn + a tap of the handbrake: the car slides
+      longer, deeper and faster scores more
+      combo: swing to the other side or slide over yellow corners
+      straighten up to bank; wall, spin or off the road: lost
+      time limit: from when you move; finish late, no points
+      each map and car has its own · The Lot: none, just practice
+      with others: one map for all, come and go, cars don't touch
+      runs with others and alone share one board
   Driving:
     shortText: the keys
     permission: bukkit.command.help
     fullText: |
       W/S drive, A/D steer, Space handbrake; at a wall? hold S
       tap the handbrake to turn in; driving hides map and standings
-      R car menu (reset to track), F5 view, H horn, K lights
+      R car menu (reset, race menu), F5 view, H horn, K lights
       gearbox: R car menu, automatic or manual (M on its times)
       manual: click or X shifts up, right click or Z down; pad RB, LB
       Left Shift gets out · phones, pads: /help devices on the smp

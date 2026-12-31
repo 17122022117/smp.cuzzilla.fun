@@ -20,7 +20,8 @@ import java.util.TreeMap;
  * be read is set aside, never saved over.
  */
 public final class DriftRecords {
-    public record Best(String uuid, String name, String car, double points, long at) {
+    /** seconds: how long the run took; null: from before runs were timed (2026-12-30). */
+    public record Best(String uuid, String name, String car, double points, long at, Double seconds) {
     }
 
     /** personal: their best in this car; carRecord, record: the best in this car, in any car; before: their best in this car until now (null: none). */
@@ -104,11 +105,11 @@ public final class DriftRecords {
         return had;
     }
 
-    public Result submit(String map, String car, String uuid, String name, double points, long at) {
+    public Result submit(String map, String car, String uuid, String name, double points, double seconds, long at) {
         if (!(points > 0)) return new Result(false, false, false, personal(map, car, uuid));
         Best mine = personal(map, car, uuid), first = first(board(map, car)), any = first(board(map));
         boolean pb = mine == null || points > mine.points();
-        if (pb) d.boards.computeIfAbsent(map, k -> new TreeMap<>()).computeIfAbsent(car, k -> new Board()).best.put(uuid, new Best(uuid, name, car, points, at));
+        if (pb) d.boards.computeIfAbsent(map, k -> new TreeMap<>()).computeIfAbsent(car, k -> new Board()).best.put(uuid, new Best(uuid, name, car, points, at, seconds));
         return new Result(pb, first == null || points > first.points(), any == null || points > any.points(), mine);
     }
 

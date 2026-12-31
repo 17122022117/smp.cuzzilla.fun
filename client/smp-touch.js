@@ -97,6 +97,8 @@
 			var wasFlying = flag("fly"), wasChat = flag("chat"), wasCar = flag("car"), wasEat = flag("eat");
 			playing = p; container = c; flags = fl;
 			if (!p) { releaseWorld(); } else { guardBack(); if (shown) { portraitTip(); } }
+			var sideways = document.getElementById("st-portrait");
+			if (sideways) { sideways.style.display = p ? "" : "none"; }     // it would lie on a menu's top row and take its presses
 			if (!c) { setShift(false); }
 			if (holeAt && !flag("tv")) { hole(); }
 			if (flag("fly") !== wasFlying) { setSneak(0); }          // a latched sneak would fly down forever

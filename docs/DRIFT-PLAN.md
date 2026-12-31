@@ -151,13 +151,60 @@ cancels out, crawling at full angle wins, and holding W alone is nearly a good r
   With 12 tries every car on every map is under 35 %.
 - **Lost:** a hit over a small speed, a spin (over 100°), or all wheels off the road. Only the unbanked part is lost.
 - **Near a wall:** the tail within 1.5 blocks of a wall, without touching: ×1.5 while it lasts.
-- **No farming:** every stretch of road pays once per run, and only forwards. Circles earn the first lap round and then nothing.
+- **No farming:** every stretch of road pays once per run, and only forwards. And there is a time limit (§ The time limit). Circles earn the first lap round and then nothing.
 - **The Lot** pays the same ground again (practice), so there one side pays less over time: in full for 4 s, then fading to 37 % every 15 s,
   in full again after a real swing (20° held for half a second on the other side). The number never falls. Simulated over all eleven cars, a
   circle with the key held levels off at 45,000-62,000, on the gas alone at 38,000 at most; good linked slides can go beyond 600,000 (after
   48 s at the earliest).
   Values: `race.drift-points.one-side`.
 - **A run** is one lap (or start to finish), 45-75 s, with its own total. Medals from a reference run like in racing.
+
+### The two highways' own rules (Long Mile, Bayline; 2026-12-30)
+A long straight has no bends that ask for a slide, so weaving with the key held down earned too much there. Rules per map: `race.drift-points.maps.<id>`.
+- **Combo** climbs by 0.25 a swing (ceiling x8 as on the roads), and a swing counts from 25 degrees on both sides. The word when it isn't deep
+  enough: "go deeper to count as a swing".
+- **All wheels on the grass** doesn't end the slide: 10 % of what isn't banked at once, 10 % a second after that, the combo down by 2 and by 2 a second.
+  Two wheels over the edge cost nothing. For the good simulated driver one full trip cost 16 % of the run in the middle (a quarter of the cases under 5 %,
+  a quarter over 41 %). The screen says "off the road, -N", then "points running out". Also while the first
+  lessons are still on the screen, and however small the loss.
+- **`pay`** (0.35, 0.45): every point there is times this too, the running number as well as the sum. Without it a good run's middle on Long Mile was
+  1,058,000, far past the last hype line (600,000). The best simulated runs so far land near 540,000 and 570,000. Maps without `pay` have exactly 1.
+- **`without`**: cars the map doesn't offer. Long Mile: cagouille. Bayline: cagouille, hippo, diplomat_estate (owner, 2026-12-30). A change of the config and a
+  reload is enough either way; their old scores stay on the board and in the file. The card says "no <car> here"; whoever comes with one of
+  them reads in chat why, which car they drive now and which ones they can take.
+- **After a run** there is no "corners 0 of 0", and the tips speak of the other side and the edge, not of bends (`-straight` lines; every road without scoring corners).
+
+**How the 35 % rule was judged there.** Rule, driver, settings, seeds and tries were written down first, then one run (24 tries a side, 48 for a car between
+25 and 45 %). It is **another good driver** than on the older maps: theirs earns 27,000-39,000 there (before `pay`) where others earn several 100,000. One driver,
+one setting for all cars, picked by points and clean finishes only. The rule itself came out of about 80 variants, compared on seeds 1000-1007.
+Middle run of the worst of 19 lazy ways against the good driver's:
+
+| Car | Long Mile | was | Bayline | was |
+|---|---|---|---|---|
+| cagouille | **45.7 %, left out** | 45.2 | **139.5 %, left out** | 139.7 |
+| hippo | 25.7 % | 25.7 | **165.5 %, left out** | 139.8 |
+| diplomat_estate | 19.9 % | 30.2 | **36.7 %, left out** | 34.99 |
+| crocodile | 11.7 % | 11.7 | 32.1 % (close) | 33.9 |
+| prospector | 6.9 % | 8.0 | 30.7 % (close) | 30.7 |
+| longhauler | 20.2 % | 20.7 | 29.1 % (close) | 29.7 |
+| highwayman | 14.8 % | 16.3 | 9.0 % | 8.8 |
+| vandal | 19.2 % | 19.2 | 6.7 % | 6.7 |
+| diplomat | 10.1 % | 9.2 | 6.6 % | 6.5 |
+| quad | 10.9 % | 10.9 | 4.3 % | 4.3 |
+| thunderclap | 6.6 % | 6.6 | 3.0 % | 3.0 |
+
+**"was" = the first count of the same runs, which was slightly wrong.** The runs were driven once, recorded, and scored from the recording. The recording
+kept the time as a rounded number, a hair beside the real tick, and the score asks for "half a second": now and then the answer came a tick late, and a
+slide counted or didn't. Of 264 runs scored both ways 40 were off by more than 0.5 %, a few by a lot; with the exact tick none is (the largest rest is about
+0.2 %, from rounded positions). Same runs, no new ones: **the correction moved the estate on Bayline over the limit**, from 34.99 to 36.7 %. The limit
+was set before the results, so it is left out. Players never saw such a score: the display, the boards and the medals use the live one. `HighwayTest` holds a
+recorded run to its live points.
+
+**On Bayline five cars pass clearly, three are close (crocodile, prospector, longhauler), three are left out.** Close means: drawing the same runs again at
+random put those three over 35 % in 38 to 61 % of the draws (counted with the first scoring), and on the choosing seeds, eight tries each and also the first scoring,
+prospector (55 %) and longhauler (45 %) were over it. On Long Mile crocodile (41 %) and highwayman (51 %) were over it on those seeds. A quarter of the lazy runs in the crocodile
+and the prospector beat the good driver's middle run on Bayline. The good driver is weak in the longhauler and the prospector there (67 and 73 % clean), so
+the number may say more about it than about the rule. If players find that weaving pays in one of them, `without` takes it out.
 
 **On screen** (owner 12-28, after a classic drift server's display): two centred lines at the very top. The hype line, and under it the points at stake
 (running × combo) with thousands commas. The line changes at once at its score; when the slide ends it goes back to the start line and the number
@@ -171,6 +218,44 @@ key (map, car handling, scoring version).
 
 **Cheating:** the server counts from its own simulation of the car, never from what a browser says; the same input checks as
 racing. Resets end the run's combo; a corrected car gets no points for that moment.
+
+## The time limit
+**Built on branch `drift-time` (2026-12-29).** On a map with a finish a run counts only if the car is at the finish in time (owner: against
+farming points). The Lot has no finish and no limit. Code: `DriftTime` (clock and limit), `DriftRuns` (the run), `SmpDriftHud` (client).
+- **The limit** = 1.6 × the road from the start to the finish at the car's own drift speed + 10 s, rounded up to 5 s; no car is asked for more
+  than 16.5 blocks/s. Values: `race.drift-points.time`; factor 0 turns it off. A new map needs no entry. `DriftRuns.limit(track, car)` gives it to menus.
+- **Crawling misses it:** no limit lets a car through that averages 8 blocks/s, the speed under which nothing is paid.
+- **The clock** starts when the car first moves (half a block) and counts the car's own steps, so standing at the start costs nothing and neither does a page that
+  freezes. When the server stands still the car drives on in the browser, and so does the clock: 4 s of a stopped server cost those 4 s of driving and no more
+  (browser test). The line counts at the moment it is crossed, also between two poses; a slide still at stake there is banked. A pause in the middle of the road counts.
+- **Leaving or losing the connection** ends the run, as before: nothing goes on the board, a new run starts from the beginning with the whole time.
+- **On screen:** before the car moves "reach the finish in 1:25 or it doesn't count" under the points' place; then time and blocks to the finish in the bar,
+  and right of the points while they are up; red in the last ten seconds, with a tick at 10, 3, 2, 1.
+- **Out of time:** the big title says "out of time, this run doesn't count" (only there, no small line under the bar as well), the points go, banked ones too, and the result opens at the start with "again" first.
+- **Boards stay.** The rule needs no other way to drive: runs near the top take about 50 s on Cedar Pass, the limit is 1:45 or more. `seconds` is stored with a new
+  best from now on; records from before have none.
+
+Measured with scripted drivers (good run, middle / slow honest run, middle (slowest) / limit, in seconds). Good: keys, drives for points. Slow honest: late hands, one choice in
+five wrong, 17 blocks/s at most, one wall for certain, 5 s lost at every wall. 8 tries a car on the first three maps, 4 on the last two:
+
+| Car | Dockyard | Cedar Pass | Old Town | Bayline | Long Mile |
+|---|---|---|---|---|---|
+| quad | 44 / 53 (61) / **90** | 54 / 67 (70) / **105** | 50 / 59 (68) / **100** | 123 / 142 (142) / **230** | 124 / 142 (142) / **230** |
+| cagouille | 45 / 55 (62) / **90** | 54 / 65 (74) / **105** | 51 / 65 (76) / **100** | 122 / 127 (129) / **230** | 124 / 126 (127) / **235** |
+| crocodile | 45 / 61 (68) / **90** | 54 / 65 (70) / **105** | 51 / 60 (68) / **100** | 123 / 139 (141) / **230** | 124 / 137 (141) / **230** |
+| prospector | 44 / 54 (72) / **90** | 54 / 66 (71) / **105** | 51 / 59 (66) / **100** | 123 / 138 (144) / **230** | 124 / 137 (146) / **230** |
+| diplomat | 43 / 53 (74) / **90** | 53 / 76 (99) / **105** | 49 / 65 (73) / **100** | 121 / 135 (140) / **230** | 122 / 132 (141) / **230** |
+| diplomat estate | 44 / 66 (78) / **90** | 54 / 73 (94) / **105** | 49 / 60 (116) / **100** | 122 / 130 (134) / **230** | 123 / 133 (135) / **230** |
+| hippo | 56 / 63 (65) / **95** | 64 / 72 (83) / **115** | 57 / 63 (77) / **105** | 130 / 139 (147) / **245** | 130 / 140 (140) / **250** |
+| highwayman | 42 / 60 (93) / **90** | 52 / 70 (98) / **105** | 48 / 66 (86) / **100** | 120 / 130 (137) / **230** | 121 / 128 (134) / **230** |
+| thunderclap | 38 / 53 (76) / **90** | 46 / 69 (82) / **105** | 42 / 65 (113) / **100** | 109 / 121 (122) / **230** | 112 / 112 (119) / **230** |
+| vandal | 40 / 61 (70) / **90** | 47 / 60 (77) / **105** | 45 / 74 (79) / **100** | 113 / 120 (125) / **230** | 115 / 115 (122) / **230** |
+| longhauler | 46 / 54 (64) / **95** | 55 / 71 (99) / **110** | 54 / 59 (68) / **105** | 124 / 134 (134) / **235** | 125 / 134 (134) / **240** |
+
+Fast cars are not quicker in late hands, on the short maps rather slower: hence the 16.5. With 1.5 × and no such ceiling 10 of 264 slow runs on the three short maps were late, with these numbers 4.
+The numbers were then checked on 264 new slow runs (3 maps, other seeds): 2 were late (diplomat on Cedar Pass 125 s of 105, highwayman on Dockyard 94 of 90), so about 1 in 100.
+Good runs: 2 of 352 late (a longhauler on Dockyard, a hippo on Long Mile, 299 s). Neat runs on a phone: none of 352. Drivers slower still (14 blocks/s, 8 s lost
+at every wall) are late in 50 of 264 on the short maps, never on the long ones.
 
 ## The game explains it (for a player who reads nothing)
 Rule: shown at the moment it's needed, short, never in the way. The card is the shared how-it-works card (`HowTo`, branch `explain`).
@@ -228,7 +313,7 @@ Sizes come from the measurements: how far the car's middle strays from the road'
 So: the sweet spot is radius 22-24. Main bends 20-26 and 16 wide, hairpins 22 and 18 wide, 14-18 only for a quarter turn, nothing
 over 26 that should be one slide. Phones and late drivers still run wide now and then, so 6+ blocks of flat run-off outside, and walls only on short stretches that are a clipping point. 40-60 blocks between opposite bends: a link takes 1.2-1.5 s, 25-30 blocks, plus room to settle.
 
-All four are built, each run from start to finish (`race/tracks/<id>.yml`, the layouts in `race/layouts/`; `<id>.map.png` shows them from above).
+All six are built, each run from start to finish (`race/tracks/<id>.yml`, the layouts in `race/layouts/`; `<id>.map.png` shows them from above).
 Dockyard and Old Town were planned as loops; a run is one go anyway, and it ends close to where it began.
 
 1. **Cedar Pass** (mountain at night's end, 960 blocks, 45-52 s). Down a wooded slope, 16 blocks in all: four linked hairpins (radius 22, 18 wide), then
@@ -239,11 +324,34 @@ Dockyard and Old Town were planned as loops; a run is one go anyway, and it ends
    one. The corners were 16 at first with 4 blocks inside: phone players turned too far and hit the inner wall, so 18, with 8 inside.
 4. **The Lot** (an open car park, 140 × 190, and a road of 450). Painted circles (26 and 14) and an eight; the road has a right, a left and a
    hairpin of radius 24 that comes out on the lot again. No board. Where everybody's first drift happens.
+5. **Long Mile** (a highway by day, 2,240 blocks). Dead straight and level, 40 wide, then 20 of level grass before a low hedge. For swinging from side
+   to side at speed; own points rules (above).
+6. **Bayline** (a coast road by day, 2,224 blocks; **closed**: `race.tracks-off`, see below). Level, 36 wide with its pale shoulders, 11 of grass before the rail, no bend under radius 220.
+   Same kind of driving, same own rules.
 
-| | The Lot | Dockyard | Cedar Pass | Old Town |
+| | The Lot | Dockyard | Cedar Pass | Old Town | Long Mile | Bayline |
+|---|---|---|---|---|---|---|
+| Difficulty | learn | 1 | 2 | 3 | 2 | 2 |
+| Blocks a copy | 68k | 203k | 892k | 269k | 737k | 951k |
+
+**Can people drive the highways?** (`HighwayTest`, simulated drivers, 2026-12-30; the shapes of the bendy maps' test: keys without a wall or a spin, phones clean in four
+runs of five over all cars, every car sideways on 60 % of the way or more, with keys and with a thumb.) Settings are the driver's: turn, daring, room to the edge.
+
+| | Keys clean | Phones clean | Under 60 % sideways | |
 |---|---|---|---|---|
-| Difficulty | learn | 1 | 2 | 3 |
-| Blocks a copy | 68k | 203k | 892k | 269k |
+| Long Mile, one setting for ten cars, new seeds | 30 of 30 | 97 of 100 | none | **passes** |
+| Bayline, five shared settings, six cars, first driver | 12 of 12 (one setting tried) | 24, 22, 20, 23, 26 of 30 | quad or vandal in each | fails |
+| Bayline, one shared setting, eight cars, corrected driver | not driven | 99 of 160 | thunderclap | fails |
+| Bayline, a setting for each car, new seeds | 22 of 24 | 65 of 80 | thunderclap, crocodile (keys), diplomat and highwayman (just) | **fails** |
+
+- The settings per car were chosen from four candidates on other seeds, by a rule written down before. A pass would have said "there is a way to drive it in each car", which is less than on the bendy maps.
+- All of this is about the cars players drive (the private shapes). GitHub's run has only the built-in stand-ins: there the quad must be sideways on 50 % of Long Mile, not 60, because the stand-in quad is
+  another car than the real one (55 % with keys, 54 % with a thumb, the same in every run; the real one 63 and 63). Walls, spins and the finish count as always.
+- The thunderclap is the clearest: 42 % sideways with keys, 46 % with a thumb. Longhauler (6 of 10) and prospector (7 of 10) hit the rail most on phones.
+- The hits don't gather in a bend (160 runs, 20 seeds). The road is less forgiving everywhere: its rail stands 29 blocks from the middle, Long Mile's hedge 40.
+- The first driver only held the throttle for 3.5 s after the start; now it steers and swings once it is up to speed. 40 runs on 5 seeds are fewer independent tries than they look: a seed presses the same wrong key at the same
+  moment in every car.
+- So Bayline stays closed until the road or its cars change and it passes on seeds nobody has used. `HighwayTest` skips a closed map (`-Ddrift.closed=true` drives it), and asks for it again as soon as it is open.
 
 Cedar Pass is far over the 90k first planned: that is the wooded hillside (the new race tracks are 0.3 to 1.8 million).
 
@@ -253,7 +361,30 @@ count for the wall bonus); `links:` marked bends for the judging line that is dr
 25+ blocks between opposite bends. `DriftMapTest` drives every map in cars of every size with scripted people (keys and a phone, late fingers, some of
 their choices wrong): sideways for at least 60 % of the bends, no spin, no wall.
 
+## Drift together
+**Built on branch `drift-together` (2026-12-30).** Owner 12-29: drifting with others too, and before pressing it must be obvious whether one goes in alone.
+- **One shared copy per drift map:** copy 0 is everybody's, copies 1 and up are for solo runs (`RaceGame.shared`, `core/race/DriftTogether`). Up to 8 drivers
+  (`race.drift-together.most`); a full map is a locked card that says so. With a single copy it is lent to a solo driver while nobody is on it.
+- **Come and go any time:** no countdown, everybody starts at the same place, with a run and a time limit of their own. A finished run counts exactly like
+  one alone, on the same boards.
+- **Cars go through each other** (`CarSpec.apart`, asked in one place, `Collide.overlap`, on the server and in every client). So nobody can ruin a run, a spun or
+  parked car is in nobody's way, and the points can be compared. A car close to one's own is see-through. There is no slipstream on drift maps.
+- **What one sees of the others:** the car, the name, and over it the points of the slide it is in (`smp:qol` 24, `DriftRuns.overs`), gold for a moment
+  when they are banked. Never the hype line. The list at the side has everybody who is there with their best finished run of this visit, best first.
+- **Smoke and marks:** one's own car keeps half of all marks and puffs, the others share the rest, less with distance, none beyond 80 blocks.
+- **Nothing done for `away` seconds** (180): back to the lobby. One chat line to everybody else when somebody opens a map, at most every `quiet` seconds (300) per map.
+- **The finish** has a sign over it: a layout's own (scenery `sign`, "FINISH"), else `FinishSign`, made of display entities because a block more would be another
+  layout and start the boards over. The bar has the way and the time that are left.
+- **The Lot and the Proving Ground** are the menu's Practice tab: no finish, no records, and the bar says PRACTICE. The Lot is open with others too (owner, 2026-12-30):
+  the last card under With others → Drift, "practice · no records", first when somebody is there. The same rules (8 drivers, no contact, away = back to the lobby), no time
+  limit; the list at the side has who is there, without points. The Proving Ground stays solo.
+
 ## Race menu
+**The tabs since 2026-12-30** (branch `drift-together`): two groups, each with a colour, an icon and a word. With others (gold, two people): Race, Drift. Solo (green, one
+person): Time trial, Drift, Practice. The line under them starts with "with others" or "solo", the button says it too ("Start a race", "Join · 2 there", "Drift
+solo"), and so does the first chat line after entering. A row that goes on has an arrow at that edge; an upright phone shows up to three lines of cards. No text may be cut: the
+tests read `cut` from the client on every tab.
+
 **LIVE since 2026-12-29**, as described, except: no class filter chips (no mode has eight tracks yet), a class race asks for the
 car in the old dialog after Drive, and on a phone the car row leaves room for smaller cards, so more of them are in sight than one and a half.
 Server: `RaceCards`, client: `SmpCards`, `race.menus.cards: false` brings the dialogs back. Server Links uses the same cards since 2026-12-29.

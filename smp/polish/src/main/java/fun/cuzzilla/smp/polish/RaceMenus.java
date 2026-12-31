@@ -402,19 +402,7 @@ final class RaceMenus {
             tip.add(m("race-menu-one-click"));
             c.add(trialFirst ? 0 : c.size(), choice(Button.TRIAL_LAST, m("race-menu-trial-last", ph("track", tt.name)), tip, pl -> game.trial(pl, ft, car)));
         }
-        // the proving ground
-        for (RaceWorld.Track t : game.world.tracks().values()) {
-            if (!t.proving() || t.drift() || !t.ready) continue;
-            c.add(choice(Button.PROVING, m("race-menu-proving"), List.of(m("race-menu-proving-lore")), pl -> cars(pl, t, null)));
-            break;
-        }
-        // the drift maps: The Lot first, where there is nothing to hit
-        List<RaceWorld.Track> drift = new ArrayList<>(game.world.tracks().values());
-        drift.sort(java.util.Comparator.comparing(t -> !t.id.equals("the_lot")));
-        for (RaceWorld.Track t : drift)
-            if (t.drift() && t.ready)
-                c.add(choice("drift:" + t.id, m("race-menu-drift", ph("track", t.name)), driftTip(p, t), pl -> cars(pl, t, null)));
-        // every track
+        // every track: a race with others, or a time trial
         for (RaceWorld.Track t : game.world.tracks().values()) {
             if (t.proving() || !t.ready) continue;
             List<Component> tip = new ArrayList<>();
@@ -433,6 +421,14 @@ final class RaceMenus {
             String key = state.isEmpty() ? "race-menu-track-button" : "race-menu-track-button-" + state;
             c.add(choice("track:" + t.id, m(key, ph("track", t.name)), tip, pl -> track(pl, t)));
         }
+        // the drift maps, solo; then what is only for practice
+        List<RaceWorld.Track> rest = new ArrayList<>(game.world.tracks().values());
+        rest.removeIf(t -> !t.ready || !t.proving());
+        rest.sort(java.util.Comparator.comparing((RaceWorld.Track t) -> !RaceGame.scored(t)).thenComparing(t -> !t.drift()));
+        for (RaceWorld.Track t : rest)
+            if (RaceGame.scored(t)) c.add(choice("drift:" + t.id, m("race-menu-drift", ph("track", t.name)), driftTip(p, t), pl -> cars(pl, t, null)));
+            else if (t.drift()) c.add(choice("drift:" + t.id, m("race-menu-practice", ph("track", t.name)), driftTip(p, t), pl -> cars(pl, t, null)));
+            else c.add(choice(Button.PROVING, m("race-menu-practice", ph("track", t.name)), List.of(m("race-menu-proving-lore")), pl -> cars(pl, t, null)));
         if (body.isEmpty()) body.add(m("race-menu-lobby-body"));
         show(p, "lobby", m("race-menu-title"), body, c, closeButton(), 1);
         racing.menuHints(p);
@@ -649,11 +645,11 @@ final class RaceMenus {
                 case BRAKING -> choice(b, m("race-car-braking"), List.of(m("race-car-braking-lore")), pl -> game.provingPlace(r, true));
                 case CHANGE_CAR -> choice(b, m("race-car-change"), null, pl -> cars(pl, r.track, null));
                 case OTHER_TRACK -> choice(b, m("race-car-other-track"), null, pl -> lobby(pl, r.track));
-                case LOBBY -> choice(b, m("race-car-lobby"), null, pl -> game.end(r, true));
+                case LOBBY -> choice(b, m("race-car-lobby"), null, pl -> game.end(r, true, "the menu: to the lobby"));
                 case READY -> choice(b, m("race-car-ready"), List.of(m("race-car-ready-lore")), game::ready);
                 case UNREADY -> choice(b, m("race-car-unready"), List.of(m("race-car-ready-lore")), game::ready);
-                case LEAVE_RACE -> choice(b, m("race-car-leave-race"), null, pl -> game.leaveRace(pl, race));
-                case RETIRE -> choice(b, m("race-car-retire"), List.of(m("race-car-retire-lore")), pl -> game.end(r, true));
+                case LEAVE_RACE -> choice(b, m("race-car-leave-race"), null, pl -> game.leaveRace(pl, race, "the menu: left the race"));
+                case RETIRE -> choice(b, m("race-car-retire"), List.of(m(plugin.messenger().keyFor(p, "race-car-retire-lore"))), pl -> game.end(r, true, "the menu: retired"));
                 default -> throw new IllegalStateException("not a car menu button: " + b);
             });
         }
@@ -677,11 +673,11 @@ final class RaceMenus {
                 case VOTE_NEXT -> choice(b, m("race-vote-next"), null, pl -> game.vote(pl, RaceVote.Choice.NEXT));
                 default -> choice(b, m("race-car-lobby"), null, pl -> {
                     RaceRun r = game.run(pl);
-                    if (r != null) game.end(r, true);
+                    if (r != null) game.end(r, true, "the vote: to the lobby");
                 });
             });
         }
-        Choice later = choice("close", m("race-vote-later"), null, pl -> { });
+        Choice later = choice("close", m(plugin.messenger().keyFor(p, "race-vote-later")), null, pl -> { });
         show(p, "vote", m("race-vote-title"), m("race-vote-chest-title"), body, c, later, 1);
     }
 

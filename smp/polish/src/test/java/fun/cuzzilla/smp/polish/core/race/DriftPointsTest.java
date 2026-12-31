@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The points on the real maps: who only holds the throttle and turns in gets under 35 % of a good run (docs/DRIFT-PLAN.md § Points).
+ * The maps without bends have rules and a test of their own: {@link HighwayTest}.
  * The middle run of each against the other, the same number of tries on both sides, runs that end in a wall included.
  */
 class DriftPointsTest {
@@ -39,7 +40,7 @@ class DriftPointsTest {
         try {
             for (var p : TrackLapTest.tracks()) {
                 BuiltTrack t = TrackLapTest.load(p);
-                if (!t.spec.drift || t.spec.id.equals("the_lot") || !t.spec.id.matches(System.getProperty("drift.map", ".*"))) continue;
+                if (!t.spec.drift || t.spec.id.equals("the_lot") || HighwayTest.straight(t) || !t.spec.id.matches(System.getProperty("drift.map", ".*"))) continue;
                 for (String car : RaceRig.carsFor(t.spec)) {
                     if (!Boolean.getBoolean("drift.all") && !SOME.contains(car) || !car.matches(System.getProperty("drift.cars", ".*"))) continue;
                     Map<DriftMapDriver.Aim, List<Future<Double>>> runs = new EnumMap<>(DriftMapDriver.Aim.class);

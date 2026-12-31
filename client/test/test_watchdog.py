@@ -23,6 +23,7 @@ class Box:
         self.down, self.site, self.cert, self.free = set(), {"/": 200, "/healthz": 200, "/season0/": 302, "/kitpvp/": 302, "/fps/": 302, "/race/": 302, "/plots/": 302, "/brawl/": 302, "/map/": 302, "/gallery": 302}, 60.0, 500 * 2**30
         self.rcon_ok, self.dms, self.polish, self.rcon_down = True, [], True, set()
         self.restarts, self.health, self.dm_ok, self.ps_broken = {}, {}, True, False
+        self.nameless, self.host_nameless = set(), False  # services (and the homelab itself) that can't look up a name
         self.started = {}                                # service -> epoch seconds it (re)started
         self.env, self.mounted, self.bad_gzip, self.gzip_runs = {}, True, set(), 0
         (self.data / "smp" / "world").mkdir(parents=True)
@@ -54,6 +55,9 @@ class Box:
                                      f"{iso(self.started.get(s, self.clock - 86400))}" for s in watchdog.SERVICES)
             if argv[:3] == ["docker", "compose", "ps"]:
                 return 0, "\n".join(f"{s} {'exited' if s in self.down else 'running'}" for s in watchdog.SERVICES)
+            if "getent" in argv:
+                bad = argv[4] in self.nameless if argv[0] == "docker" else self.host_nameless
+                return (2, "") if bad else (0, "192.0.2.1 discord.com")
             if argv[:2] == ["gzip", "-t"]:
                 self.gzip_runs += 1
                 return (1, "unexpected end of file") if Path(argv[2]).name in self.bad_gzip else (0, "")
@@ -464,3 +468,46 @@ def test_a_killed_sleeper_reaches_the_owner_although_the_players_woke_it_again_a
         box.tick()
     told = [m for m in box.dms[before:] if "unexpectedly" in m]
     assert len(told) == 1 and "the Brawl server: it ended unexpectedly (code 255)" in told[0], box.dms
+
+
+def test_containers_that_cant_look_up_names_are_told_with_the_cure(box):
+    """12-31: the homelab started without its network, Docker gave every container a DNS server nobody reaches, and that stayed
+    so when the network was back. The bot is one of them: the message goes from the homelab itself (Ctx.send), not through it."""
+    box.nameless = set(watchdog.ONLINE)
+    assert box.tick() == []                          # one bad check is not news
+    msg, = box.tick()
+    assert "can't look up names" in msg and "restart the containers" in msg and "bot" in msg
+    assert len(box.dms) == 1
+    box.nameless.clear()
+    box.tick()
+    assert box.tick() == ["recovered: net:names"]
+
+
+def test_one_container_is_named_and_a_sleeping_or_shut_or_booting_one_is_left_alone(box):
+    box.nameless = {"plots", "gateway"}              # plots: not opened yet (PLOTS_LIVE)
+    box.started["gateway"] = box.clock
+    assert box.tick(1) == [] and box.load_reason("net:names") is None
+    box.tick()
+    msg, = box.tick()
+    assert "gateway" in msg and "plots" not in msg
+
+
+def test_no_names_on_the_homelab_itself_is_not_the_containers_fault(box):
+    box.nameless, box.host_nameless = set(watchdog.ONLINE), True
+    box.tick()
+    msg, = box.tick()
+    assert "the homelab itself" in msg and "restart the containers" not in msg
+
+
+def test_the_message_needs_no_container(monkeypatch):
+    """Ctx.send as it really is: from this process straight to Discord, no docker in between."""
+    asked = []
+
+    class Answer:
+        def read(self):
+            return b'{"id": "5"}'
+    monkeypatch.setattr(watchdog, "read_env", lambda: {"DISCORD_BOT_TOKEN": "x", "DISCORD_OWNER_ID": "1"})
+    monkeypatch.setattr(watchdog.urllib.request, "urlopen", lambda r, timeout: asked.append(r.full_url) or Answer())
+    monkeypatch.setattr(watchdog.subprocess, "run", lambda *a, **k: pytest.fail("a command for a message"))
+    assert watchdog.real_ctx().send("hello")
+    assert [u.split("/")[2] for u in asked] == ["discord.com"] * 2

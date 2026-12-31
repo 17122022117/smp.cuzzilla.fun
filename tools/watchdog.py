@@ -4,6 +4,7 @@ when something breaks and when it recovers. DMs go straight to Discord's API wit
 crashed bot container can still be reported.
 
 Checks: every compose service running; the site (login page, /season0/, /kitpvp/, /fps/, /race/, /plots/, /brawl/ and /map/ gated); the smp answering RCON;
+every container that needs the internet can look up a name there;
 TLS certificate days left; newest world backup fresh, passing `gzip -t` (once per file) and not much smaller than
 the one before; gateway backups; the weekly restore drill's result (ops.sh restore-drill-cron); `check` also keeps a
 weekly copy of a verified world backup in $SMP_BACKUP_DIR-weekly (the backup container prunes after 5 days); free disk space (data disk and /); the data disk mounted
@@ -36,6 +37,8 @@ from typing import Callable
 
 REPO = Path(__file__).resolve().parents[1]
 SERVICES = ["gateway", "velocity", "smp", "limbo", "bot", "backup", "museum", "kitpvp", "fps", "race", "plots", "brawl"]
+ONLINE = [s for s in SERVICES if s not in ("limbo", "backup")]       # these talk to somebody outside (`dns:` in docker-compose.yml)
+OUTSIDE = ("discord.com", "api.modrinth.com")
 HOST = "play.smp.cuzzilla.fun"
 FAILS_BEFORE_ALERT = 2
 WINDOW = 12                  # samples kept per check (1 h at the 5-min cron)
@@ -159,6 +162,20 @@ def check_rcon(c: Ctx, out: dict) -> None:
         return
     rc, plugins = c.run(["docker", "compose", "exec", "-T", "smp", "rcon-cli", "plugins"])
     out["smp:polish"] = None if rc == 0 and "SmpPolish" in plugins else "smp-polish isn't loaded on the smp"
+
+
+def check_names(c: Ctx, out: dict) -> None:
+    """Can every container look up a name outside? On 2026-12-31 the homelab started without its network and all of them kept a
+    DNS server nobody could reach: no Discord, no logins, no start of the plots, until they were restarted."""
+    def fails(argv: list) -> bool:
+        return all(c.run([*argv, "timeout", "4", "getent", "hosts", name])[0] in (2, 124) for name in OUTSIDE)   # (1 = it isn't running)
+    bad = [s for s in ONLINE if s not in c.booting and not shut(c, s) and fails(["docker", "compose", "exec", "-T", s])]
+    if not bad:
+        out["net:names"] = None
+    elif fails([]):
+        out["net:names"] = "the homelab itself can't look up names: its network or internet is down"
+    else:
+        out["net:names"] = f"can't look up names (Discord, logins, downloads): {', '.join(bad)}. Cure: restart the containers (docker compose restart)"
 
 
 PLOTS_START = 180        # the plot server should be up by then (docs/PLOTWORLD-PLAN.md § 4)
@@ -337,7 +354,7 @@ def info(c: Ctx) -> list[str]:
     return ["smp " + l.strip().removeprefix("[SMP]").strip() for l in clean.splitlines()
             if "view distance" in l or "ms/tick" in l]
 
-CHECKS = [check_mount, check_services, check_site, check_rcon, check_plots, check_brawl, check_cert, check_backups, check_drill, check_disk]
+CHECKS = [check_mount, check_services, check_site, check_rcon, check_names, check_plots, check_brawl, check_cert, check_backups, check_drill, check_disk]
 
 
 def checks(c: Ctx) -> dict[str, str | None]:

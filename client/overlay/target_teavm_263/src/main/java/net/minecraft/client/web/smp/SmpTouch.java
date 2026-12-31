@@ -390,7 +390,7 @@ public final class SmpTouch {
 		String kind = colon < 0 ? e : e.substring(0, colon), arg = colon < 0 ? "" : e.substring(colon + 1);
 		switch (kind) {
 			// world
-			case "use" -> { if (playing && !(SmpCarInput.driving() && SmpCarInput.manual() && !SmpCarNet.eatsOrDrinks())) SmpKeys.click(tapAttacks(mc) || SmpGuns.current() != null ? o.keyAttack : o.keyUse); }   // with a gun: a tap fires
+			case "use" -> { if (playing && !(SmpCarInput.driving() && SmpCarInput.manual() && !SmpCarNet.eatsOrDrinks() && !SmpCarNet.holdsWheelItem())) SmpKeys.click(tapAttacks(mc) || SmpGuns.current() != null ? o.keyAttack : o.keyUse); }   // with a gun: a tap fires
 			case "slot" -> { if (playing) SmpKeys.click(o.keyHotbarSlots[Math.max(0, Math.min(8, Integer.parseInt(arg)))]); }
 			case "drop" -> { if (playing) SmpKeys.click(o.keyDrop); }
 			case "dropstack" -> {

@@ -451,6 +451,10 @@ EDITS = [
      "\t\t+ \"  for (i = 0; i < 10; i++) { k.push('Digit' + i, 'Numpad' + i); }\"\n"
      "\t\t+ \"  for (i = 1; i <= 24; i++) { k.push('F' + i); }\"\n"
      "\t\t+ \"  var p = navigator.keyboard.lock(k); if (p && p.catch) { p.catch(function () {}); }\"\n"),
+    # --- F11 while the game loaded (smp-guard.js section 14): it finds the page in fullscreen already, and locks the keys then too
+    ("target_teavm_263/vendor/lwjgl/org/lwjgl/sdl/SDLBrowser.java",
+     "\t\tdocumentFullscreen = isDocumentFullscreen();\n\t\trecordGeometry();\n",
+     "\t\tdocumentFullscreen = isDocumentFullscreen();\n\t\tif (documentFullscreen) {\n\t\t\tlockKeyboard();\n\t\t}\n\t\trecordGeometry();\n"),
     # --- first visit (owner 2026-12-21): the game starts once the gun pack is stored, so resources load once (the pack
     #     arriving in the world reloaded everything: ~1 GB peak on a phone). SmpPacks.beforeBoot shows the progress on
     #     the boot screen and gives up after 60 s or a failed download (then the pack loads in the world, as before).
@@ -589,6 +593,9 @@ EDITS += [
      "\t\tgl.bindVertexArray(currentVertexArray > 0 && currentVertexArray < vertexArrays.size() ? vertexArrays.get(currentVertexArray) : null);\n"
      "\t\tgl.bindFramebuffer(36009, drawFramebuffer > 0 && drawFramebuffer < framebuffers.size() ? framebuffers.get(drawFramebuffer) : null);\n"
      "\t\tgl.bindFramebuffer(36008, readFramebuffer > 0 && readFramebuffer < framebuffers.size() ? framebuffers.get(readFramebuffer) : null);\n"
+     "\t\tsmpRebindUnit(unit);\n\t}\n"
+     "\t/** This texture unit's texture and sampler as the engine has them, and its active unit (unit -1: nothing). */\n"
+     "\tpublic static void smpRebindUnit(final int unit) {\n"
      "\t\tif (unit >= 0) {\n"
      "\t\t\tint t = boundTexture2D[unit], s = samplerByUnit[unit];\n"
      "\t\t\tgl.activeTexture(33984 + unit);\n"
@@ -608,7 +615,65 @@ EDITS += [
      "\t\treturn drawFramebuffer < drawBuffersByFramebuffer.length ? drawBuffersByFramebuffer[drawFramebuffer] : null;\n"
      "\t}\n"
      "\tpublic static void smpDrawBuffersAgain() {\n\t\tsubmitDrawBuffers(smpDrawBuffers());\n\t}\n"
+     # SmpLens: what hangs on each framebuffer (webcraft keeps no book of it). Only ever changed through this class; packs swap textures
+     # under the same framebuffer every frame, so it is noted at the attaching, never remembered from an earlier look.
+     "\t/** Viewport and scissor box again, after raw GL moved them. */\n"
+     "\tpublic static void smpRectsAgain() {\n"
+     "\t\tif (viewportShadow[2] >= 0) {\n\t\t\tgl.viewport(viewportShadow[0], viewportShadow[1], viewportShadow[2], viewportShadow[3]);\n\t\t}\n"
+     "\t\tif (scissorShadow[2] >= 0) {\n\t\t\tgl.scissor(scissorShadow[0], scissorShadow[1], scissorShadow[2], scissorShadow[3]);\n\t\t}\n"
+     "\t}\n"
+     "\tpublic static WebGLFramebuffer smpFramebuffer(final int id) { return id > 0 && id < framebuffers.size() ? framebuffers.get(id) : null; }\n"
+     "\t/** By framebuffer: the textures on its colour attachments 0-7, on its stencil (8), and its read buffer (9). */\n"
+     "\tprivate static int[][] smpHung = new int[64][];\n"
+     "\tprivate static boolean[] smpInteger = new boolean[256]; // by texture: an integer format\n"
+     "\tprivate static int[] smpHung(final int fb) {\n"
+     "\t\tif (fb >= smpHung.length) {\n\t\t\tsmpHung = java.util.Arrays.copyOf(smpHung, Math.max(fb + 1, smpHung.length * 2));\n\t\t}\n"
+     "\t\tif (smpHung[fb] == null) {\n\t\t\tsmpHung[fb] = new int[10];\n\t\t\tsmpHung[fb][9] = 36064;\n\t\t}\n"
+     "\t\treturn smpHung[fb];\n\t}\n"
+     "\tprivate static void smpHang(final int target, final int attachment, final int texture) {\n"
+     "\t\tint fb = target == 36008 ? readFramebuffer : drawFramebuffer;\n"
+     "\t\tint slot = attachment >= 36064 && attachment < 36072 ? attachment - 36064 : attachment == 36128 || attachment == 33306 ? 8 : -1;\n"
+     "\t\tif (fb > 0 && slot >= 0) {\n\t\t\tsmpHung(fb)[slot] = texture;\n\t\t}\n\t}\n"
+     "\tprivate static void smpForgetTexture(final int texture) { // made or deleted: its number may have been another's\n"
+     "\t\tif (texture <= 0) {\n\t\t\treturn;\n\t\t}\n"
+     "\t\tif (texture < smpInteger.length) {\n\t\t\tsmpInteger[texture] = false;\n\t\t}\n"
+     "\t\tfor (int[] hung : smpHung) {\n\t\t\tfor (int i = 0; hung != null && i < 9; i++) {\n\t\t\t\tif (hung[i] == texture) {\n\t\t\t\t\thung[i] = 0;\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n"
+     "\tprivate static void smpFormat(final int target, final int internal) {\n"
+     "\t\tif (target == 3553 && activeUnit >= 0 && activeUnit < TEXTURE_UNITS) {\n"
+     "\t\t\tint t = boundTexture2D[activeUnit];\n"
+     "\t\t\tif (t >= smpInteger.length) {\n\t\t\t\tsmpInteger = java.util.Arrays.copyOf(smpInteger, Math.max(t + 1, smpInteger.length * 2));\n\t\t\t}\n"
+     # R8I .. RG32UI, RGBA32UI .. RGB8I, RGB10_A2UI
+     "\t\t\tsmpInteger[Math.max(0, t)] = internal >= 33329 && internal <= 33340 || internal >= 36208 && internal <= 36239 || internal == 36975;\n"
+     "\t\t}\n\t}\n"
+     "\t/** The bound framebuffer's draw buffers: how many << 8 | a bit for each that has a texture our shaders can write (not an integer one). */\n"
+     "\tpublic static int smpPaintable() {\n"
+     "\t\tif (drawFramebuffer <= 0) {\n\t\t\treturn 0;\n\t\t}\n"
+     "\t\tint[] bufs = smpDrawBuffers(), hung = smpHung(drawFramebuffer);\n"
+     "\t\tint n = 0, bits = 0;\n"
+     "\t\tfor (int i = 0; i < (bufs == null ? 1 : Math.min(8, bufs.length)); i++) {\n"
+     "\t\t\tif (bufs == null || bufs[i] != 0) {\n"
+     "\t\t\t\tn = i + 1;\n"
+     "\t\t\t\tif (hung[i] > 0 && !(hung[i] < smpInteger.length && smpInteger[hung[i]])) {\n\t\t\t\t\tbits |= 1 << i;\n\t\t\t\t}\n"
+     "\t\t\t}\n\t\t}\n"
+     "\t\treturn n << 8 | bits;\n\t}\n"
+     "\t/** The bound framebuffer's stencil texture (0: none) / its read buffer. */\n"
+     "\tpublic static int smpStencilTexture() { return drawFramebuffer > 0 ? smpHung(drawFramebuffer)[8] : 0; }\n"
+     "\tpublic static int smpReadBuffer() { return drawFramebuffer > 0 ? smpHung(drawFramebuffer)[9] : 36064; }\n"
      "\tprivate static int drawFramebuffer;\n"),
+    (_GL_API, "\tprivate static void forgetMipRange(final int texture) {\n",
+     "\tprivate static void forgetMipRange(final int texture) {\n\t\tsmpForgetTexture(texture);\n"),
+    (_GL_API, "\tprivate static void forgetDrawBuffers(final int framebuffer) {\n",
+     "\tprivate static void forgetDrawBuffers(final int framebuffer) {\n"
+     "\t\tif (framebuffer > 0 && framebuffer < smpHung.length) {\n\t\t\tsmpHung[framebuffer] = null;\n\t\t}\n"),
+    (_GL_API, "\tpublic static void glReadBuffer(int mode) { gl.readBuffer(mode); }\n",
+     "\tpublic static void glReadBuffer(int mode) {\n\t\tif (readFramebuffer > 0) {\n\t\t\tsmpHung(readFramebuffer)[9] = mode;\n\t\t}\n\t\tgl.readBuffer(mode);\n\t}\n"),
+    (_GL_API, "\t\tgl.framebufferTexture2D(target, attachment, textarget, texture == 0 ? null : textures.get(texture), level);\n",
+     "\t\tsmpHang(target, attachment, texture);\n"
+     "\t\tgl.framebufferTexture2D(target, attachment, textarget, texture == 0 ? null : textures.get(texture), level);\n"),
+    (_GL_API, "\t\tjsTexStorage2D(gl, target, levels, internalFormat, width, height);\n",
+     "\t\tsmpFormat(target, internalFormat);\n\t\tjsTexStorage2D(gl, target, levels, internalFormat, width, height);\n"),
+    (_GL_API, "\t\tif (target == 32868) {\n\t\t\tproxyProbeWidth = width;\n\t\t\treturn;\n\t\t}\n",
+     "\t\tif (target == 32868) {\n\t\t\tproxyProbeWidth = width;\n\t\t\treturn;\n\t\t}\n\t\tsmpFormat(target, internalformat);\n"),
     (_GL_API, "\tprivate static boolean loggedSameFboBlit;\n",
      "\tpublic static boolean smpHole; // this frame has a TV's hole: the canvas keeps its alpha (GlCommandEncoder.presentTexture)\n"
      "\tprivate static boolean loggedSameFboBlit;\n"),
@@ -1166,6 +1231,10 @@ PATCH_EDITS = [
     # 1.8 block-hit (SmpCombat, review COMBAT-11): vanilla drops attack clicks while an item is in use; with a blocking
     # sword the click lets go of the block, hits, and the held use key blocks again in the same tick
     ("net/minecraft/client/Minecraft", [
+        # A start broken off while loading (F5) made the next one leave fullscreen, for the sake of monitors stuck in another video
+        # mode. A browser has no such mode (SmpFullscreen, F11 while loading).
+        ("      if (!lastStartWasClean) {\n         displayData = displayData.withFullscreen(false);\n",
+         "      if (!lastStartWasClean && this.options.fullscreenVideoModeString != null) {\n         displayData = displayData.withFullscreen(false);\n"),
         # Forced packs (SmpPacks): a resource load that failed drops the player's packs and keeps ours. When it fails again
         # with only ours on, one of them is the broken one: this session goes on without them (vanilla would throw the
         # player out to the title screen).
@@ -1266,6 +1335,12 @@ PATCH_EDITS = [
          '   public void extractRenderState(\n      final GuiGraphicsExtractor graphics,\n      final Font font,\n'),
     ]),
     ("net/minecraft/client/gui/Hud", [
+        # the race menu's item at the wheel of a manual car: its name says when it takes a click (SmpCarNet)
+        ("   private void extractSelectedItemName(final GuiGraphicsExtractor graphics) {\n",
+         "   public static java.util.function.@Nullable UnaryOperator<Component> webItemName; // SmpCarNet\n\n"
+         "   private void extractSelectedItemName(final GuiGraphicsExtractor graphics) {\n"),
+        ("Component.empty().append(this.lastToolHighlight.getHoverName())",
+         "Component.empty().append(webItemName == null ? this.lastToolHighlight.getHoverName() : webItemName.apply(this.lastToolHighlight.getHoverName()))"),
         ('   private boolean web263LastBuildHadDynamicOverlay;\n',
          '   private boolean web263LastBuildHadDynamicOverlay;\n   public static java.util.function.@Nullable Predicate<GuiGraphicsExtractor> webHudExtra; // SmpLock: minimap, look-at panel, waypoints (true = moving)\n   public static @Nullable WebFoodOverlay webFoodOverlay; // SmpLock: AppleSkin-style preview of the held food\n   public static java.util.function.@Nullable BooleanSupplier webHudAlwaysRebuild; // SmpLock: waypoint markers follow the camera\n   public static java.util.function.@Nullable LongSupplier webHudFingerprintExtra; // SmpLock: look-at panel content (no per-tick rebuild)\n   public static java.util.function.@Nullable Predicate<GuiGraphicsExtractor> webHudLate; // SmpVoiceHud: voice badge + radio label + hints\n   public static java.util.function.@Nullable IntUnaryOperator webBossDown; // SmpTouch: GUI width -> how far down the boss bars go\n   public static @Nullable WebSidebar webSidebar; // SmpHud: clear of the minimap and the touch buttons\n   public static java.util.function.@Nullable BiFunction<Scoreboard, java.util.List<PlayerScoreEntry>, java.util.List<PlayerScoreEntry>> webSidebarRows; // SmpHud: those that fit on a phone\n   public interface WebSidebar { int bottom(GuiGraphicsExtractor graphics, int left, int bottom, int rows); }\n   public static @Nullable WebOverlay webOverlay; // SmpHud: moves the action bar clear of the chat and the touch buttons\n   public interface WebOverlay { void place(GuiGraphicsExtractor graphics, Component text, int ticks, int alpha); }\n   public interface WebFoodOverlay { boolean draw(GuiGraphicsExtractor graphics, Player player, int yLineBase, int xRight); }\n'),
         # phones: the page's row of buttons sits at the top middle, right on the boss bars (12-27: a race's lap, place and

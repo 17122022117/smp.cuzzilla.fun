@@ -69,6 +69,12 @@ class SceneryTest {
               - {type: lamps, every: 20}
               - {type: edge}
               - {type: dashes, from: 700, to: 60, lanes: 3}
+              - {type: strip, from: 700, to: 60, in: 1}
+              - {type: zebra, at: 40}
+              - {type: overpass, at: 150, reach: 12}
+              - {type: shops, from: 200, to: 300, side: left, start: 8, text: "FUEL TEA"}
+              - {type: wall, from: 200, to: 300, side: right}
+              - {type: flags, from: 310, to: 380}
               - {type: rocks, every: 14}
               - {type: trees, every: 8}
             """;
@@ -155,6 +161,82 @@ class SceneryTest {
     }
 
     @Test
+    void edgeLinesAndZebrasLieWhereTheFileSays() {
+        // the box's first stretch runs straight along x; lat = blocks from the road's middle
+        double half = bare.samples.get(0).width() / 2;
+        BuiltTrack line = track("  - {type: strip, from: 30, to: 60, in: 2, width: 1, side: left}\n");
+        outOfReach(line);
+        for (var e : added(line).keySet()) {
+            var at = bare.nearestSample(e.get(0) + 0.5, e.get(2) + 0.5);
+            double left = (e.get(0) + 0.5 - at.x()) * at.hz() - (e.get(2) + 0.5 - at.z()) * at.hx();
+            assertTrue(left > 0 && half - left >= 1.9 && half - left <= 3.1, e + " is " + (half - left) + " from the left edge");
+            assertTrue(at.s() >= 29 && at.s() <= 61, e + " at " + at.s());
+        }
+        BuiltTrack zebra = track("  - {type: zebra, at: 30, length: 10, bar: 2, gap: 2, in: 1}\n");
+        outOfReach(zebra);
+        Set<Integer> rows = new HashSet<>();
+        for (var e : added(zebra).keySet()) {
+            var at = bare.nearestSample(e.get(0) + 0.5, e.get(2) + 0.5);
+            assertTrue(at.s() >= 29 && at.s() <= 41, e + " at " + at.s());
+            rows.add(e.get(2));
+        }
+        assertTrue(rows.size() >= 2 * half / 2 - 3 && rows.size() <= half + 3, "bars and gaps by turns: " + rows);
+    }
+
+    @Test
+    void anOverpassCrossesTheWholeRoadOnPillarsBesideIt() {
+        BuiltTrack t = track("  - {type: overpass, at: 60, height: 9, depth: 8, reach: 12}\n");
+        outOfReach(t);
+        var at = bare.samples.stream().min(java.util.Comparator.comparingDouble(q -> Math.abs(q.s() - 60))).orElseThrow();
+        Set<List<Integer>> put = added(t).keySet();
+        int road = (int) Math.ceil(bare.surfaceY(at.x(), at.z()));
+        for (double lat = -at.width() / 2; lat <= at.width() / 2; lat++) {
+            List<Integer> over = List.of((int) Math.floor(at.x() + lat * at.hz()), road - 1 + 9, (int) Math.floor(at.z() - lat * at.hx()));
+            assertTrue(put.stream().anyMatch(c -> c.get(0).equals(over.get(0)) && c.get(2).equals(over.get(2)) && Math.abs(c.get(1) - over.get(1)) <= 1), "a gap in the deck at " + lat);
+        }
+        assertTrue(put.stream().anyMatch(c -> c.get(1) <= road + 1 && !bare.kind(c.get(0), c.get(2)).allowed()), "pillars reach the ground");
+    }
+
+    @Test
+    void shopsShowTheirNamesToTheRoadOnBothSides() {
+        for (String side : new String[]{"left", "right"}) {
+            BuiltTrack t = track("  - {type: shops, from: 40, to: 61, side: " + side + ", start: 8, width: 21, gap: 0, text: \"TEA\"}\n");
+            outOfReach(t);
+            Map<List<Integer>, String> put = added(t);
+            // the name's plate: the rows over the roof; read along the road, from the driver's side
+            int low = put.entrySet().stream().filter(e -> e.getValue().equals("light_blue_concrete")).mapToInt(e -> e.getKey().get(1)).min().orElseThrow() - 1;
+            var at = bare.samples.stream().min(java.util.Comparator.comparingDouble(q -> Math.abs(q.s() - 50))).orElseThrow();
+            int way = (int) Math.signum(at.hx()) * (side.equals("left") ? 1 : -1);
+            assertEquals(1, Math.abs(at.hx()), 1e-6, "the box's first stretch runs along x");
+            List<Integer> xs = new ArrayList<>(put.entrySet().stream().filter(e -> e.getKey().get(1) == low + 6 + 6 && e.getValue().endsWith("_concrete")).map(e -> e.getKey().get(0)).distinct().sorted().toList());
+            if (way < 0) java.util.Collections.reverse(xs);
+            assertEquals(13, xs.size(), "three letters, two gaps and an edge each side: " + xs);
+            StringBuilder top = new StringBuilder();
+            for (int x : xs) top.append(put.entrySet().stream().anyMatch(e -> e.getKey().get(0) == x && e.getKey().get(1) == low + 6 + 6 && e.getValue().equals("white_concrete")) ? '#' : '.');
+            assertEquals("." + TrackBuild.glyph('T')[0] + "." + TrackBuild.glyph('E')[0] + "." + TrackBuild.glyph('A')[0] + ".", top.toString(), side);
+        }
+        assertTrue(error("{type: shops, from: 1, to: 60, width: 12, text: \"TYRES\"}").contains("too long"));
+    }
+
+    @Test
+    void aWallStandsWhereItIsPutAndASignCanHavePosts() {
+        BuiltTrack wall = track("  - {type: wall, from: 40, to: 80, side: right, start: 5, height: 4}\n");
+        outOfReach(wall);
+        assertTrue(count(wall, "light_gray_concrete") >= 100, "35 blocks, 4 high");
+        String sign = "  - {type: sign, at: 60, side: left, place: beside, look: plain, text: \"500\", height: 8";
+        assertEquals(0, count(track(sign + "}\n"), "polished_blackstone"));
+        assertEquals(16, count(track(sign + ", posts: 1}\n"), "polished_blackstone"), "two posts of eight");
+    }
+
+    @Test
+    void anOverpassComesDownToTheGroundOnBothSides() {
+        BuiltTrack t = track("  - {type: overpass, at: 60, height: 8, depth: 8, reach: 6}\n");
+        outOfReach(t);
+        assertTrue(count(t, "dirt") > 200, "a bank of earth");
+        for (var e : added(t).entrySet()) if (e.getValue().equals("dirt")) assertFalse(bare.kind(e.getKey().get(0), e.getKey().get(2)).allowed(), "beside the road");
+    }
+
+    @Test
     void theWordmarkReadsFromTheRoadAndHasAPlainBack() {
         BuiltTrack over = track("  - {type: sign, at: 60, text: \"SMP.\", height: 9}\n"), beside = track("  - {type: sign, at: 60, side: right, place: beside, text: \"SMP.A\", look: plain}\n");
         outOfReach(over);
@@ -210,7 +292,9 @@ class SceneryTest {
         assertTrue(error("{type: sign, at: 5, text: \"a_b\"}").contains("no block letter"));
         assertTrue(error("{type: trees, side: up}").contains("left, right or both"));
         assertTrue(error("{type: edge, light: tnt}").contains("'tnt'"));
-        assertTrue(error("{type: dashes, from: 1, to: 9, block: sand}").contains("road blocks"));
+        for (String paint : new String[]{"dashes, from: 1, to: 9", "strip, from: 1, to: 9", "zebra, at: 5"})
+            assertTrue(error("{type: " + paint + ", block: sand}").contains("road blocks"), paint);
+        assertTrue(error("{type: overpass, at: 60, height: 4}").contains("height"));
     }
 
     @Test

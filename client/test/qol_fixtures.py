@@ -339,7 +339,7 @@ class QolStack(stack_mod.Stack):
             "level-name=race", "level-type=minecraft\\:flat", "generator-settings=" + void.replace(":", "\\:"),
             "gamemode=adventure", "force-gamemode=true", "difficulty=peaceful", "pvp=false", "generate-structures=false",
             "spawn-monsters=false", "spawn-animals=false", "spawn-npcs=false", "allow-nether=false", "view-distance=10",
-            "simulation-distance=6", "spawn-protection=0", "motd=race test", "max-players=5", "white-list=false",
+            "simulation-distance=6", "spawn-protection=0", "motd=race test", f"max-players={os.environ.get('SMP_MAX_PLAYERS', '5')}", "white-list=false",
             "enforce-whitelist=false"]) + "\n")
         glob = (SMP / "race" / "config" / "config" / "paper-global.yml").read_text()
         (k / "config" / "paper-global.yml").write_text(glob.replace("${CFG_FORWARDING_SECRET}", self.forwarding))

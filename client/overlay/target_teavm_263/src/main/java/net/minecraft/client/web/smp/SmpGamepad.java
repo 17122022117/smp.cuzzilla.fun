@@ -39,6 +39,7 @@ public final class SmpGamepad {
 	static double DEADZONE = 0.18;                    // the player's setting (Controller page), see settings()
 	static double lookSpeed = 1.0;
 	static long lastActive;             // the last time a controller did something (SmpClick)
+	private static final long OPENED_MS = 500;   // a screen that opens this soon after was opened with the pad
 	static boolean present;             // somebody holds this controller (SmpPresent)
 	private static final double[] was = new double[4];   // where each stick axis last really moved to
 	static boolean invertY;
@@ -438,7 +439,8 @@ public final class SmpGamepad {
 			cursorY = h / 2;
 			screenMode = false;           // the drawn cursor shows up once the pad is actually used here
 		}
-		if (!screenMode && !active) {
+		// (a quick tap on Y or X is over before the screen it opens is there: it still came from the pad)
+		if (!screenMode && !active && System.currentTimeMillis() - lastActive > OPENED_MS) {
 			return;
 		}
 		if (!screenMode) {
@@ -465,6 +467,16 @@ public final class SmpGamepad {
 			cursorX = clamp(cursorX + curve(lx) * speed * dt, 0, w - 1);
 			cursorY = clamp(cursorY + curve(ly) * speed * dt, 0, h - 1);
 			org.lwjgl.sdl.SDLBrowser.smpInput(2, cursorX, cursorY);
+			if (screen instanceof SmpCards cards) {
+				cards.follow(-1, -1);
+			}
+		} else if (screen instanceof SmpCards cards && cards.followed() != null) {
+			int[] at = cards.followed();                    // the row slides under it: it stays on the card the d-pad went to
+			if (Math.abs(at[0] / f - cursorX) > 0.5 || Math.abs(at[1] / f - cursorY) > 0.5) {
+				cursorX = at[0] / f;
+				cursorY = at[1] / f;
+				org.lwjgl.sdl.SDLBrowser.smpInput(2, cursorX, cursorY);
+			}
 		} else if (wasMoving && slots != null) {
 			snapTo(slots, nearest(slots, cursorX * f, cursorY * f, SLOT_SNAP), f);
 		} else if (System.currentTimeMillis() < holdUntil) {
@@ -477,7 +489,15 @@ public final class SmpGamepad {
 		if (slots != null) {
 			int dx = pressed(RIGHT) ? 1 : pressed(LEFT) ? -1 : 0, dy = pressed(DOWN) ? 1 : pressed(UP) ? -1 : 0;
 			if (dx != 0 || dy != 0) {
-				snapTo(slots, step(slots, cursorX * f, cursorY * f, dx, dy), f);
+				boolean row = dx != 0 && screen instanceof SmpCards;    // left and right stay in the row they are in, never on to the button below
+				int to = step(slots, cursorX * f, cursorY * f, dx, dy, row ? ROW : Double.MAX_VALUE);
+				if (to < 0 && row) {
+					((SmpCards) screen).further(cursorY * f, dx);           // its last one on the screen: the row brings the next ones
+				}
+				snapTo(slots, to, f);
+				if (to >= 0 && screen instanceof SmpCards cards) {
+					cards.follow(slots[to], slots[to + 1]);
+				}
 			}
 		} else if (keyUp < 0) {
 			// plain menus (pause, options...): the d-pad moves the focus between buttons like the arrow keys, A presses
@@ -662,13 +682,13 @@ public final class SmpGamepad {
 	}
 
 	/** The slot one step in direction (dx, dy): ahead of the cursor, nearest along the way, sideways counts double. */
-	static int step(int[] c, double x, double y, int dx, int dy) {
+	static int step(int[] c, double x, double y, int dx, int dy, double most) {
 		int best = -1;
 		double bs = Double.MAX_VALUE;
 		for (int i = 0; i < c.length; i += 2) {
 			double ax = c[i] - x, ay = c[i + 1] - y;
 			double along = ax * dx + ay * dy, side = Math.abs(ax * dy - ay * dx);
-			if (along < 4) {
+			if (along < 4 || side > most) {
 				continue;
 			}
 			double score = along + 2 * side;
@@ -679,6 +699,9 @@ public final class SmpGamepad {
 		}
 		return best;
 	}
+
+	/** GUI pixels up and down within which two things stand in one row. */
+	private static final double ROW = 14;
 
 	private static void snapTo(int[] c, int i, double f) {
 		if (i < 0) {

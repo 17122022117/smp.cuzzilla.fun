@@ -58,6 +58,17 @@ def join(qol, race, ctx, who, uid):
     return Driver(g, who, race)
 
 
+def by_the_racing_page(qol, race, d):
+    """Loads the site's /race/ page, the way players get there. The gateway hands a server the devices (keyboard, phone, controller) of
+    those who came by its own page; somebody the proxy sent over from the smp has none on the racing server, and gets the keyboard's words."""
+    proxy, before, joined = qol.stack.procs["velocity"], len(qol.stack.procs["velocity"].lines), len(race.proc.lines)
+    d.g.open("/race/")
+    proxy.wait_for(f"[server connection] {d.name} -> race has connected", 240, before)
+    race.proc.wait_for(f"{d.name}[/", 60, joined)
+    d.g.wait_until(lambda: d.g.in_world, "in the lobby, by the racing page", 60000)
+    d.page.wait_for_timeout(2500)
+
+
 @pytest.fixture(scope="module")
 def driver(qol, race):
     qol.park_all()
@@ -168,7 +179,7 @@ def test_the_lot_is_in_the_lobby_and_its_car_says_what_it_is(race, driver):
     close_dialog(driver)
     sit(race, driver, LOT, "diplomat")
     r = wait_for(lambda: (lambda r: r if r and r["bar"] else None)(run_of(race, D)), "the boss bar", 10)
-    assert r["bar"].startswith("DRIFT"), r["bar"]
+    assert r["bar"].startswith("PRACTICE"), r["bar"]
     driver.page.wait_for_timeout(1500)
     shot(driver, "drift-seated")
 
@@ -309,7 +320,7 @@ def test_the_proving_grounds_car_stays_a_race_car(race, driver):
     out = slide(driver, "race-car-diplomat", *keys(driver), pictures=(1.0,))
     assert out["held s"] < 2.5, f"a race car held a drift: {out}"
     assert out["corrections"] == 0, out
-    assert not run_of(race, D)["bar"].startswith("DRIFT")
+    assert not run_of(race, D)["bar"].startswith("PRACTICE")
 
 
 class PadPursuit(KeyPursuit):

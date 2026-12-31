@@ -308,6 +308,7 @@ public final class SmpQolNet {
 					case 21 -> SmpDriftHud.received(in);
 					case 22 -> SmpCards.received(in);
 					case 23 -> SmpLinks.received(in);
+					case 24 -> SmpDriftOthers.received(in);
 					default -> {
 					}
 				}

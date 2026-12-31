@@ -28,4 +28,15 @@ class FontWidthTest {
         assertEquals(0, FontWidth.turnIn(10_000L, 13_000, 3000));
         assertEquals(6000, FontWidth.turnIn(13_000L, 10_000, 3000));          // a third one queues behind the second
     }
+
+    // the race menu's card of a shared drift map: eight drivers don't fit on its line, and no line there may be cut
+    @Test void aListOfNamesSaysHowManyMoreThereAre() {
+        assertEquals("", FontWidth.names(java.util.List.of(), 124));
+        assertEquals("mira, tobi", FontWidth.names(java.util.List.of("mira", "tobi"), 124));
+        java.util.List<String> eight = java.util.Collections.nCopies(8, "WWWWWWWWWWWWWWWW");      // the longest name there is
+        assertEquals("WWWWWWWWWWWWWWWW +7", FontWidth.names(eight, 124));
+        assertTrue(FontWidth.px(FontWidth.names(eight, 124)) <= 124);
+        String some = FontWidth.names(java.util.List.of("mira", "tobi", "jonas", "anna", "somebody"), 124);
+        assertEquals("mira, tobi, jonas +2", some);
+    }
 }

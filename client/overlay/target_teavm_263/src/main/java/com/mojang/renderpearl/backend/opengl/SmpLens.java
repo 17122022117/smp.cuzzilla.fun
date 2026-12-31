@@ -26,7 +26,10 @@ import org.teavm.jso.JSBody;
  * the world, then the vignette. Without a mask yet it is the ordinary lens, as in TaCZ (ThermalReady 0).
  *
  * SmpOptic says where the eyepiece is (aim()); raw GL, because all this happens in the middle of a pass. Everything it
- * binds is put back, so the state caches above stay right.
+ * binds is put back, from what the engine knows it set (GlApi.smp..., GlStateManager.SmpState), as in SmpTvHole. NEVER ask the
+ * card in a frame (gl.getParameter, isEnabled, getFramebufferAttachmentParameter ...): the answer waits for all that is queued.
+ * Until 2026-12-31 the glass asked dozens of things a frame. Asking once, when a program or texture is made, is fine.
+ * qol/test_lens_waits.py counts.
  */
 public final class SmpLens {
 	private static boolean on, copied;
@@ -80,9 +83,25 @@ public final class SmpLens {
 		return on && !sensor() && zoom <= 1.02f && Math.abs(fromX - x) + Math.abs(fromY - y) < 0.004f;   // within a pixel or two
 	}
 
+	private static final GlStateManager.SmpState kept = new GlStateManager.SmpState();
+	private static final int[] rects = new int[8];
+
 	/** The hand pass' first draw is bound, nothing drawn yet. */
 	static void copy() {
-		copied = on && jsCopy(GlApi.smpGl(), (float) Math.hypot(halfW, halfH) / zoom, fromX, fromY);
+		copied = false;
+		int paintable = GlApi.smpPaintable();       // which of the target's colour attachments the lens can paint
+		GlApi.smpRects(rects);
+		if (!on || (paintable & 1) == 0 || rects[2] <= 0) {
+			return;
+		}
+		kept.keep();
+		GlStateManager._disableScissorTest();
+		copied = jsCopy(GlApi.smpGl(), GlApi.smpFramebuffer(GlApi.getFramebufferBinding(36009)), GlApi.smpReadBuffer(), paintable >> 8, paintable & 255,
+			rects[0], rects[1], rects[2], rects[3], (float) Math.hypot(halfW, halfH) / zoom, fromX, fromY);
+		if (kept.scissor) {
+			GlStateManager._enableScissorTest();
+		}
+		GlApi.smpRebind(0);
 	}
 
 	/** The eyepiece with stencil ref (closed) or ~ref (opened by the aim circle): paint it. */
@@ -93,61 +112,66 @@ public final class SmpLens {
 			}
 			float[] l = lens;
 			boolean thermal = l[8] >= 3 && heat != 0;          // TaCZ ThermalReady
-			jsView(GlApi.smpGl(), ref, x, y, halfW, halfH, fromX, fromY, zoom, l[0], l[1], l[2], l[3], l[4], l[5], l[6], l[7], l[8], l[9], l[10],
+			kept.keep();
+			GlStateManager._disableScissorTest();
+			GlStateManager._disableCull();
+			int stencil = GlApi.smpStencilTexture();
+			int used = jsView(GlApi.smpGl(), GlApi.smpFramebuffer(GlApi.getFramebufferBinding(36009)), stencil > 0 ? GlApi.smpTexture(stencil) : null, ref, x, y, halfW, halfH, fromX, fromY, zoom, l[0], l[1], l[2], l[3], l[4], l[5], l[6], l[7], l[8], l[9], l[10],
 				quality, thermal ? GlApi.smpTexture(heat) : null);
+			GlApi.smpRebind(-1);
+			for (int unit = 0; used >> unit != 0; unit++) {
+				if ((used >> unit & 1) != 0) {
+					GlApi.smpRebindUnit(unit);
+				}
+			}
+			int[] bufs = GlApi.smpDrawBuffers();
+			if (bufs != null && bufs.length > 1) {              // the glass may have painted only some of them
+				GlApi.smpDrawBuffersAgain();
+			}
+			if (kept.cull) {
+				GlStateManager._enableCull();
+			}
+			if (kept.scissor) {
+				GlStateManager._enableScissorTest();
+			}
+			GlApi.smpRectsAgain();
 		}
 	}
 
 	@JSBody(script = "try { return !!(typeof window.__minecraftWebWeakGpu === 'function' && window.__minecraftWebWeakGpu()); } catch (e) { return false; }")
 	private static native boolean weakGpu();
 
-	@JSBody(params = {"gl", "r", "fx", "fy"}, script = ""
-		+ "var S = gl.__smpLens; if (!S) { S = gl.__smpLens = {fb: gl.createFramebuffer(), vao: gl.createVertexArray(), tex: [], w: 0, h: 0, n: 0, kinds: new WeakMap(), prog: {}}; }"
-		+ "var D = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING), R = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING); if (!D) { return false; }"
-		// which of the target's colour attachments can be painted (integer ones can't share our shader)
-		// as many draw buffers as this GPU has (WebGL 2 promises 4; phones and software renderers often have no more)
-		+ "if (!S.md) { S.md = Math.max(1, Math.min(8, gl.getParameter(gl.MAX_DRAW_BUFFERS) || 4)); }"
-		// the cache is checked against the draw buffers AND what is attached to them (the game re-attaches textures to the same framebuffer)
-		+ "var K = S.kinds.get(D), bs = [], obs = [];"
-		+ "for (var i = 0; i < S.md; i++) { var b = gl.getParameter(gl.DRAW_BUFFER0 + i) || gl.NONE, o = null;"
-		+ "  if (b !== gl.NONE && gl.getFramebufferAttachmentParameter(gl.DRAW_FRAMEBUFFER, b, gl.FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE) !== gl.NONE) {"
-		+ "    o = gl.getFramebufferAttachmentParameter(gl.DRAW_FRAMEBUFFER, b, gl.FRAMEBUFFER_ATTACHMENT_OBJECT_NAME); }"
-		+ "  bs.push(b); obs.push(o); }"
-		+ "var same = !!K && bs.every(function (b, i) { return b === K.bs[i] && obs[i] === K.obs[i]; });"
-		+ "if (!same) { K = {bs: bs, obs: obs, all: [], use: [], n: 0};"
-		// a buffer with nothing attached stays in the target's list (restored as it was) but is never read or painted
-		+ "  for (var i = 0; i < S.md; i++) { var b = bs[i]; if (b === gl.NONE) { K.use.push(gl.NONE); K.all.push(gl.NONE); continue; }"
-		+ "    if (!obs[i]) { K.all.push(b); K.use.push(gl.NONE); continue; }"
-		+ "    var t = gl.getFramebufferAttachmentParameter(gl.DRAW_FRAMEBUFFER, b, gl.FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE);"
-		+ "    K.all.push(b); K.use.push(t === gl.INT || t === gl.UNSIGNED_INT ? gl.NONE : b); }"
-		+ "  while (K.all.length && K.all[K.all.length - 1] === gl.NONE) { K.all.pop(); K.use.pop(); } S.kinds.set(D, K); }"
-		+ "if (!K.use.length || K.use[0] === gl.NONE) { return false; }"
-		+ "S.K = K; var V = gl.getParameter(gl.VIEWPORT); S.V = V; var H = V[3] / 2;"
+	/** D: the target, rb: its read buffer, n: its draw buffers, bits: those the lens can paint, vx..vh: the viewport. */
+	@JSBody(params = {"gl", "D", "rb", "n", "bits", "vx", "vy", "vw", "vh", "r", "fx", "fy"}, script = ""
+		+ "var S = gl.__smpLens; if (!S) { S = gl.__smpLens = {fb: gl.createFramebuffer(), vao: gl.createVertexArray(), tex: [], w: 0, h: 0, n: 0, prog: {}};"
+		+ "  S.half = !!gl.getExtension('EXT_color_buffer_float') || !!gl.getExtension('EXT_color_buffer_half_float'); }"
+		// a buffer the lens can't paint (nothing attached, or integers) is never read or painted
+		+ "var use = []; for (var i = 0; i < n; i++) { use.push(bits >> i & 1 ? gl.COLOR_ATTACHMENT0 + i : gl.NONE); }"
+		+ "S.use = use; var V = S.V = [vx, vy, vw, vh], H = vh / 2;"
 		+ "var cx = V[0] + V[2] / 2 + fx * H, cy = V[1] + H + fy * H, e = r * H + 3;"
 		+ "var x0 = Math.max(V[0], Math.floor(cx - e)), y0 = Math.max(V[1], Math.floor(cy - e)), x1 = Math.min(V[0] + V[2], Math.ceil(cx + e)), y1 = Math.min(V[1] + V[3], Math.ceil(cy + e));"
 		+ "var w = x1 - x0, h = y1 - y0; if (w < 2 || h < 2) { return false; }"
-		+ "var half = !!gl.getExtension('EXT_color_buffer_float') || !!gl.getExtension('EXT_color_buffer_half_float');"
-		+ "if (S.w < w || S.h < h || S.n < K.use.length) { S.w = Math.max(S.w, Math.ceil(w / 64) * 64); S.h = Math.max(S.h, Math.ceil(h / 64) * 64); S.n = Math.max(S.n, K.use.length);"
-		+ "  var old = gl.getParameter(gl.TEXTURE_BINDING_2D); S.tex.forEach(function (t) { gl.deleteTexture(t); }); S.tex = [];"
-		+ "  for (var i = 0; i < S.n; i++) { var t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 1, half && S.n > 1 ? gl.RGBA16F : gl.RGBA8, S.w, S.h); S.tex.push(t); }"
+		+ "if (S.w < w || S.h < h || S.n < n) { S.w = Math.max(S.w, Math.ceil(w / 64) * 64); S.h = Math.max(S.h, Math.ceil(h / 64) * 64); S.n = Math.max(S.n, n);"
+		+ "  gl.activeTexture(gl.TEXTURE0); S.tex.forEach(function (t) { gl.deleteTexture(t); }); S.tex = [];"
+		+ "  for (var i = 0; i < S.n; i++) { var t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 1, S.half && S.n > 1 ? gl.RGBA16F : gl.RGBA8, S.w, S.h); S.tex.push(t); }"
 		+ "  if (!S.smooth) { S.smooth = gl.createSampler(); S.exact = gl.createSampler(); [[S.smooth, gl.LINEAR], [S.exact, gl.NEAREST]].forEach(function (p) {"
 		+ "    gl.samplerParameteri(p[0], gl.TEXTURE_MIN_FILTER, p[1]); gl.samplerParameteri(p[0], gl.TEXTURE_MAG_FILTER, p[1]);"
 		+ "    gl.samplerParameteri(p[0], gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.samplerParameteri(p[0], gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); }); }"
-		+ "  gl.bindTexture(gl.TEXTURE_2D, old); }"
-		+ "var sc = gl.isEnabled(gl.SCISSOR_TEST); if (sc) { gl.disable(gl.SCISSOR_TEST); }"
-		+ "gl.bindFramebuffer(gl.READ_FRAMEBUFFER, D); var rb = gl.getParameter(gl.READ_BUFFER); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, S.fb);"
-		+ "for (var i = 0; i < K.use.length; i++) { if (K.use[i] === gl.NONE) { continue; } gl.readBuffer(K.use[i]);"
+		+ "  }"
+		+ "gl.bindFramebuffer(gl.READ_FRAMEBUFFER, D); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, S.fb);"
+		+ "for (var i = 0; i < n; i++) { if (use[i] === gl.NONE) { continue; } gl.readBuffer(use[i]);"
 		+ "  gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, S.tex[i], 0);"
 		+ "  gl.blitFramebuffer(x0, y0, x1, y1, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST); }"
-		+ "gl.readBuffer(rb); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, D); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, R);"
-		+ "if (sc) { gl.enable(gl.SCISSOR_TEST); } S.box = [x0, y0, w, h]; return true;")
-	private static native boolean jsCopy(WebGL2RenderingContext gl, float r, float fx, float fy);
+		+ "gl.readBuffer(rb); S.box = [x0, y0, w, h]; return true;")
+	private static native boolean jsCopy(WebGL2RenderingContext gl, org.teavm.jso.JSObject D, int rb, int n, int bits, int vx, int vy, int vw, int vh, float r, float fx, float fy);
 
-	@JSBody(params = {"gl", "ref", "lx", "ly", "hw", "hh", "fx", "fy", "zoom", "dist", "aber", "edgeW", "vigS", "vigW", "tr", "tg", "tb", "mode", "gain", "noise", "quality", "heat"}, script = ""
+	/** D: the target, stencil: its stencil texture (null: none). Leaves behind, for paint() to put back: program, vertex array, framebuffers,
+	 *  draw buffers, viewport, scissor box, and the texture units in the answer (a bit each). Scissor test and culling are off on entry and exit. */
+	@JSBody(params = {"gl", "D", "stencil", "ref", "lx", "ly", "hw", "hh", "fx", "fy", "zoom", "dist", "aber", "edgeW", "vigS", "vigW", "tr", "tg", "tb", "mode", "gain", "noise", "quality", "heat"}, script = ""
 		// a test may time it (gl.__smpLensBench, set on the context by the page's test harness; never in play)
 		+ "var bench = gl.__smpLensBench, t0 = 0; if (bench) { gl.finish(); t0 = performance.now(); }\n"
 		+ "if (gl.__smpLensQuality !== undefined) { quality = gl.__smpLensQuality; }\n"
-		+ "var S = gl.__smpLens, K = S.K, n = K.use.length, mask = K.use.map(function (b) { return b === gl.NONE ? 0 : 1; }).join('');\n"
+		+ "var S = gl.__smpLens, n = S.use.length, units = 0, mask = S.use.map(function (b) { return b === gl.NONE ? 0 : 1; }).join('');\n"
 		+ "var V = S.V, H = V[3] / 2, B = S.box, W0 = V[0] + V[2], H0 = V[1] + V[3];\n"
 		+ "var cx = V[0] + V[2] / 2 + lx * H, cy = V[1] + H + ly * H, hwp = hw * H, hhp = hh * H;\n"
 		+ "var VS = '#version 300 es\\nvoid main() { gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, 0.0, 1.0); }';\n"
@@ -158,23 +182,15 @@ public final class SmpLens {
 		+ "  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { console.error('[smp] gun lens: ' + gl.getProgramInfoLog(p)); return {p: null}; }\n"
 		+ "  var o = {p: p}; names.forEach(function (u) { o[u] = gl.getUniformLocation(p, u); }); return o;\n"
 		+ "};\n"
-		+ "var prog = gl.getParameter(gl.CURRENT_PROGRAM), vao = gl.getParameter(gl.VERTEX_ARRAY_BINDING), unit = gl.getParameter(gl.ACTIVE_TEXTURE);\n"
-		+ "var D = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING), R = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);\n"
-		+ "var sc = gl.isEnabled(gl.SCISSOR_TEST), sbox = gl.getParameter(gl.SCISSOR_BOX), cull = gl.isEnabled(gl.CULL_FACE);\n"
-		+ "var cc = gl.getParameter(gl.COLOR_CLEAR_VALUE), keep = [], seen = {};\n"
-		+ "var bind = function (i, tex, smp) {\n"
-		+ "  gl.activeTexture(gl.TEXTURE0 + i);\n"
-		+ "  if (!seen[i]) { seen[i] = 1; keep.push([i, gl.getParameter(gl.TEXTURE_BINDING_2D), gl.getParameter(gl.SAMPLER_BINDING)]); }\n"
-		+ "  gl.bindTexture(gl.TEXTURE_2D, tex); gl.bindSampler(i, smp);\n"
-		+ "};\n"
-		+ "var tex = function (fmt, w, h) { var t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); var old = gl.getParameter(gl.TEXTURE_BINDING_2D); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 1, fmt, w, h); gl.bindTexture(gl.TEXTURE_2D, old); return t; };\n"
-		+ "gl.bindVertexArray(S.vao); if (cull) { gl.disable(gl.CULL_FACE); }\n"
+		+ "var bind = function (i, tex, smp) { units |= 1 << i; gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, tex); gl.bindSampler(i, smp); };\n"
+		+ "var tex = function (fmt, w, h) { var t = gl.createTexture(); units |= 1; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 1, fmt, w, h); return t; };\n"
+		+ "gl.bindVertexArray(S.vao);\n"
 		// ---- ScopeLensContour: how far each pixel of the eyepiece is from its outline (a jump flood, at most 512 cells a side)
 		+ "var ready = 0, C = [0, 0, 1, 1, 1, 1], ctex = S.tex[0];\n"
 		+ "if ((edgeW > 0 && (dist > 0 || aber > 0)) || (vigS > 0 && vigW > 0)) {\n"
 		+ "  var X0 = Math.max(V[0], Math.min(W0, Math.floor(cx - hwp) - 2)), Y0 = Math.max(V[1], Math.min(H0, Math.floor(cy - hhp) - 2));\n"
 		+ "  var X1 = Math.max(V[0], Math.min(W0, Math.ceil(cx + hwp) + 2)), Y1 = Math.max(V[1], Math.min(H0, Math.ceil(cy + hhp) + 2));\n"
-		+ "  var w = X1 - X0, h = Y1 - Y0, ot = gl.getFramebufferAttachmentParameter(gl.DRAW_FRAMEBUFFER, gl.STENCIL_ATTACHMENT, gl.FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE);\n"
+		+ "  var w = X1 - X0, h = Y1 - Y0;\n"
 		+ "  if (!S.c) {\n"
 		+ "    S.c = {fb: gl.createFramebuffer(), jf: [], near: gl.createSampler(),\n"
 		+ "      mask: link('out vec4 o;\\nvoid main() { o = vec4(1.0); }', []),\n"
@@ -197,21 +213,19 @@ public final class SmpLens {
 		+ "    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, D);\n"
 		+ "  }\n"
 		+ "  var c = S.c;\n"
-		+ "  if (w > 0 && h > 0 && (ot === gl.TEXTURE || ot === gl.RENDERBUFFER) && c.mask.p && c.seed.p && c.flood.p) {\n"
-		+ "    var obj = gl.getFramebufferAttachmentParameter(gl.DRAW_FRAMEBUFFER, gl.STENCIL_ATTACHMENT, gl.FRAMEBUFFER_ATTACHMENT_OBJECT_NAME);\n"
+		+ "  if (w > 0 && h > 0 && stencil && c.mask.p && c.seed.p && c.flood.p) {\n"
 		+ "    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, c.fb);\n"
-		+ "    if (c.obj !== obj || c.w !== W0 || c.h !== H0) {\n"
+		+ "    if (c.obj !== stencil || c.w !== W0 || c.h !== H0) {\n"
 		+ "      if (c.mt) { gl.deleteTexture(c.mt); }\n"
-		+ "      c.mt = tex(gl.R8, W0, H0); c.w = W0; c.h = H0; c.obj = obj;\n"
+		+ "      c.mt = tex(gl.R8, W0, H0); c.w = W0; c.h = H0; c.obj = stencil;\n"
 		+ "      gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, c.mt, 0);\n"
-		+ "      if (ot === gl.TEXTURE) { gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.TEXTURE_2D, obj, 0); }\n"
-		+ "      else { gl.framebufferRenderbuffer(gl.DRAW_FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, obj); }\n"
+		+ "      gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.TEXTURE_2D, stencil, 0);\n"
 		+ "      c.ok = gl.checkFramebufferStatus(gl.DRAW_FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;\n"
 		+ "      if (!c.ok && !c.warned) { c.warned = 1; console.warn('[smp] gun lens: no outline (stencil copy incomplete), round edges'); }\n"
 		+ "    }\n"
 		+ "    if (c.ok) {\n"
 		+ "      var scale = Math.min(1, 512 / Math.max(w, h) * quality), mw = Math.min(512, Math.max(1, Math.ceil(w * scale))), mh = Math.min(512, Math.max(1, Math.ceil(h * scale)));\n"
-		+ "      gl.enable(gl.SCISSOR_TEST); gl.scissor(X0, Y0, w, h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);\n"
+		+ "      gl.enable(gl.SCISSOR_TEST); gl.scissor(X0, Y0, w, h); gl.clearBufferfv(gl.COLOR, 0, S.zero || (S.zero = new Float32Array(4)));\n"
 		+ "      gl.useProgram(c.mask.p);\n"
 		+ "      gl.stencilFunc(gl.EQUAL, ref, 255); gl.drawArrays(gl.TRIANGLES, 0, 3);\n"
 		+ "      gl.stencilFunc(gl.EQUAL, ~ref & 255, 255); gl.drawArrays(gl.TRIANGLES, 0, 3);\n"
@@ -291,19 +305,13 @@ public final class SmpLens {
 		+ "  gl.uniform4f(P.fx, dist, aber, edgeW, vigS); gl.uniform1f(P.vigW, vigW); gl.uniform3f(P.tint, tr, tg, tb);\n"
 		+ "  gl.uniform4f(P.vis, mode, gain, noise, (Date.now() % 60000) / 1000); gl.uniform1i(P.thermal, heat ? 1 : 0);\n"
 		+ "  if (heat) { bind(7, heat, S.exact); gl.uniform1i(P.heat, 7); gl.uniform4f(P.heatMap, B[0] - V[0], B[1] - V[1], V[2], V[3]); }\n"
-		+ "  var part = mask.indexOf('0') >= 0; if (part) { gl.drawBuffers(K.use); }\n"
+		+ "  var part = mask.indexOf('0') >= 0; if (part) { gl.drawBuffers(S.use); }\n"
 		+ "  gl.stencilFunc(gl.EQUAL, ref, 255); gl.drawArrays(gl.TRIANGLES, 0, 3);\n"
 		+ "  gl.stencilFunc(gl.EQUAL, ~ref & 255, 255); gl.drawArrays(gl.TRIANGLES, 0, 3);\n"
-		+ "  if (part) { gl.drawBuffers(K.all); }\n"
 		+ "}\n"
-		+ "for (var i = keep.length - 1; i >= 0; i--) { var k = keep[i]; gl.activeTexture(gl.TEXTURE0 + k[0]); gl.bindTexture(gl.TEXTURE_2D, k[1]); gl.bindSampler(k[0], k[2]); }\n"
-		+ "gl.activeTexture(unit); gl.bindVertexArray(vao); gl.useProgram(prog);\n"
-		+ "gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, D); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, R);\n"
-		+ "gl.clearColor(cc[0], cc[1], cc[2], cc[3]);\n"
-		+ "gl.scissor(sbox[0], sbox[1], sbox[2], sbox[3]); if (sc) { gl.enable(gl.SCISSOR_TEST); } else { gl.disable(gl.SCISSOR_TEST); }\n"
-		+ "if (cull) { gl.enable(gl.CULL_FACE); } gl.viewport(V[0], V[1], V[2], V[3]);\n"
-		+ "if (bench) { gl.finish(); bench.push([performance.now() - t0, ready ? C[4] * C[5] : 0, Math.round(hwp * 2), Math.round(hhp * 2)]); }\n")
-	private static native void jsView(WebGL2RenderingContext gl, int ref, float lx, float ly, float hw, float hh, float fx, float fy, float zoom,
+		+ "if (bench) { gl.finish(); bench.push([performance.now() - t0, ready ? C[4] * C[5] : 0, Math.round(hwp * 2), Math.round(hhp * 2)]); }\n"
+		+ "return units;")
+	private static native int jsView(WebGL2RenderingContext gl, org.teavm.jso.JSObject D, org.teavm.jso.JSObject stencil, int ref, float lx, float ly, float hw, float hh, float fx, float fy, float zoom,
 		float dist, float aber, float edgeW, float vigS, float vigW, float tr, float tg, float tb, float mode, float gain, float noise,
 		float quality, org.teavm.jso.JSObject heat);
 }

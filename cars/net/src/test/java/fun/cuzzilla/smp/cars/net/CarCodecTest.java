@@ -572,6 +572,10 @@ class CarCodecTest {
         assertEquals(3, e.heard.size());
         server.receive(99, CarCodec.note(Net.NOTE_ARMED_CLICK), 6000);   // no hello: not read
         assertEquals(3, e.heard.size());
+        server.receive(7, CarCodec.note(Net.NOTE_WHEEL_CLICK), 7000);    // the race menu's item, clicked while rolling by hand
+        assertEquals("note 7 2", e.heard.get(3));
+        server.receive(7, CarCodec.note(Net.NOTE_MAX + 1), 9000);        // a newer client's reason: silently gone
+        assertEquals(4, e.heard.size());
     }
 
     @Test void aPickIsPassedToTheHostForACarThePlayerWatches() {

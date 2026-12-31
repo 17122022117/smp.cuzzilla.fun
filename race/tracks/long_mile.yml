@@ -1,0 +1,155 @@
+# The straight highway: a drift map for swinging from side to side at speed, start to finish without one bend (smp.cuzzilla.fun, our own
+# design; docs/DRIFT-PLAN.md; race/layouts/long_mile.txt is the layout it is made from). 40 of dark asphalt with a white line 2 in from
+# each edge and long dashes in the middle, then 20 of level grass and a low hedge. Flat all the way. In a long slot (TrackSlots).
+id: long_mile
+name: "Long Mile"
+about: "dead straight, wide and flat"
+kind: proving
+mode: drift
+time: 6000
+classes: [one-make, sport, road, offroad, heavy]
+surface: gray_concrete
+kerbs: 0
+runoff: {width: 20, block: moss_block}
+barrier: {block: moss_block, height: 1}
+ground: {block: grass_block, fill: dirt, margin: 60}
+start: {at: 60}
+finish: {at: 2300}
+grid: {slots: 8, spacing: 9, stagger: 4, pole: left}
+checkpoints: 0
+scenery:
+  # (at, from, to: blocks from the start line; the finish is at 2240)
+  - {type: strip, from: -100, to: 100000, in: 2, width: 1}
+  - {type: dashes, from: -100, to: 100000, lanes: 2, "on": 40, "off": 25}
+  - {type: zebra, at: 40, length: 12, bar: 3, gap: 1, in: 4}
+  - {type: zebra, at: 410, length: 12, bar: 3, gap: 1, in: 4}
+  - {type: zebra, at: 830, length: 12, bar: 3, gap: 1, in: 4}
+  - {type: zebra, at: 1250, length: 12, bar: 3, gap: 1, in: 4}
+  - {type: zebra, at: 1670, length: 12, bar: 3, gap: 1, in: 4}
+  - {type: zebra, at: 2090, length: 12, bar: 3, gap: 1, in: 4}
+  # how far it still is
+  - {type: sign, at: 240, place: over, look: plain, text: "2000", height: 9, panel: green_concrete}
+  - {type: sign, at: 740, place: over, look: plain, text: "1500", height: 9, panel: green_concrete}
+  - {type: sign, at: 1240, place: over, look: plain, text: "1000", height: 9, panel: green_concrete}
+  - {type: sign, at: 1740, place: over, look: plain, text: "500", height: 9, panel: green_concrete}
+  - {type: sign, at: 1990, place: over, look: plain, text: "250", height: 9, panel: green_concrete}
+  - {type: sign, at: 2240, place: over, look: plain, text: "FINISH", height: 10, scale: 2, panel: green_concrete}
+  - {type: flags, from: -40, to: 40, every: 16, start: 3, seed: 1}
+  # fields
+  - {type: wall, from: 60, to: 520, start: 14, height: 1, post: 6, block: spruce_planks, posts: spruce_log}
+  - {type: overpass, at: 570, height: 10, depth: 11, reach: 34}
+  # works behind a noise wall
+  - {type: wall, from: 620, to: 1040, side: left, start: 4, height: 7, post: 10, block: light_gray_concrete, posts: green_concrete}
+  - {type: city, look: day, from: 640, to: 1030, side: right, start: 10, lot: 40, street: 9, min: 7, max: 15, lit: 0.15, x: 900, z: 72, spread: 700, seed: 3}
+  - {type: overpass, at: 1090, height: 11, depth: 14, reach: 34}
+  # the town: shops on the right, tall houses on the left
+  - {type: shops, from: 1130, to: 1230, side: right, start: 12, gap: 4, text: "FUEL CAFE TYRES", seed: 2}
+  - {type: shops, from: 1290, to: 1790, side: right, start: 9, gap: 4, text: "BREAD TEA BIKES BOOKS JUICE PARTS SHOES CAFE", seed: 6}
+  - {type: city, look: day, from: 1290, to: 1790, side: left, start: 8, lot: 24, street: 7, min: 14, max: 58, lit: 0.35, x: 1600, z: -72, spread: 320, seed: 5}
+  - {type: overpass, at: 1850, height: 10, depth: 11, reach: 34}
+  # the last stretch
+  - {type: stand, from: 2090, to: 2230, side: right, rows: 9}
+  - {type: flags, from: 2010, to: 2290, every: 14, start: 3, side: left, seed: 3}
+  - {type: flags, from: 2245, to: 2290, every: 14, start: 3, side: right, seed: 5}
+  - {type: lamps, every: 52, height: 10, side: left, post: smooth_stone}
+  - {type: trees, every: 14, start: 3, share: 0.3, kind: round, min: 6, max: 10, seed: 8}
+centerline:
+  - {x: 0, z: 0, y: 0, w: 40, ro: [20, 20]}
+  - {x: 4, z: 0}
+  - {x: 40.1, z: 0}
+  - {x: 65.21, z: 0}
+  - {x: 90.31, z: 0}
+  - {x: 115.42, z: 0}
+  - {x: 140.52, z: 0}
+  - {x: 165.62, z: 0}
+  - {x: 190.73, z: 0}
+  - {x: 215.83, z: 0}
+  - {x: 240.94, z: 0}
+  - {x: 266.04, z: 0}
+  - {x: 291.15, z: 0}
+  - {x: 316.25, z: 0}
+  - {x: 341.35, z: 0}
+  - {x: 366.46, z: 0}
+  - {x: 391.56, z: 0}
+  - {x: 416.67, z: 0}
+  - {x: 441.77, z: 0}
+  - {x: 466.88, z: 0}
+  - {x: 491.98, z: 0}
+  - {x: 517.08, z: 0}
+  - {x: 542.19, z: 0}
+  - {x: 567.29, z: 0}
+  - {x: 592.4, z: 0}
+  - {x: 617.5, z: 0}
+  - {x: 642.6, z: 0}
+  - {x: 667.71, z: 0}
+  - {x: 692.81, z: 0}
+  - {x: 717.92, z: 0}
+  - {x: 743.02, z: 0}
+  - {x: 768.12, z: 0}
+  - {x: 793.23, z: 0}
+  - {x: 818.33, z: 0}
+  - {x: 843.44, z: 0}
+  - {x: 868.54, z: 0}
+  - {x: 893.65, z: 0}
+  - {x: 918.75, z: 0}
+  - {x: 943.85, z: 0}
+  - {x: 968.96, z: 0}
+  - {x: 994.06, z: 0}
+  - {x: 1019.17, z: 0}
+  - {x: 1044.27, z: 0}
+  - {x: 1069.38, z: 0}
+  - {x: 1094.48, z: 0}
+  - {x: 1119.58, z: 0}
+  - {x: 1144.69, z: 0}
+  - {x: 1169.79, z: 0}
+  - {x: 1194.9, z: 0}
+  - {x: 1220, z: 0}
+  - {x: 1245.1, z: 0}
+  - {x: 1270.21, z: 0}
+  - {x: 1295.31, z: 0}
+  - {x: 1320.42, z: 0}
+  - {x: 1345.52, z: 0}
+  - {x: 1370.62, z: 0}
+  - {x: 1395.73, z: 0}
+  - {x: 1420.83, z: 0}
+  - {x: 1445.94, z: 0}
+  - {x: 1471.04, z: 0}
+  - {x: 1496.15, z: 0}
+  - {x: 1521.25, z: 0}
+  - {x: 1546.35, z: 0}
+  - {x: 1571.46, z: 0}
+  - {x: 1596.56, z: 0}
+  - {x: 1621.67, z: 0}
+  - {x: 1646.77, z: 0}
+  - {x: 1671.88, z: 0}
+  - {x: 1696.98, z: 0}
+  - {x: 1722.08, z: 0}
+  - {x: 1747.19, z: 0}
+  - {x: 1772.29, z: 0}
+  - {x: 1797.4, z: 0}
+  - {x: 1822.5, z: 0}
+  - {x: 1847.6, z: 0}
+  - {x: 1872.71, z: 0}
+  - {x: 1897.81, z: 0}
+  - {x: 1922.92, z: 0}
+  - {x: 1948.02, z: 0}
+  - {x: 1973.12, z: 0}
+  - {x: 1998.23, z: 0}
+  - {x: 2023.33, z: 0}
+  - {x: 2048.44, z: 0}
+  - {x: 2073.54, z: 0}
+  - {x: 2098.65, z: 0}
+  - {x: 2123.75, z: 0}
+  - {x: 2148.85, z: 0}
+  - {x: 2173.96, z: 0}
+  - {x: 2199.06, z: 0}
+  - {x: 2224.17, z: 0}
+  - {x: 2249.27, z: 0}
+  - {x: 2274.38, z: 0}
+  - {x: 2299.48, z: 0}
+  - {x: 2324.58, z: 0}
+  - {x: 2349.69, z: 0}
+  - {x: 2374.79, z: 0}
+  - {x: 2399.9, z: 0}
+  - {x: 2436, z: 0}
+  - {x: 2440, z: 0}

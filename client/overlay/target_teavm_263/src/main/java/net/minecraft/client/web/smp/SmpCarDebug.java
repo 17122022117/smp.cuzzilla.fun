@@ -135,7 +135,16 @@ final class SmpCarDebug {
 		}
 		sb.append(",\"skid\":{\"marks\":").append(SmpCarSkid.marks()).append(",\"puffs\":").append(SmpCarSkid.puffs())
 			.append(",\"laid\":").append(SmpCarSkid.laid).append(",\"puffed\":").append(SmpCarSkid.puffed)
-			.append(",\"hardest\":").append(num(SmpCarSkid.hardest)).append("}");
+			.append(",\"hardest\":").append(num(SmpCarSkid.hardest)).append(",\"mine\":").append(SmpCarSkid.mine()).append("}");
+		sb.append(",\"over\":").append(SmpDriftOthers.drawn);
+		sb.append(",\"ghost\":{");                         // how solid each car is drawn (SmpCarNet.ghost)
+		for (CarClient.Known k : c.cars()) {
+			SmpCars.Car there = SmpCars.get(k.id);
+			if (there != null) {
+				sb.append(sb.charAt(sb.length() - 1) == '{' ? "\"" : ",\"").append(k.id).append("\":").append(num(there.ghost));
+			}
+		}
+		sb.append('}');
 		sb.append(",\"cars\":[");
 		boolean first = true;
 		boolean trace = tracing();

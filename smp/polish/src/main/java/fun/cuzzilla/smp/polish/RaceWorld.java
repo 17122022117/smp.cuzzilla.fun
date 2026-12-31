@@ -152,8 +152,8 @@ final class RaceWorld {
         return new File(plugin.getDataFolder(), "tracks").toPath();
     }
 
-    /** Reads every track file (the drift maps only with {@code drift}: config race.drift-trial), then queues what has to be built in {@code w}. Main thread, once. */
-    void load(World w, int copies, boolean drift) {
+    /** Reads every track file (the drift maps only with {@code drift}: config race.drift-trial; those in {@code off} not at all: race.tracks-off), then queues what has to be built in {@code w}. Main thread, once. */
+    void load(World w, int copies, boolean drift, List<String> off) {
         this.world = w;
         Path dir = dir(plugin);
         File stampFile = new File(plugin.getDataFolder(), STAMP);
@@ -180,6 +180,10 @@ final class RaceWorld {
             plugin.getLogger().warning("race: no track directory at " + dir);
         }
         for (Path f : files) {
+            if (off.contains(f.getFileName().toString().replace(".yml", ""))) {
+                plugin.getLogger().info("race: track " + f.getFileName() + " is switched off (race.tracks-off)");
+                continue;
+            }
             try {
                 String text = Files.readString(f, StandardCharsets.UTF_8);
                 TrackSpec spec = TrackSpec.parse(text, f.getFileName().toString());
@@ -203,7 +207,9 @@ final class RaceWorld {
                 plugin.getLogger().warning("race: track " + f.getFileName() + " left out: " + e.getMessage());
             }
         }
-        Map<String, Integer> slots = TrackSlots.assign(stamp.slots, List.copyOf(built.keySet()));
+        Map<String, Boolean> isLong = new LinkedHashMap<>();
+        built.forEach((id, t) -> isLong.put(id, TrackSlots.isLong(t.bounds())));
+        Map<String, Integer> slots = TrackSlots.assign(stamp.slots, isLong);
         // a slot that changes hands (a track gone, its slot reused) is cleared by its old track's kept YAML first
         Map<Integer, String> oldBySlot = new TreeMap<>();
         stamp.slots.forEach((id, s) -> oldBySlot.put(s, id));
@@ -228,9 +234,9 @@ final class RaceWorld {
                 t.built.dropBlocks();
             }
         }
-        // slots of tracks that are gone: cleared too, and forgotten
+        // slots that tracks left (gone, or in a slot of the other kind now): cleared too, and forgotten
         for (var e : stamp.slots.entrySet())
-            if (!slots.containsKey(e.getKey()) && !slots.containsValue(e.getValue())) queueClear(e.getKey(), e.getValue(), copies);
+            if (!e.getValue().equals(slots.get(e.getKey())) && !slots.containsValue(e.getValue())) queueClear(e.getKey(), e.getValue(), copies);
         stamp.slots = new TreeMap<>(slots);
         stamp.built.keySet().removeIf(k -> !tracks.containsKey(k.substring(0, k.lastIndexOf('#'))));
         if (!work.isEmpty()) {
@@ -310,7 +316,7 @@ final class RaceWorld {
                 fills.add(new Fill(old, o, null));
             }
             finishing = () -> {
-                for (int c = 0; c < copies; c++) stamp.built.remove(id + "#" + c);
+                if (!tracks.containsKey(id)) for (int c = 0; c < copies; c++) stamp.built.remove(id + "#" + c);
                 saveStamp();
             };
         });

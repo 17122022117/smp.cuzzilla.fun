@@ -104,7 +104,8 @@ public final class SmpCarNet {
 			}
 		};
 		Minecraft.webCarDriver = () -> client != null && client.driving() != 0 && myCar != 0 && !eatsOrDrinks();
-		Minecraft.webCarWheelUse = () -> holdsWheelItem() && !(SmpCarInput.manual() && !SmpCarInput.standing(client));
+		Minecraft.webCarWheelUse = SmpCarNet::wheelUse;
+		net.minecraft.client.gui.Hud.webItemName = SmpCarNet::wheelItemName;
 		SmpCarPick.install();
 	}
 
@@ -237,6 +238,7 @@ public final class SmpCarNet {
 		SEEN.clear();
 		ROOTS.clear();
 		SmpCarOwn.clear();
+		SmpDriftOthers.reset();
 		serverSpeaks = false;
 		myCar = 0;
 		mySeat = -1;
@@ -279,6 +281,7 @@ public final class SmpCarNet {
 					SmpCarSound.stop(gone.sound);
 				}
 				ROOTS.values().removeIf(v -> v == car);
+				SmpDriftOthers.gone(car);
 				SmpCars.remove(car);
 				if (car == myCar) {
 					left();
@@ -393,6 +396,18 @@ public final class SmpCarNet {
 	private static final double[] V3 = new double[3];
 	private static final Quaternionf ROT = new Quaternionf();
 
+	/** How solid a car is drawn: one that goes through ours (drift together) is see-through where it would stand in our view, and gone where it
+	 *  stands inside ours: everybody starts at the same place, and one would look into the other driver's face. */
+	private static float ghost(final CarClient.Known k, final CarView view) {
+		int mine = client.driving();
+		CarView own = mine == 0 || mine == k.id || !k.add.spec.apart ? null : client.view(mine);
+		if (own == null) {
+			return 1;
+		}
+		double dx = view.px - own.px, dy = view.py - own.py, dz = view.pz - own.pz, away = Math.sqrt(dx * dx + dy * dy + dz * dz);
+		return (float) Math.max(0, Math.min(1, (away - 2.5) / 6));
+	}
+
 	/** One car's picture for this frame: where it stands and every variable the model animates by. */
 	private static void draw(final CarClient.Known k, final double now) {
 		CarView view = client.view(k.id);
@@ -427,6 +442,7 @@ public final class SmpCarNet {
 		M.rotate(view.qx, view.qy, view.qz, view.qw, s.spec.comX, s.spec.comY, s.spec.comZ, V3);
 		ROT.set((float) view.qx, (float) view.qy, (float) view.qz, (float) view.qw);
 		car.pose(view.px - V3[0], view.py - V3[1], view.pz - V3[2], ROT);
+		car.ghost = ghost(k, view);
 		SmpCarVars v = car.vars();
 		if (v == null) {
 			return;
@@ -524,7 +540,7 @@ public final class SmpCarNet {
 			s.spinTurns[i] += Math.toDegrees(d);
 		}
 		try {
-			s.trails = SmpCarSkid.car(s.trails, Minecraft.getInstance().level, s.spec, view, now, Math.max(0, Math.min(0.1, dt)));
+			s.trails = SmpCarSkid.car(s.trails, Minecraft.getInstance().level, s.spec, view, now, Math.max(0, Math.min(0.1, dt)), k.id == myCar || client.driving() == k.id);
 		} catch (Throwable t) {
 			complain("tyre marks", t);
 		}
@@ -563,6 +579,32 @@ public final class SmpCarNet {
 		}
 		net.minecraft.world.item.component.CustomData cd = p.getMainHandItem().get(net.minecraft.core.component.DataComponents.CUSTOM_DATA);
 		return cd != null && cd.copyTag().getCompoundOrEmpty("PublicBukkitValues").contains("smppolish:wheel-use");
+	}
+
+	private static double wheelClickAt = -10;
+
+	/** The driver's use click with an item for the wheel. Rolling by hand it was a shift down: the server says so (once). */
+	private static boolean wheelUse() {
+		if (!holdsWheelItem()) {
+			return false;
+		}
+		if (!SmpCarInput.manual() || SmpCarInput.standing(client)) {
+			return true;
+		}
+		double now = now();
+		if (now - wheelClickAt >= 1) {                  // (the server passes one a second at most)
+			wheelClickAt = now;
+			send(CarCodec.note(Net.NOTE_WHEEL_CLICK));
+		}
+		return false;
+	}
+
+	/** The name over the hotbar: at the wheel of a manual car the item takes the click only when stopped. The item itself stays the same. */
+	private static net.minecraft.network.chat.Component wheelItemName(final net.minecraft.network.chat.Component name) {
+		if (!SmpCarInput.driving() || !SmpCarInput.manual() || !holdsWheelItem()) {
+			return name;
+		}
+		return name.copy().append(net.minecraft.network.chat.Component.literal(" when stopped").withColor(0x9AA3A8));
 	}
 
 	/** Food or a drink in either hand: the one thing a driver's hands leave the wheel for (the clicks go to vanilla). */

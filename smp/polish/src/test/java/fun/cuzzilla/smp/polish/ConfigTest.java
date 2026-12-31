@@ -42,6 +42,52 @@ class ConfigTest {
         assertTrue(n >= 20, "expected the full default line set, got " + n);
     }
 
+    @Test void aDriftMapsOwnRulesCountAlsoWhenOnlyTheBundledConfigHasThem() throws Exception {
+        // as on a server: its own file on top, the bundled one as its defaults
+        var c = new YamlConfiguration();
+        c.setDefaults(config());
+        var road = new fun.cuzzilla.smp.polish.core.race.DriftScore.Rules(8, 0.25, 25, new fun.cuzzilla.smp.polish.core.race.DriftScore.Grass(0.1, 0.1, 2));
+        assertEquals(road, DriftRuns.rules(c, "long_mile", false));
+        assertEquals(road, DriftRuns.rules(c, "bayline", false));
+        for (String old : new String[]{"dockyard", "old_town", "cedar_pass", "no_such_map"}) assertEquals(":x8.0", DriftRuns.rules(c, old, false).key(), old + " keeps its boards");
+        assertEquals(":x5.0", DriftRuns.rules(c, "the_lot", true).key());
+        c.set("race.drift-points.maps.long_mile.combo-most", 4);
+        assertEquals(":x4.0:s0.25:a25.0:g0.1/0.1/2.0", DriftRuns.rules(c, "long_mile", false).key(), "one number changed, the others stay");
+    }
+
+    @Test void onlyTheTwoHighwaysPayByAFactorOfTheirOwn() throws Exception {
+        var c = new YamlConfiguration();
+        c.setDefaults(config());
+        assertEquals(0.35, DriftRuns.pay(c, "long_mile").times());
+        assertEquals("x0.45", DriftRuns.pay(c, "bayline").key(), "another factor is another board");
+        for (String old : new String[]{"dockyard", "old_town", "cedar_pass", "the_lot", "no_such_map"}) {
+            assertEquals(1, DriftRuns.pay(c, old).times(), old + ": to the point as before");
+            assertEquals("", DriftRuns.pay(c, old).key(), old + " keeps its boards");
+        }
+        c.set("race.drift-points.maps.bayline.pay", 0);
+        assertEquals(1, DriftRuns.pay(c, "bayline").times(), "nothing sensible there: no factor");
+    }
+
+    @Test void aCarIsLeftOutOfADriftMapByTheConfigAlone() throws Exception {
+        var c = new YamlConfiguration();
+        c.setDefaults(config());
+        assertEquals(java.util.List.of("cagouille"), DriftRuns.without(c, "long_mile"));
+        assertEquals(java.util.List.of("cagouille", "hippo", "diplomat_estate"), DriftRuns.without(c, "bayline"));
+        for (String old : new String[]{"dockyard", "old_town", "cedar_pass", "the_lot"}) assertEquals(java.util.List.of(), DriftRuns.without(c, old));
+        String before = DriftRuns.rules(c, "bayline", false).key() + DriftRuns.pay(c, "bayline").key();
+        c.set("race.drift-points.maps.bayline.without", java.util.List.of("cagouille", "hippo", "diplomat_estate", "crocodile"));
+        assertEquals(java.util.List.of("cagouille", "hippo", "diplomat_estate", "crocodile"), DriftRuns.without(c, "bayline"), "the server's own file");
+        assertEquals(before, DriftRuns.rules(c, "bayline", false).key() + DriftRuns.pay(c, "bayline").key(), "no board starts over for it");
+        c.set("race.drift-points.maps.bayline.without", java.util.List.of());
+        assertEquals(java.util.List.of(), DriftRuns.without(c, "bayline"), "and all of them back");
+    }
+
+    /** A name nobody has would silently keep nothing closed. Bayline opens again once HighwayTest passes with it (docs/DRIFT-PLAN.md § Drift maps). */
+    @Test void aClosedTrackIsOneOfOurs() throws Exception {
+        assertEquals(java.util.List.of("bayline"), config().getStringList("race.tracks-off"));
+        for (String id : config().getStringList("race.tracks-off")) assertTrue(java.nio.file.Files.isRegularFile(java.nio.file.Path.of("../../race/tracks/" + id + ".yml")), id);
+    }
+
     @Test void theDriftPointsLinesAreAllThere() throws Exception {
         var s = config().getConfigurationSection("race.drift-points.lines");
         var l = new java.util.TreeMap<Long, String>();
@@ -55,8 +101,11 @@ class ConfigTest {
         assertEquals(fun.cuzzilla.smp.polish.core.race.DriftScore.SCALE, config().getDouble("race.drift-points.scale"));
         assertEquals(8, config().getDouble("race.drift-points.combo-most.roads"));
         assertEquals(5, config().getDouble("race.drift-points.combo-most.the-lot"));
+        assertEquals(java.util.Set.of("long_mile", "bayline"), config().getConfigurationSection("race.drift-points.maps").getKeys(false), "every other map keeps the roads' rules");
         assertEquals(4, config().getDouble("race.drift-points.one-side.full"));
         assertEquals(15, config().getDouble("race.drift-points.one-side.fade"));
+        assertEquals(fun.cuzzilla.smp.polish.core.race.DriftTime.FACTOR, config().getDouble("race.drift-points.time.factor"));
+        assertEquals(fun.cuzzilla.smp.polish.core.race.DriftTime.EXTRA, config().getDouble("race.drift-points.time.extra"));
         for (long p : config().getLongList("race.drift-points.private-lines")) assertTrue(l.containsKey(p), "a public line stands in for " + p);
     }
 
@@ -497,7 +546,7 @@ class ConfigTest {
                 java.util.Map.entry("ready", "8"), java.util.Map.entry("s", "30"), java.util.Map.entry("place", "P8"),
                 java.util.Map.entry("best", "10:34.055"), java.util.Map.entry("t", "10:34.055"),
                 java.util.Map.entry("clock", "10:34.5 · invalid"), java.util.Map.entry("gaps", "  ·  ▲ +99.9  ▼ +99.9"),
-                java.util.Map.entry("lap", "<lap>"));
+                java.util.Map.entry("m", "2230"), java.util.Map.entry("time", "10:35"), java.util.Map.entry("lap", "<lap>"));
         var messages = config().getConfigurationSection("messages");
         java.util.function.UnaryOperator<String> plain = line -> line.replaceAll("</?(text|iron|glow|blood|ember|doom)>", "");
         java.util.List<String> laps = java.util.List.of("10:34.5 · invalid  -10.55", plain.apply(messages.getString("race-hud-ready")),
@@ -509,6 +558,7 @@ class ConfigTest {
             seen++;
             for (String lap : laps) {
                 String line = messages.getString(key);
+                if (key.startsWith("race-bar-drift") || key.equals("race-bar-practice")) line = line.replace("<n>", "1,234,567");   // points
                 for (var e : worst.entrySet()) line = line.replace("<" + e.getKey() + ">", e.getKey().equals("lap") ? lap : e.getValue());
                 String shown = plain.apply(line);
                 assertFalse(shown.contains("<"), key + " has a placeholder this test doesn't know: " + shown);
@@ -517,6 +567,29 @@ class ConfigTest {
         }
         assertTrue(seen >= 10, "the racing boss bars are there: " + seen);
         assertTrue(wide.isEmpty(), "too wide for a 320 px GUI: " + wide);
+    }
+
+    /** A phone has no R and no Shift, a controller neither: every racing line that names one has the words for both, and they fit where they are shown. */
+    @Test void racingLinesThatNameAKeyHaveTheirPhoneAndControllerWords() throws Exception {
+        var messages = config().getConfigurationSection("messages");
+        var key = java.util.regex.Pattern.compile("\\b(R|Shift)\\b");
+        java.util.List<String> bad = new java.util.ArrayList<>();
+        int seen = 0;
+        for (String k : messages.getKeys(false)) {
+            if (!k.startsWith("race-") && !k.startsWith("hint-race-")) continue;
+            String line = messages.getString(k);
+            if (!key.matcher(line).find()) continue;
+            seen++;
+            if (k.endsWith("-touch") || k.endsWith("-pad")) { bad.add(k + " names a key"); continue; }
+            for (String other : new String[]{"-touch", "-pad"}) {
+                String to = messages.getString(k + other);
+                if (to == null) { bad.add(k + other + " is missing"); continue; }
+                String shown = to.replaceAll("<place>", "P8").replaceAll("<[^>]+>", "");
+                if ((k.startsWith("race-seated-") || k.equals("race-grid-slot") || k.equals("race-missed")) && !Hints.fits(shown)) bad.add(k + other + " is too wide: " + shown);
+            }
+        }
+        assertTrue(seen >= 15, "the lines are there: " + seen);
+        assertEquals(java.util.List.of(), bad);
     }
 
     /** Vanilla's default font: pixels a character advances (most are 6). */

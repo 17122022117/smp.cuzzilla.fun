@@ -24,7 +24,7 @@ REC = """() => { const c = document.getElementById('game_frame'); const r = wind
 STOP = """() => new Promise(done => { const r = window.__rec; r.onstop = () => { const f = new FileReader();
   f.onload = () => done(f.result.split(',')[1]); f.readAsDataURL(new Blob(window.__recParts)); }; r.stop(); })"""
 LAG_JS = """(ms => { const W = window.WebSocket; const wait = () => ms / 2 * (0.7 + Math.random() * 0.6);
-  const line = go => { let at = 0; return x => { at = Math.max(at + 0.01, performance.now() + wait()); setTimeout(() => go(x), at - performance.now()); }; };
+  const line = go => { let at = 0; const q = []; return x => { at = Math.max(at, performance.now() + wait()); q.push(x); setTimeout(() => go(q.shift()), at - performance.now()); }; };   // (first in, first out: timers alone overtake each other, 12-31)
   window.WebSocket = class extends W { constructor(...a) { super(...a); window.__lagged = 1; this.__out = line(x => { if (this.readyState === 1) super.send(x); }); }
     send(x) { this.__out(x instanceof ArrayBuffer ? x.slice(0) : ArrayBuffer.isView(x) ? x.slice() : x); }
     set onmessage(f) { const q = line(e => f.call(this, e)); super.onmessage = q; }

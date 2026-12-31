@@ -1051,6 +1051,12 @@ public final class Predictor {
     /** Answer a touch with another car at once, on our car only; the server decides what it really did. */
     /** m/s: driving at a car, rather than standing at it. */
     private static final double CREEP = 0.5;
+    /**
+     * Blocks: put aside by more than this in one step, the drawn car eases there. A touch moves it by less (10 m/s into
+     * another car: 0.04 a step). More comes when a joint simulation ends with the cars touching: the other car is a picture
+     * again from one step to the next, a little inside ours, and our car was drawn a quarter of a block aside in one frame.
+     */
+    private static final double ASIDE = 0.05;
 
     private void bump() {
         boolean hit = false;
@@ -1079,7 +1085,9 @@ public final class Predictor {
                 r.kick(other.vx - bvx, other.vy - bvy, other.vz - bvz);
             }
             double share = M.infinite(r.spec.mass) ? 1 : Math.max(0.5, r.spec.mass / (spec.mass + r.spec.mass));
+            double wasX = cur.px, wasY = cur.py, wasZ = cur.pz;
             Collide.separate(cur, contact, -1, share);
+            aside(cur.px - wasX, cur.py - wasY, cur.pz - wasZ);
             contactCar = r.id;
             hit = true;
         }
@@ -1087,6 +1095,21 @@ public final class Predictor {
             sim.motion(cur);
             sim.view(cur);
         }
+    }
+
+    /** Our car was just put aside by this much: far, and only the simulated car is there at once (see ASIDE). */
+    private void aside(double dx, double dy, double dz) {
+        if (M.len(dx, dy, dz) <= ASIDE) {
+            return;
+        }
+        a.set(cur);
+        a.px -= dx;
+        a.py -= dy;
+        a.pz -= dz;
+        blend.moved(a, cur);
+        prev.px += dx;                                   // (the picture runs from prev to cur: both are over there now)
+        prev.py += dy;
+        prev.pz += dz;
     }
 
     /** The next STATE message to send, or null when none is due. */

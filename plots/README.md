@@ -19,6 +19,9 @@ one. If it comes to that, `run.sh` has given its Java (and only that) the points
 A server that was killed leaves the time and the exit code in `data/plots-run/crashed` (the watchdog reports it for an hour, also when it is up again), and its backup is called
 `crashed-plots-*` and kept apart (the last 3): its world may be cut off in the middle. The watchdog reads the same file.
 
+A start needs no internet when the files are there (since 2026-12-31): `run.sh` doesn't let the image ask Modrinth when all of `MODRINTH_PROJECTS` lies in `data/plots` in those versions
+(`.modrinth-manifest.json`), nor Mojang when everybody in `OPS` is in `ops.json`. A new version or a missing file still needs it.
+
 FastAsyncWorldEdit is pinned by hash in docker-compose.yml. `./ops.sh plots-install` downloads it; `run.sh` never starts with
 another file. A new version means: the hash and file name there, in `run.sh` and `ops.sh`, the version in
 smp/polish/build.gradle.kts, and `client/test/test_plots_live.py` green against it.

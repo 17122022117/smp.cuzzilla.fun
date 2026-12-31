@@ -1,0 +1,17 @@
+# The highway (tools/race_track_layout.py): x east, z south; one go round a bay, every bend soft enough to swing on through it.
+# A copy's slot is 960 x 960 (TrackSlots), so the road can't be one line: it goes most of the way round the water.
+S 300 w=36 ro=11,11
+R 300 14
+S 50
+L 230 45
+S 40
+L 220 60
+S 160
+R 300 10
+S 30
+L 240 55
+S 40
+L 220 60
+S 260
+L 230 75
+S 280                  # the finish, then room to stop

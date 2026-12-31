@@ -155,6 +155,8 @@ public final class SmpCars {
 		boolean trunkOpen;                            // the lid is open (someone has the trunk menu open)
 		final SmpCarGlow glow = new SmpCarGlow();
 		int variant;
+		/** 1 solid ... 0 not there: a car that goes through ours, close by (SmpCarNet.ghost). */
+		float ghost = 1;
 		boolean posed;                                // its scene is from this or an earlier frame, not empty
 		long readyFrame = -1;                         // the frame its variables were stepped and its scene posed for
 		private long smokeTick;
@@ -356,7 +358,7 @@ public final class SmpCars {
 	static int drawn, quadsDrawn;                      // last frame, for the lab
 	static double drawMs;
 	private static boolean skidFailed;
-	private static boolean wakeFailed;
+	private static boolean wakeFailed, overFailed;
 
 	private static void submit(final SubmitNodeCollector collector, final CameraRenderState cam) {
 		drawn = 0;
@@ -396,6 +398,14 @@ public final class SmpCars {
 				System.out.println("[smp] slipstream: " + t);
 			}
 		}
+		try {
+			SmpDriftOthers.submit(collector, cam, SmpCarNet.client() == null ? 0 : SmpCarNet.client().driving());
+		} catch (Throwable t) {
+			if (!overFailed) {
+				overFailed = true;
+				System.out.println("[smp] points over cars: " + t);
+			}
+		}
 		drawMs = now() - t0;
 	}
 
@@ -428,6 +438,9 @@ public final class SmpCars {
 		}
 		light(c);
 		drawn++;
+		if (c.ghost < 0.02f) {
+			return;
+		}
 		c.variant = Math.max(0, Arrays.asList(d.paintNames).indexOf(c.paint));
 		String[] paint = d.paints[c.variant];
 		boolean burnt = v.wrecked && paint.length > 1;
@@ -447,8 +460,8 @@ public final class SmpCars {
 					|| c.hide != null && c.hide.contains(it.obj.name)) {
 				continue;
 			}
-			boolean over = it.obj.kind != SmpCarDef.SOLID;
-			int alpha = it.obj.blend ? (int) (it.alpha * 255) : 255;
+			boolean over = it.obj.kind != SmpCarDef.SOLID || c.ghost < 0.99f;
+			int alpha = (int) ((it.obj.blend ? it.alpha : 1) * 255 * c.ghost);
 			SmpCarDef.Mesh mesh = c.noMasks ? it.obj.mesh : SmpCarDef.mesh(it.obj, painted ? skinPath : it.part.texture);   // what this texture shows
 			int layers = mesh.layers.length;
 			for (int k = 0; k < layers; k++) {
@@ -490,7 +503,7 @@ public final class SmpCars {
 				}
 			});
 		}
-		if (dist < GAUGES) {
+		if (dist < GAUGES && c.ghost >= 0.99f) {
 			gauges(c, collector, ps);
 		}
 		c.glow.submit(c, collector, cam, world, dist);

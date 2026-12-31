@@ -47,7 +47,10 @@ final class Scenery {
     private static final Map<String, Map<String, Num>> NUMS = new TreeMap<>();
     private static final Map<String, Map<String, String>> WORDS = new TreeMap<>();
     /** Types that need a place along the road ({@code from}, {@code to}). */
-    private static final Set<String> STRETCH = Set.of("stand", "tunnel", "dashes");
+    private static final Set<String> STRETCH = Set.of("stand", "tunnel", "dashes", "strip", "shops", "wall", "flags");
+
+    /** Paint on the road: other road blocks, so nothing changes for a car. */
+    private static final Set<String> PAINT = Set.of("dashes", "strip", "zebra");
 
     private static void type(String name, Map<String, Num> nums, Map<String, String> words) {
         NUMS.put(name, nums);
@@ -64,9 +67,9 @@ final class Scenery {
         type("rocks", Map.of("every", new Num(40, 6, 200), "start", new Num(4, 1, 90), "share", new Num(0.7, 0, 1), "size", new Num(3, 1, 10), "seed", seed),
                 Map.of("block", "andesite"));
         type("city", Map.of("lot", new Num(20, 9, 48), "street", new Num(5, 1, 16), "start", new Num(3, 1, 60), "min", new Num(12, 4, 120), "max", new Num(48, 4, 180),
-                "lit", new Num(0.3, 0, 1), "x", new Num(0, -4000, 4000), "z", new Num(0, -4000, 4000), "spread", new Num(300, 20, 2000), "seed", seed), Map.of());
+                "lit", new Num(0.3, 0, 1), "x", new Num(0, -4000, 4000), "z", new Num(0, -4000, 4000), "spread", new Num(300, 20, 2000), "seed", seed), Map.of("look", "night"));
         type("stand", Map.of("rows", new Num(8, 3, 16), "roof", new Num(1, 0, 1), "seed", seed), Map.of());
-        type("sign", Map.of("at", new Num(0, 0, 1e6), "height", new Num(8, CLEAR, 60), "out", new Num(3, 1, 80), "scale", new Num(1, 1, 3)),
+        type("sign", Map.of("at", new Num(0, 0, 1e6), "height", new Num(8, CLEAR, 60), "out", new Num(3, 1, 80), "scale", new Num(1, 1, 3), "posts", new Num(0, 0, 1)),
                 Map.of("text", "-", "look", "neon", "place", "over", "panel", "black_concrete"));
         type("lamps", Map.of("every", new Num(24, 6, 200), "height", new Num(8, CLEAR, 20)), Map.of("post", "polished_blackstone", "light", "sea_lantern"));
         type("edge", Map.of("every", new Num(6, 1, 100)), Map.of("light", "sea_lantern"));
@@ -77,12 +80,20 @@ final class Scenery {
         type("tower", Map.of("x", new Num(0, -4000, 4000), "z", new Num(0, -4000, 4000), "height", new Num(36, 8, 200), "radius", new Num(5, 2, 20)),
                 Map.of("look", "lighthouse"));
         type("dashes", Map.of("on", new Num(4, 1, 40), "off", new Num(8, 1, 80), "lanes", new Num(2, 2, 5)), Map.of("block", "white_concrete"));
+        type("strip", Map.of("in", new Num(0, 0, 20), "width", new Num(1, 1, 20)), Map.of("block", "white_concrete"));
+        type("zebra", Map.of("at", new Num(0, 0, 1e6), "length", new Num(10, 2, 40), "bar", new Num(2, 1, 6), "gap", new Num(2, 1, 6), "in", new Num(0, 0, 20)), Map.of("block", "white_concrete"));
+        type("overpass", Map.of("at", new Num(0, 0, 1e6), "depth", new Num(10, 4, 24), "height", new Num(9, CLEAR, 30), "reach", new Num(30, 4, 90)),
+                Map.of("block", "light_gray_concrete", "rail", "white_concrete"));
+        type("shops", Map.of("start", new Num(10, 2, 60), "width", new Num(21, 11, 40), "deep", new Num(10, 5, 24), "gap", new Num(3, 0, 40), "seed", seed),
+                Map.of("text", "SHOP", "pave", "polished_andesite"));
+        type("wall", Map.of("start", new Num(3, 2, 60), "height", new Num(5, 1, 16), "post", new Num(8, 2, 60)), Map.of("block", "light_gray_concrete", "posts", "gray_concrete"));
+        type("flags", Map.of("every", new Num(16, 4, 200), "start", new Num(3, 2, 60), "height", new Num(12, CLEAR, 30), "seed", seed), Map.of());
     }
 
     private static final Map<String, Set<String>> CHOICES = Map.of(
             "terrain.look", Set.of("grass", "mesa", "rock"), "trees.kind", Set.of("pine", "round", "dead", "cypress"),
             "sign.look", Set.of("neon", "plain"), "sign.place", Set.of("over", "beside"), "arch.look", Set.of("mesa", "steel", "neon", "rock"),
-            "tower.look", Set.of("lighthouse", "spire", "mast"));
+            "tower.look", Set.of("lighthouse", "spire", "mast"), "city.look", Set.of("night", "day"));
 
     /** What scenery may be made of besides {@link TrackSpec#fullCube}: glowing cubes and water. */
     private static final Set<String> EXTRA = Set.of("water", "verdant_froglight", "ochre_froglight", "pearlescent_froglight", "shroomlight", "prismarine",
@@ -100,7 +111,7 @@ final class Scenery {
             rect = new int[]{(Integer) q.get(0), (Integer) q.get(1), (Integer) q.get(2), (Integer) q.get(3)};
             if (rect[2] < rect[0] || rect[3] < rect[1]) throw r.bad("rect", "x1 ≥ x0, z1 ≥ z0");
         }
-        double from = r.num("from", Double.NaN, 0, 1e6), to = r.num("to", Double.NaN, 0, 1e6);
+        double from = r.num("from", Double.NaN, -1000, 1e6), to = r.num("to", Double.NaN, 0, 1e6);
         if (Double.isNaN(from) != Double.isNaN(to)) throw r.bad("from", "from and to go together");
         if (STRETCH.contains(type) && Double.isNaN(from)) throw r.bad("from", "a " + type + " needs from and to along the road");
         String side = r.str("side", "both");
@@ -127,7 +138,7 @@ final class Scenery {
             }
             s.put(k, v);
         }
-        if (type.equals("dashes") && !TrackSpec.roadBlock(s.get("block"))) throw r.bad("block", "paint must be one of the cars' road blocks");
+        if (PAINT.contains(type) && !TrackSpec.roadBlock(s.get("block"))) throw r.bad("block", "paint must be one of the cars' road blocks");
         if (type.equals("stand") && sd == 0) throw r.bad("side", "a stand needs a side");
         if (type.equals("sign") && s.get("place").equals("beside") && sd == 0) throw r.bad("side", "a sign beside the road needs a side");
         r.done();
@@ -268,6 +279,10 @@ final class Scenery {
                 case "city" -> {
                     for (int c = 0; c < cells; c++) if (ground(c) && in(it, c)) level[c] = true;
                 }
+                case "shops" -> {
+                    double deep = it.num("start") + it.num("deep") + 3;
+                    for (int c = 0; c < cells; c++) if (ground(c) && dist[c] <= deep && in(it, c)) level[c] = true;
+                }
                 case "tower" -> disc(it.num("x"), it.num("z"), it.num("radius") + 3, (c, r) -> level[c] = true);
                 default -> { }
             }
@@ -281,10 +296,14 @@ final class Scenery {
                 case "tower" -> tower(it);
                 case "tunnel" -> tunnel(it);
                 case "arch" -> arch(it);
+                case "overpass" -> overpass(it);
                 case "sign" -> sign(it);
+                case "shops" -> shops(it);
+                case "wall" -> wall(it);
+                case "flags" -> flags(it);
                 case "lamps" -> lamps(it);
                 case "edge" -> edge(it);
-                case "dashes" -> dashes(it);
+                case "dashes", "strip", "zebra" -> paint(it);
                 default -> { }
             }
         }
@@ -614,16 +633,18 @@ final class Scenery {
         double far = Math.sqrt(Math.pow(x0 + w / 2.0 - it.num("x"), 2) + Math.pow(z0 + d / 2.0 - it.num("z"), 2)) / it.num("spread");
         double tall = (1 - 0.75 * smooth(far)) * (0.35 + 0.65 * unit(x0, z0, seed + 1));
         int h = (int) (it.num("min") + (it.num("max") - it.num("min")) * tall * Math.min(1, Math.min(w, d) / 14.0));
-        building(x0, z0, w, d, h, rnd, it.num("lit"));
+        building(x0, z0, w, d, h, rnd, it.num("lit"), it.word("look").equals("day"));
         for (int z = cz; z < cz + d; z++) for (int x = cx; x < cx + w; x++) busy[z * sizeX + x] = true;
     }
 
     private static final String[] WALLS = {"gray_concrete", "polished_deepslate", "black_concrete", "polished_blackstone", "cyan_terracotta", "deepslate_tiles"};
+    private static final String[] DAY_WALLS = {"white_concrete", "light_gray_concrete", "bricks", "polished_diorite", "smooth_sandstone", "white_terracotta"};
     private static final String[] GLOW = {"ochre_froglight", "ochre_froglight", "sea_lantern", "pearlescent_froglight", "verdant_froglight"};
 
     /** A tower with lit windows: walls only (nobody gets inside), a roof, a crown on some. */
-    private void building(int x0, int z0, int w, int d, int h, int rnd, double lit) {
-        String wall = WALLS[(rnd >>> 3 & 0xFF) % WALLS.length], glow = GLOW[(rnd >>> 11 & 0xFF) % GLOW.length];
+    private void building(int x0, int z0, int w, int d, int h, int rnd, double lit, boolean day) {
+        String[] walls = day ? DAY_WALLS : WALLS;
+        String wall = walls[(rnd >>> 3 & 0xFF) % walls.length], glow = day ? "light_blue_concrete" : GLOW[(rnd >>> 11 & 0xFF) % GLOW.length];
         int style = (rnd >>> 19 & 0xFF) % 3, y0 = g.y;
         // some towers step back near the top
         int step = h > 24 && (rnd >>> 27 & 1) == 0 && Math.min(w, d) >= 14 ? h - h / 3 : h;
@@ -648,7 +669,7 @@ final class Scenery {
                         case 1 -> hash(k, y / 5, rnd);
                         default -> hash(k / 4, y / 4, rnd);
                     };
-                    b = (room >>> 1) / 2147483648.0 < lit ? glow : "blue_terracotta";
+                    b = (room >>> 1) / 2147483648.0 < lit ? glow : day ? "cyan_terracotta" : "blue_terracotta";
                 }
                 put(x1 + x, y0 + y, z1 + z, b);
             }
@@ -743,23 +764,160 @@ final class Scenery {
     }
 
     /** Painted lane dashes between {@code lanes} lanes: road blocks on the road. */
-    private void dashes(Item it) {
-        int lanes = it.whole("lanes");
-        double period = it.num("on") + it.num("off");
+    /** Dashed lines between lanes, a strip along the road's edge ({@code in} blocks from it), or bars across a stretch. */
+    private void paint(Item it) {
+        double from = it.type.equals("zebra") ? it.num("at") : it.from, to = it.type.equals("zebra") ? from + it.num("length") : it.to;
+        String block = it.word("block"), slab = block.equals("white_concrete") ? "smooth_quartz_slab" : TrackSpec.slabOf(block);
         for (int c = 0; c < cells; c++) {
             if (g.kinds[c] != Kind.ROAD.ordinal() || g.nearest[c] < 0) continue;
             int i = g.nearest[c];
-            if (!within(rd.s[i], it.from, it.to)) continue;
+            if (!within(rd.s[i], from, to)) continue;
             double px = x(c) + 0.5 - rd.x[i], pz = z(c) + 0.5 - rd.z[i], lat = px * rd.hz[i] - pz * rd.hx[i], s = rd.s[i] + px * rd.hx[i] + pz * rd.hz[i];
-            if (((s - it.from) % period + period) % period >= it.num("on")) continue;
-            for (int k = 1; k < lanes; k++) {
-                double line = rd.w[i] * ((double) k / lanes - 0.5);
-                if (lat < line - 0.5 || lat >= line + 0.5) continue;
-                float h = g.hgt[c];
-                boolean half = h != Math.floor(h);
-                String slab = it.word("block").equals("white_concrete") ? "smooth_quartz_slab" : TrackSpec.slabOf(it.word("block"));
-                if (half && slab == null) throw bad(it, "'" + it.word("block") + "' has no slab for a slope (x=" + x(c) + " z=" + z(c) + ")");
-                put(x(c), (int) Math.ceil(h) - 1, z(c), half ? slab : it.word("block"));
+            if (!painted(it, lat, s, rd.w[i])) continue;
+            float h = g.hgt[c];
+            boolean half = h != Math.floor(h);
+            if (half && slab == null) throw bad(it, "'" + block + "' has no slab for a slope (x=" + x(c) + " z=" + z(c) + ")");
+            put(x(c), (int) Math.ceil(h) - 1, z(c), half ? slab : block);
+        }
+    }
+
+    /** {@code lat}: blocks to the left of the road's middle; {@code s}: along it; {@code w}: the road's width there. */
+    private static boolean painted(Item it, double lat, double s, double w) {
+        double edge = w / 2 - Math.abs(lat) - it.n.getOrDefault("in", 0.0);           // blocks in from the road's edge
+        switch (it.type) {
+            case "strip" -> { return (it.side == 0 || it.side == (lat > 0 ? 1 : -1)) && edge >= 0 && edge < it.num("width"); }
+            case "zebra" -> {
+                double bar = it.num("bar"), period = bar + it.num("gap");
+                return edge >= 0 && ((lat + bar / 2) % period + period) % period < bar;
+            }
+            default -> {
+                double period = it.num("on") + it.num("off");
+                if (((s - it.from) % period + period) % period >= it.num("on")) return false;
+                int lanes = it.whole("lanes");
+                for (int k = 1; k < lanes; k++) {
+                    double line = w * ((double) k / lanes - 0.5);
+                    if (lat >= line - 0.5 && lat < line + 0.5) return true;
+                }
+                return false;
+            }
+        }
+    }
+
+    /**
+     * A road on pillars straight across this one, {@code reach} blocks past the barriers on both sides, then down a bank of earth
+     * (one block in two) to the ground or the edge of the map; the pillars stand outside the barriers.
+     */
+    private void overpass(Item it) {
+        int i = at(it.num("at")), deck = roadY(i) + it.whole("height");
+        double depth = it.num("depth"), l = rd.left[i] + it.num("reach"), r = rd.right[i] + it.num("reach");
+        int q = (int) Math.ceil(Math.max(l, r) + 2 * it.num("height") + depth);
+        for (int dz = -q; dz <= q; dz++) {
+            for (int dx = -q; dx <= q; dx++) {
+                double px = Math.floor(rd.x[i]) + dx + 0.5, pz = Math.floor(rd.z[i]) + dz + 0.5, rx = px - rd.x[i], rz = pz - rd.z[i];
+                double along = rx * rd.hx[i] + rz * rd.hz[i], lat = rx * rd.hz[i] - rz * rd.hx[i], end = Math.max(lat - l, -r - lat), beside = Math.abs(along) - depth / 2;
+                int c = cell(px, pz), bx = (int) Math.floor(px), bz = (int) Math.floor(pz);
+                if (c < 0) continue;
+                boolean rail = beside > -1;
+                if (end > 0) {
+                    int road = deck + 1 - (int) Math.ceil(end / 2), h = road - Math.max(0, (int) Math.ceil(beside));
+                    if (!ground(c) || water[c] || busy[c] || h < top[c]) continue;
+                    busy[c] = true;
+                    for (int y = top[c]; y < h; y++) put(bx, y, bz, "dirt");
+                    put(bx, h, bz, beside > 0 ? spec.groundBlock : rail ? it.word("rail") : spec.surface);
+                    if (beside <= 0 && rail) put(bx, h + 1, bz, it.word("rail"));
+                    top[c] = h + 1;
+                    continue;
+                }
+                if (beside > 0) continue;
+                put(bx, deck, bz, it.word("block"));
+                put(bx, deck + 1, bz, rail ? it.word("rail") : spec.surface);
+                if (rail) put(bx, deck + 2, bz, it.word("rail"));
+                if (!ground(c)) continue;
+                busy[c] = true;
+                double past = Math.abs(lat) - (lat > 0 ? rd.left[i] : rd.right[i]);
+                if (past % 16 >= 1.5 && past % 16 < 4.5 && beside < -1) for (int y = top[c]; y < deck; y++) put(bx, y, bz, it.word("block"));
+            }
+        }
+    }
+
+    /** How far along its stretch a cell beside the road is, blocks from {@code from}. */
+    private double into(Item it, int c, int i) {
+        double s = rd.s[i] + (x(c) + 0.5 - rd.x[i]) * rd.hx[i] + (z(c) + 0.5 - rd.z[i]) * rd.hz[i] - it.from;
+        return rd.closed && s < 0 ? s + rd.length : s;
+    }
+
+    private static final String[] SHOP_WALLS = {"white_concrete", "bricks", "smooth_sandstone", "light_gray_concrete", "white_terracotta", "polished_diorite"};
+    private static final String[] AWNING = {"red", "blue", "yellow", "green", "orange", "cyan"};
+
+    /**
+     * Low shops in a row, their fronts to the road, on a paved strip: a window front under a striped awning and the name on the roof, one
+     * word of {@code text} each, by turns. A FUEL one has a roof on posts in front, over its pumps. They follow the road round a bend.
+     */
+    private void shops(Item it) {
+        String[] names = it.word("text").trim().split(" +");
+        int start = it.whole("start"), wide = it.whole("width"), deep = it.whole("deep"), pitch = wide + it.whole("gap"), h = 6;
+        double len = it.to >= it.from ? it.to - it.from : it.to - it.from + rd.length;
+        for (String n : names) if (4 * n.length() + 1 > wide) throw bad(it, "'" + n + "' is too long for a shop " + wide + " wide");
+        for (int c = 0; c < cells; c++) {
+            if (!ground(c) || busy[c] || dist[c] < 2 || dist[c] >= start + deep || !in(it, c)) continue;
+            int i = sample(c), u = (int) Math.floor(into(it, c, i)), n = u < 0 ? 0 : u / pitch, a = u - n * pitch, k = (int) Math.floor(dist[c]) - start, y0 = top[c], x = x(c), z = z(c);
+            if (u < 0 || (n + 1) * pitch > len + it.whole("gap")) continue;
+            busy[c] = true;
+            put(x, y0 - 1, z, it.word("pave"));
+            if (a >= wide) continue;
+            String name = names[n % names.length], colour = AWNING[Math.floorMod(hash(n, 3, it.whole("seed")), AWNING.length)], wall = SHOP_WALLS[Math.floorMod(hash(n, 5, it.whole("seed")), SHOP_WALLS.length)];
+            if (k < 0) {
+                if (name.equals("FUEL") && k >= -7 && k < -1) {
+                    boolean rim = a == 0 || a == wide - 1 || k == -7 || k == -2, post = (a == 2 || a == wide - 3) && (k == -6 || k == -3);
+                    put(x, y0 + h - 1, z, rim ? colour + "_concrete" : "white_concrete");
+                    if (post) for (int y = 0; y < h - 1; y++) put(x, y0 + y, z, "white_concrete");
+                    if (k == -4 && (a == wide / 2 - 2 || a == wide / 2 + 2)) for (int y = 0; y < 2; y++) put(x, y0 + y, z, y == 0 ? "gray_concrete" : colour + "_concrete");
+                } else if (k == -1) put(x, y0 + 4, z, (a % 2 == 0 ? colour : "white") + "_wool");
+                continue;
+            }
+            boolean front = k == 0, side = a == 0 || a == wide - 1 || k == deep - 1;
+            if (front || side) for (int y = 0; y < h; y++) {
+                boolean window = front && y >= 1 && y <= 3 && a >= 1 && a < wide - 1 && a % 4 != 0, door = front && y < 3 && (a == wide / 2 || a == wide / 2 + 1);
+                put(x, y0 + y, z, door ? "spruce_planks" : window ? "light_blue_concrete" : wall);
+            }
+            put(x, y0 + h, z, front || side ? wall : "gray_concrete");
+            if (!front) continue;
+            int left = sideOf(c, i) > 0 ? a : wide - 1 - a, col = left - (wide - 4 * name.length() + 1) / 2, plate = 4 * name.length() + 1;     // read from the road
+            if (col < -1 || col >= plate - 1) continue;
+            for (int r = 0; r < 7; r++) {                         // r = 0: the top row
+                boolean lit = r >= 1 && r <= 5 && col >= 0 && col % 4 < 3 && TrackBuild.glyph(name.charAt(col / 4))[r - 1].charAt(col % 4) == '#';
+                put(x, y0 + h + 7 - r, z, (lit ? "white" : colour) + "_concrete");
+            }
+        }
+    }
+
+    /** A plain wall along the road, {@code start} blocks behind the barrier, a post every {@code post} blocks a block higher. */
+    private void wall(Item it) {
+        for (int c = 0; c < cells; c++) {
+            if (!ground(c) || busy[c] || Math.floor(dist[c]) != it.whole("start") || !in(it, c)) continue;
+            busy[c] = true;
+            boolean post = Math.floorMod((int) Math.floor(into(it, c, sample(c))), it.whole("post")) == 0;
+            for (int y = 0; y < it.whole("height") + (post ? 1 : 0); y++) put(x(c), top[c] + y, z(c), it.word(post ? "posts" : "block"));
+        }
+    }
+
+    /** Flags on poles beside the road, each in another colour. */
+    private void flags(Item it) {
+        double to = it.to >= it.from ? it.to : it.to + rd.length;
+        int n = 0;
+        for (double s = it.from; s <= to; s += it.num("every"), n++) {
+            int i = at(s);
+            for (int side : new int[]{1, -1}) {
+                if (it.side != 0 && it.side != side) continue;
+                double o = (side > 0 ? rd.left[i] : rd.right[i]) + 1 + it.num("start"), px = rd.x[i] + rd.hz[i] * side * o, pz = rd.z[i] - rd.hx[i] * side * o;
+                int c = cell(px, pz), h = it.whole("height");
+                if (c < 0 || !ground(c) || busy[c] || water[c]) continue;
+                busy[c] = true;
+                for (int y = 0; y < h; y++) put(x(c), top[c] + y, z(c), "smooth_quartz");
+                String cloth = AWNING[Math.floorMod(n + it.whole("seed"), AWNING.length)] + "_wool";
+                // it flies away from the road, so nothing hangs over it
+                for (int a = 1; a <= 4; a++) for (int b = 1; b <= 3; b++)
+                    put((int) Math.floor(px + rd.hz[i] * side * a), top[c] + h - b, (int) Math.floor(pz - rd.hx[i] * side * a), cloth);
             }
         }
     }
@@ -912,6 +1070,14 @@ final class Scenery {
                 String b = !lit ? it.word("panel") : letter < green ? (neon ? "verdant_froglight" : "lime_concrete") : neon ? "sea_lantern" : "white_concrete";
                 put(x, y0 + h - 1 - r, z, b);
                 put(x + bx, y0 + h - 1 - r, z + bz, it.word("panel"));   // a plain back: no mirrored letters from behind
+            }
+        }
+        if (!over && it.num("posts") > 0) {                         // (without them it hangs on nothing: seen from a car beside it)
+            for (int j : new int[]{1, w - 2}) {
+                int x = (int) Math.floor(ox + ux * j * cell) + bx, z = (int) Math.floor(oz + uz * j * cell) + bz, c = cell(x, z);
+                if (c < 0 || !ground(c)) throw bad(it, "no ground for a post at x=" + x + " z=" + z);
+                busy[c] = true;
+                for (int y = top[c]; y < y0; y++) put(x, y, z, "polished_blackstone");
             }
         }
         if (!over) return;

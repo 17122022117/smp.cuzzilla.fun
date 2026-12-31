@@ -17,6 +17,8 @@ from qol.test_race import (D, RACE_PLAYERS, VIEW, Driver, KeyPursuit, Pursuit, S
                        close_dialog, driving_real, events, game, level, mark, path, played_before, run_of, seated, shot, wait_for)
 
 SPECS = {f.stem: yaml.safe_load(f.read_text()) for f in sorted((SMP / "race" / "tracks").glob("*.yml"))}
+for off in yaml.safe_load((SMP / "smp/polish/src/main/resources/config.yml").read_text())["race"]["tracks-off"]:
+    del SPECS[off]                                                 # (not built on the server)
 NEW = [t for t, s in SPECS.items() if s.get("format", "club") != "club" or s.get("scenery")]
 DRIFT = [t for t, s in SPECS.items() if s.get("mode") == "drift"]  # no clock, no reference lap; open only with race.drift-trial
 if os.environ.get("RACE_ONLY"):
@@ -308,6 +310,49 @@ def test_the_road_ahead_is_there_at_top_speed(race, driver, quiet, track):
     assert not gaps, f"road missing at speed: {gaps}, the course ends at {end}"
 
 
+@pytest.mark.parametrize("track", [t for t in NEW if t in ("coldlight", "long_mile")])
+def test_the_road_stays_drawn_at_speed(race, driver, quiet, track):
+    """Sent is not drawn (12-30: the world was gone for a third of a second whenever the server changed the driver's view distance,
+    every few seconds on fresh ground). Flat out, seen from behind the car, as many pictures as the page gives: the road under the
+    horizon is never the sky's colour, and the view distance never changes."""
+    act(race, D, "trial", track)
+    driving_real(race, D)
+    driver.grab()
+    level(driver, 12)
+    driver.page.keyboard.press("F5")                               # (the seat looks out sideways)
+    p = path(race, run_of(race, D)["copy"], track=track)
+    pts = runout(p["points"], p["circuit"])
+    drv = KeyLap(race, D, driver.page, pts, gain=1.3).paced(plan(pts, 40.0, lateral=9.0, circuit=p["circuit"]))
+    driver.page.wait_for_timeout(1500)
+    seen, gone, views, first, far, look, end = 0, [], set(), None, 0, 0, time.time() + 240
+    try:
+        while time.time() < end and far <= p["length"] * 0.9:
+            r = drv.step()
+            if r is None or r["along"] < 0:
+                time.sleep(0.05)
+                continue
+            first = r["along"] if first is None else first
+            far = (r["along"] - first) % p["length"]
+            if time.time() - look > 1:
+                look = time.time()
+                views.add(race.test("state", "view")["players"][D]["view"])
+            im = Image.open(io.BytesIO(driver.page.screenshot(type="jpeg", quality=80))).convert("RGB")
+            w, h = im.size
+            road = [im.getpixel((x, round(h * y))) for x in range(round(w * .46), round(w * .54), 8) for y in (.44, .455, .47)]
+            seen += 1
+            if sum(b > 140 and b > a + 25 for a, _, b in road) > len(road) / 2:
+                gone.append(round(r["along"]))
+                if len(gone) == 1:
+                    im.save(SHOTS / f"{track}-gone-{gone[0]}.jpg")
+    finally:
+        drv.stop()
+        driver.page.keyboard.press("F5")
+        driver.page.keyboard.press("F5")
+    print(f"DRAWN {track}: {seen} pictures over {far:.0f} blocks, gone at {gone}, view distance {views}")
+    assert far > p["length"] * 0.85 and seen > 100, (far, seen)
+    assert not gone and len(views) == 1, (gone, views)
+
+
 @pytest.mark.parametrize("track", NEW)
 def test_pictures_from_above(race, driver, quiet, track):
     """No car: a spectator over the track, for the eye."""
@@ -339,6 +384,7 @@ CARDS = {
     "cauldron": (600, -11, 10, 60, 12700), "foundry": (90, 8, 9, 55, 1000), "ridgeway": (790, 8, 9, 50, 1000),
     "quarry_dash": (640, 7, 9, 55, 1000), "proving": (60, 10, 9, 80, 1000),
     "the_lot": (60, 4, 24, 0, 1000, -75, 85), "dockyard": (670, -6, 8, 45, 18000), "cedar_pass": (200, -7, 10, 50, 23200), "old_town": (315, 6, 12, 60, 12500),
+    "long_mile": (1400, -4, 12, 90, 4000), "bayline": (1000, -10, 14, 90, 4000),
 }
 
 

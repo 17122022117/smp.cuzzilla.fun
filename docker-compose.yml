@@ -16,6 +16,11 @@ x-logging: &logging
     max-size: "10m"
     max-file: "3"
 
+# Name servers of their own for everything that talks to somebody outside. Without this Docker hands on what the computer had
+# when the container started: on 2026-12-31 it had started without its network, and no container could look up a name until it
+# was restarted. The services still find each other by name (Docker answers those itself). tools/watchdog.py checks it.
+x-dns: &dns [8.8.8.8, 1.1.1.1]
+
 x-no-world-secrets: &no-world-secrets
   SMP_SEED: ""
   CFG_SEED_VILLAGE: ""
@@ -46,6 +51,7 @@ services:
       dockerfile: gateway/Dockerfile
     restart: unless-stopped
     logging: *logging
+    dns: *dns
     env_file: .env
     environment:
       <<: *no-world-secrets
@@ -75,6 +81,7 @@ services:
     image: itzg/mc-proxy:latest@sha256:8e49050326bd8d588830cfd7fd0b9a92e3993259f93261d926266ec2ba4adde0
     restart: unless-stopped
     logging: *logging
+    dns: *dns
     environment:
       TYPE: VELOCITY
       RACE_LIVE: ${RACE_LIVE:-0}                    # smp-return calls the race server "racing" only once it is open
@@ -98,6 +105,7 @@ services:
     image: itzg/minecraft-server:latest@sha256:d924139adbd5c112308600274584465e6f5f82e33c0f7029523047bb4ac7e0f4
     restart: unless-stopped
     logging: *logging
+    dns: *dns
     stop_grace_period: 2m
     tty: true
     stdin_open: true
@@ -187,6 +195,7 @@ services:
     image: itzg/minecraft-server:latest@sha256:d924139adbd5c112308600274584465e6f5f82e33c0f7029523047bb4ac7e0f4
     restart: unless-stopped
     logging: *logging
+    dns: *dns
     stop_grace_period: 1m
     tty: true
     stdin_open: true
@@ -248,6 +257,7 @@ services:
     image: itzg/minecraft-server:latest@sha256:d924139adbd5c112308600274584465e6f5f82e33c0f7029523047bb4ac7e0f4
     restart: unless-stopped
     logging: *logging
+    dns: *dns
     stop_grace_period: 1m
     tty: true
     stdin_open: true
@@ -308,6 +318,7 @@ services:
     image: itzg/minecraft-server:latest@sha256:d924139adbd5c112308600274584465e6f5f82e33c0f7029523047bb4ac7e0f4
     restart: unless-stopped
     logging: *logging
+    dns: *dns
     stop_grace_period: 1m
     tty: true
     stdin_open: true
@@ -370,6 +381,7 @@ services:
     image: itzg/minecraft-server:latest@sha256:d924139adbd5c112308600274584465e6f5f82e33c0f7029523047bb4ac7e0f4
     restart: unless-stopped
     logging: *logging
+    dns: *dns
     stop_grace_period: 1m
     tty: true
     stdin_open: true
@@ -440,6 +452,7 @@ services:
     image: itzg/minecraft-server:latest@sha256:d924139adbd5c112308600274584465e6f5f82e33c0f7029523047bb4ac7e0f4
     restart: unless-stopped
     logging: *logging
+    dns: *dns
     cpu_shares: 256                    # whoever is playing elsewhere comes first when the processor is full (a start is the heavy part)
     entrypoint: ["/bin/bash", "/plots/run.sh"]
     healthcheck:
@@ -515,6 +528,7 @@ services:
     image: itzg/minecraft-server:latest@sha256:d924139adbd5c112308600274584465e6f5f82e33c0f7029523047bb4ac7e0f4
     restart: unless-stopped
     logging: *logging
+    dns: *dns
     mem_limit: 2g                      # heap 1 GB + Java's own; more is a fault, and then only this server ends
     memswap_limit: 2g                  # none of it as swap
     cpu_shares: 256                    # as with the plots
@@ -588,6 +602,7 @@ services:
     build: ./bot
     restart: unless-stopped
     logging: *logging
+    dns: *dns
     env_file: .env
     environment:
       <<: *no-world-secrets

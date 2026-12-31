@@ -47,6 +47,7 @@ public final class RaceMenuPlan {
                 b.add(Button.BRAKING);
                 if (!strip) b.add(Button.GEARBOX);
                 b.add(Button.CHANGE_CAR);
+                b.add(Button.OTHER_TRACK);                   // (the drag strip is manual: rolling, the menu item can't be clicked)
                 b.add(Button.LOBBY);
             }
             case DRIFT -> {

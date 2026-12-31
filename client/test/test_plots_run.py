@@ -23,7 +23,7 @@ import plots_backup  # noqa: E402
 
 FAKE_SERVER = """#!/bin/bash
 # "Minecraft": up after $BOOT seconds, writes the time into the world, stops on TERM or when the file `stop` appears
-cd "$BOX"; echo "$$ $(date +%s.%N)" >> starts; cat /proc/$$/oom_score_adj > points; ls plugins-seen >/dev/null 2>&1
+cd "$BOX"; echo "$$ $(date +%s.%N)" >> starts; echo "${MODRINTH_PROJECTS-none}" > asked; echo "${OPS-none}" > ops; cat /proc/$$/oom_score_adj > points; ls plugins-seen >/dev/null 2>&1
 [[ -e crash-early ]] && exit 1
 [[ -e hang ]] && { trap 'exit 1' TERM; while :; do sleep 0.1; done; }
 trap 'echo saved > data/plots/saved; rm -f up; echo stopped >> stops; exit 0' TERM
@@ -518,3 +518,41 @@ def test_only_the_server_goes_first_when_memory_runs_out_never_the_waiting_scrip
     box.until("running")
     assert (box.d / "points").read_text().strip() == "500"
     assert Path(f"/proc/{box.p.pid}/oom_score_adj").read_text().strip() == before
+
+
+PINNED = "tab-was-taken:HlsRTW5F\nplaceholderapi:pIvQcXW8\n"
+
+
+@pytest.mark.parametrize("there, asked", [
+    ("both", "none"),                                       # everything in place: Modrinth isn't asked, so it can't stop the start
+    ("one is gone", PINNED), ("one is empty", PINNED), ("another version", PINNED), ("no list", PINNED), ("half a list", PINNED)])
+def test_a_start_needs_no_internet_when_the_plugins_are_there(box, there, asked):
+    """12-31: Modrinth couldn't be looked up and the plots failed three starts, with every file already on the disk."""
+    plugins = box.d / "data/plugins"
+    (plugins / "TAB v6.2.1.jar").write_bytes(b"tab")
+    (plugins / "PlaceholderAPI-2.12.3.jar").write_bytes(b"papi")
+    projects = ["tab-was-taken:HlsRTW5F", "placeholderapi:pIvQcXW8"]
+    if there == "one is gone":
+        (plugins / "TAB v6.2.1.jar").unlink()
+    if there == "one is empty":
+        (plugins / "TAB v6.2.1.jar").write_bytes(b"")
+    if there == "another version":
+        projects[0] = "tab-was-taken:older"
+    text = json.dumps({"files": ["plugins/TAB v6.2.1.jar", "plugins/PlaceholderAPI-2.12.3.jar"], "projects": projects})
+    if there != "no list":
+        (box.d / "data/.modrinth-manifest.json").write_text(text[:60] if there == "half a list" else text)
+    box.run(MODRINTH_PROJECTS=PINNED)
+    box.ring()
+    box.until("running")
+    assert (box.d / "asked").read_text().strip() == asked.strip()
+
+
+@pytest.mark.parametrize("known, asked", [("both", "none"), ("one", "Anna, Ben"), ("no file", "Anna, Ben")])
+def test_operators_already_on_the_list_are_not_looked_up_again(box, known, asked):
+    """The image asks Mojang about every name in OPS at every start, and without an answer it gives the start up as well."""
+    if known != "no file":
+        (box.d / "data/ops.json").write_text(json.dumps([{"uuid": "1-2", "name": n, "level": 4} for n in ("anna", "Ben")[:2 if known == "both" else 1]]))
+    box.run(OPS="Anna, Ben")
+    box.ring()
+    box.until("running")
+    assert (box.d / "ops").read_text().strip() == asked

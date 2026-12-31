@@ -39,6 +39,9 @@ public final class SmpToasts {
 				return;
 			}
 			String now = line(line(text, "tutorialStep", "none"), "joinedFirstServer", "true");
+			if (SmpFullscreen.isFull()) {                  // F11 while loading: a game that starts with "off" would leave it again
+				now = line(now, "fullscreen", "true");
+			}
 			if (!now.equals(text)) {
 				net.minecraft.client.OptionsStorage.write(optionsFile, now);
 			}

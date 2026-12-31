@@ -525,15 +525,23 @@ final class KitPvp implements Listener {
         if (was && !now && !kitOf.containsKey(p.getUniqueId())) {
             stop(e, true);
             nag(p, "kitpvp-need-kit");
-        } else if (!was && now && kitOf.containsKey(p.getUniqueId())) {
+        } else if (!was && (now || atEdge(e.getTo())) && kitOf.containsKey(p.getUniqueId())) {
             stop(e, false);
-            nag(p, "kitpvp-no-hiding");
+            if (now) nag(p, "kitpvp-no-hiding");
         }
         Location from = spawnFrom.get(p.getUniqueId());
         if (from != null && (!from.getWorld().equals(e.getTo().getWorld()) || from.distanceSquared(e.getTo()) > 1.5 * 1.5)) {
             cancelSpawnTimer(p);
             nag(p, "kitpvp-spawn-cancel");
         }
+    }
+
+    /** Blocks a tick: steering against it in the air takes more than a second to come back. */
+    private static final double PUSH = 0.35;
+
+    /** Outside, but so close that a step nobody is told of would lead in ({@link SpawnLine#GAP}). */
+    private boolean atEdge(Location l) {
+        return line != null && l.getWorld().equals(spot.getWorld()) && l.getY() >= lineFloor && line.near(l.getX(), l.getZ()) && !duels.inHall(l);
     }
 
     /**
@@ -551,6 +559,31 @@ final class KitPvp implements Listener {
         to.setX(xz[0]);
         to.setZ(xz[1]);
         double dy = to.getY() - from.getY();
+        // Beside the platform there is nothing to stand on. With a delay their game has landed them on it before our answer is there, and from its
+        // height it steps up again at once, for as long as they hold towards it: so down they go, further than a step reaches.
+        if (!in && dy <= 0 && lineFloor > Double.NEGATIVE_INFINITY && to.getY() <= lineFloor + 0.6) {
+            Location low = to.clone();
+            low.setY(Math.min(to.getY(), lineFloor - 0.2));
+            if (fits(p, low)) {
+                to = low;
+                dy = Math.min(dy, -0.2);
+            }
+        }
+        // Every answer of ours holds their fall until their game has heard it. Steering on, they needed one after the other, hung in the air and were
+        // thrown out for flying (12-31: from 200 ms on; the old rules at any delay). One push away from the platform, and they are past it before they are back.
+        double pushX = 0, pushZ = 0;
+        if (!in && dy < 0) {
+            double[] away = line.off(to.getX(), to.getZ(), SpawnLine.GAP + 0.2);
+            double ax = away[0] - to.getX(), az = away[1] - to.getZ(), len = Math.hypot(ax, az);
+            if (len > 0) {
+                pushX = ax / len * PUSH;
+                pushZ = az / len * PUSH;
+                Location out = to.clone();
+                out.setX(away[0]);
+                out.setZ(away[1]);
+                if (fits(p, out)) to = out;                      // (room for the step they take before the push arrives)
+            }
+        }
         if (!fits(p, to)) {                                      // beside the step they took there may be a block
             to.setX(from.getX());
             to.setZ(from.getZ());
@@ -560,9 +593,9 @@ final class KitPvp implements Listener {
             }
         }
         e.setTo(to);
-        if (dy < -0.1) {                                         // being put somewhere stops a fall: it goes on
-            double fall = dy;
-            Bukkit.getScheduler().runTask(plugin, () -> { if (p.isOnline()) p.setVelocity(p.getVelocity().setX(0).setZ(0).setY(fall)); });
+        if (dy < -0.1 || pushX != 0 || pushZ != 0) {             // being put somewhere stops a fall: it goes on
+            org.bukkit.util.Vector on = new org.bukkit.util.Vector(pushX, Math.min(dy, -0.1), pushZ);
+            Bukkit.getScheduler().runTask(plugin, () -> { if (p.isOnline()) p.setVelocity(on); });
         }
     }
 

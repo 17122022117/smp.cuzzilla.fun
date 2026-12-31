@@ -13,6 +13,7 @@ import org.teavm.jso.JSBody;
 /**
  * Fullscreen is what gives the game the browser's own keys (Ctrl+W, Ctrl+T...; the keyboard lock in SDLBrowser).
  * <ul>
+ *   <li>The key's name for the page, and the game's option in step with the page ({@link #sync}).</li>
  *   <li>Options › Video Settings: the Fullscreen button names the bound key, "Fullscreen: OFF (F11)" (owner 2026-12-26).</li>
  *   <li>The Ctrl-sprint tip: Ctrl is the sprint key and W is forward, and Ctrl+W closes the tab (and the installed app). The first press of Ctrl
  *       in a window (before W) shows a toast. The page decides whether it may (client/smp-guard.js section 12: a real
@@ -58,8 +59,43 @@ final class SmpFullscreen {
 		return k == null || k.isUnbound() ? "" : k.getTranslatedKeyMessage().getString();
 	}
 
+	private static boolean known, was;
+	private static double apartSince = -1;
+
+	/**
+	 * The game goes by its own option, and only heard of LEAVING fullscreen. Fullscreen that the page began (F11 while loading, smp-guard.js
+	 * section 14) left the two apart, and the next F11 would do nothing. A change counts at once; without one the game gets two seconds,
+	 * its own request may be on the way (the option is saved: after a reload in fullscreen it goes back there, if the browser lets it).
+	 */
+	private static void sync(final Minecraft mc) {
+		boolean is = isFull(), said = mc.options.fullscreen().get();
+		double now = SmpCarNet.now();
+		boolean changed = known ? is != was : is;
+		known = true;
+		was = is;
+		if (is == said) {
+			apartSince = -1;
+		} else if (changed || apartSince >= 0 && now - apartSince > 2) {
+			apartSince = -1;
+			mc.fullscreenStateChanged(is);
+		} else if (apartSince < 0) {
+			apartSince = now;
+		}
+	}
+
+	@JSBody(script = "return !!document.fullscreenElement;")
+	static native boolean isFull();
+
+	/** From the first call on the fullscreen key is the game's, not the page's. */
+	@JSBody(params = "key", script = "if (window.__smpF11 !== key) { window.__smpF11 = key; }")
+	private static native void keyIs(String key);
+
 	/** Every frame: a Ctrl press the page saw, while Ctrl is the sprint key and the player is in the world. */
 	static void frame() {
+		if (Minecraft.getInstance() != null && Minecraft.getInstance().options != null && Minecraft.getInstance().getWindow() != null) {
+			keyIs(Minecraft.getInstance().options.keyFullscreen.saveString());
+			sync(Minecraft.getInstance());
+		}
 		if (SmpCarDebug.HERE && Minecraft.getInstance().gui.screen() instanceof net.minecraft.client.gui.screens.options.VideoSettingsScreen v) {
 			net.minecraft.client.gui.components.OptionsList list = net.minecraft.client.gui.screens.options.SmpOptionsAccess.list(v);
 			net.minecraft.client.gui.components.AbstractWidget w = list == null ? null : list.findOption(Minecraft.getInstance().options.fullscreen());

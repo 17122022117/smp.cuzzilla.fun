@@ -26,6 +26,11 @@ final class RaceRun {
     final Mode mode;
     Player player;
     CarNet.Body body;
+    /** On the shared copy of a drift map (RaceGame.together). */
+    boolean together;
+    /** What this driver was last told is over the others' cars (DriftRuns.overs), and when. */
+    final java.util.Map<Integer, int[]> toldOver = new java.util.HashMap<>();
+    double toldOverAt = Double.NEGATIVE_INFINITY;
 
     /** The car's steps in server time (core.race.RaceClock over CarNet.serverMs); set with the car. */
     fun.cuzzilla.smp.polish.core.race.RaceClock clock = seq -> Double.NaN;

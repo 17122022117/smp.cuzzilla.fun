@@ -25,8 +25,8 @@ class TrackDumpTest {
             BuiltTrack t = TrackLapTest.load(p);
             int[] b = t.bounds();
             assertNull(TrackSlots.tooBig(b), t.spec.id);
-            // a lap's trace keeps ± 1024 blocks (PoseTrace): the drivable part must lie inside
-            for (BuiltTrack.Sample s : t.samples) assertTrue(Math.abs(s.x()) < 980 && Math.abs(s.z()) < 980, t.spec.id + ": " + s + " is out of a pose trace's range");
+            // a lap's trace keeps ± 1024 blocks (PoseTrace): the drivable part must lie inside (a drift map has points, no laps and no traces)
+            if (!t.spec.drift) for (BuiltTrack.Sample s : t.samples) assertTrue(Math.abs(s.x()) < 980 && Math.abs(s.z()) < 980, t.spec.id + ": " + s + " is out of a pose trace's range");
             if (t.spec.format != TrackSpec.Format.CLUB) assertFalse(t.spec.about.isEmpty(), t.spec.id + ": one line about the track");
             dump(t, TrackLapTest.DUMP);
         }));

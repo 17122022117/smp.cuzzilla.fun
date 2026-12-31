@@ -62,6 +62,10 @@ Owner, 12-23: standing on the very edge of the spawn, you can get stuck between 
 - **Now** (`core/SpawnLine`): one line for walking, hits, shots and damage. It is the platform's own floor, found once at start from the spawn
   point, and reaches half a body past it: whoever can still stand on the spawn is in the spawn. A box from `/kitpvp zone` wins; a spawn level
   with the ground has no edge and keeps the circle. The line stops you like a wall: along it and down you go on.
+- **With a slow connection** (12-31, branch `pvp-edge-lag`): every correction holds a fall until the player's game has heard it, so whoever fell
+  beside the platform steering in hung there and was kicked for flying (new line: at 200 and 400 ms; old rules: at 60 ms too), or stood on the edge.
+  Paper also tells of a step only when more than 1/16 block has come together. Now whoever has to stay out is kept 8 cm off the line, a falling
+  player gets one push away from the platform, and at the floor's height they are put below a step's reach. e2e `qol/test_kitpvp_edge_lag.py`.
 - Switch `kitpvp.spawn-edge` (on; `false` = the old rules). Tests: `SpawnLineTest`, e2e `qol/test_kitpvp_edge.py`.
 
 ## Duels (in the live version since 2026-12-31, but switched off)

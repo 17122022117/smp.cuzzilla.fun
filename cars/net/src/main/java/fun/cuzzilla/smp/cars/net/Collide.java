@@ -34,6 +34,9 @@ public final class Collide {
      * against car on every side. The hull spheres are only the early way out.
      */
     public static boolean overlap(CarView a, CarSpec sa, CarView b, CarSpec sb, Contact c) {
+        if (sa.apart || sb.apart) {
+            return false;                                // (the one place all contact goes through, on every side)
+        }
         double[] A = new double[9], B = new double[9];
         axes(a, A);
         axes(b, B);

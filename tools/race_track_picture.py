@@ -38,6 +38,9 @@ RGB = {
     "white_wool": (233, 236, 236), "red_wool": (160, 39, 34), "black_wool": (20, 21, 25), "red_nether_brick": (69, 7, 9), "smooth_quartz": (235, 229, 222),
     "sea_lantern": (190, 220, 212), "verdant_froglight": (150, 226, 164), "ochre_froglight": (247, 226, 160), "pearlescent_froglight": (240, 222, 236),
     "shroomlight": (240, 146, 70), "redstone_lamp": (96, 58, 30), "glowstone": (250, 212, 130), "moss_block": (89, 109, 45), "obsidian": (15, 10, 24),
+    "blue_wool": (53, 57, 157), "yellow_wool": (249, 198, 40), "green_wool": (85, 110, 28), "orange_wool": (241, 118, 20), "cyan_wool": (21, 138, 145),
+    "blue_concrete": (45, 47, 143), "cyan_concrete": (21, 119, 136), "orange_concrete": (224, 97, 1), "spruce_planks": (115, 85, 49),
+    "polished_diorite": (193, 193, 195), "smooth_sandstone": (223, 214, 170),
     "mossy_cobblestone": (110, 118, 94), "mud_brick": (137, 103, 79), "cobblestone": (127, 127, 127), "cut_red_sandstone": (189, 101, 31),
 }
 GLOW = {"sea_lantern", "verdant_froglight", "ochre_froglight", "pearlescent_froglight", "shroomlight", "glowstone"}

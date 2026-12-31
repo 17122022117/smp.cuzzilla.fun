@@ -119,7 +119,8 @@ final class RaceCars implements CarNet.Rules {
                 : tuning().on(fun.cuzzilla.smp.polish.core.race.RaceSpec.of(m.spec(), pull()));
         var s = fun.cuzzilla.smp.cars.physics.CarState.spawn(spec, new fun.cuzzilla.smp.cars.physics.Vec3(x, y, z), yaw, spec.fuelCapacity);
         s.running = true;
-        CarNet.Body b = net.spawn(w, s, spec, m.id(), 0, m.fit().seats());
+        // (cars that drift never touch: nobody can spoil another's slide, and a slide is worth the same with others there as alone)
+        CarNet.Body b = drift ? net.spawnApart(w, s, spec, m.id(), 0, m.fit().seats()) : net.spawn(w, s, spec, m.id(), 0, m.fit().seats());
         claim(b, driver);
         net.enter(driver, b, 0);
         note("spawn " + b.id + " " + model + " " + driver.getName());
@@ -206,6 +207,19 @@ final class RaceCars implements CarNet.Rules {
         }
         if (!in && seat == 0 && isRaceCar(car)) onLeft.accept(car, who);
         if (in && seat == 0 && isRaceCar(car)) onSeated.accept(car, who);
+    }
+
+    /**
+     * Their client took a right-click with the race menu (or the restart item) in hand as a shift down: they change gear
+     * by hand and roll (GEARBOX-PLAN.md § Controls). Said once, at that moment, with the way that does work. Only if it
+     * fits what is known here; anything else is ignored without a word.
+     */
+    @Override
+    public void note(Player who, int reason) {
+        if (reason != fun.cuzzilla.smp.cars.net.Net.NOTE_WHEEL_CLICK || who == null) return;
+        CarNet.Body b = net.ridden(who);
+        if (b == null || !isRaceCar(b) || !yours(b, who) || !CarNet.byHand(b)) return;
+        plugin.hints().offer(who, "race-menu-rolling");
     }
 
     @Override

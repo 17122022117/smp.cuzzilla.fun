@@ -14,6 +14,7 @@ race menu; players never type commands (ops get `/race ...`).
   `layouts/`, pictures from above with `tools/race_track_picture.py <id>` (after TrackDumpTest).
 - Drift maps (`mode: drift`, docs/DRIFT-PLAN.md): `zones:` lists the corners painted yellow for extra combo, each with `from`, `to` (blocks
   along the centreline), `side` (left or right) and `depth` (blocks in from the road's edge). A change is a new layout: its board starts again.
+- `race.tracks-off` (config) keeps a track closed: not built, in no menu, no board. Read at the start; to open one, set the list in the server's own file and restart.
 - `tracks/<id>.card.json` (one line, difficulty 1-3, order) and `<id>.card.png` (640 x 360) are the track's card in the race menu. The pictures
   ship with the client build, the rest is read on the server's start.
 - Records (personal bests, track records per track × car and class) live in the plugin's JSON store in the data dir;

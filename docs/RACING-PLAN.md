@@ -149,7 +149,13 @@ board-radius: 30       # corners up to this radius get braking boards (default 1
 chevron-radius: 50     # chevron walls (default 26): at 36 blocks/s a radius-25 corner needs both
 scenery:               # what stands beside the track (core/race/Scenery, every key and its range: Scenery.type).
   - {type: terrain, look: mesa, height: 40}        # in file order; a tower, stand or sign before the city that would
-  - {type: arch, at: 1795, look: mesa, rise: 24}   # take its place. at/from/to: blocks from the START LINE
+  - {type: arch, at: 1795, look: mesa, rise: 24}   # take its place. at/from/to: blocks from the START LINE (below 0: behind it)
+  - {type: strip, from: -50, to: 900, in: 2, width: 1}               # paint: a line `in` blocks from the road's edge
+  - {type: zebra, at: 40, length: 12, bar: 3, gap: 1, in: 4}         # paint: bars along the road, all the way across it
+  - {type: overpass, at: 570, height: 10, depth: 11, reach: 34}      # a road over this one, down an earth ramp `reach` behind the barriers
+  - {type: shops, from: 10, to: 90, side: right, text: "FUEL TEA"}   # a paved row, one shop a word; FUEL gets pumps under a roof
+  - {type: wall, from: 10, to: 90, start: 4, height: 7}              # a plain wall `start` blocks behind the barrier, posts in it
+  - {type: flags, from: 10, to: 90, every: 14}                       # `city` takes look: day (light walls); `sign` beside takes posts: 1
 ```
 
 What `core/race/TrackBuild` derives (pure Java, deterministic: `BuiltTrack.hash()` is the rebuild stamp):
@@ -188,7 +194,8 @@ What `core/race/TrackBuild` derives (pure Java, deterministic: `BuiltTrack.hash(
 - The renderer's json (`BuiltTrack.toJson`) also has `tops` + `topRows` (the top block of every allowed cell), so the
   sheet shows the real surfaces (dirt, grass, gravel, sand).
 
-- **Scenery** (`Scenery`: terrain, water, trees, rocks, city, stand, sign, lamps, edge, arch, tunnel, tower, dashes) never
+- **Scenery** (`Scenery`: terrain, water, trees, rocks, city, stand, sign, lamps, edge, arch, tunnel, tower, dashes, strip, zebra, overpass,
+  shops, wall, flags) never
   touches a car: it is built on ground cells, 6 or more blocks above the road, or as paint made of road blocks. The cell
   map, gates and poses are the same with and without it (SceneryTest).
 - A layout is quicker to draw as straights and arcs: `race/layouts/<id>.txt` → `tools/race_track_layout.py` writes the centerline.
@@ -403,6 +410,11 @@ credited earlier than they imply. A pose whose clock is still unknown (no report
 an honest driver at ping 60 is moving 16.8 ms after lights out and covers 40 blocks in 3.117 s; one that holds its
 reports back 1.5 s until lights out starts 305.7 ms and finishes 3.406 s after it, held back 0.75 s 22.4 ms / 3.122 s:
 never earlier, never shorter.
+
+### Known, rare, not fixed: a lapped car can finish a lap early (found 2026-12-30)
+A car a lap down that crosses the line just before the winner should drive one more lap. If the report of its crossing arrives after the winner's, `RaceSession.lap`
+already has a winner and ends its race there, one lap short. It takes two crossings within the reports' delay (some tenths of a second at most). Found by reading, never
+seen in a race. The fix: end a lapped car's race only when its crossing time is not before the winner's (`at >= winnerAt`), with a test first.
 
 ### Workarounds (remove when the cause is fixed)
 - (Removed in G5, 2026-12-23: the settle wait before the race car, `RaceGame.SETTLE_TICKS`. The cars fix in

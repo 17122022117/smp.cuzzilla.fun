@@ -726,6 +726,17 @@ final class CarNet implements Listener, PluginMessageListener {
 
     private long nextOdometer;
     private int nextSeats = -1;
+    private boolean nextApart;
+
+    /** A car that goes through all others, and they through it (drift maps; cars.net.CarSpec.apart). */
+    Body spawnApart(World w, CarState s, CarSpec spec, String model, int paint, double[][] seats) {
+        nextApart = true;
+        try {
+            return spawn(w, s, spec, model, paint, seats);
+        } finally {
+            nextApart = false;
+        }
+    }
 
     Body spawn(World w, CarState s, CarSpec spec, String model, int paint, double[][] seats) {
         // a car's entities are the plugin's own, as many as the car limit allows: the test plot's per-chunk entity cap
@@ -863,7 +874,9 @@ final class CarNet implements Listener, PluginMessageListener {
         }
         byEntity.put(root.getEntityId(), b);
         cars.put(id, b);
-        CarServer.Car c = server.add(id, PhysCar.netSpec(spec), sim, b.at, now());
+        var body = PhysCar.netSpec(spec);
+        body.apart = nextApart;
+        CarServer.Car c = server.add(id, body, sim, b.at, now());
         c.entity = root.getEntityId();
         c.model = model;
         c.paint = paint;

@@ -1,0 +1,2 @@
+# The straight highway (tools/race_track_layout.py): one dead straight line east, 2,440 blocks. It has a long slot of its own (TrackSlots).
+S 2440 w=40 ro=20,20

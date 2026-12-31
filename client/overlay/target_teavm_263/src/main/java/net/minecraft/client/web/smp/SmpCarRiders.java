@@ -122,6 +122,8 @@ public final class SmpCarRiders {
 		return !RIDES.isEmpty() && selfDriving();
 	}
 
+	/** A car this see-through (SmpCars.Car.ghost) has nobody in it. */
+	private static final float FACELESS = 0.35f;
 	private static final java.util.Set<Integer> ARMS_ONLY = new java.util.HashSet<>();
 
 	static void changed(final SmpCars.Car c) {
@@ -176,6 +178,10 @@ public final class SmpCarRiders {
 		s.capeLean = s.capeLean2 = s.capeFlap = 0;
 		s.passengerOffset = null;
 		s.lightCoords = r.car.light();
+		if (r.car.ghost < FACELESS) {
+			s.y -= 10_000;                                 // (a body can't be drawn see-through: out of everybody's sight, with its name)
+			s.nameTag = null;
+		}
 		if (who == Minecraft.getInstance().player && selfDriving()) {
 			// first person: the arms alone, bare (armour sleeves would come with the chest piece in front of the eye)
 			ARMS_ONLY.add(s.id);

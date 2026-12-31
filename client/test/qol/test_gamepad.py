@@ -210,6 +210,19 @@ def test_y_opens_inventory_cursor_shift_clicks_b_closes(qol, pad):
     assert pad.cursor() is None
 
 
+def test_a_quick_tap_opens_the_inventory_with_the_cursor(qol, pad):
+    """Y let go again before the game's next step: the inventory opens with the pad at rest, and its cursor is there all the same."""
+    for _ in range(8):
+        n = len(pad.p.g.screens)
+        pad.p.g.js("""() => new Promise(done => { window.__pad.buttons[3] = 1;
+            requestAnimationFrame(() => requestAnimationFrame(() => { window.__pad.buttons[3] = 0; done(); })); })""")
+        pad.p.g.wait_until(lambda: "InventoryScreen" in pad.p.g.screens[n:], "the inventory to open", 5000)
+        pad.p.page.wait_for_timeout(300)
+        assert pad.cursor() is not None, "the pad opened it, but there is no cursor"
+        pad.tap(B)
+        pad.p.g.wait_until(lambda: pad.cursor() is None, "the inventory to close", 5000)
+
+
 def test_b_held_through_closing_the_inventory_doesnt_sneak(qol, pad):
     """Review CIN-16: a button still down when its screen closes is ignored in the world until it is let go."""
     pad.tap(Y)

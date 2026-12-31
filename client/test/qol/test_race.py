@@ -714,8 +714,9 @@ def test_a_two_player_race_counts_down_and_gives_results(race, driver, rival, bu
     assert len(events(race, since, "finished")) == 2, "the other driver, still racing, finished after the winner's car left the track"
     res = events(race, since, "results")[0]
     assert sorted(res["order"]) == sorted([D, R]), res
-    fin = events(race, since, "finished")
-    assert [f["place"] for f in fin] == [1, 2], fin
+    fin = events(race, since, "place")
+    assert [f["place"] for f in fin] == [1, 2] and [f["player"] for f in fin] == res["order"], (fin, res)
+    print("PLACES said after the line:", [round(f["after"], 2) for f in fin])
     assert res["fastest"] > 0
     at_results, c_results = mark(race), client_now(driver)
     t_results = time.time()
@@ -1112,14 +1113,17 @@ def test_every_item_a_racer_holds_works_in_every_phase(race, driver, rival, buil
         held("lobby", {MENU_KEY})
         menu_item_works(race, driver, "lobby")
 
-        for phase, track in (("trial", TRACK), ("proving", "proving")):   # at the wheel, rolling
+        for phase, track in (("trial", TRACK), ("proving", "proving")):   # at the wheel, the trial rolling
             act(race, D, "trial", track)
             driving_real(race, D)
             driver.grab()
             level(driver)
             held(phase, {MENU_KEY, RESTART_KEY} if phase == "trial" else set(items(race, D)))
-            driver.page.keyboard.down("w")
-            driver.page.wait_for_timeout(1500)
+            # (the drag strip is manual: there the item opens the menu only standing, rolling it is a shift down:
+            # test_race_menu_rolling.py. Clicked at some moment after the gas went down, this test depended on the lights)
+            if phase == "trial":
+                driver.page.keyboard.down("w")
+                driver.page.wait_for_timeout(1500)
             try:
                 if RESTART_KEY in seen[phase]:
                     driver.page.keyboard.press(RESTART_KEY)
