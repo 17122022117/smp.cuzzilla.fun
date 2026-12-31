@@ -5,9 +5,10 @@ why things are the way they are: docs/DECISIONS.md._
 ## NEXT SESSION
 Where the work stands on 2026-12-31. Older "live" notes and decisions that used to sit here: HISTORY, 2026-12-30 "the status page was cleaned up".
 
-**Live now: main a348a367** (client `week-release-real`, wasm 9d40f67f; plugin e8fc9ae4 on the five Paper servers that are always up, and on Brawl and the plots). The last releases, newest first:
+**Live now: main 370025a1** (client `drift-week-c-real`, wasm 067f6474; plugin 30eed9cc on the five Paper servers that are always up, and on Brawl and the plots). The last releases, newest first:
 | When | What | Rollback (homelab) |
 |---|---|---|
+| 01-01 02:57 | update 2: drifting with up to 8 on one map, race menu gold/green, Practice tab, time limit for drift runs, Long Mile, scope fix, F11, controller cursor, KitPvP edge at a high ping, name servers for the containers + watchdog check, plots and Brawl start without the internet | the WHOLE repo to 1f3d16ed, not the jar alone (`rollback-e8fc9ae4.jar` doesn't know `race.tracks-off` and would open both long maps), client `week-release-real`; docker-compose.yml may stay. Drift run times get lost (never tried) |
 | 12-31 22:57 | week release: Brawl and the plot world open, browse skins + schematics, cars in sync at a high ping, trades that survive a crash, shop and base fixes, KitPvP spawn edge, sound limiter, TV and menu fixes | HISTORY 12-31. One thing alone: `BRAWL_LIVE=0`, `PLOTS_LIVE=0`, `BROWSE_OUTSIDE=0`, `kitpvp.spawn-edge: false`. All of it: `rollback-2d96f82a.jar`, code from 4bd47cb8, client `tv-release5-real` |
 | 12-31 13:08 | TVs, switched on (YouTube on a screen you build, five sizes); a raider can't squeeze into the base next door any more | `tvs.enabled: false` in the private polish.yml + restart of smp, on the new jar. Last resort: `rollback-9fcf6521.jar` + client `menu-prod` (that jar takes TVs for plain trapdoors) |
 | 12-30 08:45 | racing server: Tab list, fixed view distance (the world vanished for a moment while driving), no server stop for drift cars | `rollback-1b3f3efc.jar` + compose and TAB config from 4d0b0e57, race recreated, no data involved |
@@ -20,13 +21,9 @@ Where the work stands on 2026-12-31. Older "live" notes and decisions that used 
 Jars are in `smp/polish/build/` there. Before any older rollback read that release's HISTORY entry.
 
 **In work, in the order they go live. Every deploy needs the owner's own yes and nobody online:**
-1. **Update 2** (`drift-week-merge`; client built from 5058242b, wasm 067f6474): drifting with up to 8 on one map, the race menu with gold = with others and green = solo, a Practice tab,
-   a time limit for drift runs, the long drift map Long Mile, gun scopes that no longer ask the graphics card in the middle of a frame, two fixes for what went out with the week release (see "Known and open"),
-   F11 while loading and from the address bar, name servers for the containers + a watchdog check, the plots and Brawl start without the internet. `dns:` in the compose file recreates ten containers.
-   Rollback: the whole repo, not the jar alone (the old one doesn't know `race.tracks-off` and would open both long maps).
-   Bayline, the second long map, stays closed by config (`race.tracks-off`): too few cars passed its test drives; the owner chooses between a wider road and fewer cars.
-2. **Some servers move to a second computer** (approved by the owner, after update 2): racing first, then shooter and KitPvP, then Brawl and the plots. Plan: on the owner's PC.
-3. The world vanishes for a moment on the smp at nearly every change of the view distance: client fix on `client-view-keep`, goes out only once its memory limit is met (peak 700 MB on a PC). The racing server's fixed distance has no such problem.
+1. **Some servers move to a second computer** (approved by the owner, next): racing first, then shooter and KitPvP, then Brawl and the plots. Plan: on the owner's PC.
+2. The world vanishes for a moment on the smp at nearly every change of the view distance: client fix on `client-view-keep`, goes out only once its memory limit is met (peak 700 MB on a PC). The racing server's fixed distance has no such problem.
+3. Bayline, the second long drift map, stays closed (`race.tracks-off`): the owner chooses between a wider road and fewer cars.
 4. Car sounds: `car-sound` (much less memory on phones), waits for the owner to listen.
 Branches of the race work before the squash (`race-release*`, `drift-lazy`, `action-bar`, `links-gallery` and what sits on them) must never be pushed.
 
@@ -57,9 +54,6 @@ close, did leading feel pointless; two players at 250+ ping.
 
 **Known and open:**
 - TVs: not tried on a real phone or between two PCs over the internet yet.
-- Gun scopes ask the graphics card in the middle of a frame (can stutter while aiming): fixed in update 2.
-- Card menus (races, Server Links): a very quick flick can throw the list to its end; fixed in update 2.
-- KitPvP at a high ping: falling right beside the spawn platform can still kick, as before the week release; fixed in update 2.
 - With Brawl and the plots both awake the homelab has about 2.8 GB of memory left (measured 12-31); below 2.5 GB a sleeping server doesn't start.
 - Phone: the pickup feed lies partly under the jump and use buttons. LOW AMMO, click-to-play and the schematic arrow share one spot.
 - The world map can lose its last change at an F5 within seconds of it (1 of 48 rounds on a busy PC); the game reads the spot again later.

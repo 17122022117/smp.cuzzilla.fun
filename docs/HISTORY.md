@@ -3,7 +3,14 @@ Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated s
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 Titles and "not deployed" notes give the state on that day; most of it went live later.
 
-## 2026-12-31: update 2, drift together and Long Mile (branch drift-week-next, not deployed)
+## 2027-01-01: update 2 is live (02:51-02:57, main 370025a1)
+- What is in it: the entry below. Nobody online; backup world-20261231-224857 + `pre-release-20270101/` on the homelab (side servers with the race and drift records, gateway, bot volume, compose file).
+- The homelab's own build compared with the tested jar: 1087 entries, 0 different. Client `drift-week-c-real` (wasm 067f6474, 718 car files). `dns:` recreated the ten containers.
+- Checked afterwards: all services healthy, outside names found in all ten, watchdog `net:names` ok, race records identical, the drift file only got Long Mile's empty boards, `bayline.yml is switched off` in the log, every page answers.
+- The race server built Long Mile in its first minutes (up to 100 ms a tick, 600 ms at worst; about 1 ms afterwards), once. Brawl and the plots, woken together beside that, took 135 and 140 s instead of under a minute.
+- Not checked on the live server: anything inside the game.
+
+## 2026-12-31: update 2, drift together and Long Mile (live since 01-01)
 - Drifting with up to 8 on one map (docs/DRIFT-PLAN.md § Drift together), a time limit for drift runs, the race menu with gold = with others and green = solo, Long Mile. Bayline is
   built but closed (`race.tracks-off`). Words for keys follow the device: phone and controller read their own.
 - Our car, put aside by another car's picture, is drawn easing there (PutAsideTest).
