@@ -34,7 +34,7 @@ WATCH = """(() => {
     if (window.__alphaWant) { window.__alphaWant--; } };
   for (const f of ['drawArrays', 'blitFramebuffer']) { const real = P[f];
     P[f] = function (...a) { real.apply(this, a);
-      if (!S.pending && this.getParameter(this.DRAW_FRAMEBUFFER_BINDING) === null) { S.pending = true; queueMicrotask(() => look(this)); } }; }
+      if (!S.off && !S.pending && this.getParameter(this.DRAW_FRAMEBUFFER_BINDING) === null) { S.pending = true; queueMicrotask(() => look(this)); } }; }
 })();"""
 
 

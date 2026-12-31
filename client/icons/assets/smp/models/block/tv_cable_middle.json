@@ -1,0 +1,67 @@
+{
+ "textures": {
+  "cable": "smp:block/tv_cable",
+  "particle": "smp:block/tv_cable"
+ },
+ "elements": [
+  {
+   "from": [
+    6,
+    0,
+    6
+   ],
+   "to": [
+    10,
+    2,
+    10
+   ],
+   "faces": {
+    "up": {
+     "texture": "#cable",
+     "uv": [
+      1,
+      1,
+      5,
+      5
+     ]
+    },
+    "north": {
+     "texture": "#cable",
+     "uv": [
+      1,
+      1,
+      5,
+      3
+     ]
+    },
+    "south": {
+     "texture": "#cable",
+     "uv": [
+      1,
+      1,
+      5,
+      3
+     ]
+    },
+    "east": {
+     "texture": "#cable",
+     "uv": [
+      1,
+      1,
+      5,
+      3
+     ]
+    },
+    "west": {
+     "texture": "#cable",
+     "uv": [
+      1,
+      1,
+      5,
+      3
+     ]
+    }
+   }
+  }
+ ]
+}

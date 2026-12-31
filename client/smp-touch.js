@@ -98,6 +98,7 @@
 			playing = p; container = c; flags = fl;
 			if (!p) { releaseWorld(); } else { guardBack(); if (shown) { portraitTip(); } }
 			if (!c) { setShift(false); }
+			if (holeAt && !flag("tv")) { hole(); }
 			if (flag("fly") !== wasFlying) { setSneak(0); }          // a latched sneak would fly down forever
 			if (flag("car") !== wasCar) { releaseWorld(); setSneak(0); hideNames(); }   // nothing held carries over between walking and driving
 			if (wasEat && !flag("eat")) { st.use = 0; }             // the food is gone and the button with it: nothing stays held
@@ -118,6 +119,8 @@
 				layoutHotbar();
 			}
 		},
+		/** The TV's picture in full screen lies here (CSS px): its taps are YouTube's (start, an ad's "skip"), all around it stays ours. */
+		hole: function (x, y, w, h) { hole([x, y, x + w, y + h].map(function (v) { return Math.round(v) + "px"; })); },
 		/** a finger is on the glass now, or was since the last call (SmpPresent) */
 		finger: function () { var was = tapped; tapped = false; return was || glass > 0; },
 		settings: function () { return S; }
@@ -481,6 +484,13 @@
 		var c = document.getElementById("game_frame"), r = c ? c.getBoundingClientRect() : { left: 0, top: 0 };
 		return Math.round(e.clientX - r.left) + ":" + Math.round(e.clientY - r.top);
 	}
+	var screenZone, holeAt = "";
+	function hole(r) {
+		// (evenodd: the zone's own edge, then the rectangle cut out of it; what is cut away takes no taps either)
+		var to = !r ? "" : "polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, " + r[0] + " " + r[1] + ", " + r[2] + " " + r[1] + ", " + r[2] + " " + r[3]
+			+ ", " + r[0] + " " + r[3] + ", " + r[0] + " " + r[1] + ")";
+		if (screenZone && to !== holeAt) { holeAt = to; screenZone.style.clipPath = to; }
+	}
 	function screenDown(e) {
 		e.preventDefault();
 		if (press && glass === 0) { releaseMenu(); }                             // no finger was down: the last one's end got lost
@@ -825,7 +835,7 @@
 		joyKnob = el("div", "st-knob", joyBase);
 
 		// menus: one layer catching taps on the game picture
-		var screenZone = el("div", "st-zone st-screen", root);
+		screenZone = el("div", "st-zone st-screen", root);
 		screenZone.addEventListener("pointerdown", screenDown);
 		screenZone.addEventListener("pointermove", screenMove);
 		["pointerup", "pointercancel"].forEach(function (t) { screenZone.addEventListener(t, screenUp); });

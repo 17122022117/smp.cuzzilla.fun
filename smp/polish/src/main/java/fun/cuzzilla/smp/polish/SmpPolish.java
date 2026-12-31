@@ -77,6 +77,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private ItemChat itemChat;                             // QoL batch 4 (worker A): look-at lines for QolNet
     private Shops shops;
     private Bases bases;
+    private Tvs tvs;
     private Herds herds;                                   // animal stacking
     private Combat combat;                                 // 1.8 combat (its item patch is a per-holder view: shops see through it)                                   // chest shops (docs/CHEST-SHOPS-PLAN.md)
 
@@ -182,6 +183,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(shops, this);
         getServer().getPluginManager().registerEvents(mailboxes, this);
         bases = new Bases(this);                               // bases (docs/FRIENDS-BASES-PLAN.md § 3-5): reads its file before any join
+        tvs = new Tvs(this);                                   // TVs (docs/TV-PLAN.md): off unless tvs.enabled; reads its file before any join
         cars = new SurvivalCars(this, carNet);                 // cars in survival (docs/CARS-PLAN.md § Survival): season worlds only
         if (cars.on()) {
             getServer().getPluginManager().registerEvents(cars, this);
@@ -215,7 +217,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         // special items on vanilla bases never feed a vanilla recipe or the stonecutter (review MODS-14)
         getServer().getPluginManager().registerEvents(new SpecialItems(this, s -> elevators.isElevatorItem(s) || glider.isGlider(s) || radios.isRadio(s) || armored.isArmored(s) || guns.isGun(s) || guns.isAmmo(s) || gunsmith.isPart(s) || grenades.isGrenade(s)
                 || (loaders != null && loaders.isLoaderItem(s)) || lucky.isLuckyItem(s) || gunBench.isBenchItem(s) || carWorkshop.isWorkshopItem(s) || cars.parts().ours(s)
-                || (mailboxes != null && mailboxes.isMailboxItem(s)) || (shops != null && shops.isShopSign(s)) || (bases != null && (bases.isBaseItem(s) || bases.items().ours(s)))), this);
+                || (mailboxes != null && mailboxes.isMailboxItem(s)) || (shops != null && shops.isShopSign(s)) || (bases != null && (bases.isBaseItem(s) || bases.items().ours(s))) || tvs.isOurs(s), r -> tvs.items().isRecipe(r)), this);
         new LightOverlay(this);
         getServer().getPluginManager().registerEvents(new DynamicLights(this), this);
         drops = new SignalDrops(this);
@@ -312,6 +314,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         if (vault != null) vault.shutdown();
         if (friends != null) friends.shutdown();
         if (bases != null) bases.shutdown();
+        if (tvs != null) tvs.shutdown();
         if (mailboxes != null) mailboxes.shutdown();
         if (herds != null) herds.shutdown();
         if (shops != null) shops.shutdown();             // arriving items back to their hoppers before the final save
@@ -486,7 +489,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     boolean guarded(org.bukkit.block.Block b) {
         return shops != null && shops.guarded(b) || mailboxes != null && mailboxes.guarded(b) || graves != null && graves.guarded(b) || loaders != null && loaders.guarded(b)
                 || elevators != null && elevators.guarded(b) || lucky != null && lucky.isLucky(b) || gunBench != null && gunBench.isBench(b)
-                || carWorkshop != null && carWorkshop.isWorkshop(b) || drops != null && drops.guarded(b);
+                || carWorkshop != null && carWorkshop.isWorkshop(b) || drops != null && drops.guarded(b) || tvs != null && tvs.at(b) != null;
     }
 
     /** ... and lets only its own owner break it: a stranger's mailbox in a base stays theirs to move. */
@@ -553,6 +556,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     ShopsApi shops() { return shops; }
     /** Bases: whose land it is ({@code baseAt}, {@code allowed}), what happens to it ({@code listen}). */
     Bases bases() { return bases; }
+    Tvs tvs() { return tvs; }
     Herds herds() { return herds; }
     /** How many animals this entity stands for (animal stacking): what every animal cap counts. */
     int animals(org.bukkit.entity.Entity e) { return herds == null ? 1 : herds.size(e); }
@@ -562,6 +566,11 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     /** Chest shops: what players see and touch (worker B). Null until the core is up (or on a side server). */
     ShopUx shopUx() { return shopUx; }
     private ShopUx shopUx;
+
+    /** A season first of a feature's own ("tv"): said once, kept on the stats page; nothing before the season. */
+    void seasonFirst(String id, Player p) {
+        if (milestones != null) milestones.shopFirst(id, p);
+    }
 
     void milestonesShop(String id, Player p) {
         if (milestones != null) milestones.shopFirst(id, p);

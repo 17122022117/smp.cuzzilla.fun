@@ -186,8 +186,10 @@ def test_the_reveal_in_every_rarity(qol, me, pick, tier, rgb):
     b = box_px(p)
     assert colours(strip, b, (0x4A, 0x4F, 0x56), 12) > 200, "no tiles on the picture"
     log(p)
-    p.page.wait_for_timeout(900)
-    assert st(p)["phase"] == "card" and st(p)["tier"] == tier and st(p)["name"], st(p)
+    wait(p, lambda: st(p)["phase"] == "card", "the card", 4)            # (the server's answer turns the strip into it)
+    p.page.wait_for_timeout(500)
+    now = st(p)
+    assert now["phase"] == "card" and now["tier"] == tier and now["name"], now
     card = pic(p, f"desktop-{tier.lower()}-reveal")
     assert colours(card, box_px(p), rgb) > 60, f"the card isn't in the colour of {tier}"
     opened(qol, p, mark)

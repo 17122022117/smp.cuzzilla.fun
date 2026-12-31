@@ -308,12 +308,12 @@ final class BaseRaids implements Listener {
     }
 
     // ------------------------------------------------------------------ digging
-    /** Not dug, only squeezed past: whatever holds things, and blocks that belong to a feature. */
+    /** Not dug, only squeezed past: whatever holds things, and blocks that belong to a feature. (A TV is dug: it goes back to its builder.) */
     boolean diggable(Block b) {
         Material m = b.getType();
         if (m.getHardness() < 0 || b.isLiquid() || m.isAir() || m == Material.PISTON_HEAD || m == Material.MOVING_PISTON) return false;
         BlockData d = b.getBlockData();
-        return !(d instanceof Piston p && p.isExtended()) && !(d instanceof Bed) && !(b.getState(false) instanceof TileState) && !plugin.guarded(b);
+        return !(d instanceof Piston p && p.isExtended()) && !(d instanceof Bed) && !(b.getState(false) instanceof TileState) && (!plugin.guarded(b) || plugin.tvs().at(b) != null);
     }
 
     /** The other half of a door or a tall plant. */
@@ -330,9 +330,12 @@ final class BaseRaids implements Listener {
         if (r == null || !diggable(b)) return;
         Block o = half(b);
         BlockData was = b.getBlockData();
-        if (!walls.was(owner, b, was) || o != null && !walls.was(owner, o, o.getBlockData())) { bases.bar(p, "base-raid-full"); return; }
+        Tvs.Found tv = plugin.tvs().at(b);
+        if (tv != null) {                                                // (not on the walls' list: it doesn't come back here, its builder has it)
+            if (!plugin.tvs().giveBack(p, tv)) return;
+        } else if (!walls.was(owner, b, was) || o != null && !walls.was(owner, o, o.getBlockData())) { bases.bar(p, "base-raid-full"); return; }
         if (o != null) o.setType(Material.AIR, false);
-        b.setType(Material.AIR, false);
+        if (tv == null) b.setType(Material.AIR, false);
         bases.crash("dug");
         for (Player n : b.getWorld().getNearbyPlayers(b.getLocation(), 32)) if (n != p) {
             Location at = b.getLocation().add(0.5, 0.5, 0.5);
@@ -351,7 +354,7 @@ final class BaseRaids implements Listener {
         Bukkit.getScheduler().runTask(plugin, () -> {
             if (raids.get(owner) != r || !p.isOnline() || !mayRaid(p, owner)) return;
             Block next = p.getTargetBlockExact(6);
-            Bases.Found f = next == null ? null : bases.at(next);
+            Bases.Found f = next == null ? null : bases.at(p, next);
             if (f != null && f.owner().equals(owner) && !bases.isBase(next) && diggable(next)) pace(p, r, next);
         });
         bases.log("dug", p, Map.of("x", b.getX(), "y", b.getY(), "z", b.getZ(), "type", was.getMaterial().name()));
@@ -406,7 +409,7 @@ final class BaseRaids implements Listener {
         Player p = e.getPlayer();
         Block b = e.getBlock();
         UUID me = p.getUniqueId();
-        Bases.Found f = bases.at(b);
+        Bases.Found f = bases.at(p, b);
         Hold h = holds.get(me);
         if (h != null && !h.block.equals(b)) { holds.remove(me); h = null; }
         if (f == null || p.getGameMode() != GameMode.SURVIVAL) { normal(p); return; }
@@ -428,6 +431,9 @@ final class BaseRaids implements Listener {
             raider(r, f.owner(), p);
         } else if (r != null && diggable(b)) {
             pace(p, r, b);
+        } else if (r == null && bases.raidedAt(p, b) != null) {          // (a TV across two bases, a raid on one: it stays, but it is no wall)
+            speed(p, 0);
+            hold(h, me, new Hold(bases.raidedAt(p, b), What.PAST, b, e.getBlockFace(), now), now);
         } else if (r != null) {
             speed(p, 0);
             hold(h, me, new Hold(f.owner(), What.PAST, b, e.getBlockFace(), now), now);
@@ -499,6 +505,7 @@ final class BaseRaids implements Listener {
         List<Block> through = new ArrayList<>(List.of(h.block));
         for (int i = 1; i <= bases.cfg("raid.past-blocks", 16); i++) {
             Block b = h.block.getRelative(d, i);
+            if (bases.closed(p, b)) return null;                         // (not through the base next door, and not into it)
             for (Block feet : new Block[]{b, b.getRelative(0, -1, 0)})
                 if (feet.getY() > feet.getWorld().getMinHeight() && feet.isPassable() && feet.getRelative(0, 1, 0).isPassable() && feet.getType() != Material.LAVA) {
                     Location to = feet.getLocation().add(0.5, 0, 0.5);

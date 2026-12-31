@@ -62,10 +62,19 @@ def test_the_quiet_ones_come_with_playing_time_one_a_round(qol, me):
 
 def test_in_turn_only_one_of_them_in_eight_minutes(qol, me):
     qol.con.test("hints-spaced", A)                # as for everyone: the hints take turns
-    mark = qol.con.mark
+    me.walk("w", 200)                              # (a test before may have jumped the clock: who is away gets no hints at all)
+    # one from the test before may still wait for the action bar (3 s each): not this test's
+    end = time.time() + 20
+    while True:
+        mark = qol.con.mark
+        time.sleep(4)
+        if not told(qol, mark):
+            break
+        assert time.time() < end, f"hints without end: {told(qol, mark)}"
     qol.con.test("state", "nudges", A, 75)
     time.sleep(1)
     assert told(qol, mark) == [], "nothing in the first minutes after joining"
+    assert not qol.con.test("state", "afk")[A], "away: this run says nothing about the turns"
 
 
 def test_a_lone_elevator_says_so_three_times_at_most(qol, me):

@@ -436,6 +436,29 @@ class ConfigTest {
         }
     }
 
+    /** A TV's action-bar lines (its other lines are shown on its page and on the TV itself). */
+    @Test void tvLinesFitTheActionBar() throws Exception {
+        YamlConfiguration c = config();
+        for (String k : new String[]{"tv-world", "tv-main-hand", "tv-limit", "tv-chunk", "tv-raid", "tv-busy", "tv-failed", "tv-height", "tv-border",
+                "tv-blocked", "tv-placed-dark", "tv-biggest", "tv-price", "tv-bigger", "tv-room", "tv-down", "tv-broken"}) {
+            String s = c.getString("messages." + k);
+            assertNotNull(s, k);
+            for (String[] v : new String[][]{{"x", "-12345"}, {"y", "-64"}, {"z", "-12345"}, {"max", "10"}, {"w", "16"}, {"h", "9"},
+                    {"cost", "13× screen panels, 16× plastic, 4× diamond"}, {"what", "polished deepslate"}, {"name", "WWWWWWWWWWWWWWWW"}}) s = s.replace("<" + v[0] + ">", v[1]);
+            assertTrue(Hints.fits(s.replaceAll("<[^>]+>", "")), k);
+        }
+    }
+
+    /** The TV ships switched off, and its five sizes are the ones that were decided. */
+    @Test void tvsAreOffUntilTheOwnerSaysSo() throws Exception {
+        YamlConfiguration c = config();
+        assertFalse(c.getBoolean("tvs.enabled", true));
+        assertEquals(java.util.List.of("3x2", "5x3", "7x4", "9x5", "16x9"),
+                c.getMapList("tvs.tiers").stream().map(m -> m.get("w") + "x" + m.get("h")).toList());
+        for (var m : c.getMapList("tvs.tiers")) if (m.get("cost") instanceof java.util.Map<?, ?> cost)
+            for (Object k : cost.keySet()) if (!String.valueOf(k).startsWith("tv:")) assertNotNull(org.bukkit.Material.getMaterial(String.valueOf(k)), String.valueOf(k));
+    }
+
     private static final java.util.Set<String> WIDE_HINTS = java.util.Set.of(
             "hint-trash",                    // QoL batch 4 (worker B)
             "hint-base-refused", "hint-base-raid", "hint-base-defend",

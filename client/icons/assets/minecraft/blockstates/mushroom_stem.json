@@ -1,0 +1,491 @@
+{
+ "multipart": [
+  {
+   "apply": {
+    "model": "minecraft:block/mushroom_stem"
+   },
+   "when": {
+    "AND": [
+     {
+      "north": "true"
+     },
+     {
+      "OR": [
+       {
+        "up": "false"
+       },
+       {
+        "down": "true"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "apply": {
+    "model": "minecraft:block/mushroom_stem",
+    "uvlock": true,
+    "y": 90
+   },
+   "when": {
+    "AND": [
+     {
+      "east": "true"
+     },
+     {
+      "OR": [
+       {
+        "up": "false"
+       },
+       {
+        "down": "true"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "apply": {
+    "model": "minecraft:block/mushroom_stem",
+    "uvlock": true,
+    "y": 180
+   },
+   "when": {
+    "AND": [
+     {
+      "south": "true"
+     },
+     {
+      "OR": [
+       {
+        "up": "false"
+       },
+       {
+        "down": "true"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "apply": {
+    "model": "minecraft:block/mushroom_stem",
+    "uvlock": true,
+    "y": 270
+   },
+   "when": {
+    "AND": [
+     {
+      "west": "true"
+     },
+     {
+      "OR": [
+       {
+        "up": "false"
+       },
+       {
+        "down": "true"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "apply": {
+    "model": "minecraft:block/mushroom_stem",
+    "uvlock": true,
+    "x": 270
+   },
+   "when": {
+    "AND": [
+     {
+      "up": "true"
+     },
+     {
+      "OR": [
+       {
+        "up": "false"
+       },
+       {
+        "down": "true"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "apply": {
+    "model": "minecraft:block/mushroom_stem",
+    "uvlock": true,
+    "x": 90
+   },
+   "when": {
+    "AND": [
+     {
+      "down": "true"
+     },
+     {
+      "OR": [
+       {
+        "up": "false"
+       },
+       {
+        "down": "true"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "apply": {
+    "model": "minecraft:block/mushroom_block_inside"
+   },
+   "when": {
+    "AND": [
+     {
+      "north": "false"
+     },
+     {
+      "OR": [
+       {
+        "up": "false"
+       },
+       {
+        "down": "true"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "apply": {
+    "model": "minecraft:block/mushroom_block_inside",
+    "y": 90
+   },
+   "when": {
+    "AND": [
+     {
+      "east": "false"
+     },
+     {
+      "OR": [
+       {
+        "up": "false"
+       },
+       {
+        "down": "true"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "apply": {
+    "model": "minecraft:block/mushroom_block_inside",
+    "y": 180
+   },
+   "when": {
+    "AND": [
+     {
+      "south": "false"
+     },
+     {
+      "OR": [
+       {
+        "up": "false"
+       },
+       {
+        "down": "true"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "apply": {
+    "model": "minecraft:block/mushroom_block_inside",
+    "y": 270
+   },
+   "when": {
+    "AND": [
+     {
+      "west": "false"
+     },
+     {
+      "OR": [
+       {
+        "up": "false"
+       },
+       {
+        "down": "true"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "apply": {
+    "model": "minecraft:block/mushroom_block_inside",
+    "x": 270
+   },
+   "when": {
+    "AND": [
+     {
+      "up": "false"
+     },
+     {
+      "OR": [
+       {
+        "up": "false"
+       },
+       {
+        "down": "true"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "apply": {
+    "model": "minecraft:block/mushroom_block_inside",
+    "x": 90
+   },
+   "when": {
+    "AND": [
+     {
+      "down": "false"
+     },
+     {
+      "OR": [
+       {
+        "up": "false"
+       },
+       {
+        "down": "true"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "apply": {
+    "model": "smp:block/tv_plastic_white"
+   },
+   "when": {
+    "up": "true",
+    "down": "false",
+    "north": "false",
+    "east": "false",
+    "south": "false",
+    "west": "false"
+   }
+  },
+  {
+   "apply": {
+    "model": "smp:block/tv_plastic_orange"
+   },
+   "when": {
+    "up": "true",
+    "down": "false",
+    "north": "true",
+    "east": "false",
+    "south": "false",
+    "west": "false"
+   }
+  },
+  {
+   "apply": {
+    "model": "smp:block/tv_plastic_magenta"
+   },
+   "when": {
+    "up": "true",
+    "down": "false",
+    "north": "false",
+    "east": "true",
+    "south": "false",
+    "west": "false"
+   }
+  },
+  {
+   "apply": {
+    "model": "smp:block/tv_plastic_light_blue"
+   },
+   "when": {
+    "up": "true",
+    "down": "false",
+    "north": "true",
+    "east": "true",
+    "south": "false",
+    "west": "false"
+   }
+  },
+  {
+   "apply": {
+    "model": "smp:block/tv_plastic_yellow"
+   },
+   "when": {
+    "up": "true",
+    "down": "false",
+    "north": "false",
+    "east": "false",
+    "south": "true",
+    "west": "false"
+   }
+  },
+  {
+   "apply": {
+    "model": "smp:block/tv_plastic_lime"
+   },
+   "when": {
+    "up": "true",
+    "down": "false",
+    "north": "true",
+    "east": "false",
+    "south": "true",
+    "west": "false"
+   }
+  },
+  {
+   "apply": {
+    "model": "smp:block/tv_plastic_pink"
+   },
+   "when": {
+    "up": "true",
+    "down": "false",
+    "north": "false",
+    "east": "true",
+    "south": "true",
+    "west": "false"
+   }
+  },
+  {
+   "apply": {
+    "model": "smp:block/tv_plastic_gray"
+   },
+   "when": {
+    "up": "true",
+    "down": "false",
+    "north": "true",
+    "east": "true",
+    "south": "true",
+    "west": "false"
+   }
+  },
+  {
+   "apply": {
+    "model": "smp:block/tv_plastic_light_gray"
+   },
+   "when": {
+    "up": "true",
+    "down": "false",
+    "north": "false",
+    "east": "false",
+    "south": "false",
+    "west": "true"
+   }
+  },
+  {
+   "apply": {
+    "model": "smp:block/tv_plastic_cyan"
+   },
+   "when": {
+    "up": "true",
+    "down": "false",
+    "north": "true",
+    "east": "false",
+    "south": "false",
+    "west": "true"
+   }
+  },
+  {
+   "apply": {
+    "model": "smp:block/tv_plastic_purple"
+   },
+   "when": {
+    "up": "true",
+    "down": "false",
+    "north": "false",
+    "east": "true",
+    "south": "false",
+    "west": "true"
+   }
+  },
+  {
+   "apply": {
+    "model": "smp:block/tv_plastic_blue"
+   },
+   "when": {
+    "up": "true",
+    "down": "false",
+    "north": "true",
+    "east": "true",
+    "south": "false",
+    "west": "true"
+   }
+  },
+  {
+   "apply": {
+    "model": "smp:block/tv_plastic_brown"
+   },
+   "when": {
+    "up": "true",
+    "down": "false",
+    "north": "false",
+    "east": "false",
+    "south": "true",
+    "west": "true"
+   }
+  },
+  {
+   "apply": {
+    "model": "smp:block/tv_plastic_green"
+   },
+   "when": {
+    "up": "true",
+    "down": "false",
+    "north": "true",
+    "east": "false",
+    "south": "true",
+    "west": "true"
+   }
+  },
+  {
+   "apply": {
+    "model": "smp:block/tv_plastic_red"
+   },
+   "when": {
+    "up": "true",
+    "down": "false",
+    "north": "false",
+    "east": "true",
+    "south": "true",
+    "west": "true"
+   }
+  },
+  {
+   "apply": {
+    "model": "smp:block/tv_plastic_black"
+   },
+   "when": {
+    "up": "true",
+    "down": "false",
+    "north": "true",
+    "east": "true",
+    "south": "true",
+    "west": "true"
+   }
+  }
+ ]
+}

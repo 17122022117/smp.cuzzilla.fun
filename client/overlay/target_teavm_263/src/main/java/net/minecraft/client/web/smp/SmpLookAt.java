@@ -106,7 +106,8 @@ public final class SmpLookAt {
 			// + our custom block's display: it arrives a tick after the block, and the panel must not keep the base's name
 			ItemStack look = smpLook(mc, b.getBlockPos());
 			return b.getBlockPos().asLong() * 31 + System.identityHashCode(mc.level.getBlockState(b.getBlockPos())) * 17L + held
-					+ (look == null ? 0 : look.getHoverName().getString().hashCode() * 13L);
+					+ (look == null ? 0 : look.getHoverName().getString().hashCode() * 13L)
+					+ (SmpTvNet.isTv(b.getBlockPos(), mc.level.getBlockState(b.getBlockPos())) ? 1 : 0);      // (known a moment after its blocks)
 		}
 		if (hit instanceof EntityHitResult eh && hit.getType() == HitResult.Type.ENTITY) {
 			Entity e = eh.getEntity();
@@ -213,6 +214,9 @@ public final class SmpLookAt {
 			title = s.getBlock().getName().getString();
 			icon = s.getBlock().asItem() == Items.AIR ? ItemStack.EMPTY : new ItemStack(s.getBlock().asItem());
 			ItemStack look = smpLook(mc, pos);
+			if (look == null) {
+				look = SmpTvNet.part(pos, s);                     // a TV, its cable, a plastic block: not what they are made of
+			}
 			if (look != null && look.get(net.minecraft.core.component.DataComponents.CUSTOM_NAME) != null) {
 				title = look.getHoverName().getString();          // our custom blocks: "Gunsmith's Bench", not the base
 				icon = look;

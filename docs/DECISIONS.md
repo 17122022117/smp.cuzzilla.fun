@@ -1681,6 +1681,43 @@ Rules and numbers: docs/DRIFT-PLAN.md § Points; values: `race.drift-points`.
 - **One small word at a time**, under the points: what just happened, why little comes in, a beginner's next step, or that the combo is full.
 - A new ceiling is part of the boards' key: the old scores are set aside, never mixed.
 
+## TVs (owner 2026-12-27; docs/TV-PLAN.md, off by default: `tvs.enabled`)
+- **The picture is on the TV and everybody near sees the same moment.** The server keeps start time, pause, queue and votes (`core/TvClock`,
+  `TvPlay`); a client works out where the video is. More than 1.5 s off: seek. Less: the player runs at 0.75 or 1.25 until it is within 0.05 s.
+  Somebody's ad or slow line holds up nobody else.
+- **YouTube's own player, unmodified**, in one frame behind the canvas (`client/smp-tv-player.js`): no download, no ad blocking, none of Google's
+  scripts in our page. The script runs before upstream's account vault, which takes frames away from everything later; it takes a video id
+  (11 characters), never an address, and never hands out the frame. CSP: `frame-src` that one host, `img-src` the thumbnails' host.
+- **YouTube's rule on covering the player: the owner's informed choice, 2026-12-27.** YouTube asks: "You must not display overlays, frames, or other
+  visual elements in front of any part of a YouTube embedded player, including player controls." In the world, blocks and players can stand in front of it.
+  The owner accepts that: a small private server, and few TVs, because they take work to craft. Possible consequence: YouTube may stop embeds on our
+  site. Then the TV says so and the rest of the game doesn't notice. The other rules we keep where we can: the player is never under 200x200, no ad
+  blocking, none of YouTube's controls or branding hidden, nothing in front of the full-screen view, it pauses when nobody can see it, and the
+  consent question has a privacy note naming YouTube API Services. TVs stay off until the owner approves the release.
+- **No Twitch for now.** Its player only allows being framed by `https://<parent>` without a port, which means 443; we are on 8443, and it checks
+  every page above it. localhost is the exception, so a local test passes and proves nothing.
+- **Asked once**, before anything is loaded from YouTube (thumbnails too): it sees the player's internet address. In SMP Settings: on/off, volume.
+- **Five sizes, grown in place**: 3x2, 5x3, 7x4, 9x5, 16x9 ("The Colossus": its lamps dim, stairs are its seats). Room, rights and price are looked at
+  before anything is taken, and the refusal says what is in the way. The picture is never stretched.
+- **Block states are the parts** (TV cell, cable, 16 plastic colours are states vanilla never makes), so a piston, a blast or a restart can't separate
+  a block from a record of it. A state alone isn't proof, though: redstone or two tripwire hooks can change it. So a standing TV's block is known by place and record in any
+  state, and what would change a cable's state is refused. The TV as a whole is in `tvs.yml` (`TvBook`: journal + a counter in the player's data, like bases: exactly once
+  over kill -9).
+- **Nobody loses a TV**: broken by somebody else, it goes back to its builder in its full size. The world (blasts, pistons, water) doesn't break it.
+- **A TV is no wall in a raid**: raiders dig it like any block, at the raid's speed; all of it goes and it is its builder's again. It isn't on the
+  list of walls that come back after a raid that failed (it would be there twice). None goes up while a raid is on.
+- **A TV that reaches into a base is all inside it**: for breaking and raids every part counts to every base it touches, also one put there or grown
+  later; a stranger who broke the half outside would open the wall inside. Putting one up or growing it needs the right in each of them.
+- **Only blocks of our own TVs are ever taken away**: `tvs.yml` remembers where a TV stood that is gone (`stood`), because a server that dies before the
+  world is saved brings its blocks back. Any other open, unpowered iron trapdoor is somebody's build. Nothing is looked for while TVs are off.
+- **Skip votes: the builder's choice** (owner 2026-12-30, "tv owner can decide whether to allow voting or not"): a switch on the TV's page, on as it comes,
+  kept with the TV. Off: the builder skips anything, whoever put the video on that one, nobody votes; the others read who can; a running vote is dropped.
+- **Who may choose**: builder and friends; the builder can say "only me" or "anyone", and lock it. Anyone watching may vote to skip (0.66).
+- **A video's length comes from the players' own players** (YouTube's keyless lookup has none): the middle of what they report. It only moves the
+  progress bar and the end of a video.
+- **For the console later** (docs/CONSOLE-PLAN.md): a TV has an `input` in its save and its message, cable has a second kind, the picture has
+  one place where its source is picked (`SmpTv.picture`).
+
 ## Menu background: three pictures, one at a time (owner 2026-12-27)
 - **Only on the reconnect screen** (owner 2026-12-29; before, also while the game loaded and connected): left, kicked, connection
   lost, server restarting, not let in. Loading and the first "connecting" are plain dark and fetch nothing (2 MB less at every start).

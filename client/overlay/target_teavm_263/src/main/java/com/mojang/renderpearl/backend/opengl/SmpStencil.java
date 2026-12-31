@@ -41,6 +41,11 @@ public final class SmpStencil {
 		}
 	}
 
+	/** Is the stencil test on right now? (Only this class switches it.) */
+	static boolean on() {
+		return active && cleared;
+	}
+
 	/** SmpThermal: its mask pass draws heat sources over the world's depth (the outline pipelines have no depth test). */
 	public static void thermalMask(final boolean on) {
 		thermalMask = on;

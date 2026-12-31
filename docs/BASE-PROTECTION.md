@@ -74,6 +74,8 @@ tip is on the action bar the line goes to chat, so nobody is refused without a w
   - Four raiders digging anywhere at once get there in 23 s instead of 90: also on purpose, "all raiders together". A new raid starts at 0.
 - **What can't be dug** (containers, signs, beds, shops, mailboxes, elevators...) would be a wall nobody can beat. So: hold the button on it for 3 s per
   block of thickness and you **squeeze past** to the first free spot behind it (**P**). Nothing is opened or moved.
+  Never through or into a base next door that they aren't raiding (2026-12-30). TVs are the exception among special blocks: they are dug, and go back to
+  their builder (DECISIONS.md § TVs).
 - **Raiders build** with plain blocks, ladders, torches (else a moat or a floating base block can't be beaten). Used up; gone after a failed raid.
 - **Finding it:** the raiders' bar shows how far the base block is and in which direction (**P**: the land is up to 193 wide and 384 high).
 - **Dug blocks and physics:** taken out without block updates; while the raid runs, nothing in that base falls, pops off, decays, flows or is pushed

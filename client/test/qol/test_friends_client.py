@@ -159,8 +159,20 @@ def test_many_friends_fit_and_turn_pages(qol, two):
 
 def test_heads_on_the_minimap_and_the_world_map(qol, two):
     a, b = two
+    from PIL import Image, ImageChops
+    def clear(name):
+        """A picture with the whole minimap on it: a pop-up (the one about voice chat, 9 s) lies over its upper half."""
+        end = time.time() + 40
+        while True:
+            path = a.screenshot(name)
+            im = Image.open(path).convert("RGB")
+            w = im.size[0]
+            if im.getpixel((w - 200 * w // 1280, 30)) == im.getpixel((w - 200 * w // 1280, 195)):    # flat grass: one colour all over
+                return path
+            assert time.time() < end, f"something lies over the minimap: {path}"
+            a.page.wait_for_timeout(500)
     a.page.wait_for_timeout(1500)
-    before = a.screenshot("friends-map-before")
+    before = clear("friends-map-before")
     assert fr(a)["heads"] == []
     qol.con.test("state", "friends-make", A, B)
     wait(a, lambda: [h["name"] for h in fr(a)["heads"]] == [B], "B's head")
@@ -168,10 +180,9 @@ def test_heads_on_the_minimap_and_the_world_map(qol, two):
     assert (h["x"], h["y"], h["z"]) == (X + 20.5, GROUND, Z + 0.5), h
     a.page.wait_for_timeout(1200)
     shot(a, "friends-minimap")
-    from PIL import Image, ImageChops
     size = Image.open(before).size
     # the minimap: top right; B is 20 blocks east of the middle
-    old, new = Image.open(before).convert("RGB"), Image.open(a.screenshot("friends-map-after")).convert("RGB")
+    old, new = Image.open(before).convert("RGB"), Image.open(clear("friends-map-after")).convert("RGB")
     box = (size[0] * 3 // 4, 0, size[0], size[1] // 3)
     assert ImageChops.difference(old.crop(box), new.crop(box)).getbbox(), "nothing drawn on the minimap"
     cmd(a, "worldmap")

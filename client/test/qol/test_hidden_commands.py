@@ -17,7 +17,7 @@ A = "smptester"
 VANILLA = {"?", "help", "me", "msg", "teammsg", "tell", "tm", "trigger", "w"}
 UNKNOWN = "Unknown or incomplete command"
 HIDDEN = [
-    "/smppolish", "/smppolish reload", "/smppolish lucky", "/smppolish mailboxes", "/smppolish loaders",
+    "/smppolish", "/smppolish reload", "/smppolish lucky", "/smppolish mailboxes", "/smppolish loaders", "/smppolish tvs", "/smppolish tvs off",
     f'/smppolish fromserver smp "{A}" spoofed-by-a-player', f'/smppolish discord "{A}" spoofed-by-a-player',
     "/smppolish test echo x1", f"/smppolish test state x2 gun-give {A} ai_awp", "/smppolish drop now",
     f"/gun give ai_awp {A}", "/gun set ai_awp damage 999", "/gun dump", "/gun reload", "/fps round end", f"/fps deploy {A}",

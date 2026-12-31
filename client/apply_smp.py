@@ -567,6 +567,35 @@ EDITS += [
     (_GL_API, "uOff: gl.getUniformLocation(prog, 'uOff'), vao:", "uOff: gl.getUniformLocation(prog, 'uOff'), uKeep: gl.getUniformLocation(prog, 'uKeep'), vao:"),
     (_GL_API, "\t\t+ \" gl.uniform2i(p.uOff, 0, destY);\"\n",
      "\t\t+ \" gl.uniform2i(p.uOff, 0, destY); gl.uniform1i(p.uKeep, keepAlpha ? 1 : 0);\"\n"),
+    # What SmpTvHole changed with raw GL goes back to what the engine's books say. Never gl.getParameter in a frame: it waits until the
+    # card has done all that is queued (up to 1 s a call on a busy one, 2026-12-30). webcraft's own copy to the canvas does it this way too.
+    (_GL_API, "\tprivate static int drawFramebuffer;\n",
+     "\t/** SmpTvHole: program, vertex array, framebuffers and this texture unit as the engine has them (unit -1: not touched). */\n"
+     "\tpublic static void smpRebind(final int unit) {\n"
+     "\t\tgl.useProgram(currentProgram > 0 && currentProgram < programs.size() ? programs.get(currentProgram) : null);\n"
+     "\t\tgl.bindVertexArray(currentVertexArray > 0 && currentVertexArray < vertexArrays.size() ? vertexArrays.get(currentVertexArray) : null);\n"
+     "\t\tgl.bindFramebuffer(36009, drawFramebuffer > 0 && drawFramebuffer < framebuffers.size() ? framebuffers.get(drawFramebuffer) : null);\n"
+     "\t\tgl.bindFramebuffer(36008, readFramebuffer > 0 && readFramebuffer < framebuffers.size() ? framebuffers.get(readFramebuffer) : null);\n"
+     "\t\tif (unit >= 0) {\n"
+     "\t\t\tint t = boundTexture2D[unit], s = samplerByUnit[unit];\n"
+     "\t\t\tgl.activeTexture(33984 + unit);\n"
+     "\t\t\tgl.bindTexture(3553, t > 0 && t < textures.size() ? textures.get(t) : null);\n"
+     "\t\t\tgl.bindSampler(unit, s > 0 && s < samplers.size() ? samplers.get(s) : null);\n"
+     "\t\t\tif (activeUnit < 0 || activeUnit >= TEXTURE_UNITS) {\n\t\t\t\tactiveUnit = 0;\n\t\t\t}\n"
+     "\t\t\tgl.activeTexture(33984 + activeUnit);\n"
+     "\t\t}\n"
+     "\t}\n"
+     "\t/** Viewport and scissor box as last set, x y w h each (w -1: not yet). */\n"
+     "\tpublic static void smpRects(final int[] to) {\n"
+     "\t\tSystem.arraycopy(viewportShadow, 0, to, 0, 4);\n"
+     "\t\tSystem.arraycopy(scissorShadow, 0, to, 4, 4);\n"
+     "\t}\n"
+     "\t/** The bound framebuffer's draw buffers as last set, null = never (a new one draws to its first). */\n"
+     "\tpublic static int[] smpDrawBuffers() {\n"
+     "\t\treturn drawFramebuffer < drawBuffersByFramebuffer.length ? drawBuffersByFramebuffer[drawFramebuffer] : null;\n"
+     "\t}\n"
+     "\tpublic static void smpDrawBuffersAgain() {\n\t\tsubmitDrawBuffers(smpDrawBuffers());\n\t}\n"
+     "\tprivate static int drawFramebuffer;\n"),
     (_GL_API, "\tprivate static boolean loggedSameFboBlit;\n",
      "\tpublic static boolean smpHole; // this frame has a TV's hole: the canvas keeps its alpha (GlCommandEncoder.presentTexture)\n"
      "\tprivate static boolean loggedSameFboBlit;\n"),
@@ -581,7 +610,8 @@ INDEX_EDITS = [
     # guard first: inlined from client/smp-guard.js (see apply_index_edits)
     # (7852f0e: after upstream's auth vault, which snapshots browser natives first, still before any upstream code)
     ("once", '\t<script src="minecraft-web-auth-vault.js"></script>\n\t<script>\n',
-     '\t<script src="minecraft-web-auth-vault.js"></script>\n\t<script>/*SmpLock guard*/\n@@GUARD@@\n\t</script>\n\t<script>\n'),
+     # (and before the vault, which takes frames away from all later code: the one maker of the TVs' player, client/smp-tv-player.js)
+     '\t<script>/*Smp TV player*/\n@@TVPLAYER@@\n\t</script>\n\t<script src="minecraft-web-auth-vault.js"></script>\n\t<script>/*SmpLock guard*/\n@@GUARD@@\n\t</script>\n\t<script>\n'),
     # no upstream update feed / download links
     ("once", '\t<meta name="webcraft-update-feed" content="https://raw.githubusercontent.com/chiikabu/webcraft/main/webcraft-version.json" />\n', ""),
     ("once", '\t<meta name="webcraft-download-url" content="https://github.com/chiikabu/webcraft/releases/latest" />\n', ""),
@@ -1025,6 +1055,38 @@ PATCH_EDITS = [
         ("         this.alignWithEntity(partialTicks);\n",
          "         this.alignWithEntity(partialTicks);\n"
          "         if (webCar != null) { // SmpCarNet\n            webCar.accept(this, partialTicks);\n         }\n"),
+    ]),
+    # a TV's hole (SmpTvHole): what the engine set, read from its own books
+    ("com/mojang/renderpearl/backend/opengl/GlStateManager", [
+        ("   public static void _disableScissorTest() {\n",
+         "   static final class SmpState { // SmpTvHole\n"
+         "      final int[] masks = new int[8];\n"
+         "      boolean depth, cull, scissor, offset, depthMask;\n"
+         "      int depthFunc;\n\n"
+         "      void keep() {\n"
+         "         System.arraycopy(COLOR_MASK, 0, this.masks, 0, 8);\n"
+         "         this.depth = DEPTH.mode.enabled;\n"
+         "         this.cull = CULL.enable.enabled;\n"
+         "         this.scissor = SCISSOR.mode.enabled;\n"
+         "         this.offset = POLY_OFFSET.fill.enabled;\n"
+         "         this.depthMask = DEPTH.mask;\n"
+         "         this.depthFunc = DEPTH.func;\n"
+         "      }\n\n"
+         "      void putBack() {\n"
+         "         DEPTH.mode.setEnabled(this.depth);\n"
+         "         CULL.enable.setEnabled(this.cull);\n"
+         "         SCISSOR.mode.setEnabled(this.scissor);\n"
+         "         POLY_OFFSET.fill.setEnabled(this.offset);\n"
+         "         _depthMask(this.depthMask);\n"
+         "         _depthFunc(this.depthFunc);\n"
+         "         int last = this.masks[7]; // (past what the card has, every entry is from the last call for all)\n"
+         "         _colorMaskAll((last & 1) != 0, (last & 2) != 0, (last & 4) != 0, (last & 8) != 0);\n"
+         "         for (int i = 0; i < 7; i++) {\n"
+         "            _colorMask(i, this.masks[i]);\n"
+         "         }\n"
+         "      }\n"
+         "   }\n\n"
+         "   public static void _disableScissorTest() {\n"),
     ]),
     ("com/mojang/renderpearl/backend/opengl/GlCommandEncoder", [
         ("                  GlApi.glTexBuffer(35882, GlConst.toGlInternalId(utb.format()), ((GlBuffer)slice.buffer()).handle());\n",
@@ -1498,6 +1560,11 @@ PATCH_EDITS = [
          "         if (entity == cameraEntity && cameraEntityVisible && net.minecraft.client.web.smp.SmpCarRiders.drawSelf(entity) // SmpCarRiders\n"
          "            || this.isEntityVisible(\n", TWIN),
     ]),
+    # The Colossus (SmpTv): lamps and torches go down while the biggest TV plays and you are in its hall; daylight stays
+    ("net/minecraft/client/renderer/LightmapRenderStateExtractor", [
+        ("            renderState.blockFactor = this.blockLightFlicker + 1.4F;\n",
+         "            renderState.blockFactor = (this.blockLightFlicker + 1.4F) * net.minecraft.client.web.smp.SmpTv.houseLights(); // SmpTv\n", TWIN),
+    ]),
     ("net/minecraft/client/renderer/GameRenderer", [
         # the Schematics screen's 3D preview draws its own mesh into a picture-in-picture (SmpSchemView)
         ("            new GuiProfilerChartRenderer()\n",
@@ -1947,9 +2014,10 @@ def apply_index_edits(root: Path) -> None:
     perf = (HERE / "smp-perf.js").read_text(encoding="utf-8")     # browser settings check (owner 2026-12-09), same block
     signal = (HERE / "smp-signal.js").read_text(encoding="utf-8") # season finale on screen (owner 2026-12-10), same block
     crash = (HERE / "smp-crash.js").read_text(encoding="utf-8")   # "the game closed by itself" tip (owner 2026-12-14)
+    tv = (HERE / "smp-tv-player.js").read_text(encoding="utf-8")  # the TVs' player frame (a script of its own, before all others)
     menu = (HERE / "smp-menu.js").read_text(encoding="utf-8")     # the pictures behind the menus (owner 2026-12-27)
-    if "</script" in (guard + voice + touch + perf + signal + crash + menu).lower():
-        fail("smp-guard.js / smp-voice.js / smp-touch.js / smp-perf.js / smp-signal.js / smp-crash.js / smp-menu.js must not contain a closing script tag")
+    if "</script" in (tv + guard + voice + touch + perf + signal + crash + menu).lower():
+        fail("smp-tv-player.js / smp-guard.js / smp-voice.js / smp-touch.js / smp-perf.js / smp-signal.js / smp-crash.js / smp-menu.js must not contain a closing script tag")
     guard = "\n".join(strip_js_comments(js).strip() for js in (guard, voice, touch, perf, signal, crash, menu))
     brand = (HERE / "smp-brand.css").read_text(encoding="utf-8")
     if "</style" in brand.lower():
@@ -1957,7 +2025,7 @@ def apply_index_edits(root: Path) -> None:
     for kind, *args in INDEX_EDITS:
         if kind == "once":
             anchor, new = args
-            text = replace_once(text, anchor, new.replace("@@GUARD@@", guard.rstrip()).replace("@@BRAND@@", brand.rstrip()), INDEX)
+            text = replace_once(text, anchor, new.replace("@@TVPLAYER@@", strip_js_comments(tv).strip()).replace("@@GUARD@@", guard.rstrip()).replace("@@BRAND@@", brand.rstrip()), INDEX)
         else:
             start, end, new = args
             if text.count(start) != 1:

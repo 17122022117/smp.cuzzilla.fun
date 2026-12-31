@@ -3,6 +3,57 @@ Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated s
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 Titles and "not deployed" notes give the state on that day; most of it went live later.
 
+## 2026-12-30: TVs, last changes before the release (not deployed, `tvs.enabled` off)
+- The builder decides on the TV's page whether viewers may vote to skip (owner's wish). On at first, two thirds. Off: the builder skips anything, a viewer only
+  their own running video, nobody votes; the others read who can skip.
+- A TV that reaches into a base counts as in that base with all its cells: for breaking, explosions and raids, also when the base comes or grows later. Two bases:
+  a player needs the right in each. The tests for it were red on the code before.
+- Raid digging never goes through or into somebody else's base that isn't being raided. This one works with the TVs off too.
+- Found by reading, then a test that was red: with the TVs off, clearing leftovers of broken TVs also took players' own trapdoors (18 in the test). A TV remembers now
+  which blocks it put up.
+- The cable test failed once in a full run. Most likely the click came before the client had answered a teleport: the server ignores such a click (10 of 10 tries, all
+  pieces still in the pocket; 20 of 20 laid once it had answered). Not proven for that run; the test says now whether a click or a piece was lost.
+- Frame cost on a quiet PC before the fix below, 60 fps: held with a film at all five sizes, without a pack and with Complementary (slowest 1 % of frames 19.1 / 19.8 ms,
+  TV dark 18.6 / 18.9).
+- Found by measuring without a frame limit: with a film in view the game asked the graphics card about 20 things in every frame, and each answer waits until the card has
+  done what is queued. On a busy card (two game pages) it stood still ten times in a row, 1.2 to 2.2 s each, and didn't follow a jump. SmpTvHole knows the old values from the engine's
+  books now and asks nothing; `test_nothing_waits_for_the_card` counts it. Before and after, longest standstill at a film's start and 15 jumps: 4401 -> 57 ms without
+  a frame limit, 1175 -> 162 ms on an overloaded card. Left: one gap of 0.6-0.8 s at a film's start where YouTube's frame shares the game's process (not in desktop
+  Chromium, possibly on phones); the call is in YouTube's own code.
+- The TVs' sizes and prices are read once per loaded config, not for every player and TV again; a reload still changes them at once. What all TVs cost the server per
+  tick: `client/test/tv_bench.py`.
+- A TV taken away beside redstone left one of its blocks behind, an iron trapdoor for whoever mined it, and no TV fitted there again: the first block that went made the
+  game switch the next one to "powered", and then it no longer looked like ours. A TV's block is now known by its place and the record, in any state, and all of them are
+  noted before the first goes. What a crash leaves behind drops nothing and is cleared only where our record says a TV stood; a player's own iron trapdoors stay.
+- If tvs.yml can't be read, nobody knows whose the TVs' blocks are: they can't be mined, blown up or switched by redstone until the file is back, and whoever tries is told
+  (`tv-unreadable`). Before, anybody could mine them as iron trapdoors.
+- Two tripwire hooks around a line of our cable turned it into another kind (the game marks the string between them): the TV went dark. Whatever would close such a line
+  is refused with a word (`tv-cable-hook`). A line that is closed already (by command, WorldEdit) isn't undone.
+- A TV put up in flowing water no longer leaves a water source when it goes. Where the foot of a TV has no room it now says what is in the way; the game itself said nothing.
+- What the TVs cost the server: the power check asks the game only where something stands that could give power, and does a tenth of the TVs each tick; who is near is
+  worked out once a round (once for everything if a player is far from all TVs), and a TV's message is written again only when something in it changes; the switches are read
+  once per loaded config; the once-a-minute look at a TV's blocks is spread over the minute instead of all TVs in one tick. Measured with `client/test/tv_bench.py` on a PC as
+  weak as the server's, 20 TVs, 8 players, average ms a tick: 3 films 0.37 -> 0.15, no film 0.11 (the mark was 0.1: missed by a little), nobody near 0.04.
+- On a phone the explanation of a button stays until the next touch, over part of the TV's volume slider. Known, left as it is.
+- The gate's reds were faults in tests: seven files corrected (warps, nudges, friends_client, reel_client, twerk, signal_drops, tv_client), each shown to go red on a fault built in
+  on purpose. Still open and older than the TVs: a change on the world map is lost now and then when F5 comes right after it (test_client_mods).
+- Seen on the way, main has it too: the test browser sometimes reports a jump of the captured mouse; the client drops one, a second one right after it turns the view (SDLBrowser
+  `isMotionSpike`). Not known whether a real mouse ever does that.
+- A film that ran could fall back to "not started" without an error (seen once with real YouTube); the TV then stayed black until F5. Now: after 8 s the line above the hotbar
+  says so and "Try again" is on the TV's page and in the full screen's bar (never over the picture: it may be an ad, which may look the same); after 45 s a new player comes by
+  itself. Presses and automatic tries share four growing pauses, then it gives up. Whether ads really report "not started" is not known. One possible cause, not proven: we ask
+  YouTube for its error messages only until its player first answers.
+- On a phone the TV said "tap", but a tap on the picture only looks around unless "Screen taps" is on. Its lines now name what works (`SmpInput.use()`: press Use / tap / LT /
+  right-click), and the server's hint after a TV gets power has a phone and a controller version.
+- On a phone no finger reached the picture in full screen: the touch controls' menu layer (`.st-screen`) lay over YouTube's frame, so "tap the picture" and an ad's Skip did nothing.
+  The layer now has a hole exactly there (`__smpTouch.hole`, set every frame from `SmpTv.jsFull`, only while a film shows; the flag "tv" going away closes it). Links in the player may
+  open a new tab, never navigate the game's (the frame's sandbox).
+- After a kick or a lost connection the film went on, in full screen over the "connection lost" screen and its Reconnect button: the client's TV code only runs in a world. Leaving
+  the world now takes the player away (`SmpTv.gone`).
+- A TV its builder took down in the moment after a teleport, before its chunk was loaded, left all its blocks standing (144 for the biggest), each worth an iron trapdoor, and the TV was
+  back in the bag. The place of a TV that goes is now known and in the file at once (`Tvs.gone`): blocks in a chunk that comes later go with it and drop nothing until then.
+- The TV page's buttons change places when a film starts or ends, so a press in that moment can hit "Skip". For the first small update after the release.
+
 ## 2026-12-30: moved here from the status page (a test result of 12-21)
 - Slow suite 12-21 (full order, one stack, site `glass`, software rendering, machine load 12-36): **414 passed / 8 failed**.
   The four old order-dependent failures are gone: `test_season0` x3, `test_signal_drops` sealed pod and `test_mods` felled
@@ -12,6 +63,14 @@ Titles and "not deployed" notes give the state on that day; most of it went live
   DRAW_BUFFERi beyond MAX_DRAW_BUFFERS, and a blit from a missing colour attachment) → 2 attachments tests fail without
   SMP_GPU; plus load-timing failures (2 guns reload, 2 touch, veinminer cap 13/64, crash-tip "backgrounded") to recheck
   on a quiet machine.
+
+## 2026-12-27/28: TVs built (branch `tv`, not deployed, off by default)
+- Plastic, screen panels, TV cable, TVs in five sizes up to The Colossus, YouTube videos on the screen, everybody at the same moment, queue and votes,
+  full screen, sound cut by walls. Rules and why: DECISIONS.md § TVs. The check with normal browsers: `client/test/tv_check.py`.
+- The real YouTube player was proven in the game with a film's first 60 s, vanilla and Complementary: YouTube gives an automated browser no more than
+  that. The owner's own browser played past it.
+- Found by the tests on the way: a second blast took parts the first had knocked out; a film moved while the last jump settled was followed late; the
+  line that says why a video doesn't play could lie under its still. All fixed, each with a test.
 
 ## 2026-12-30: the racing server has the tab list (server only, LIVE ~08:45, main f2aab076)
 - It was the only player server without TAB: forgotten when racing opened, no reason written down anywhere. test_configs now asks every player server for it.

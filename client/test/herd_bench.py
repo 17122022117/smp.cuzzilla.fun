@@ -50,7 +50,7 @@ class Player(McClient):
 
 
 class Server:
-    def __init__(self, d: Path, jdk: Path, flat: bool, limit: int = 70, stacking: bool = True):
+    def __init__(self, d: Path, jdk: Path, flat: bool, limit: int = 70, stacking: bool = True, private_yml: str = "", heap: str = "6G", slots: int = 20):
         self.d, self.s, self.lines, self.players = d, d / "server", [], []
         s = self.s
         shutil.rmtree(s, ignore_errors=True)
@@ -67,7 +67,7 @@ class Server:
         (s / "server.properties").write_text("\n".join([
             f"server-port={PORT}", "server-ip=127.0.0.1", "online-mode=false", "enforce-secure-profile=false", "level-name=world",
             "level-type=minecraft\\:" + ("flat" if flat else "normal"), f"generate-structures={str(not flat).lower()}", "level-seed=26",
-            "view-distance=12", "simulation-distance=6", "difficulty=normal", "spawn-protection=0", "max-players=20", "allow-flight=true",
+            "view-distance=12", "simulation-distance=6", "difficulty=normal", "spawn-protection=0", f"max-players={slots}", "allow-flight=true",
             "white-list=false", "enforce-whitelist=false"]) + "\n")
         glob = (CONFIG / "config" / "paper-global.yml").read_text().replace("${CFG_FORWARDING_SECRET}", "x")
         a = "  velocity:\n    enabled: true\n"
@@ -81,8 +81,8 @@ class Server:
         shutil.copy(CONFIG / "help.yml", s / "help.yml")
         private = d / "polish-private.yml"
         private.write_text("view-distance:\n  enabled: false\nqol:\n  worlds: [world, world_nether, world_the_end]\n"
-                           f"animal-stacking:\n  enabled: {str(stacking).lower()}\n")
-        self.p = subprocess.Popen([str(jdk / "bin" / "java"), "-Xms6G", "-Xmx6G", *AIKAR, "-jar", str(d / "paper.jar"), "--nogui"],
+                           f"animal-stacking:\n  enabled: {str(stacking).lower()}\n" + private_yml)
+        self.p = subprocess.Popen([str(jdk / "bin" / "java"), f"-Xms{heap}", f"-Xmx{heap}", *AIKAR, "-jar", str(d / "paper.jar"), "--nogui"],
                                   cwd=s, env=dict(os.environ, SMP_POLISH_PRIVATE=str(private), SMP_POLISH_TEST="1"), text=True, bufsize=1,
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         threading.Thread(target=self._pump, daemon=True).start()

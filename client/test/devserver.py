@@ -8,6 +8,7 @@
 Usage: devserver.py <site dir> <port> [--gateway http://127.0.0.1:8765]
 """
 import asyncio
+import json
 import os
 import re
 import sys
@@ -25,7 +26,9 @@ def load_csp(port: int) -> str | None:
         return None
     m = re.search(r'add_header\s+Content-Security-Policy\s+"([^"]+)"', f.read_text())
     # production: wss://$host:8443 ; here: plain ws on the dev port
-    return m.group(1).replace("wss://$host:8443", f"ws://127.0.0.1:{port}") if m else None
+    if not m:
+        return None
+    return m.group(1).replace("wss://$host:8443", f"ws://127.0.0.1:{port}")
 
 
 def make_app(site: Path, gateway: str | None, port: int) -> web.Application:
@@ -36,6 +39,7 @@ def make_app(site: Path, gateway: str | None, port: int) -> web.Application:
         resp = await handler(request)
         if csp and "Content-Security-Policy" not in resp.headers and request.path.startswith(("/game/", "/season0/", "/kitpvp/", "/fps/", "/race/", "/plots/")) and not isinstance(resp, web.WebSocketResponse):
             resp.headers["Content-Security-Policy"] = csp
+            resp.headers.setdefault("Referrer-Policy", "same-origin")     # as nginx/mc.conf sends it (video embeds care)
         return resp
 
     @web.middleware
@@ -104,8 +108,16 @@ def make_app(site: Path, gateway: str | None, port: int) -> web.Application:
     dev_cookie = os.environ.get("SMP_DEV_COOKIE")
     if dev_cookie:  # test-only shortcut for manual testing: log in as the stack's test player
         async def dev_login(request):
-            resp = web.HTTPFound("/game/")
-            resp.set_cookie("smp_session", dev_cookie, httponly=True, samesite="Lax", path="/")
+            cookie = os.environ.get("SMP_DEV_COOKIE_2", dev_cookie) if request.query.get("as") == "2" else dev_cookie
+            start = os.environ.get("SMP_DEV_TV")             # tv_check.py: the TV setting a fresh browser starts with (quiet)
+            if start:
+                resp = web.Response(content_type="text/html", text="<script>if (!localStorage.getItem('smp.tv')) "
+                                    f"localStorage.setItem('smp.tv', {json.dumps(start)}); location.replace('/game/')</script>")
+            else:
+                resp = web.HTTPFound("/game/")
+            resp.set_cookie("smp_session", cookie, httponly=True, samesite="Lax", path="/")
+            if start:
+                return resp
             raise resp
         app.router.add_get("/dev-login", dev_login)
 

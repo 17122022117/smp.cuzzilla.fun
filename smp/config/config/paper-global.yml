@@ -12,3 +12,8 @@ unsupported-settings:
   allow-headless-pistons: true
   allow-permanent-block-break-exploits: true
   allow-piston-duplication: true      # TNT / carpet / rail duping
+
+# Plastic blocks (TVs) are mushroom stems with sides vanilla never makes: neighbours must not change them. smp-polish
+# also sets this while it runs (TvItems.frozenSides), because Paper keeps its own copy of this file.
+block-updates:
+  disable-mushroom-block-updates: true

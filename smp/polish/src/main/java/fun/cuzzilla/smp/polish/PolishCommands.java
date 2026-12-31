@@ -202,6 +202,9 @@ final class PolishCommands {
                     return SINGLE_SUCCESS;
                 }))))
                 // mailboxes: list them / forget one (its mail stays its owner's; the block stays)
+                .then(Commands.literal("tvs").executes(c -> { say(c.getSource().getSender(), plugin.tvs().standing().size() + " TVs stand" + (plugin.tvs().net().stopped() ? ", all switched off." : ".")); return SINGLE_SUCCESS; })
+                        .then(Commands.literal("off").executes(c -> { plugin.tvs().net().stop(true); say(c.getSource().getSender(), "every TV is dark until /smppolish tvs on."); return SINGLE_SUCCESS; }))
+                        .then(Commands.literal("on").executes(c -> { plugin.tvs().net().stop(false); say(c.getSource().getSender(), "TVs work again."); return SINGLE_SUCCESS; })))
                 .then(Commands.literal("mailboxes").executes(c -> {
                     var l = plugin.mailboxes().list();
                     say(c.getSource().getSender(), l.isEmpty() ? "no mailboxes." : l.size() + " mailbox(es):");

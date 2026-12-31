@@ -27,17 +27,17 @@ import java.util.UUID;
  *                  2 QUICK_STACK(int window) · 3 CRAFT(byte op: 0 rotate 1 spread 2 clear, int window, int state)
  *                  4 TRASH(int window, int state, int seq) · 5 LOOK (LookNet) · 6 PING (PingNet) · 7 ACTIVITY (ActivityNet)
  *                  8 TYPING (TypingNet) · 9 FRIENDS (FriendNet) · 10 PICTURES (PictureNet) · 11 REEL (LuckyReelNet)
- *                  12 LIVE (LiveNet: menu cursor, keystrokes, the player's switch; its own budget) · 22 CARDS (RaceCards) · 23 LINKS (LinkCards)
+ *                  12 LIVE (LiveNet: menu cursor, keystrokes, the player's switch; its own budget) · 16-19 TVs (TvNet) · 22 CARDS (RaceCards) · 23 LINKS (LinkCards)
  * server → client: 0 FEATURES(int bits: 1 sort, 2 quick-stack, 4 crafting buttons, 8 trash, 16 faster ladders,
  *                  32 mouse tweaks, 64 chest peek, 128 pickup feed, 256 ping, 512 activity,
  *                  1024 typing bubble, 2048 friends, 4096 moving pictures, 8192 lucky block reel,
- *                  16384 live activity, 32768 AFK pose, 262144 this server has 20 HUD: racing) · 1 VIEW(int window,
+ *                  16384 live activity, 32768 AFK pose, 65536 TVs, 262144 this server has 20 HUD: racing) · 1 VIEW(int window,
  *                  byte flags: 1 = the open container can be sorted, 2 = a button menu: no inventory buttons) · 2 TRASHED(int seq, byte result: 1 = the trash
  *                  slot now holds what that request deleted, 0 = it is empty, 2 = nothing changed; seq -1 = emptied by
  *                  a death) · 3 LINES (LookNet) · 4 PINGED (PingNet) · 5 ACTS (ActivityNet)
  *                  · 6 SHOPS (ShopDirectory: short n, n × (int x, int z, byte 1 = has stock, UTF label))
  *                  · 7 TYPED (TypingNet) · 8 FRIENDS (FriendNet) · 9 PICTURE (PictureNet) · 11 REEL (LuckyReelNet)
- *                  · 12 LIVE (LiveNet)
+ *                  · 12 LIVE (LiveNet) · 16-19 TVs (TvNet)
  *                  · 20 HUD(byte: 1 = the minimap is away while this player drives on a track, 0 = as they like it)
  *                  · 21 DRIFT (DriftRuns) · 22 CARDS (RaceCards, feature bit 1 << 19) · 23 LINKS (LinkCards, 1 << 20)
  * </pre>

@@ -64,6 +64,9 @@ def test_it_stays_sealed_then_the_first_take_claims_it(qol, looter):
     while qol.con.player(looter.name)["open"] != "BARREL":            # a busy server answers the click late,
         assert time.time() < deadline, "the pod didn't open after the seal"   # a busy client may drop it: click again
         if tries < 3:
+            # aimed again each time: this browser sometimes reports a jump of the captured mouse (minus its place on the page), the client
+            # drops one, a second one turns the view away from the pod (12-31, the same on main)
+            looter.aim(X - 2, GROUND, Z, at=(X, y, Z), dy=0.5)
             looter.use()
             tries += 1
         looter.page.wait_for_timeout(1500)

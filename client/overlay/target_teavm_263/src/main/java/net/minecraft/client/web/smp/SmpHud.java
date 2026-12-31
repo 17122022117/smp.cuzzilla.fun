@@ -43,6 +43,7 @@ public final class SmpHud {
 			SmpPings.keyPing = new KeyMapping("key.smp.ping", com.mojang.blaze3d.platform.InputConstants.KEY_O, cat);
 			SmpReel.keySkip = new KeyMapping("key.smp.reel", com.mojang.blaze3d.platform.InputConstants.KEY_RETURN, cat);
 			Options.webExtraKeys = new KeyMapping[] {keyWaypoint, keyScreen, keyMinimap, keyWorldMap, SmpPings.keyPing, SmpReel.keySkip,
+					SmpTv.keyFull = new KeyMapping("key.smp.tvfull", com.mojang.blaze3d.platform.InputConstants.KEY_F8, cat),
 					SmpGuns.keyReload = new KeyMapping("key.smp.reload", com.mojang.blaze3d.platform.InputConstants.KEY_R, cat),
 					SmpGuns.keyInspect = new KeyMapping("key.smp.inspect", com.mojang.blaze3d.platform.InputConstants.KEY_I, cat),
 					SmpGuns.keyFireMode = new KeyMapping("key.smp.firemode", com.mojang.blaze3d.platform.InputConstants.KEY_G, cat),
@@ -264,6 +265,7 @@ public final class SmpHud {
 			if (hadLevel) {                                          // left the world: keep the last seconds of the map
 				hadLevel = false;
 				SmpWorldMap.save();
+				SmpTv.gone();
 			}
 			return;
 		}
@@ -291,6 +293,8 @@ public final class SmpHud {
 		SmpActivity.frame(mc);
 		SmpLive.frame(mc);
 		SmpPictures.frame(mc);
+		SmpTvNet.frame(mc);
+		SmpTv.frame(mc);
 		SmpReel.frame(mc);
 		SmpWorldMap.frame(mc);
 		if (minimap) {
@@ -321,6 +325,7 @@ public final class SmpHud {
 			case "carArms" -> carArms = a.length < 2 || !a[1].equals("off");
 			case "pickups" -> pickups = a.length < 2 || !a[1].equals("off");
 			case "friends" -> Minecraft.getInstance().gui.setScreen(new SmpFriendsScreen(null));   // the phone's "…" menu
+			case "tv" -> SmpTv.command(a.length > 1 ? a[1].trim() : "");
 			case "calm" -> Minecraft.getInstance().options.hideLightningFlash().set(a.length > 1 && a[1].trim().equals("on"));   // tests
 			case "reel" -> {
 				SmpReel.on = a.length < 2 || !a[1].equals("off");
@@ -519,7 +524,7 @@ public final class SmpHud {
 			+ ",\"overlay\":" + SmpActionBar.drawn
 			+ ",\"food\":" + SmpFood.state() + ",\"probe\":" + probe + ",\"watch\":{\"frames\":" + watchFrames + ",\"map\":" + WATCH_MAP + ",\"minimap\":" + WATCH_MINI + "}" + ",\"zoomKey\":\"" + zoom + "\",\"settings\":{\"minimap\":" + minimap + ",\"waypoints\":" + waypoints
 			+ ",\"lookat\":" + lookAt + ",\"food\":" + food + ",\"pickups\":" + pickups + ",\"carArms\":" + carArms + "},\"pickupFeed\":" + SmpPickupFeed.state() + ",\"feed\":" + SmpPickupFeed.box + ",\"pings\":" + SmpPings.state() + ",\"shopMarkers\":" + SmpShopMarkers.state() + ",\"activity\":" + SmpActivity.state() + ",\"friends\":" + SmpFriends.state()
-			+ ",\"reel\":" + SmpReel.state() + ",\"live\":" + SmpLive.state() + ",\"typing\":" + SmpTyping.state() + ",\"pictures\":" + SmpPictures.state()
+			+ ",\"reel\":" + SmpReel.state() + ",\"live\":" + SmpLive.state() + ",\"typing\":" + SmpTyping.state() + ",\"pictures\":" + SmpPictures.state() + ",\"tv\":" + SmpTvNet.state()
 			+ ",\"debug\":" + debugShown(mc) + ",\"scroll\":" + listScroll(mc) + ",\"labels\":" + labels(mc) + ",\"rows\":" + rows(mc) + ",\"widgets\":" + widgets(mc) + "}");
 	}
 

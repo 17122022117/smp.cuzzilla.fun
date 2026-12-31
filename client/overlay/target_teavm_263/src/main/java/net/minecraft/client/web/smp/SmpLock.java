@@ -76,6 +76,8 @@ public final class SmpLock {
 	private static final java.util.function.Predicate<net.minecraft.network.chat.Component> CHAT_SEEN = c -> {
 		try {
 			SmpWaypoints.onChat(c);
+			SmpTvNet.chat = c.getString();
+			SmpTvNet.chatAt = System.currentTimeMillis();
 		} catch (Throwable t) {
 			System.out.println("[smp] chat hook: " + t);
 		}
@@ -185,7 +187,7 @@ public final class SmpLock {
 		SmpTooltips.install();   // shulker box previews (mod-style pack)
 		SmpHud.install();   // minimap, waypoints, look-at panel, food bar (client mods round)
 		SmpPickupFeed.install();   // "+12 Cobblestone" at the right edge (QoL batch 4 #11)
-		SmpTv.install();     // TV spike (docs/TV-PLAN.md step 1)
+		SmpTv.install();     // TVs (docs/TV-PLAN.md)
 		SmpCars.install();   // cars: Immersive Vehicles models, lamps, riders (docs/CARS-PLAN.md § Client); after SmpTv
 		SmpGuns.install();   // guns: TaCZ models + animations, fire/aim input, smp:gun channel (docs/GUNS-PLAN.md)
 		SmpCarNet.install();   // cars you drive: the smp:car channel, prediction, cameras (§ Driving client); after SmpGuns (the payload hook chains)
@@ -304,6 +306,7 @@ public final class SmpLock {
 			|| s instanceof SmpVoiceScreen
 			|| s instanceof SmpControlsScreen
 			|| s instanceof SmpHudScreen
+			|| s instanceof SmpTvSettings
 			|| s instanceof OptionsSubScreen
 			|| s instanceof PackSelectionScreen
 			|| s instanceof ShaderPackScreen

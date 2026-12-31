@@ -1,0 +1,65 @@
+<!doctype html><meta charset="utf-8"><title>stand-in</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#d23c3c}#t{font:bold 20vh sans-serif;color:#fff;margin:8vh 4vw}
+#b{position:absolute;left:0;bottom:0;height:30vh;width:100%;background:#2f6fd8}</style><div id="t">0</div><div id="b"></div>
+<script>
+// Stands in for YouTube's embedded player in our tests (no network): the same messages, and a clock instead of a film.
+const id = location.pathname.split("/").pop(), q = new URLSearchParams(location.search);
+const S = window.fake = {id, q: location.search, ref: document.referrer, state: -1, at: +q.get("start") || 0, since: 0, rate: 1, length: 600, volume: 100, muted: false,
+	stall: 0, seekCost: 0.3, dead: false, said: [], blocked: false, needs: false, tapped: false, listening: false};
+const now = () => performance.now() / 1000;
+S.pos = () => S.state === 1 ? Math.min(S.length, S.at + (now() - S.since) * S.rate) : S.at;
+const hold = () => { S.at = S.pos(); S.since = now(); };
+const out = o => { if (S.listening) parent.postMessage(JSON.stringify(Object.assign({id: 1, channel: "widget"}, o)), q.get("origin")); };
+const info = () => ({playerState: S.state, currentTime: S.pos(), playbackRate: S.rate, duration: S.length, volume: S.volume, muted: S.muted, videoLoadedFraction: now() < free ? 0 : 0.05});
+const state = s => { hold(); S.state = s; S.since = now(); out({event: "onStateChange", info: s}); out({event: "infoDelivery", info: info()}); };
+// a real sound (a second of silence, looped): the browser's own autoplay rule decides, as for the real player
+const wav = new Uint8Array(44 + 8000); { const v = new DataView(wav.buffer), w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+	w(0, "RIFF"); v.setUint32(4, 8036, true); w(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 8000, true);
+	v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); w(36, "data"); v.setUint32(40, 8000, true); wav.fill(128, 44); }
+const sound = new Audio(URL.createObjectURL(new Blob([wav], {type: "audio/wav"}))); sound.loop = true;
+S.refused = 0;
+// (measured 2026-12-29: a refused start says so at once, its film is there; a held-back film says nothing and has loaded nothing)
+const no = () => { S.refused++; state(-1); if (S.told) out({event: "onAutoplayBlocked", info: null}); };
+const held = /^held(\d\d)/.exec(id), free = now() + (held ? +held[1] : 0);      // "held08.....": YouTube sends no film for the first 8 s
+// (seen 2026-12-31: a film that ran falls back to "not started", gives no error, and neither "play" nor a jump brings it back)
+S.ad = sec => { state(-1); S.dead = true; setTimeout(() => { S.dead = false; run(); }, sec * 1000); };
+S.over = () => state(0);
+S.live = () => { S.fixed = true; S.length = 0; S.at += 100; };      // goes on, but not where it is told
+S.no = () => no();
+S.die = () => { state(-1); S.dead = true; };
+const life = /^die(\d\d)/.exec(id);                      // "die08.....": every player for it dies 8 s after its film starts
+const play = () => { if (S.dead) return; if (now() < free) { S.wanted = 1; return; } sound.muted = S.muted; sound.play().then(run, no); };
+addEventListener("click", () => { S.tapped = true; if (S.needs && S.state !== 1) run(); });     // (iOS: only a tap on the player itself starts it)
+const run = () => { if (S.needs && !S.tapped || S.blocked && !S.muted) { no(); return; } if (S.state !== 1) { state(3); setTimeout(() => { if (S.state === 3) state(1); }, 150); if (life && !S.dies) S.dies = setTimeout(S.die, life[1] * 1000); } };
+S.hang = sec => { state(3); setTimeout(() => state(1), sec * 1000); };
+addEventListener("message", e => {
+	if (e.source !== parent || e.origin !== q.get("origin")) return;
+	const m = JSON.parse(e.data);
+	if (m.event === "listening" && !S.listening) {
+		S.listening = true;
+		out({event: "initialDelivery", info: info()}); out({event: "onReady"});
+		if (id.startsWith("err")) { out({event: "onError", info: +id.slice(3, 6)}); return; }
+		const bad = /^fl(\d)(\d{3}|non)/.exec(id);      // "fl2005.....": the first 2 players for it fail with error 5; "non" = an error without a number
+		if (bad) {
+			const n = +(localStorage.getItem(id) || 0);
+			localStorage.setItem(id, n + 1);
+			if (n < +bad[1] || bad[1] === "9") { setTimeout(() => out({event: "onError", info: bad[2] === "non" ? null : +bad[2]}), 200); return; }
+		}
+		if (held) { state(-1); setTimeout(() => { state(-1); play(); }, +held[1] * 1000 + 20); return; }
+		play();
+	}
+	if (m.event !== "command") return;
+	if (m.func === "addEventListener" && m.args[0] === "onAutoplayBlocked") S.told = 1;
+	if (m.func !== "addEventListener") S.said.push([m.func, ...m.args]);
+	const a = m.args[0];
+	if (m.func === "playVideo") play();
+	if (S.dead && (m.func === "pauseVideo" || m.func === "seekTo")) return;
+	if (m.func === "pauseVideo") state(2);
+	if (m.func === "seekTo") { const was = S.state; state(3); if (!S.fixed) S.at = a; setTimeout(() => state(was === 2 ? 2 : 1), S.seekCost * 1000); }
+	if (m.func === "setPlaybackRate") { hold(); S.rate = a; }
+	if (m.func === "setVolume") S.volume = a;
+	if (m.func === "mute") S.muted = true;
+	if (m.func === "unMute") S.muted = false;
+});
+setInterval(() => { document.getElementById("t").textContent = S.pos().toFixed(1); if (S.state === 1) out({event: "infoDelivery", info: info()}); }, 250);
+</script>

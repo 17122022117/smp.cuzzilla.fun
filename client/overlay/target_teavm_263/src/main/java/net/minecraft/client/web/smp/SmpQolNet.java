@@ -25,11 +25,11 @@ import net.minecraft.world.item.ItemStack;
  *
  * client → server: 0 HELLO(int version) · 1 SORT(int window, byte area: 0 the open container, 1 own main inventory)
  *                  2 QUICK_STACK(int window) · 3 CRAFT(byte op: 0 rotate 1 spread 2 clear, int window, int state)
- *                  4 TRASH(int window, int state, int seq) · 8 TYPING (SmpTyping) · 9 FRIENDS (SmpFriends) · 10 PICTURES (SmpPictures) · 11 REEL (SmpReel) · 12 LIVE (SmpLive) · 22 CARDS (SmpCards) · 23 LINKS (SmpLinks)
+ *                  4 TRASH(int window, int state, int seq) · 8 TYPING (SmpTyping) · 9 FRIENDS (SmpFriends) · 10 PICTURES (SmpPictures) · 11 REEL (SmpReel) · 12 LIVE (SmpLive) · 16-19 TVs (SmpTvNet) · 22 CARDS (SmpCards) · 23 LINKS (SmpLinks)
  * server → client: 0 FEATURES(int bits: 1 sort, 2 quick-stack, 4 crafting buttons, 8 trash) · 1 VIEW(int window,
  *                  byte flags: 1 = the open container can be sorted) · 2 TRASHED(int seq, byte result: 1 = the trash slot
  *                  holds what that request deleted, 0 = empty, 2 = nothing changed; seq -1 = emptied by a death) · 6 SHOPS (SmpShopMarkers) · 7 TYPED (SmpTyping)
- *                  · 8 FRIENDS (SmpFriends) · 9 PICTURE (SmpPictures) · 11 REEL (SmpReel) · 12 LIVE (SmpLive) · 20 HUD(byte: 1 = no minimap while driving on a track)
+ *                  · 8 FRIENDS (SmpFriends) · 9 PICTURE (SmpPictures) · 11 REEL (SmpReel) · 12 LIVE (SmpLive) · 16-19 TVs (SmpTvNet) · 20 HUD(byte: 1 = no minimap while driving on a track)
  *                  · 21 DRIFT (SmpDriftHud) · 22 CARDS (SmpCards) · 23 LINKS (SmpLinks)
  *
  * UX only: the server checks every request again (window id, state id, rules) and moves the items itself.
@@ -38,7 +38,7 @@ public final class SmpQolNet {
 	static final int VERSION = 1;
 	static final Identifier CHANNEL = Identifier.fromNamespaceAndPath("smp", "qol");
 	private static final Identifier REGISTER = Identifier.fromNamespaceAndPath("minecraft", "register");
-	public static final int F_SORT = 1, F_QUICK = 2, F_CRAFT = 4, F_TRASH = 8, F_LADDER = 16, F_MOUSE = 32, F_PEEK = 64, F_FEED = 128, F_PING = 256, F_ACT = 512, F_TYPING = 1024, F_FRIENDS = 2048, F_PICTURES = 4096, F_REEL = 8192, F_LIVE = 16384, F_SLEEP = 32768, F_HUD = 1 << 18, F_CARDS = 1 << 19, F_LINKS = 1 << 20;
+	public static final int F_SORT = 1, F_QUICK = 2, F_CRAFT = 4, F_TRASH = 8, F_LADDER = 16, F_MOUSE = 32, F_PEEK = 64, F_FEED = 128, F_PING = 256, F_ACT = 512, F_TYPING = 1024, F_FRIENDS = 2048, F_PICTURES = 4096, F_REEL = 8192, F_LIVE = 16384, F_SLEEP = 32768, F_TV = 65536, F_HUD = 1 << 18, F_CARDS = 1 << 19, F_LINKS = 1 << 20;
 	public static final int AREA_TOP = 0, AREA_MAIN = 1;
 	public static final int ROTATE = 0, SPREAD = 1, CLEAR = 2;
 
@@ -231,6 +231,7 @@ public final class SmpQolNet {
 		SmpFriends.reset();
 		SmpTyping.reset();
 		SmpPictures.reset();
+		SmpTvNet.reset();
 		SmpReel.reset();
 		SmpDriftHud.reset();
 		SmpCards.reset();
@@ -297,6 +298,10 @@ public final class SmpQolNet {
 					case 7 -> SmpTyping.received(in.readInt(), in.readUTF());
 					case 8 -> SmpFriends.received(in);
 					case 9 -> SmpPictures.received(in);
+					case 16 -> SmpTvNet.receivedList(in);
+					case 17 -> SmpTvNet.receivedState(in);
+					case 18 -> SmpTvNet.receivedPage(in);
+					case 19 -> SmpTvNet.receivedSay(in);
 					case 11 -> SmpReel.received(in);
 					case 12 -> SmpLive.received(in);
 					case 20 -> SmpHud.driving = in.readByte() == 1;

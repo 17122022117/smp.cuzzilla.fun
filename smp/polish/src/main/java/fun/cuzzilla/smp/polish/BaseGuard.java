@@ -135,7 +135,7 @@ final class BaseGuard implements Listener {
     private Found at(Location l) { return bases.at(l.getWorld(), l.getBlockX(), l.getBlockZ()); }
 
     /** The base this player has no business in, or null. (Creative is the admins' own.) */
-    private Found foreign(Player p, Found f) {
+    Found foreign(Player p, Found f) {
         return f == null || p.getGameMode() == GameMode.CREATIVE || bases.ours(p.getUniqueId(), f.owner()) ? null : f;
     }
 
@@ -212,8 +212,8 @@ final class BaseGuard implements Listener {
     // ------------------------------------------------------------------ breaking and building
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
     void onBreak(BlockBreakEvent e) {
-        Found f = foreign(e.getPlayer(), at(e.getBlock()));
-        if (f == null || bases.isBase(e.getBlock()) || own(e.getPlayer(), e.getBlock()) || plugin.keepsItself(e.getBlock())) return;
+        Found f = foreign(e.getPlayer(), bases.at(e.getPlayer(), e.getBlock()));
+        if (f == null || bases.isBase(e.getBlock()) || own(e.getPlayer(), e.getBlock()) || plugin.keepsItself(e.getBlock()) || plugin.tvs().builtBy(e.getPlayer(), e.getBlock())) return;
         e.setCancelled(true);
         if (bases.raids().mayRaid(e.getPlayer(), f.owner()) && bases.raids().diggable(e.getBlock())) bases.raids().dig(e.getPlayer(), f.owner(), e.getBlock());
         else tell(e.getPlayer(), f);

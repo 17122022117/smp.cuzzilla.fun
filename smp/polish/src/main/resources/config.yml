@@ -183,6 +183,7 @@ lines:
   first-dragon: ["<ember>▚ season first</ember> <player> <iron>· killed the ender dragon</iron>"]
   first-shop: ["<ember>▚ season first</ember> <player> <iron>· opened the season's first shop</iron>"]
   first-sale: ["<ember>▚ season first</ember> <player> <iron>· made the season's first shop sale</iron>"]
+  first-tv: ["<ember>▚ season first</ember> <player> <iron>· built the biggest TV there is · bring popcorn</iron>"]
   # daily title (daily.at)
   daily-deaths: ["<ember>▚ today</ember> <iron>most deaths:</iron> <players> <blood>(<n>)</blood>"]
   daily-playtime: ["<ember>▚ today</ember> <iron>most active:</iron> <players> <glow>(<time>)</glow>"]
@@ -1003,6 +1004,23 @@ bases:
     see: 48                   # blocks: who sees the bar and the cracks
     dm-minutes: 10            # at most one Discord DM per base in this time
 
+# TVs that play YouTube for everyone around them (docs/TV-PLAN.md). OFF until the owner says so: with false there are no
+# recipes, no items and nothing a client is told. Ops: /smppolish tvs off darkens every TV at once.
+tvs:
+  enabled: false
+  per-player: 3
+  per-chunk: 4
+  cable-length: 64            # blocks of cable between a TV and its redstone power
+  queue: 20                   # videos waiting at one TV, and of one player
+  queue-each: 5
+  vote-share: 0.66            # of those watching: enough to skip
+  tiers:                      # w x h: blocks; range: blocks the picture + sound reach; cost: what growing to it takes (tv:... = a TV part)
+    - {name: Small, w: 3, h: 2, range: 24}
+    - {name: Medium, w: 5, h: 3, range: 32, cost: {"tv:panel": 9, "tv:plastic": 8, GOLD_INGOT: 4}}
+    - {name: Large, w: 7, h: 4, range: 40, cost: {"tv:panel": 13, "tv:plastic": 16, DIAMOND: 4}}
+    - {name: Huge, w: 9, h: 5, range: 48, cost: {"tv:panel": 17, "tv:plastic": 32, NETHERITE_INGOT: 1}}
+    - {name: The Colossus, w: 16, h: 9, range: 64, cost: {"tv:panel": 99, "tv:plastic": 64, DIAMOND_BLOCK: 8, NETHERITE_INGOT: 4, NETHER_STAR: 1}}
+
 trade:
   enabled: true
   request-seconds: 60
@@ -1546,6 +1564,13 @@ messages:
   card-chunk-loader-3: "<iron><n> per player, sleeps after <days> days without you</iron>"
   card-chunk-loader-next: "<glow>show the chunk</glow>"
   chunk-loader-none-near: "<iron>▚ no chunk loader near you</iron>"
+  card-tv-title: "<text>your TV</text>"
+  card-tv-1: "<text>power: a lever beside it, switched on</text> <iron>· further away: cable</iron>"
+  card-tv-2: "<text>right-click it and paste a YouTube link</text>"
+  card-tv-2-touch: "<text>press Use on it and paste a YouTube link</text>"
+  card-tv-2-pad: "<text>LT on it and paste a YouTube link</text>"
+  card-tv-3: "<iron>everyone near sees the same moment. friends can add too</iron>"
+  card-tv-next: "<glow>open it</glow>"
   card-car-title: "<text>your car</text>"
   card-car-1: "<text>right-click it to drive, or a door to take that seat</text>"
   card-car-1-touch: "<text>press Use on it to drive, or on a door for that seat</text>"
@@ -1656,6 +1681,73 @@ messages:
   # bases (Bases, BaseMenu, BaseRaids, BaseBorder)
   hint-base: "<glow>▚</glow> <text>this could be your base: craft a base block</text> <iron>· recipe book · /help base</iron>"
   hint-base-crafted: "<glow>▚</glow> <text>hold your base block to see its border</text> <iron>· then place it</iron>"
+  hint-tv: "<glow>▚</glow> <text>craft a TV and watch YouTube together</text> <iron>· how: /help tv</iron>"
+  hint-tv-raw: "<glow>▚</glow> <text>smelt it: plastic is what TVs are made of</text>"
+  hint-tv-plastic: "<glow>▚</glow> <text>next: screen panels, 6 make a TV</text> <iron>· recipe book</iron>"
+  hint-tv-panel: "<glow>▚</glow> <text>6 panels, 2 iron and plastic make a TV</text>"
+  hint-tv-crafted: "<glow>▚</glow> <text>put it up: it needs 3 × 2 blocks of room</text>"
+  hint-tv-paste: "<glow>▚</glow> <text>right-click the TV and paste a YouTube link</text>"
+  hint-tv-paste-touch: "<glow>▚</glow> <text>press Use on the TV and paste a YouTube link</text>"
+  hint-tv-paste-pad: "<glow>▚</glow> <text>LT on the TV and paste a YouTube link</text>"
+  tv-world: "<iron>▚ TVs only work in the season worlds</iron>"
+  tv-main-hand: "<iron>▚ hold the TV in your main hand</iron>"
+  tv-limit: "<iron>▚ you have <max> TVs already · take one down first</iron>"
+  tv-chunk: "<iron>▚ <max> TVs in this chunk already</iron>"
+  tv-raid: "<iron>▚ not during a raid · put it up when the walls are back</iron>"
+  tv-busy: "<iron>▚ one moment · try again in a few seconds</iron>"
+  tv-failed: "<iron>▚ that didn't work, nothing was taken · try again</iron>"
+  tv-height: "<ember>▚</ember> <iron>no room: the world ends there</iron>"
+  tv-border: "<ember>▚</ember> <iron>no room: that's past the world border</iron>"
+  tv-blocked: "<ember>▚</ember> <iron>needs <w> × <h> blocks · in the way:</iron> <ember><what></ember> <iron>at <x> <y> <z></iron>"
+  tv-unreadable: "<iron>▚ TVs are being repaired right now · leave this one up</iron>"
+  tv-cable-hook: "<iron>▚ not between two tripwire hooks: the cable in that line would stop working</iron>"
+  tv-placed-dark: "<glow>▚</glow> <text>it's up, but it has no power yet</text>"
+  tv-biggest: "<iron>▚ it doesn't get any bigger</iron>"
+  tv-price: "<iron>▚ you need</iron> <ember><cost></ember>"
+  tv-bigger: "<glow>▚</glow> <text>your TV is <w> × <h> blocks now</text>"
+  tv-room: "<iron>▚ make room in your inventory first</iron>"
+  tv-down: "<iron>▚ the TV is in your inventory, as big as it was</iron>"
+  tv-broken: "<iron>▚ it goes back to <name></iron>"
+  tv-back: "<glow>▚</glow> <text>somebody broke your TV: it's back in your inventory, as big as it was</text>"
+  tv-back-room: "<ember>▚</ember> <text>somebody broke your TV and it's waiting for you</text> <iron>· make room in your inventory</iron>"
+  tv-not-yours: "<iron>only <name> and their friends choose here</iron>"
+  tv-locked: "<iron>the list is locked by its builder</iron>"
+  tv-no-power: "<iron>no power: put a lever beside it, switched on · or TV cable to one</iron>"
+  tv-link-empty: "<iron>paste a YouTube link first</iron>"
+  tv-link-not-a-link: "<iron>that isn't a link</iron>"
+  tv-link-other-site: "<iron>only YouTube links play here</iron>"
+  tv-link-no-video: "<iron>there is no video in that link</iron>"
+  tv-slow: "<iron>one at a time · try again</iron>"
+  tv-looking: "<iron>looking it up ...</iron>"
+  tv-no-embed: "<ember>its maker doesn't let it play outside YouTube</ember>"
+  tv-no-such: "<ember>YouTube doesn't have that video</ember>"
+  tv-now: "<text>on now: <title></text>"
+  tv-queued: "<text>in the list: <title></text>"
+  tv-twice: "<iron>that one is in the list already</iron>"
+  tv-full: "<iron>the list is full</iron>"
+  tv-yours-full: "<iron>you have <max> in the list already</iron>"
+  tv-who-friends: "<text>you and your friends choose now</text>"
+  tv-who-me: "<text>only you choose now</text>"
+  tv-who-anyone: "<text>anyone here chooses now</text>"
+  tv-did-start: "<text><name> put on <title></text>"
+  tv-did-queue: "<text><name> added <title></text>"
+  tv-did-play: "<text><name> pressed play</text>"
+  tv-did-pause: "<text><name> paused</text>"
+  tv-did-seek: "<text><name> went to <time></text>"
+  tv-did-skip: "<text><name> skipped <title></text>"
+  tv-votes-on: "<text>viewers can vote to skip now</text>"
+  tv-votes-off: "<text>only you and whoever put it on can skip now</text>"
+  tv-no-votes: "<iron>only <name> or whoever put it on can skip</iron>"
+  tv-did-votes-on: "<text><name> lets viewers vote to skip</text>"
+  tv-did-votes-off: "<text><name> turned skip votes off</text>"
+  tv-did-vote: "<text><name> wants to skip</text> <iron>· <votes> of <needed></iron>"
+  tv-voted: "<text>voted off: <title></text>"
+  tv-did-remove: "<text><name> took <title> off the list</text>"
+  tv-did-lock: "<text><name> locked the list</text>"
+  tv-did-unlock: "<text><name> unlocked the list</text>"
+  tv-did-clear: "<text><name> stopped it and emptied the list</text>"
+  tv-next: "<text>next: <title></text> <iron>· from <name></iron>"
+  tv-cant-play: "<ember>can't be played here: <title></ember>"
   hint-base-refused: "<glow>▚</glow> <text>this is <name>'s base: you can't break, build or open things here</text> <iron>· a breach charge starts a raid (recipe book) · locked in? hold the mine button and you get out</iron>"
   hint-base-raid: "<glow>▚</glow> <text>dig your way to the base block and break it</text> <iron>· walls are slow at first and drop nothing · chests stay shut until the block breaks (<minutes> minutes of hitting)</iron>"
   hint-base-defend: "<glow>▚</glow> <text>keep them away from the base block until the time is up</text> <iron>· place any block into a hole and the wall comes back, at full strength · then everything they dug comes back by itself</iron>"
@@ -2780,7 +2872,7 @@ hints:
   later: [doors, refill, light-overlay, crops, herds, twerk, sit, slabs, ladders, frames, poser, warps, ping, trade,
     inv-buttons, mouse-tweaks, cars, gunsmith, image, item-chat, friends-how, map, vault, base-alarm]
   # no moment of their own: by playing time, or after something that happened once
-  tips: [base, mailbox, shops, gallery, schematics, plots, zoom, flair, skins, arena, deathmatch, racing, typing, activity]
+  tips: [base, mailbox, shops, gallery, schematics, plots, zoom, flair, skins, tv, arena, deathmatch, racing, typing, activity]
 
 # Hints about things nothing in the world leads to (friends, the big map, zoom...): minutes of playing time, then their turn
 nudges:
@@ -2790,6 +2882,7 @@ nudges:
   zoom-minutes: 50
   flair-minutes: 60
   skins-minutes: 70
+  tv-minutes: 40            # only while TVs can be crafted
 
 # Dynamic view distance (owner 12-23, docs/VIEW-DISTANCE-PLAN.md): every player gets min(their render distance, cap);
 # the cap follows the server's health. Tick time = Paper's average ms per tick (50 = full speed). The client's Render

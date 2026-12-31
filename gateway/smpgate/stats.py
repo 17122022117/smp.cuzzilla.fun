@@ -29,7 +29,7 @@ KD_MIN_KILLS = 10
 # racing (race/): the server's own clock; best laps per track and class come as their own boards ("tracks")
 RACE_BOARDS = [("wins", "wins"), ("podiums", "podiums"), ("races", "races"), ("raceKm", "distance raced")]
 FIRSTS = {"death": "first death", "nether": "first in the nether", "end": "first in the end", "diamond": "first diamond",
-          "dragon": "dragon slayer", "shop": "first shop", "sale": "first shop sale"}
+          "dragon": "dragon slayer", "shop": "first shop", "sale": "first shop sale", "tv": "first giant TV"}
 
 
 def _file(app, server: str) -> Path:

@@ -54,6 +54,7 @@ def browser():
             b.close()
             return
         b = p.chromium.launch(args=gpu + [
+                                    "--mute-audio",      # never a sound on this PC (Playwright's headless default too)
                                     # proximity voice tests: a fake microphone (a steady tone), no permission prompt
                                     "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"])
         yield b

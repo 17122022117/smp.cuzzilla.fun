@@ -38,14 +38,18 @@ import org.bukkit.event.block.CrafterCraftEvent;
 final class SpecialItems implements Listener {
     private final SmpPolish plugin;
     private final Predicate<ItemStack> special;
+    /** Recipes of ours that are made of our own items (a TV's parts); they ask for exactly those. */
+    private final Predicate<Recipe> ours;
 
-    SpecialItems(SmpPolish plugin, Predicate<ItemStack> special) {
+    SpecialItems(SmpPolish plugin, Predicate<ItemStack> special, Predicate<Recipe> ours) {
         this.plugin = plugin;
         this.special = special;
+        this.ours = ours;
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)
     void onPrepare(PrepareItemCraftEvent e) {
+        if (e.getRecipe() != null && ours.test(e.getRecipe())) return;
         for (ItemStack s : e.getInventory().getMatrix()) {
             if (s != null && special.test(s)) {
                 e.getInventory().setResult(null);
@@ -100,7 +104,7 @@ final class SpecialItems implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     void onCrafter(CrafterCraftEvent e) {
-        if (!(e.getBlock().getState() instanceof org.bukkit.block.Crafter c)) return;
+        if (!(e.getBlock().getState() instanceof org.bukkit.block.Crafter c) || ours.test(e.getRecipe())) return;
         for (ItemStack s : c.getInventory().getContents()) {
             if (s != null && special.test(s)) {
                 e.setCancelled(true);
@@ -150,7 +154,9 @@ final class SpecialItems implements Listener {
         ItemStack[] matrix = grid.getMatrix();
         int width = matrix.length == 4 ? 2 : matrix.length == 9 ? 3 : 0;
         if (width == 0) return;
-        List<RecipeChoice> cells = cells(Bukkit.getRecipe(e.getRecipe()), width, width);
+        Recipe clicked = Bukkit.getRecipe(e.getRecipe());
+        if (clicked != null && this.ours.test(clicked)) return;  // (made of our items: vanilla's fill takes exactly those)
+        List<RecipeChoice> cells = cells(clicked, width, width);
         if (cells == null) return;
         var inv = p.getInventory();
         boolean ours = false;                                  // could vanilla pick one of our items for this recipe?

@@ -56,10 +56,14 @@ def test_each_counted_sneak_grows_one_crop_a_step(qol, farm):
 
 def test_zero_chance_grows_nothing(qol, farm):
     qol.scene.set(X, GROUND, Z, "wheat[age=0]")
-    with qol.override({"twerk.chance": 0.0}):
-        sneaks(farm, 4, gap_ms=600)
-    st = qol.con.test("state", "twerk")
-    assert st["counted"] == 4 and st["grown"] == 0 and age(qol, X, GROUND, Z) == 0, st
+    qol.con.run("gamerule random_tick_speed 0", expect="random_tick_speed is now set to 0")     # wheat also grows by itself
+    try:
+        with qol.override({"twerk.chance": 0.0}):
+            sneaks(farm, 4, gap_ms=600)
+        st = qol.con.test("state", "twerk")
+        assert st["counted"] == 4 and st["grown"] == 0 and age(qol, X, GROUND, Z) == 0, st
+    finally:
+        qol.con.run("gamerule random_tick_speed 3", expect="random_tick_speed is now set to 3")
 
 
 def test_spamming_sneak_counts_at_most_four_per_second(qol, farm):

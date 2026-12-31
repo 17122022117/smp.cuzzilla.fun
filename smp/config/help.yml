@@ -131,7 +131,7 @@ general-topics:
     fullText: |
       /help survival: graves, vein mining, crops, sorting, drops
       /help lucky: lucky blocks (recipe, how to open, real odds)
-      /help building: sit, glider, cars, elevators, lights, chunk loader
+      /help building: sit, glider, cars, TVs, elevators, chunk loader
       /help map: minimap, world map, waypoints, zoom, look-at
       /help social: friends, warps, vault, mail, shops, trades, voice
       /help devices: controllers and phones
@@ -188,7 +188,7 @@ general-topics:
       elevators: craft them (recipe book), place one straight above another; jump to go up, sneak to go down
       lights: a held or dropped torch, lantern or glowstone glows; held, red marks show where monsters spawn (yellow: at night)
       /help flying: hang glider, armored elytra, cars
-      /help machines: chunk loader, schematics
+      /help machines: TVs, chunk loader, schematics
       /help blocks: slabs, doors, ladders, frames, poses
   Blocks:
     shortText: slabs, doors, ladders, frames, poses
@@ -208,13 +208,14 @@ general-topics:
       a grindstone takes them apart again (5 levels)
       /help cars: build a car, drive it, take friends along (season world)
   Machines:
-    shortText: chunk loader, schematics
+    shortText: TVs, chunk loader, schematics
     permission: bukkit.command.help
     fullText: |
+      /help tv: build a TV, watch YouTube together
       chunk loader: craft one (recipe book), 2 per player
       its chunk keeps running while you're away: furnaces, hoppers, redstone, animals (crops only grow with someone near)
       schematics: Options, SMP Settings, Schematics: add a .litematic, see it in 3D, Place here, or save it as a file again
-      placed, it shows a see-through guide, layer by layer, the blocks you still need, and an arrow to the next missing block
+      placed, it's a see-through guide with the blocks you still need
       /help cards: how it works, one card for each thing
   Map:
     shortText: minimap, world map, waypoints
@@ -270,6 +271,16 @@ general-topics:
       too slow? walls come back. defend: fill any hole they dug
       base alarm: strangers glow. Signal Jammer: no raids for days
       locked in someone's base? hold the mine button: you get out
+  Tv:
+    shortText: watch YouTube together on a TV you build
+    permission: bukkit.command.help
+    fullText: |
+      4 dried kelp + a slimeball, smelted: plastic
+      recipe book: panels, then the TV
+      power: a lever beside it, switched on · further away: TV cable
+      right-click it: paste a YouTube link, everyone near watches along
+      same page: list, skip votes on/off, who may choose, bigger, take it down
+      broken by someone else it comes back to you, as big as it was
   Mailbox:
     shortText: items + letters while you're away
     permission: bukkit.command.help

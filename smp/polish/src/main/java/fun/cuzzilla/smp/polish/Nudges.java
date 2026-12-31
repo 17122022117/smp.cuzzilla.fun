@@ -17,7 +17,7 @@ import org.bukkit.event.player.PlayerQuitEvent;
 
 /**
  * The things nobody would come across by themselves (docs/EXPLAIN-AUDIT.md § 4.3): friends, the big map, zoom, pings,
- * flair, skins, the other servers. Nothing in the world leads to them, so they are looked at every few seconds: each has a
+ * flair, skins, TVs, the other servers. Nothing in the world leads to them, so they are looked at every few seconds: each has a
  * condition that stays true once it is, and whoever meets it is offered the hint until it was its turn ({@link Hints}).
  * That is why none is lost when a bad moment comes first. Minutes are playing time (config {@code nudges:}).
  */
@@ -40,6 +40,8 @@ final class Nudges implements Listener {
                 new Nudge("zoom", p -> holds(p, Material.SPYGLASS) || played(p, "zoom")),
                 new Nudge("flair", p -> played(p, "flair") && !plugin.store().flairs.containsKey(p.getUniqueId())),
                 new Nudge("skins", p -> played(p, "skins")),
+                new Nudge("tv", p -> plugin.tvs().items().craftable() && played(p, "tv")
+                        && !plugin.hints().seen(p, "tv-raw") && !plugin.hints().seen(p, "tv-crafted")),
                 new Nudge("arena", p -> p.getStatistic(Statistic.ENTITY_KILLED_BY, EntityType.PLAYER) > 0),
                 new Nudge("deathmatch", p -> plugin.gunsmithOn() && plugin.hints().seen(p, "bench-opened")),
                 new Nudge("racing", p -> plugin.raceLive() && plugin.hints().seen(p, "car-keys")));

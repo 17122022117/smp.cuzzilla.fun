@@ -211,11 +211,18 @@ def test_far_from_spawn_hint_once(qol, ps):
     qol.con.test("hints", VISITOR)
     mark = qol.con.mark
     qol.scene.clear_area(640, 0, r=4)
-    for _ in range(2):
+    def there():
         qol.con.run(f"tp {VISITOR} 640.5 {GROUND} 0.5")
         time.sleep(0.5)
         visitor.walk("w", 400)
         visitor.walk("s", 400)
+    there()
+    # hints share the action bar, 3 s each: with others due in the same moment (the map, what others have open) this one comes after them
+    deadline = time.time() + 12
+    while time.time() < deadline and not msgs(qol, mark, VISITOR, "hint-warps"):
+        time.sleep(0.2)
+    there()
+    time.sleep(4)               # a second one would have had its turn by now
     got = msgs(qol, mark, VISITOR, "hint-warps")
     assert len(got) == 1, msgs(qol, mark, VISITOR)
     qol.brand.assert_ok(got)

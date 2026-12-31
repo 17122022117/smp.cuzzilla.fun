@@ -1,0 +1,487 @@
+{
+ "multipart": [
+  {
+   "apply": {
+    "model": "minecraft:block/tripwire_ns"
+   },
+   "when": {
+    "attached": "false",
+    "east": "false",
+    "north": "false",
+    "south": "false",
+    "west": "false",
+    "disarmed": "false"
+   }
+  },
+  {
+   "apply": {
+    "model": "minecraft:block/tripwire_n",
+    "y": 270
+   },
+   "when": {
+    "attached": "false",
+    "east": "false",
+    "north": "false",
+    "south": "false",
+    "west": "true",
+    "disarmed": "false"
+   }
+  },
+  {
+   "apply": {
+    "model": "minecraft:block/tripwire_n",
+    "y": 180
+   },
+   "when": {
+    "attached": "false",
+    "east": "false",
+    "north": "false",
+    "south": "true",
+    "west": "false",
+    "disarmed": "false"
+   }
+  },
+  {
+   "apply": {
+    "model": "minecraft:block/tripwire_ne",
+    "y": 180
+   },
+   "when": {
+    "attached": "false",
+    "east": "false",
+    "north": "false",
+    "south": "true",
+    "west": "true",
+    "disarmed": "false"
+   }
+  },
+  {
+   "apply": {
+    "model": "minecraft:block/tripwire_n"
+   },
+   "when": {
+    "attached": "false",
+    "east": "false",
+    "north": "true",
+    "south": "false",
+    "west": "false",
+    "disarmed": "false"
+   }
+  },
+  {
+   "apply": {
+    "model": "minecraft:block/tripwire_ne",
+    "y": 270
+   },
+   "when": {
+    "attached": "false",
+    "east": "false",
+    "north": "true",
+    "south": "false",
+    "west": "true",
+    "disarmed": "false"
+   }
+  },
+  {
+   "apply": {
+    "model": "minecraft:block/tripwire_ns"
+   },
+   "when": {
+    "attached": "false",
+    "east": "false",
+    "north": "true",
+    "south": "true",
+    "west": "false",
+    "disarmed": "false"
+   }
+  },
+  {
+   "apply": {
+    "model": "minecraft:block/tripwire_nse",
+    "y": 180
+   },
+   "when": {
+    "attached": "false",
+    "east": "false",
+    "north": "true",
+    "south": "true",
+    "west": "true",
+    "disarmed": "false"
+   }
+  },
+  {
+   "apply": {
+    "model": "minecraft:block/tripwire_n",
+    "y": 90
+   },
+   "when": {
+    "attached": "false",
+    "east": "true",
+    "north": "false",
+    "south": "false",
+    "west": "false",
+    "disarmed": "false"
+   }
+  },
+  {
+   "apply": {
+    "model": "minecraft:block/tripwire_ns",
+    "y": 90
+   },
+   "when": {
+    "attached": "false",
+    "east": "true",
+    "north": "false",
+    "south": "false",
+    "west": "true",
+    "disarmed": "false"
+   }
+  },
+  {
+   "apply": {
+    "model": "minecraft:block/tripwire_ne",
+    "y": 90
+   },
+   "when": {
+    "attached": "false",
+    "east": "true",
+    "north": "false",
+    "south": "true",
+    "west": "false",
+    "disarmed": "false"
+   }
+  },
+  {
+   "apply": {
+    "model": "minecraft:block/tripwire_nse",
+    "y": 90
+   },
+   "when": {
+    "attached": "false",
+    "east": "true",
+    "north": "false",
+    "south": "true",
+    "west": "true",
+    "disarmed": "false"
+   }
+  },
+  {
+   "apply": {
+    "model": "minecraft:block/tripwire_ne"
+   },
+   "when": {
+    "attached": "false",
+    "east": "true",
+    "north": "true",
+    "south": "false",
+    "west": "false",
+    "disarmed": "false"
+   }
+  },
+  {
+   "apply": {
+    "model": "minecraft:block/tripwire_nse",
+    "y": 270
+   },
+   "when": {
+    "attached": "false",
+    "east": "true",
+    "north": "true",
+    "south": "false",
+    "west": "true",
+    "disarmed": "false"
+   }
+  },
+  {
+   "apply": {
+    "model": "minecraft:block/tripwire_nse"
+   },
+   "when": {
+    "attached": "false",
+    "east": "true",
+    "north": "true",
+    "south": "true",
+    "west": "false",
+    "disarmed": "false"
+   }
+  },
+  {
+   "apply": {
+    "model": "minecraft:block/tripwire_nsew"
+   },
+   "when": {
+    "attached": "false",
+    "east": "true",
+    "north": "true",
+    "south": "true",
+    "west": "true",
+    "disarmed": "false"
+   }
+  },
+  {
+   "apply": {
+    "model": "minecraft:block/tripwire_attached_ns"
+   },
+   "when": {
+    "attached": "true",
+    "east": "false",
+    "north": "false",
+    "south": "false",
+    "west": "false",
+    "disarmed": "false"
+   }
+  },
+  {
+   "apply": {
+    "model": "minecraft:block/tripwire_attached_n",
+    "y": 270
+   },
+   "when": {
+    "attached": "true",
+    "east": "false",
+    "north": "false",
+    "south": "false",
+    "west": "true",
+    "disarmed": "false"
+   }
+  },
+  {
+   "apply": {
+    "model": "minecraft:block/tripwire_attached_n",
+    "y": 180
+   },
+   "when": {
+    "attached": "true",
+    "east": "false",
+    "north": "false",
+    "south": "true",
+    "west": "false",
+    "disarmed": "false"
+   }
+  },
+  {
+   "apply": {
+    "model": "minecraft:block/tripwire_attached_ne",
+    "y": 180
+   },
+   "when": {
+    "attached": "true",
+    "east": "false",
+    "north": "false",
+    "south": "true",
+    "west": "true",
+    "disarmed": "false"
+   }
+  },
+  {
+   "apply": {
+    "model": "minecraft:block/tripwire_attached_n"
+   },
+   "when": {
+    "attached": "true",
+    "east": "false",
+    "north": "true",
+    "south": "false",
+    "west": "false",
+    "disarmed": "false"
+   }
+  },
+  {
+   "apply": {
+    "model": "minecraft:block/tripwire_attached_ne",
+    "y": 270
+   },
+   "when": {
+    "attached": "true",
+    "east": "false",
+    "north": "true",
+    "south": "false",
+    "west": "true",
+    "disarmed": "false"
+   }
+  },
+  {
+   "apply": {
+    "model": "minecraft:block/tripwire_attached_ns"
+   },
+   "when": {
+    "attached": "true",
+    "east": "false",
+    "north": "true",
+    "south": "true",
+    "west": "false",
+    "disarmed": "false"
+   }
+  },
+  {
+   "apply": {
+    "model": "minecraft:block/tripwire_attached_nse",
+    "y": 180
+   },
+   "when": {
+    "attached": "true",
+    "east": "false",
+    "north": "true",
+    "south": "true",
+    "west": "true",
+    "disarmed": "false"
+   }
+  },
+  {
+   "apply": {
+    "model": "minecraft:block/tripwire_attached_n",
+    "y": 90
+   },
+   "when": {
+    "attached": "true",
+    "east": "true",
+    "north": "false",
+    "south": "false",
+    "west": "false",
+    "disarmed": "false"
+   }
+  },
+  {
+   "apply": {
+    "model": "minecraft:block/tripwire_attached_ns",
+    "y": 90
+   },
+   "when": {
+    "attached": "true",
+    "east": "true",
+    "north": "false",
+    "south": "false",
+    "west": "true",
+    "disarmed": "false"
+   }
+  },
+  {
+   "apply": {
+    "model": "minecraft:block/tripwire_attached_ne",
+    "y": 90
+   },
+   "when": {
+    "attached": "true",
+    "east": "true",
+    "north": "false",
+    "south": "true",
+    "west": "false",
+    "disarmed": "false"
+   }
+  },
+  {
+   "apply": {
+    "model": "minecraft:block/tripwire_attached_nse",
+    "y": 90
+   },
+   "when": {
+    "attached": "true",
+    "east": "true",
+    "north": "false",
+    "south": "true",
+    "west": "true",
+    "disarmed": "false"
+   }
+  },
+  {
+   "apply": {
+    "model": "minecraft:block/tripwire_attached_ne"
+   },
+   "when": {
+    "attached": "true",
+    "east": "true",
+    "north": "true",
+    "south": "false",
+    "west": "false",
+    "disarmed": "false"
+   }
+  },
+  {
+   "apply": {
+    "model": "minecraft:block/tripwire_attached_nse",
+    "y": 270
+   },
+   "when": {
+    "attached": "true",
+    "east": "true",
+    "north": "true",
+    "south": "false",
+    "west": "true",
+    "disarmed": "false"
+   }
+  },
+  {
+   "apply": {
+    "model": "minecraft:block/tripwire_attached_nse"
+   },
+   "when": {
+    "attached": "true",
+    "east": "true",
+    "north": "true",
+    "south": "true",
+    "west": "false",
+    "disarmed": "false"
+   }
+  },
+  {
+   "apply": {
+    "model": "minecraft:block/tripwire_attached_nsew"
+   },
+   "when": {
+    "attached": "true",
+    "east": "true",
+    "north": "true",
+    "south": "true",
+    "west": "true",
+    "disarmed": "false"
+   }
+  },
+  {
+   "apply": {
+    "model": "smp:block/tv_cable_middle"
+   },
+   "when": {
+    "disarmed": "true"
+   }
+  },
+  {
+   "apply": {
+    "model": "smp:block/tv_cable_arm"
+   },
+   "when": {
+    "disarmed": "true",
+    "north": "true"
+   }
+  },
+  {
+   "apply": {
+    "model": "smp:block/tv_cable_arm",
+    "y": 90
+   },
+   "when": {
+    "disarmed": "true",
+    "east": "true"
+   }
+  },
+  {
+   "apply": {
+    "model": "smp:block/tv_cable_arm",
+    "y": 180
+   },
+   "when": {
+    "disarmed": "true",
+    "south": "true"
+   }
+  },
+  {
+   "apply": {
+    "model": "smp:block/tv_cable_arm",
+    "y": 270
+   },
+   "when": {
+    "disarmed": "true",
+    "west": "true"
+   }
+  }
+ ]
+}

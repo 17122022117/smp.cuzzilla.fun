@@ -292,6 +292,9 @@ public final class SmpTouch {
 		if (screen instanceof SmpCardScreen) {
 			b.append("cards ");                 // nothing to type and no stacks to move: only "back" stays
 		}
+		if (SmpTv.fullShows(screen)) {
+			b.append("tv ");                    // its picture takes the taps itself (SmpTv.jsFull); without this word the page takes them back
+		}
 		if (playing && SmpReel.showing()) {
 			b.append("reel ");                  // a tap on the strip skips it
 		}

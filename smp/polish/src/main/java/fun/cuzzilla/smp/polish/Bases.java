@@ -168,6 +168,37 @@ final class Bases implements Listener {
 
     Found at(Block b) { return at(b.getWorld(), b.getX(), b.getZ()); }
 
+    /**
+     * The base this block counts to when {@code p} breaks it, or null. All of a TV goes at once, so all of it counts to every base a part of
+     * it lies in, now or later: of those the first they have no business in, one they aren't raiding before one they are.
+     */
+    Found at(Player p, Block b) {
+        Tvs.Found tv = plugin.tvs() == null ? null : plugin.tvs().at(b);
+        if (tv == null) return at(b);
+        Found any = null, raided = null;
+        for (var c : tv.tv().spot().cells()) {
+            Found f = at(b.getWorld(), c.x(), c.z());
+            if (f == null) continue;
+            any = f;
+            if (guard.foreign(p, f) == null) continue;
+            if (!raids.mayRaid(p, f.owner())) return f;
+            raided = f;
+        }
+        return raided != null ? raided : any;
+    }
+
+    /** The base this player is raiding that this very block lies in, or null. */
+    UUID raidedAt(Player p, Block b) {
+        Found f = at(b);
+        return f != null && guard.foreign(p, f) != null && raids.mayRaid(p, f.owner()) ? f.owner() : null;
+    }
+
+    /** Somebody else's base that this player isn't raiding: a raid next door leads nowhere in there. */
+    boolean closed(Player p, Block b) {
+        Found f = at(b);
+        return guard.foreign(p, f) != null && !raids.mayRaid(p, f.owner());
+    }
+
     /** The same one for the same base until something changes: two of them can be compared with ==. */
     Found at(World w, int x, int z) {
         BaseLand<Found> l = land().get(w);
