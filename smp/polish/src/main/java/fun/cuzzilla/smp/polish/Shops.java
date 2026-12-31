@@ -354,6 +354,12 @@ final class Shops implements ShopsApi, Listener {
         return id == null ? null : txn.get(id);
     }
 
+    /** This player's shop, by the registry: one from before {@link BaseSpots#BY} has no mark of its placer that a base would know. */
+    boolean owns(Player p, Block b) {
+        ShopState s = registered(b);
+        return s != null && p.getUniqueId().equals(s.owner);
+    }
+
     private static String bodyId(Block b) {
         return b.getState(false) instanceof TileState t ? t.getPersistentDataContainer().get(BODY, PersistentDataType.STRING) : null;
     }
@@ -744,6 +750,7 @@ final class Shops implements ShopsApi, Listener {
         Player p = e.getPlayer();
         ShopState s = registered(b);
         if (s != null) {
+            if (e.getAction() == Action.LEFT_CLICK_BLOCK) return;      // (a denied click never starts the digging; onBreak says who may, and tells the others)
             boolean placing = e.getAction() == Action.RIGHT_CLICK_BLOCK && p.isSneaking() && e.getItem() != null
                     && e.getItem().getType().isBlock() && !isShopSign(e.getItem());
             e.setUseInteractedBlock(Event.Result.DENY);

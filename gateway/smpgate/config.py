@@ -39,6 +39,14 @@ class Config:
     plots_server: str = "plots"           # where the plot server answers pings (plots.py: is it awake?)
     plots_port: int = 25565
     plots_wake: str = ""                  # PLOTS_WAKE: the file whose time wakes it; empty = nothing to wake
+    plots_state: str = ""                 # PLOTS_STATE: run.sh's one word about what it is doing (read only)
+    brawl_host: str = "brawl.arena"       # the same for Brawl (docs/BRAWL-PLAN.md): /connect/brawl
+    brawl_live: bool = False              # BRAWL_LIVE=1: open to players (brawl/README.md)
+    brawl_server: str = "brawl"           # sleeps like the plots (plots.py)
+    brawl_port: int = 25565
+    brawl_wake: str = ""                  # BRAWL_WAKE
+    brawl_state: str = ""                 # BRAWL_STATE
+    brawl_secret: str = ""                # its smp-polish (BRAWL_EVENT_SECRET): voice positions for its own players
     voice_secret: str = ""     # the smp's smp-polish -> /internal/* (BOT_EVENT_SECRET); empty = voice positions off
     museum_secret: str = ""    # Season 0's smp-polish (MUSEUM_EVENT_SECRET): its own players' positions + its stats only
     kitpvp_secret: str = ""    # the arena's smp-polish (KITPVP_EVENT_SECRET): same, for kitpvp
@@ -123,6 +131,14 @@ class Config:
             plots_server=env("PLOTS_SERVER", "plots"),
             plots_port=int(env("PLOTS_PORT", "25565")),
             plots_wake=env("PLOTS_WAKE", ""),
+            plots_state=env("PLOTS_STATE", ""),
+            brawl_secret=env("BRAWL_EVENT_SECRET", ""),
+            brawl_host=env("BRAWL_HOST", "brawl.arena"),
+            brawl_live=env("BRAWL_LIVE", "0").strip().lower() in ("1", "true", "yes"),
+            brawl_server=env("BRAWL_SERVER", "brawl"),
+            brawl_port=int(env("BRAWL_PORT", "25565")),
+            brawl_wake=env("BRAWL_WAKE", ""),
+            brawl_state=env("BRAWL_STATE", ""),
             race_live=env("RACE_LIVE", "0").strip().lower() in ("1", "true", "yes"),
             backup_dir=env("BACKUP_DIR", ""),
             opens_at=float(env("SMP_OPENS_AT", "") or 0),
@@ -147,13 +163,14 @@ class Config:
 
 
 def internal_source(cfg, header: str) -> str | None:
-    """Which server sent an /internal/* request ("smp", "museum", "kitpvp", "fps", "race", "plots"), by its secret;
+    """Which server sent an /internal/* request ("smp", "museum", "kitpvp", "fps", "race", "plots", "brawl"), by its secret;
     None = refuse. Each server has its own secret, so a compromised side server can only speak for itself (audit 2026-12-06)."""
     import hmac
     got = (header or "").encode()
     for name, sec in (("smp", cfg.voice_secret), ("museum", getattr(cfg, "museum_secret", "")),
                       ("kitpvp", getattr(cfg, "kitpvp_secret", "")), ("fps", getattr(cfg, "fps_secret", "")),
-                      ("race", getattr(cfg, "race_secret", "")), ("plots", getattr(cfg, "plots_secret", ""))):
+                      ("race", getattr(cfg, "race_secret", "")), ("plots", getattr(cfg, "plots_secret", "")),
+                      ("brawl", getattr(cfg, "brawl_secret", ""))):
         if sec and hmac.compare_digest(got, sec.encode()):
             return name
     return None

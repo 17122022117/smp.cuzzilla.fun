@@ -84,7 +84,7 @@
 	// ---------------------------------------------------------------- socket
 	function wsUrl() {
 		var s = window.__minecraftWebServer || ((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/connect");
-		return s.replace(/\/connect(\/season0|\/kitpvp|\/fps|\/race|\/plots)?$/, "/voice");
+		return s.replace(/\/connect(\/season0|\/kitpvp|\/fps|\/race|\/plots|\/brawl)?$/, "/voice");
 	}
 	function wantSocket() { return S.on && pose !== null; }
 	function connect() {
@@ -138,7 +138,7 @@
 	}
 	// Safari (iOS) only lets audio start inside a user gesture: every tap / key wakes a suspended or interrupted context
 	function wake() { if (ctx && ctx.state !== "running" && ctx.state !== "closed") { ctx.resume().catch(function () {}); } }
-	["touchend", "pointerup", "keydown"].forEach(function (t) {
+	["touchend", "pointerup", "keydown", "smpsound"].forEach(function (t) {
 		try { document.addEventListener(t, wake, { capture: true, passive: true }); } catch (e) {}
 	});
 	// back to this tab: audio wakes, and voice comes back if another tab had taken it (close 4000) or it dropped

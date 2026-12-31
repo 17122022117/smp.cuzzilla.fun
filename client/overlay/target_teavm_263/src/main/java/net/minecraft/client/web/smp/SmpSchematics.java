@@ -69,14 +69,16 @@ public final class SmpSchematics {
 	private static final java.util.Set<String> LOOSE = java.util.Set.of("waterlogged", "powered", "distance", "persistent",
 		"triggered", "power", "moisture", "age", "stage", "note", "instrument", "occupied", "has_book", "lit", "level");   // level: flowing water/lava, cauldrons, composters (COVL-14)
 
-	/** One uploaded schematic, as listed by /schematics/mine.json. */
-	public record Entry(String id, String name, int sx, int sy, int sz, int blocks) {}
+	/** One schematic of ours, as listed by /schematics/mine.json. {@code own}: we added the file ourselves (else it is {@code by} somebody). */
+	public record Entry(String id, String name, int sx, int sy, int sz, int blocks, boolean shared, boolean own, String by) {}
 
 	/** A loaded schematic: one box (all regions merged), block states by index. */
 	static final class Schem {
 		final String name;
 		final int sx, sy, sz;
 		final List<BlockState> palette = new ArrayList<>();
+		/** Blocks in the file that this version doesn't have (their names, the first few of them) and how many kinds: left out. */
+		final java.util.Set<String> unknown = new java.util.LinkedHashSet<>();
 		final short[] cells;    // palette index per (y * sz + z) * sx + x, 0 = nothing (at most 4 regions of 4096 states: fits)
 
 		Schem(final String name, final int sx, final int sy, final int sz) {
@@ -126,6 +128,7 @@ public final class SmpSchematics {
 	/** An entry to pick when the next list arrives (a new upload). */
 	private static String pickNext;
 	static boolean statusBad;
+	private static boolean sharingNow;
 	private static JSObject upJob, delJob, saveJob, shareJob, shareFile;
 	private static String delId;
 	/** A remembered placement waiting for its file to download (review COVL-15). */
@@ -203,6 +206,20 @@ public final class SmpSchematics {
 		}
 	}
 
+	/** The list comes again, and this one is picked once it is there (it was just added on the Browse screen). */
+	static void showNext(final String id) {
+		pickNext = id;
+		pendingList = null;
+		refreshList();
+	}
+
+	/** How many of one block a build has -> the items it takes (a door is one, a double slab two, flowing water none). */
+	static void need(final BlockState s, final int times, final Map<Item, int[]> into) {
+		Map<Item, int[]> one = new HashMap<>();
+		count(s, one, true);
+		one.forEach((item, n) -> into.computeIfAbsent(item, k -> new int[3])[0] += n[0] * times);
+	}
+
 	/** The screen closed: the shown schematic's memory goes (the guide's own stays); the pick is remembered. */
 	static void unview() {
 		dropLoad();
@@ -255,7 +272,8 @@ public final class SmpSchematics {
 						JsonObject o = el.getAsJsonObject();
 						JsonArray s = o.getAsJsonArray("size");
 						out.add(new Entry(o.get("id").getAsString(), o.get("name").getAsString(), s.get(0).getAsInt(), s.get(1).getAsInt(),
-							s.get(2).getAsInt(), o.get("blocks").getAsInt()));
+							s.get(2).getAsInt(), o.get("blocks").getAsInt(), o.has("shared") && o.get("shared").getAsBoolean(),
+							!o.has("own") || o.get("own").getAsBoolean(), o.has("by") ? o.get("by").getAsString() : ""));
 					}
 					list = out;
 					listGen++;
@@ -318,7 +336,26 @@ public final class SmpSchematics {
 	/** A file is on its way (not: the picker is open). */
 	static boolean uploading() { return upJob != null && "send".equals(jobPhase(upJob)); }
 
-	static boolean busy() { return uploading() || delJob != null || saveJob != null; }
+	static boolean busy() { return uploading() || delJob != null || saveJob != null || sharingNow; }
+
+	/** For the friends to see and copy, or not any more (gateway browse_schem.py). */
+	static void share(final Entry e, final boolean yes) {
+		if (sharingNow) {
+			return;
+		}
+		sharingNow = true;
+		say(yes ? "sharing " + e.name() + "…" : "taking " + e.name() + " back…", false);
+		SmpBrowseScreen.ask("POST", "/browse/schem/share/" + e.id(), "{\"share\":" + yes + "}", (code, answer) -> {
+			sharingNow = false;
+			if (code == 200) {
+				say(yes ? e.name() + " is shared: your friends find it under Browse" : e.name() + " is private again", false);
+			} else {
+				say((yes ? "not shared: " : "STILL SHARED, try again: ") + reason(code, answer), true);
+			}
+			pendingList = null;
+			refreshList();
+		});
+	}
 
 	static void delete(final Entry e) {
 		if (delJob == null) {
@@ -451,11 +488,19 @@ public final class SmpSchematics {
 		private long cellsDone, cellsAll = 1;
 
 		Load(final String id, final String name) {
+			this(id, name, "/schematics/file/" + id + ".nbt");
+		}
+
+		/** From another address of ours (the Browse screen's files). */
+		Load(final String id, final String name, final String url) {
 			this.id = id;
 			this.name = name;
 			this.key = "file-" + id + "-" + ++serial;
-			startFetch(this.key, "/schematics/file/" + id + ".nbt", false);
+			startFetch(this.key, url, false);
 		}
+
+		/** Not wanted any more. */
+		void drop() { forget(this.key); }
 
 		float part() { return this.building == null ? 0 : (float) this.cellsDone / this.cellsAll; }
 
@@ -552,6 +597,9 @@ public final class SmpSchematics {
 			this.map = new int[pal.size()];
 			for (int i = 0; i < pal.size(); i++) {
 				BlockState st = state(pal.getCompoundOrEmpty(i));
+				if (st == null) {
+					this.building.unknown.add(pal.getCompoundOrEmpty(i).getStringOr("Name", "?").replace("minecraft:", "").replace('_', ' '));
+				}
 				if (st == null || st.isAir()) {
 					continue;
 				}
@@ -941,8 +989,13 @@ public final class SmpSchematics {
 	}
 
 	private static void carried(final Minecraft mc) {
+		carried(mc, materials);
+	}
+
+	/** Fills in how many of each the player carries. */
+	static void carried(final Minecraft mc, final Map<Item, int[]> into) {
 		Inventory inv = mc.player.getInventory();
-		for (Map.Entry<Item, int[]> e : materials.entrySet()) {
+		for (Map.Entry<Item, int[]> e : into.entrySet()) {
 			int have = 0;
 			for (int i = 0; i < inv.getContainerSize(); i++) {
 				ItemStack st = inv.getItem(i);

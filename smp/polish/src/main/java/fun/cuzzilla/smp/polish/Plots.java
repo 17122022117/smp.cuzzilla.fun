@@ -62,7 +62,6 @@ final class Plots implements Listener {
     /** The plots and their owners, beside data.yml. */
     static final String FILE = "plots.json";
     private static final long CLEAR_ASK_MS = 30_000;
-    private static final int DEFAULT_IDLE_MINUTES = 10;
 
     private final SmpPolish plugin;
     private PlotBook book = new PlotBook();
@@ -72,18 +71,15 @@ final class Plots implements Listener {
     private PlotWorldEdit worldEdit;                    // null without FastAsyncWorldEdit
     private final Map<UUID, PlotGrid.Cell> standing = new HashMap<>();
     private final Map<UUID, Asked> clearing = new HashMap<>();
-    private long emptySince = -1;
-    private final long idleMs;
 
     private record Asked(PlotGrid.Cell plot, long at) {}
 
     Plots(SmpPolish plugin) {
         this.plugin = plugin;
-        this.idleMs = idle(System.getenv("SMP_PLOTS_IDLE_MINUTES")) * 60_000L;
         if (!active()) return;
         load();
         Bukkit.getScheduler().runTask(plugin, () -> setUp(Bukkit.getWorlds().getFirst()));
-        Bukkit.getScheduler().runTaskTimer(plugin, this::stopWhenEmpty, 100, 100);
+        new IdleStop(plugin, "plots", "SMP_PLOTS_IDLE_MINUTES");         // up only while someone is on it
         if (Bukkit.getPluginManager().getPlugin("FastAsyncWorldEdit") != null) {
             worldEdit = new PlotWorldEdit(plugin, this);
             Bukkit.getPluginManager().registerEvents(worldEdit, plugin);
@@ -95,14 +91,6 @@ final class Plots implements Listener {
             return p != null && p.owner().equals(who);
         });
         if (plugin.testHooks().active()) testHooks();
-    }
-
-    static int idle(String env) {
-        try {
-            return env == null || env.isBlank() ? DEFAULT_IDLE_MINUTES : Math.max(0, Integer.parseInt(env.strip()));
-        } catch (NumberFormatException e) {
-            return DEFAULT_IDLE_MINUTES;
-        }
     }
 
     boolean active() { return plugin.settings().on("plots.server"); }
@@ -427,17 +415,6 @@ final class Plots implements Listener {
             // asking for a permission, and "fastasyncworldedit:…" is one more way in
             e.setCancelled(true);
             say(e.getPlayer(), label.startsWith("/") ? "plot-we-unknown" : "plot-unknown", "word", "/" + label);
-        }
-    }
-
-    // ------------------------------------------------------------------ up only while someone is on it
-    private void stopWhenEmpty() {
-        long now = plugin.clock().millis();
-        if (idleMs == 0 || !Bukkit.getOnlinePlayers().isEmpty()) { emptySince = -1; return; }
-        if (emptySince < 0) emptySince = now;
-        else if (now - emptySince >= idleMs) {
-            plugin.getLogger().info("plots: nobody here for " + idleMs / 60_000 + " minutes, stopping");
-            Bukkit.shutdown();
         }
     }
 

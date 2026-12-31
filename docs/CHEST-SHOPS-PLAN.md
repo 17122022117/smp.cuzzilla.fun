@@ -154,6 +154,9 @@ Every dialog answer is a server-side callback bound to the player, the shop and 
 - Only the owner can break the body (decided at HIGHEST, so a failed sign return can still cancel the break), and only when the shop is empty (else: "close the shop from its menu first:
   everything comes back to you"). Breaking an empty shop returns the sign (stamped transaction) and the block drops as
   normal.
+  Until 12-31 no digging could start: the click handler denied the left click on a shop for everybody. Now only right clicks are denied; who
+  may break it is decided when the block would break (a stranger sees cracks, the block stays). In creative nobody breaks a shop, not even
+  its owner. Tests: client/test/qol/test_shops_dig.py, phone, controller and mouse in test_shops_inputs.py.
 - Explosions (entity + block), fire/burn (barrels), pistons (block entities are immovable anyway), endermen/withers/
   ravagers (EntityChangeBlockEvent), the dragon: the body is removed from every block list (Graves/Mailboxes guards).
 - A chest placed next to a shop never joins it: a placement that would form a double chest with a shop is cancelled

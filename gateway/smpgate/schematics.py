@@ -8,7 +8,8 @@ parse() and store(), under that player's own quota and attempts.
 POST   /schematics/upload              (session cookie, same origin) body = the .litematic, header X-Schem-Name (its file
                                        name, percent-encoded UTF-8) -> {"ok": true, "id"} or {"error"} (nginx allows 5 MB here only)
 DELETE /schematics/<id>                (session cookie, same origin) yours only
-GET    /schematics/mine.json           [{id, name, size: [x, y, z], blocks, regions, created}]
+GET    /schematics/mine.json           [{id, name, size: [x, y, z], blocks, regions, created, shared, own, by}]: own = the player
+                                       added the file themselves (only those can be shared: browse_schem.py), by = else who made it
 GET    /schematics/file/<id>.nbt       the stored schematic (gzip NBT), yours only: what the game reads
 GET    /schematics/file/<id>.litematic the same build as a complete Litematica file ("Save as file")
 GET    /schematics                     the old page's address: into the game
@@ -332,13 +333,23 @@ def _same_origin(request) -> bool:
     return request.headers.get("Origin") == request.app["cfg"].origin
 
 
+def about(s: dict) -> dict:
+    """What is kept beside a stored schematic."""
+    return {"name": s["name"], "size": list(enclosing(s)), "blocks": s["blocks"], "regions": len(s["regions"]),
+            "data_version": s["data_version"]}
+
+
 def store(app, discord_id: str, s: dict, data: bytes, now: int) -> str:
     """A parsed schematic and its encoded form into the player's folder -> its id. The caller holds the player's slot."""
+    return put(app, discord_id, about(s), data, now)
+
+
+def put(app, discord_id: str, info: dict, data: bytes, now: int) -> str:
+    """`data` is our own encoding (encode), `info` its about(); one that came from the Browse screen also says "from" there."""
     sid = secrets.token_hex(8)
     d = player_dir(app, discord_id)
     d.mkdir(parents=True, exist_ok=True)
-    meta = {"id": sid, "name": s["name"], "size": list(enclosing(s)), "blocks": s["blocks"],
-            "regions": len(s["regions"]), "created": now, "data_version": s["data_version"]}
+    meta = {**info, "id": sid, "created": now}
     for name, content in ((f"{sid}.nbt", data), (f"{sid}.json", json.dumps(meta).encode())):
         tmp = d / (name + ".tmp")
         tmp.write_bytes(content)
@@ -366,16 +377,21 @@ async def upload(request: web.Request) -> web.StreamResponse:
     return web.json_response({"ok": True, "id": sid})
 
 
-async def _receive(request, player, slots) -> tuple[dict, str]:
+def room(app, player, slots, now: int) -> None:
+    """Raises Refused when this player can't get another schematic now (their number of them, the hourly allowance)."""
     if not has_dir(player.discord_id):
         raise Refused(403, "this account can't keep schematics")
-    mine = listing(request.app, player.discord_id)
+    mine = listing(app, player.discord_id)
     if len(mine) >= PER_PLAYER:
         raise Refused(409, f"you have {PER_PLAYER} schematics already: delete one first")
-    now = int(time.time())
     if (sum(1 for m in mine if m.get("created", 0) > now - 3600) >= PER_HOUR
             or len(slots.attempts(player.discord_id, now - 3600)) >= ATTEMPTS_PER_HOUR):
         raise Refused(429, "that's a lot of uploads: try again in an hour")
+
+
+async def _receive(request, player, slots) -> tuple[dict, str]:
+    now = int(time.time())
+    room(request.app, player, slots, now)
     too_large = Refused(413, f"too large (max {MAX_UPLOAD // (1024 * 1024)} MB)")
     if request.content_length and request.content_length > MAX_UPLOAD:
         raise too_large
@@ -416,7 +432,9 @@ async def mine(request: web.Request) -> web.Response:
     player, refused = await _member(request)
     if player is None:
         return refused
-    items = [{k: m[k] for k in ("id", "name", "size", "blocks", "regions", "created")}
+    shared = request.app["db"].own_shares(player.discord_id)
+    items = [{**{k: m[k] for k in ("id", "name", "size", "blocks", "regions", "created")},
+              "shared": m["id"] in shared, "by": str(m.get("by", "")), "own": "from" not in m}
              for m in listing(request.app, player.discord_id) if SCHEM_ID.match(str(m.get("id", "")))]
     return web.json_response(items, headers={"Cache-Control": "no-store"})
 
@@ -456,6 +474,7 @@ async def delete(request: web.Request) -> web.StreamResponse:
     d = player_dir(request.app, player.discord_id)
     if not SCHEM_ID.match(sid) or not (d / f"{sid}.json").is_file():
         return _error(404, "no such schematic")
+    request.app["db"].unshare_schematic(player.discord_id, sid)     # first: a shared one is never listed without its file
     for name in (f"{sid}.json", f"{sid}.nbt"):
         (d / name).unlink(missing_ok=True)
     log.info("schematics: %s deleted %s", player.mc_name, sid)

@@ -72,7 +72,8 @@ class PageStack(stack_mod.Stack):
         env = plotstack.java_env(self.ports, SMP_BOT_SECRET=SECRET, SMP_PLOTS_IDLE_MINUTES="10")
         env.update(PATH=f"{self.box / 'bin'}:{env['PATH']}", PLOTS_WAKE=str(self.box / "wake/plots"), PLOTS_STATE=str(self.box / "state/state"),
                    PLOTS_DATA=str(self.folder), PLOTS_BACKUPS=str(self.box / "backups"), PLOTS_START=str(self.box / "bin/start"),
-                   PLOTS_FAWE=str(fawe), FAWE_SHA512=hashlib.sha512(fawe.read_bytes()).hexdigest(), UID_GID=f"{os.getuid()}:{os.getgid()}")
+                   PLOTS_FAWE=str(fawe), FAWE_SHA512=hashlib.sha512(fawe.read_bytes()).hexdigest(), UID_GID=f"{os.getuid()}:{os.getgid()}",
+                   SLEEPER_ROOM_MB="0")                  # this PC's free memory is not what is tested
         proc = self.procs["plots"] = stack_mod.Proc("plots", ["/bin/bash", str(SMP / "plots/run.sh")], stack_mod.STACK, env=env)
 
         def send(cmd):

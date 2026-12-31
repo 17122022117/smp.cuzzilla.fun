@@ -308,7 +308,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
                 return;
             }
             dirtyNow = dirtySoon = false;
-            for (Player p : dirtyPlayers) if (p.isOnline()) p.saveData();
+            for (Player p : dirtyPlayers) if (p.isOnline()) plugin.savePlayer(p);
             dirtyPlayers.clear();
             writes++;
         } else if (dirtySoon) {
@@ -340,7 +340,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
 
     void shutdown() {                                          // (after CarNet.disable: every car was shelved into its entry)
         if (on) store.save(reg);
-        for (Player p : dirtyPlayers) if (p.isOnline()) p.saveData();
+        for (Player p : dirtyPlayers) if (p.isOnline()) plugin.savePlayer(p);
         dirtyPlayers.clear();
         store.close();
     }
@@ -914,7 +914,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
     void hand(Player p, Entry e, Location at) {
         ItemStack it = parts.car(e, models.all.get(e.model));
         if (intoAFreeSlotNotInHand(p, it) || p.getInventory().addItem(it).isEmpty()) {
-            p.saveData();
+            plugin.savePlayer(p);
             e.owed = false;
             save();
         } else {
@@ -968,7 +968,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
                 x.owed = false;
                 log("owed-taken", "car", x.id, "by", by == null ? "hopper" : by.getName());
                 Bukkit.getScheduler().runTask(plugin, () -> {
-                    if (by != null) by.saveData();
+                    if (by != null) plugin.savePlayer(by);
                     save();
                 });
             }
@@ -1392,7 +1392,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         hand.setAmount(hand.getAmount() - 1);
         p.getInventory().setItemInMainHand(hand.getAmount() > 0 ? hand : null);
         heal(l, l.m.health() * 0.5);
-        p.saveData();
+        plugin.savePlayer(p);
         say(p, "car-repaired", Placeholder.unparsed("pct", String.valueOf(Math.round(100 * l.e.health / l.m.health()))));
         log("repaired", "car", l.e.id, "player", p.getName(), "health", l.e.health);
     }

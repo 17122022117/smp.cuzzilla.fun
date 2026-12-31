@@ -3,7 +3,7 @@
 when something breaks and when it recovers. DMs go straight to Discord's API with the bot token from .env, so a
 crashed bot container can still be reported.
 
-Checks: every compose service running; the site (login page, /season0/, /kitpvp/, /fps/, /race/, /plots/ and /map/ gated); the smp answering RCON;
+Checks: every compose service running; the site (login page, /season0/, /kitpvp/, /fps/, /race/, /plots/, /brawl/ and /map/ gated); the smp answering RCON;
 TLS certificate days left; newest world backup fresh, passing `gzip -t` (once per file) and not much smaller than
 the one before; gateway backups; the weekly restore drill's result (ops.sh restore-drill-cron); `check` also keeps a
 weekly copy of a verified world backup in $SMP_BACKUP_DIR-weekly (the backup container prunes after 5 days); free disk space (data disk and /); the data disk mounted
@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Callable
 
 REPO = Path(__file__).resolve().parents[1]
-SERVICES = ["gateway", "velocity", "smp", "limbo", "bot", "backup", "museum", "kitpvp", "fps", "race", "plots"]
+SERVICES = ["gateway", "velocity", "smp", "limbo", "bot", "backup", "museum", "kitpvp", "fps", "race", "plots", "brawl"]
 HOST = "play.smp.cuzzilla.fun"
 FAILS_BEFORE_ALERT = 2
 WINDOW = 12                  # samples kept per check (1 h at the 5-min cron)
@@ -79,8 +79,15 @@ def plots_live(c: Ctx) -> bool:
     return c.env.get("PLOTS_LIVE", "0").strip().lower() in ("1", "true", "yes")
 
 
+def brawl_live(c: Ctx) -> bool:
+    """The same for Brawl (BRAWL_LIVE=1, brawl/README.md)."""
+    return c.env.get("BRAWL_LIVE", "0").strip().lower() in ("1", "true", "yes")
+
+
 def shut(c: Ctx, name: str) -> bool:
     """A side server that isn't open yet: not checked at all."""
+    if name.strip("/") == "brawl":
+        return not brawl_live(c)
     return name.strip("/") == "race" and not race_live(c) or name.strip("/") == "plots" and not plots_live(c)
 
 
@@ -127,7 +134,7 @@ def check_services(c: Ctx, out: dict) -> None:
 
 
 def check_site(c: Ctx, out: dict) -> None:
-    paths = tuple(p for p in (("/", 200), ("/healthz", 200), ("/season0/", 302), ("/kitpvp/", 302), ("/fps/", 302), ("/race/", 302), ("/plots/", 302),
+    paths = tuple(p for p in (("/", 200), ("/healthz", 200), ("/season0/", 302), ("/kitpvp/", 302), ("/fps/", 302), ("/race/", 302), ("/plots/", 302), ("/brawl/", 302),
                               ("/map/", 302), ("/gallery", 302)) if not shut(c, p[0]))
     if "gateway" in c.booting:
         for path, _ in paths:
@@ -155,28 +162,52 @@ def check_rcon(c: Ctx, out: dict) -> None:
 
 
 PLOTS_START = 180        # the plot server should be up by then (docs/PLOTWORLD-PLAN.md § 4)
+CRASH_NEWS = 3600        # a sleeping server that was killed: said for this long, it can be woken again anyway
 PLOTS_BACKUP_DAYS = 3
+
+
+def check_sleeper(c: Ctx, out: dict, name: str, live: bool, called: str, silent: str) -> tuple[str, str] | None:
+    """A server that is mostly asleep on purpose (plots/run.sh): what it says it is doing, a start that hangs, RCON while it is up."""
+    out[f"{name}:start"] = out[f"{name}:rcon"] = out[f"{name}:crash"] = None
+    if not live or name in c.booting:
+        return None
+    try:
+        word, since, why = ((c.data / f"{name}-run" / "state").read_text().strip() + "  ").split(" ", 2)
+        age = c.now() - int(since)
+    except (OSError, ValueError):
+        out[f"{name}:start"] = f"{called} doesn't say what it is doing ({name}-run/state)"
+        return None
+    try:                                                    # whatever it is doing by now: the players wake it again at once
+        when, what = (c.data / f"{name}-run" / "crashed").read_text().split(" ", 1)
+        if c.now() - int(when) < CRASH_NEWS:
+            out[f"{name}:crash"] = f"{called}: {what.strip()[:160]}"
+    except (OSError, ValueError):
+        pass
+    if word == "broken":
+        out[f"{name}:start"] = f"{called} can't start: {why.strip()[:160]}"
+    elif word == "full":
+        out[f"{name}:start"] = f"somebody wants {called}, but the computer has too little memory: {why.strip()[:160]}"
+    elif word == "starting" and age > PLOTS_START:
+        out[f"{name}:start"] = f"{called} has been starting for {int(age // 60)} min"
+    elif word == "running":
+        rc, lst = c.run(["docker", "compose", "exec", "-T", name, "rcon-cli", "list"])
+        out[f"{name}:rcon"] = None if rc == 0 and "players online" in lst else silent
+    return word, why
+
+
+def check_brawl(c: Ctx, out: dict) -> None:
+    """Brawl sleeps like the plots. Its map is never written, so there is no backup to look for."""
+    check_sleeper(c, out, "brawl", brawl_live(c), "the Brawl server", "Brawl doesn't answer RCON")
 
 
 def check_plots(c: Ctx, out: dict) -> None:
     """The plot server is mostly asleep on purpose: its container runs plots/run.sh, which says in plots-run/state what goes
     on. A start that hangs or was given up, RCON while it says it is running, and a fresh enough backup."""
     out["plots:start"] = out["plots:rcon"] = out["plots:backup"] = None
-    if not plots_live(c) or "plots" in c.booting:
+    said = check_sleeper(c, out, "plots", plots_live(c), "the plot server", "the plots don't answer RCON")
+    if said is None:
         return
-    try:
-        word, since, why = ((c.data / "plots-run" / "state").read_text().strip() + "  ").split(" ", 2)
-        age = c.now() - int(since)
-    except (OSError, ValueError):
-        out["plots:start"] = "the plot server doesn't say what it is doing (plots-run/state)"
-        return
-    if word == "broken":
-        out["plots:start"] = f"the plot server can't start: {why.strip()[:160]}"
-    elif word == "starting" and age > PLOTS_START:
-        out["plots:start"] = f"the plot server has been starting for {int(age // 60)} min"
-    elif word == "running":
-        rc, lst = c.run(["docker", "compose", "exec", "-T", "plots", "rcon-cli", "list"])
-        out["plots:rcon"] = None if rc == 0 and "players online" in lst else "the plots don't answer RCON"
+    word, why = said
     if word == "asleep" and "backup" in why:
         out["plots:backup"] = f"the plots: {why.strip()[:160]}"
         return
@@ -306,7 +337,7 @@ def info(c: Ctx) -> list[str]:
     return ["smp " + l.strip().removeprefix("[SMP]").strip() for l in clean.splitlines()
             if "view distance" in l or "ms/tick" in l]
 
-CHECKS = [check_mount, check_services, check_site, check_rcon, check_plots, check_cert, check_backups, check_drill, check_disk]
+CHECKS = [check_mount, check_services, check_site, check_rcon, check_plots, check_brawl, check_cert, check_backups, check_drill, check_disk]
 
 
 def checks(c: Ctx) -> dict[str, str | None]:

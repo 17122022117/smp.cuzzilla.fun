@@ -45,6 +45,9 @@ final class PolishCommands {
         r.register(plugin.kitpvp().kitNode(), "KitPvP arena only: pick a kit");
         r.register(plugin.kitpvp().spawnNode(), "KitPvP arena only: back to spawn (resets your kit)");
         r.register(plugin.kitpvp().adminNode(), "KitPvP arena admin: setspawn | radius <blocks>");
+        r.register(plugin.brawl().node("again"), "Brawl only: same colour, same fighter, once more");
+        r.register(plugin.brawl().node("play"), "Brawl only: in line for the next fight");
+        r.register(plugin.brawl().node("leave"), "Brawl only: back to the lobby, or out of the fight");
         r.register(plugin.images().node(), "Hang a picture: /image <url> [auto | <w> <h>] (needs maps + item frames)");
         r.register(plugin.warps().node(), "Secret warps: /warp set [label] · /warp <code> · /warp list · /warp delete <code>");
         r.register(plugin.guns().adminNode(), "Guns admin (ops): give | set | dump | reload");

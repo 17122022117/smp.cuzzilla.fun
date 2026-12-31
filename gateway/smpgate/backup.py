@@ -7,7 +7,7 @@ file under WAL is not) to BACKUP_DIR/gateway-<UTC stamp>.db (0600), keeping the 
 younger than BACKUP_HOURS (a crash loop must not rotate the good copies out). Skins are mirrored to
 BACKUP_DIR/gateway-skins/ (removed ones move to removed/, never deleted), screenshots to gateway-gallery/ and
 schematics to gateway-schematics/<discord id>/ (deleted ones wait in removed/ for DAILY_DAYS), and the stats snapshots (stats-*.json: the only
-off-server copy of the kitpvp arena's kills/streaks) to a dated BACKUP_DIR/gateway-stats/<day>/. No BACKUP_DIR = off.
+off-server copy of the kitpvp arena's kills/streaks and Brawl's wins) to a dated BACKUP_DIR/gateway-stats/<day>/. No BACKUP_DIR = off.
 """
 from __future__ import annotations
 

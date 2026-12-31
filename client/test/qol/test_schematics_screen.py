@@ -98,15 +98,23 @@ def open_screen(p):
     time.sleep(0.6)
 
 
-# the six buttons (SmpSchematicScreen.libraryView): columns -104, 0, +104 around the middle, rows at h - 42 and h - 18
-def button(p, col, row):
+# the eight buttons (SmpSchematicScreen.libraryView): four columns of up to 100 around the middle, rows at h - 42 and h - 18
+BUTTONS = ("browse", "add", "place", "share", "save", "delete", "guide", "done")
+
+
+def button_xy(p, name):
     _, _, w, h = p.gui()
-    p.click(p.gui_xy(w // 2 + (col - 1) * 104, h - 42 + 24 * row))
+    i, bw = BUTTONS.index(name), min(100, (w - 24) // 4)
+    return p.gui_xy(w // 2 - 2 * bw - 6 + i % 4 * (bw + 4) + bw // 2, h - 42 + 24 * (i // 4))
+
+
+def button(p, name):
+    p.click(button_xy(p, name))
 
 
 def add_file(p, name, data):
     with p.page.expect_file_chooser(timeout=8000) as fc:
-        button(p, 0, 0)
+        button(p, "add")
     fc.value.set_files({"name": name, "mimeType": "application/octet-stream", "buffer": data})
 
 
@@ -178,7 +186,7 @@ def test_add_see_place_save_and_delete_a_schematic_without_leaving_the_game(qol,
     shot(p, "showcase-from-above")
     # save as file: a real .litematic, the same blocks
     with p.page.expect_download(timeout=15000) as dl:
-        button(p, 2, 0)
+        button(p, "save")
     assert dl.value.suggested_filename == "Show Case.litematic", dl.value.suggested_filename
     saved = Path(dl.value.path()).read_bytes()
     (mine_, bad), (theirs, _) = gate.parse(saved, "x"), gate.parse(data, "x")
@@ -192,7 +200,7 @@ def test_add_see_place_save_and_delete_a_schematic_without_leaving_the_game(qol,
     assert got[again]["blocks"] == first["blocks"] and got[again]["size"] == first["size"], got
     # place it: the guide view opens
     qol.scene.tp(p.name, X + 0.5, GROUND, Z + 0.5)
-    button(p, 1, 0)
+    button(p, "place")
     wait(lambda: state(p).get("placed") and state(p).get("loaded") == "Show Case", f"placed: {state(p)}")
     wait(lambda: view(p).get("liveBuffers") == 0 and view(p).get("liveBytes") == 0, f"the preview's memory is back: {view(p)}", 5)
     time.sleep(1)
@@ -204,11 +212,11 @@ def test_add_see_place_save_and_delete_a_schematic_without_leaving_the_game(qol,
     p.click(p.gui_xy(gw // 2 - 80, gh - 16))
     ready(p, "Show Case")
     # delete asks first
-    button(p, 0, 1)
+    button(p, "delete")
     shot(p, "delete")
     p.click(p.gui_xy(p.gui()[2] // 2 + 52, p.gui()[3] - 18))                      # Keep it
     assert len(mine(p)) == 2
-    button(p, 0, 1)
+    button(p, "delete")
     p.click(p.gui_xy(p.gui()[2] // 2 - 52, p.gui()[3] - 18))                      # Delete it
     wait(lambda: len(mine(p)) == 1, "deleted")
     s = wait(lambda: (x := state(p)).get("loaded") is None and len(x["list"]) == 1 and x, f"the guide went with it: {state(p)}")
@@ -298,7 +306,7 @@ def test_a_phone_window_has_room_for_everything(qol, player, size):
     assert x > x0 and x + vw <= w and y >= 24 and y + vh <= h - 64 and vw >= 120 and vh >= 90, (v["box"], w, h)
     shot(p, f"phone-{size[0]}")
     qol.scene.tp(p.name, X + 0.5, GROUND, Z + 0.5)
-    button(p, 1, 0)
+    button(p, "place")
     wait(lambda: state(p).get("placed"), "placed")
     time.sleep(1)
     shot(p, f"phone-{size[0]}-guide")
@@ -411,7 +419,7 @@ def test_a_controller_picks_turns_and_places(qol, player):
         p.page.wait_for_timeout(300)
         assert abs(a - before) > 20 and view(p)["yaw"] == a, (before, a, view(p)["yaw"])
         pad.button(PRESS, 0)
-        pad.steer_to(p.gui_xy(w // 2, h - 42), tol=6)
+        pad.steer_to(button_xy(p, "place"), tol=6)
         pad.tap(PRESS)
         wait(lambda: state(p).get("placed"), f"placed with the controller: {state(p)}")
         pad.tap(BACK)
@@ -447,7 +455,7 @@ def test_fingers_pick_turn_and_add_on_a_phone(qol):
         p.page.wait_for_timeout(800)
         _, _, w, h = p.gui()
         with p.page.expect_file_chooser(timeout=8000) as fc:
-            f.tap(*p.gui_xy(w // 2 - 104, h - 42))
+            f.tap(*button_xy(p, "add"))
         assert g.js("() => document.querySelectorAll('input[type=file]').length") <= 1
         fc.value.set_files({"name": "hut.litematic", "mimeType": "application/octet-stream", "buffer": sf.litematic("hut", sf.showcase())})
         v = ready(p, "hut")

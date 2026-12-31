@@ -29,7 +29,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * server classes; nothing is compiled against them, so a renamed class only means an empty answer in tests.
  * <p>
  * {@code smppolish test tab <id> <player>}: header, footer, the listed names, the below-name and list scores, team
- * prefixes/suffixes, as that player's client has them.
+ * prefixes/suffixes and collision rules, as that player's client has them.
  */
 final class TabTap implements Listener {
     static final String HANDLER = "smp_tabtap";
@@ -42,7 +42,8 @@ final class TabTap implements Listener {
         final Set<UUID> listed = ConcurrentHashMap.newKeySet();
         final Map<String, String> slots = new ConcurrentHashMap<>(), titles = new ConcurrentHashMap<>();
         final Map<String, Map<String, String>> scores = new ConcurrentHashMap<>();
-        final Map<String, String> teamOf = new ConcurrentHashMap<>(), prefix = new ConcurrentHashMap<>(), suffix = new ConcurrentHashMap<>();
+        final Map<String, String> teamOf = new ConcurrentHashMap<>(), prefix = new ConcurrentHashMap<>(), suffix = new ConcurrentHashMap<>(),
+                pushes = new ConcurrentHashMap<>();
         volatile String error;
     }
 
@@ -87,7 +88,7 @@ final class TabTap implements Listener {
         out.put("listScores", tabList == null ? Map.of() : new TreeMap<>(v.scores.getOrDefault(tabList, Map.of())));
         Map<String, Object> tags = new TreeMap<>();
         v.teamOf.forEach((player, team) -> tags.put(player, Map.of("team", team, "prefix", v.prefix.getOrDefault(team, ""),
-                "suffix", v.suffix.getOrDefault(team, ""))));
+                "suffix", v.suffix.getOrDefault(team, ""), "pushes", v.pushes.getOrDefault(team, ""))));
         out.put("tags", tags);
         out.put("slots", new TreeMap<>(v.slots));
         if (v.error != null) out.put("error", v.error);
@@ -252,6 +253,7 @@ final class TabTap implements Listener {
                 if (params.isPresent()) {
                     v.prefix.put(team, text(get(params.get(), "playerPrefix")));
                     v.suffix.put(team, text(get(params.get(), "playerSuffix")));
+                    v.pushes.put(team, ((Enum<?>) get(params.get(), "collisionRule")).name());
                 }
                 Object playerAction = get(msg, "getPlayerAction"), teamAction = get(msg, "getTeamAction");
                 Collection<?> players = (Collection<?>) get(msg, "getPlayers");
@@ -264,6 +266,7 @@ final class TabTap implements Listener {
                     v.teamOf.values().removeIf(team::equals);
                     v.prefix.remove(team);
                     v.suffix.remove(team);
+                    v.pushes.remove(team);
                 }
             }
             default -> { }

@@ -217,5 +217,7 @@ configs (their own TAB setup, if any) don't show the icon; chat there does (smp-
   left clicks now (test_touch_page.py ghost test checks both).
 - Server links on phones: they go through SDL's openWindow, now hooked too (real-path test in qol/test_touch_chat.py).
 - Controller page moved to Options > Controls > Controller (SmpControls subclass swapped in by SmpLock.filter).
+- Sound starts at the first controller button (branch pad-sound, next client build; before, whoever touched only the controller
+  heard nothing). Chromium and Firefox allow it; a browser that refuses gets one note: "press any key or click once for sound".
 - Controller connected/disconnected toasts; a power-cycled pad (stale duplicate entry) works.
 

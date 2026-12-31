@@ -418,9 +418,10 @@ def test_what_is_left_of_a_tv_is_worth_nothing_and_a_players_own_trapdoor_stays(
     a, _, c = three
     t, said = put_up(qol, a)
     assert t, said
-    qol.con.test("reset", "tvs")                             # (the place is known, as after a crash's start)
+    qol.con.test("reset", "tvs")
     qol.scene.clear_inv(A)
     qol.scene.fill(X - 1, GROUND, Z, X + 1, GROUND + 1, Z, "iron_trapdoor[open=true,powered=false,facing=north]")
+    qol.con.test("state", "tv-mark", X - 1, GROUND, Z, X + 1, GROUND + 1, Z)
     lit(qol)
     time.sleep(0.5)
     mine_it(qol, c)
@@ -435,16 +436,19 @@ def test_what_is_left_of_a_tv_is_worth_nothing_and_a_players_own_trapdoor_stays(
     wait(lambda: iron(qol, A, C) == 1, "their own trapdoor comes back to them")
 
 
-def test_a_players_own_trapdoors_on_an_old_tvs_place_outlast_the_check(qol, three):
-    """Once a minute the screen blocks a crash left behind go: open and unpowered ones, a state the game itself never makes. A player's own on
-    the same place stays, whatever opens it: a lever that is already on, power that comes later, a button again and again, a piston that
-    pushes it there open. The one made by command goes, so the check did come by."""
+@pytest.mark.parametrize("marks", [True, False], ids=["marked", "from-before-the-marks"])
+def test_a_players_own_trapdoors_on_an_old_tvs_place_outlast_the_check(qol, three, marks):
+    """A player's own on an old TV's place stays, whatever opens it: a lever that is already on, power that comes later, a button again and
+    again, a piston that pushes it there open. So does one pasted there open and unpowered (WorldEdit), a state the game itself never makes:
+    only a TV from before its blocks were marked (12-31) is still known by that state, there the once-a-minute check takes it."""
     a, b, c = three
     old = []
     for x in (X - 5, X, X + 5):
         t, said = put_up(qol, a, x=x)
         assert t, said
         old.append(t["id"])
+    if not marks:
+        qol.con.test("state", "tv-old")
     for i in old:
         assert qol.con.test("state", "tv-down", A, i)["ok"]
     assert screens(qol) == 0
@@ -495,7 +499,7 @@ def test_a_players_own_trapdoors_on_an_old_tvs_place_outlast_the_check(qol, thre
         if gone is None and not is_door(*made):
             gone = round(130 - (end - time.time()))
     print("TVOWN the made one went after", gone, "s; the button's was seen", sorted(seen), flush=True)
-    assert gone is not None, "the check came by"
+    assert (gone is None) == marks, "the pasted one stays; without marks it goes, so the check did come by"
     assert seen == {OPEN, SHUT}, "the button opened it and let it close"
     assert [state(x, OPEN) for x in (lever, later, pushed)] == [True] * 3
     qol.con.run("kill @e[type=item]")
@@ -966,9 +970,11 @@ def test_the_clock_the_queue_and_votes(qol, three):
     c.act(n, VOTE)
     wait(lambda: play(qol)["votes"] == 1, "one")
     c.act(n, VOTE)
+    b.act(n, VOTE, e + 1000)                            # (a press that names another film than the one that runs: it was meant for the one before)
+    a.act(n, SKIP, e + 1000)
     time.sleep(0.4)
-    assert play(qol)["video"] == V1, "nobody votes twice"
-    b.act(n, VOTE)
+    assert play(qol)["video"] == V1 and play(qol)["votes"] == 1, "nobody votes twice, and nothing happens to a film that wasn't meant"
+    b.act(n, VOTE, e)
     wait(lambda: play(qol)["video"] == V2, "voted off, the next one runs")
     # one who can't play it is not enough while others can; the end comes by the clock
     e2 = play(qol)["entry"]
@@ -1241,7 +1247,7 @@ def test_kill_9_in_the_middle(qol, three, crew, what, point):
         assert qol.con.count(Box(X - 9, GROUND, Z, X + 9, GROUND + 9, Z), "iron_trapdoor") == 0
 
 
-HALF = ["at once", "client", "client late", "kill -9", "new one"]
+HALF = ["at once", "client", "client late", "kill -9", "new one", "from before the marks", "from before the marks, kill -9"]
 
 
 @pytest.mark.parametrize("how", HALF)
@@ -1256,6 +1262,8 @@ def test_a_tv_that_goes_while_its_chunk_is_not_loaded_leaves_nothing(qol, three,
     west, east = t["spot"]["x"] - t["spot"]["w"] + 1, t["spot"]["x"]
     box = Box(west - 1, GROUND, z0 - 1, east + 1, GROUND + 10, z0 + 1)
     assert qol.con.count(box, "iron_trapdoor") == 144
+    if how.startswith("from before"):
+        qol.con.test("state", "tv-old")
     n = wait(lambda: tvs(qol)[0]["play"].get("number"), "it has a number", 10)
     there = f"execute in minecraft:overworld run tp {{}} {west + 0.5} {GROUND} {z0 - 1.5} 0 0"
 
@@ -1280,7 +1288,7 @@ def test_a_tv_that_goes_while_its_chunk_is_not_loaded_leaves_nothing(qol, three,
         qol.con.run(there.format(A))
         qol.con.run(f"smppolish test state {uuid.uuid4().hex[:10]} tv-down {A} {t['id']}")
     wait(lambda: not tvs(qol), "it is down", 5)
-    if how == "kill -9":
+    if how.endswith("kill -9"):
         qol.restart_server(hard=True)
         for name in (A, B, C):
             crew[name].c.close()
@@ -1310,36 +1318,107 @@ def test_a_tv_that_goes_while_its_chunk_is_not_loaded_leaves_nothing(qol, three,
     assert (left, qol.con.count(box, "iron_trapdoor"), lying(), held(qol, C).get("iron_trapdoor", 0), held(qol, A)) == (0, 0, 0, 0, {"tv4": 1})
 
 
-def test_only_blocks_of_a_tv_that_stood_there_are_ever_taken_away(qol, three, crew):
+CELL = "iron_trapdoor[open=true,powered=false,facing=north]"
+
+
+def three_by_two(qol, x=X, z=Z):
+    return qol.con.count(Box(x - 1, GROUND, z, x + 1, GROUND + 1, z), "iron_trapdoor")
+
+
+def again(qol, crew, **how):
+    qol.restart_server(**how)
+    for name in (A, B, C):
+        crew[name].c.close()
+        crew[name] = Viewer(qol, name)
+    tp(qol, A, X, Z - 4, facing=(X, GROUND, Z))
+    time.sleep(4)
+
+
+@pytest.mark.parametrize("marks", [True, False], ids=["marked", "from-before-the-marks"])
+def test_only_blocks_of_a_tv_that_stood_there_are_ever_taken_away(qol, three, crew, marks):
     """The server died after a TV was taken down and before the world was saved: its blocks are back without a TV, and go. The same block
     anywhere else (WorldEdit, an imported map) is somebody's build: never touched. While TVs are off nothing is touched at all."""
     a, _, _ = three
     t, _ = put_up(qol, a)
+    if not marks:
+        qol.con.test("state", "tv-old")
+    far, close = Z + 11, Z + 9
+    qol.scene.fill(X - 9, GROUND, far, X - 7, GROUND + 1, far, CELL)      # nobody's TV ever stood here
+    qol.scene.fill(X + 5, GROUND, close, X + 7, GROUND + 1, close, CELL)  # ... nor here, in the same chunk
+    qol.con.run("save-all flush", expect="Saved the game")
     assert qol.con.test("state", "tv-down", A, t["id"])["ok"]
-    cell = "iron_trapdoor[open=true,powered=false,facing=north]"
-    count = lambda x, z=Z: qol.con.count(Box(x - 1, GROUND, z, x + 1, GROUND + 1, z), "iron_trapdoor")
-    far, close = Z + 11, Z + 9                          # (this file's TVs all stand at Z: the server remembers those places for a while)
+    with qol.override({"tvs.enabled": False}):
+        again(qol, crew, hard=True)
+        assert tvs(qol) == []
+        assert (three_by_two(qol), three_by_two(qol, X - 8, far), three_by_two(qol, X + 6, close)) == (6, 6, 6), "off: nothing is touched"
+    again(qol, crew)
+    wait(lambda: three_by_two(qol) == 0, "what was left of the TV is gone", 10)
+    assert (three_by_two(qol, X - 8, far), three_by_two(qol, X + 6, close)) == (6, 6), "somebody's build stays"
 
-    def blocks():
-        qol.scene.fill(X - 1, GROUND, Z, X + 1, GROUND + 1, Z, cell)          # as in the save from before
-        qol.scene.fill(X - 9, GROUND, far, X - 7, GROUND + 1, far, cell)      # nobody's TV ever stood here
-        qol.scene.fill(X + 5, GROUND, close, X + 7, GROUND + 1, close, cell)  # ... nor here, in the same chunk
-        qol.con.run("save-all flush", expect="Saved the game")
 
-    def again():
-        qol.restart_server()
+@pytest.mark.parametrize("hard", [False, True], ids=["restart", "kill -9"])
+def test_what_is_pasted_on_an_old_tvs_place_outlasts_a_restart(qol, three, crew, hard):
+    """A schematic with open iron trapdoors where a TV stood a minute ago, and a player's own beside it that a lever holds open."""
+    a, b, _ = three
+    for x in (X, X + 6):
+        t, said = put_up(qol, a, x=x)
+        assert t, said
+    qol.con.run("save-all flush", expect="Saved the game")
+    for t in tvs(qol):
+        assert qol.con.test("state", "tv-down", A, t["id"])["ok"]
+    qol.scene.fill(X - 1, GROUND, Z, X + 1, GROUND + 1, Z, CELL)
+    qol.scene.set(X + 6, GROUND, Z + 1, "lever[face=floor,facing=north,powered=true]")
+    qol.scene.clear_inv(B)
+    qol.scene.give(B, "iron_trapdoor", 1)
+    tp(qol, B, X + 6, Z - 2, facing=(X + 6, GROUND - 1, Z))
+    time.sleep(0.4)
+    b.click_block(X + 6, GROUND - 1, Z)
+    wait(lambda: three_by_two(qol, X + 6) == 1, "B's own stands")
+    qol.con.run("save-all flush", expect="Saved the game")
+    again(qol, crew, hard=hard)
+    end = time.time() + 70                              # (one check at least)
+    while time.time() < end:
+        assert (three_by_two(qol), three_by_two(qol, X + 6)) == (6, 1)
+        time.sleep(2)
+
+
+@pytest.mark.parametrize("marks", [True, False], ids=["marked", "from-before-the-marks"])
+def test_a_crash_in_a_take_down_and_then_a_full_disk_give_no_iron(qol, three, crew, marks):
+    """B34: the server dies when the TV is back in its builder's hands and before the file is tidied up, and at the next start tvs.yml can't be
+    written. The world still has the blocks. Whoever mines one gets nothing, and they go."""
+    a, _, _ = three
+    t, _ = put_up(qol, a)
+    if not marks:
+        qol.con.test("state", "tv-old")
+    qol.con.run("save-all flush", expect="Saved the game")
+    qol.con.test("state", "tv-crash", "SAVED")
+    mark = qol.con.mark
+    qol.con.run(f"smppolish test state {uuid.uuid4().hex[:10]} tv-down {A} {t['id']}")
+    wait(lambda: [e for e in qol.con.logs("SMPTV", mark) if e.get("event") == "crash-point"], "SAVED was never reached", 20)
+    blocks = []
+
+    def full(folder):
+        f, = folder.glob("plugins/*/tvs.yml")
+        blocks.append(f.with_name("tvs.yml.tmp"))
+        blocks[0].mkdir()                               # (the file written first can't be made)
+    try:
+        qol.restart_server(hard=True, between=full)
         for name in (A, B, C):
             crew[name].c.close()
             crew[name] = Viewer(qol, name)
-        tp(qol, A, X, Z - 4, facing=(X, GROUND, Z))
-        time.sleep(4)
-    blocks()
-    with qol.override({"tvs.enabled": False}):
-        again()
-        assert (count(X), count(X - 8, far), count(X + 6, close)) == (6, 6, 6), "off: nothing is touched"
-    again()
-    wait(lambda: count(X) == 0, "what was left of the TV is gone", 10)
-    assert (count(X - 8, far), count(X + 6, close)) == (6, 6), "somebody's build stays"
+        assert tvs(qol) == [] and held(qol, A).get("tv0") == 1
+        qol.scene.clear_inv(C)
+        qol.scene.give(C, "iron_pickaxe")
+        tp(qol, C, X, Z - 2, facing=(X, GROUND, Z))
+        time.sleep(0.7)
+        crew[C].hit((X, GROUND, Z), 3)
+        crew[C].dig(X, GROUND, Z, what=STOP)
+        time.sleep(1.5)
+        assert iron(qol, A, C) == 0
+        wait(lambda: three_by_two(qol) == 0, "its blocks go", 70)
+        assert iron(qol, A, C) == 0
+    finally:
+        blocks[0].rmdir()
 
 
 def test_a_record_nobody_can_read_costs_no_tv_and_pays_no_iron(qol, three, crew):

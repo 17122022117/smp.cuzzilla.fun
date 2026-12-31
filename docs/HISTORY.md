@@ -3,6 +3,16 @@ Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated s
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 Titles and "not deployed" notes give the state on that day; most of it went live later.
 
+## 2026-12-31: first small TV update (on branches, not deployed)
+- The TV page's buttons keep their places: the film's row has its room without a film too. A press in the first half second after a film or the list changed does nothing,
+  and a skip or vote names its film, so one meant for the film before can't end the new one.
+- The full picture says "the TV is gone" or "the TV has no power" instead of always "that was the last one". With fingers a button's explanation goes after 4 seconds.
+- A TV's blocks are known by a mark in their chunk's data, not by their looks: what somebody pastes on an old TV's place stays. That also closes the crash in a take-down
+  followed by a full disk, which left iron to mine.
+- A film that loads for more than 8 seconds says "YouTube is loading ..." (page, full screen, above the hotbar): with its film servers gone YouTube's player says "loading" once and
+  then nothing. The line goes when the film runs; nothing is asked again. An error 5 in a running film was fine already, it has a test now.
+- Whoever watches a running film counts as there: the game around it dropped to 30 frames a second after a minute without input and to 10 after ten. Paused or looking away saves as before.
+
 ## 2026-12-31: TVs are live (13:08, main 34eed880, `tvs.enabled` on)
 - Went up together, nobody online: plugin 2d96f82a on the five Paper servers (homelab's build compared with the tested jar: 954 entries, 0 different), client
   `tv-release5-real` (wasm 8c723458), gateway, nginx (`smp-csp.conf` allows YouTube's frame and thumbnails), help.yml, the switch in the private polish.yml. Backup world-20261231-090024.
@@ -62,6 +72,18 @@ Titles and "not deployed" notes give the state on that day; most of it went live
 - A TV its builder took down in the moment after a teleport, before its chunk was loaded, left all its blocks standing (144 for the biggest), each worth an iron trapdoor, and the TV was
   back in the bag. The place of a TV that goes is now known and in the file at once (`Tvs.gone`): blocks in a chunk that comes later go with it and drop nothing until then.
 - The TV page's buttons change places when a film starts or ends, so a press in that moment can hit "Skip". For the first small update after the release.
+## 2026-12-31: the first death after a start is no slow tick any more (server only, NOT live yet, branch `first-hit-warmup`)
+- The first death after every server start took a tick of 105 ms on the test PC (as slow as the homelab), the later ones about 20. Half of it was our own grave: its head is
+  the first block state anybody asks for, and then the server loads its table of every kind of block. The table of every kind of entity is the same thing, about
+  650 ms, in the tick of the first entity that any plugin makes.
+- `Warmup.java` does both once while the server starts, on the server's thread, before it says "Done" and lets anybody in; and an invisible figure takes 36 blows and
+  dies, so that the way of a hit through the game and the plugins is loaded too. Never saved, no drops, no name, no player's record. The racing server and the Season 0 museum only
+  get the entities.
+- Measured (pc3, 5 fresh starts each, 8 players, 05:56-06:15): first death 105.0 ms before (91.7 to 116.5), 42.8 with it (41.1 to 46.0). Later deaths are the same (18.2 and 21.0,
+  they scatter from 10 to 24). The start takes about 0.75 s longer.
+- What is left of the first death is a real player's own part (their client, their statistics, their inventory); only a real player could warm that, so it stays.
+- The clean-up test is green (92 checks, 07:10-07:19 on pc3), also killed 0.9 to 0 s before the end of the warm-up. `client/test/warmup_check.py` looks on a real server for anything left of it: a normal start, somebody who knocks from the first moment, told to stop and killed in the middle, and
+  each of the side servers.
 
 ## 2026-12-30: moved here from the status page (a test result of 12-21)
 - Slow suite 12-21 (full order, one stack, site `glass`, software rendering, machine load 12-36): **414 passed / 8 failed**.
@@ -73,6 +95,13 @@ Titles and "not deployed" notes give the state on that day; most of it went live
   SMP_GPU; plus load-timing failures (2 guns reload, 2 touch, veinminer cap 13/64, crash-tip "backgrounded") to recheck
   on a quiet machine.
 
+## 2026-12-30: Brawl, the rules and the wiring (branch `brawl`, NOT live, nothing pushed)
+- Rules, hit feel and the converted world, then the wiring as a side server that sleeps like the plots, behind `BRAWL_LIVE=0`. docs/BRAWL-PLAN.md, brawl/README.md.
+- Both sleeping servers (plots, Brawl): no start with less than 2.5 GB of memory available (state `full`, the waiting page says why and lets people in once there is room), first to go when memory runs out (`oom_score_adj` 500 for their Java), Brawl 2 GB at most.
+- Hits in the air looked slightly off against the original. It was the test's timing: compared by the server's own tick, all ten measured blows match.
+- Two finds from reading the code, both fixed with a test that failed before: the quickest player shut beginners out of a whole match, and a colour's door stayed shut
+  when its owner lost the connection on the last life or everybody did.
+- Test bots on 26.3: "release the bow" is action 6 now, 5 drops the item. An empty result from a bot proves nothing until the bot is seen doing it once.
 ## 2026-12-27/28: TVs built (branch `tv`, not deployed, off by default)
 - Plastic, screen panels, TV cable, TVs in five sizes up to The Colossus, YouTube videos on the screen, everybody at the same moment, queue and votes,
   full screen, sound cut by walls. Rules and why: DECISIONS.md § TVs. The check with normal browsers: `client/test/tv_check.py`.
@@ -287,6 +316,16 @@ What stood there until then, verbatim and NOT current any more:
   passed / 8 failed: 2 scope-glass WebGL errors on software rendering (fixed on the lens branch), 6 load-timing (recheck quietly).
 
 </details>
+
+## 2026-12-30: other cars are drawn where they are now (branch `car-lag`, NOT live)
+- Owner, after a race with somebody at 250-300 ms: "he kept rubberbanding boosting in front of me and the same for me on his screen". Measured cause: the shared simulation of two close cars
+  switched on and off about ten times a minute; on = the other car in the present, off = 10 to 17 blocks in the past.
+- Drivers now see the others in the present all the time (docs/CARS-PLAN.md § Netcode, "The others in the present"; DECISIONS.md). `Net.VERSION` stays 8, old and new pages mix.
+- Two real browsers at 300/300 ms, 95 % of the frames, along the road: door to door 9.8 blocks off before, 0.9-1.3 now; half a second apart 11.9-12.4 before, 0.8-1.0 now. At 20/20 5.1-5.3 and 0.4.
+- Found only in the browser: TeaVM's `Math.IEEEremainder` cuts off instead of rounding, so other cars left the road at every bend across 180 degrees. All library functions in use are now compared
+  between Java and the browser, and a recorded race is played in both (test_car_determinism.py, `LibCheckTest`).
+- The server waits longer for a late driver's keys while nobody can be reached: no more shoves with nobody near.
+- A driver whose line dies: the car brakes on the others' screens when the server stops it (2.5 s), instead of driving on 10 blocks and rolling back.
 
 ## 2026-12-29: the menu picture only on the reconnect screen, and under every resource pack (client only, live 2026-12-30 06:45)
 - Owner: only when a player left or lost the connection. Loading and the first connecting are plain dark and fetch nothing any more.

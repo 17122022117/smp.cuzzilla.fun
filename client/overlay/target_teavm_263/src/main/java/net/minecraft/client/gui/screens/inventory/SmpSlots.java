@@ -15,6 +15,12 @@ public final class SmpSlots {
 		if (screen instanceof net.minecraft.client.web.smp.SmpCards cards) {
 			return cards.centers();
 		}
+		if (screen instanceof net.minecraft.client.web.smp.SmpSchemDetail detail) {   // (a build looked at under Browse: its buttons)
+			return detail.centers();
+		}
+		if (screen instanceof net.minecraft.client.web.smp.SmpBrowseSkins.Large skin) {
+			return skin.centers();
+		}
 		if (!(screen instanceof AbstractContainerScreen<?> c)) {
 			return null;
 		}
@@ -44,6 +50,10 @@ public final class SmpSlots {
 	public static int[] creativeTabs(final Screen screen) {
 		if (screen instanceof net.minecraft.client.web.smp.SmpCards cards) {
 			return cards.tabCenters();
+		}
+		int[] browse = net.minecraft.client.web.smp.SmpBrowseSkins.tabCenters(screen);   // (both Browse screens)
+		if (browse != null) {
+			return browse;
 		}
 		if (!(screen instanceof CreativeModeInventoryScreen c)) {
 			return null;

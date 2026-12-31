@@ -86,6 +86,15 @@ EDITS = [
      "\t\t\t\tminecraft.options.cloudStatus().set(net.minecraft.client.CloudStatus.OFF);\n\t\t\t}\n",
      "\t\t\tif (firstRun && !com.mojang.blaze3d.webgpu.WebGpuBackend.live()) { // SmpLock: off by default on WebGL (cost),\n"
      "\t\t\t\tminecraft.options.cloudStatus().set(net.minecraft.client.CloudStatus.OFF); // but a player's choice now sticks\n\t\t\t}\n"),
+    # --- sound starts at a controller button too (client/smp-sound.js sends this event when the browser allows it)
+    ("target_teavm_263/src/main/java/net/minecraft/client/web/WebAudio.java",
+     "\t\t+ \"  document.removeEventListener('pointerdown', f, true);\"\n",
+     "\t\t+ \"  document.removeEventListener('pointerdown', f, true);\"\n"
+     "\t\t+ \"  document.removeEventListener('smpsound', f, true);\" // smp-sound.js\n"),
+    ("target_teavm_263/src/main/java/net/minecraft/client/web/WebAudio.java",
+     "\t\t+ \"document.addEventListener('pointerdown', f, true);\")\n",
+     "\t\t+ \"document.addEventListener('smpsound', f, true);\" // smp-sound.js\n"
+     "\t\t+ \"document.addEventListener('pointerdown', f, true);\")\n"),
     # --- settings safety (owner 12-23): webcraft forces chunk-update priority at every boot, which turned the Fast
     #     preset into "Custom" on every reload; forced quietly now (and kept under every preset: SmpLock.forced)
     ("target_teavm_263/src/main/java/net/minecraft/client/web/WebMain.java",
@@ -407,6 +416,10 @@ EDITS = [
      "\t\t\tif (kind == 3) {\n\t\t\t\tif (relativeMode) { // SmpLock: touch look sensitivity\n"
      "\t\t\t\t\tx *= 2.5;\n\t\t\t\t\ty *= 2.5;\n\t\t\t\t}\n"
      "\t\t\t\tmouseX = clamp(mouseX + (float) x, cssWidth());\n"),
+    # --- one output with a limiter for the game, the guns and the cars (overlay SmpOut, client/smp-limiter.js)
+    ("target_teavm_263/src/main/java/net/minecraft/client/web/WebAudio.java",
+     "\t\t\tctx = new AudioContext();\n",
+     "\t\t\tctx = net.minecraft.client.web.smp.SmpOut.context(); // SmpOut\n"),
     # --- links (smp-guard.js section 9): iOS blocks window.open from the game loop; our opener switches game pages in
     #     the same tab (every device), opens other links in a new tab on a PC and offers a "tap to open" button on touch. (Upstream's
     #     'noopener' also made window.open return null, so it always copied the URL as if blocked.)
@@ -812,9 +825,28 @@ PATCH_EDITS = [
          "         && webWall.draw(this, poseStack, x0, y0, x1, y1, color, lightCoords)) { // SmpWalls\n"
          "         return;\n      }\n\n"
          "      this.submitTextPart(poseStack, displayMode, lightCoords, new StandaloneBackground(x0, y0, x1, y1, color));\n"),
+        # a name at arm's length (Brawl): the tag itself; the mark below and SmpTyping's bubble call webNear too
+        ("         poseStack.scale(0.025F, -0.025F, 0.025F);\n"
+         "         Matrix4f pose = new Matrix4f(poseStack.last().pose());\n"
+         "         float x = -minecraft.font.width(name) / 2.0F;\n",
+         "         webNear(poseStack);\n"
+         "         poseStack.scale(0.025F, -0.025F, 0.025F);\n"
+         "         Matrix4f pose = new Matrix4f(poseStack.last().pose());\n"
+         "         float x = -minecraft.font.width(name) / 2.0F;\n"),
         # SmpVoiceTags: a second text right of a name tag (the voice mic), built exactly like the tag itself
         ("   private static net.minecraft.client.renderer.feature.TextFeatureRenderer.Submit nameTag(\n",
          "   public static @Nullable WebWall webWall; // SmpWalls\n\n"
+         "   public static java.util.function.@Nullable BooleanSupplier webNearNames; // SmpHud: names close by stay small\n\n"
+         "   /** Closer than 4 blocks a name shrinks with the distance: never wider on the screen than it is at 4. The pose is at the name already. */\n"
+         "   public static void webNear(final PoseStack pose) {\n"
+         "      if (webNearNames != null && webNearNames.getAsBoolean()) {\n"
+         "         Matrix4f at = pose.last().pose();\n"
+         "         float near = (float)Math.sqrt(at.m30() * at.m30() + at.m31() * at.m31() + at.m32() * at.m32()) / 4.0F;\n"
+         "         if (near < 1.0F) {\n"
+         "            pose.scale(Math.max(near, 0.05F), Math.max(near, 0.05F), Math.max(near, 0.05F));\n"
+         "         }\n"
+         "      }\n"
+         "   }\n\n"
          "   public interface WebWall {\n"
          "      boolean draw(SubmitNodeCollection to, PoseStack pose, float x0, float y0, float x1, float y1, int color, int light);\n"
          "   }\n\n"
@@ -827,6 +859,7 @@ PATCH_EDITS = [
          "         poseStack.pushPose();\n"
          "         poseStack.translate(nameTagAttachment.x, nameTagAttachment.y + 0.5, nameTagAttachment.z);\n"
          "         poseStack.rotate(camera.orientation);\n"
+         "         webNear(poseStack);\n"
          "         poseStack.scale(0.025F, -0.025F, 0.025F);\n"
          "         Matrix4f pose = new Matrix4f(poseStack.last().pose());\n"
          "         float x = minecraft.font.width(name) / 2.0F + 3.0F;\n"
@@ -1569,7 +1602,8 @@ PATCH_EDITS = [
         # the Schematics screen's 3D preview draws its own mesh into a picture-in-picture (SmpSchemView)
         ("            new GuiProfilerChartRenderer()\n",
          "            new GuiProfilerChartRenderer(),\n"
-         "            net.minecraft.client.web.smp.SmpSchematics.previewRenderer()\n", TWIN),
+         "            net.minecraft.client.web.smp.SmpSchematics.previewRenderer(),\n"
+         "            net.minecraft.client.web.smp.SmpBrowseSkins.shelfRenderer()\n", TWIN),
         # TV spike: after a shader pack's post passes, before the hand (SmpTv punches the screen's hole again)
         ("public class GameRenderer implements AutoCloseable, Projector, ResourceManagerReloadListener {\n",
          "public class GameRenderer implements AutoCloseable, Projector, ResourceManagerReloadListener {\n"
@@ -1751,6 +1785,10 @@ PATCH_EDITS = [
          "			if (e.getValue() == pool && !e.getKey().webStolen) {\n"),
     ]),
     ("com/mojang/blaze3d/audio/Channel", [
+        ("\t\tthis.panner.connect(ctx.getDestination());\n",
+         "\t\tthis.panner.connect(net.minecraft.client.web.smp.SmpOut.input(ctx)); // SmpOut: through the limiter\n"),
+        ("\t\tthis.gain.connect(relative ? this.ctx.getDestination() : this.panner);\n",
+         "\t\tthis.gain.connect(relative ? net.minecraft.client.web.smp.SmpOut.input(this.ctx) : this.panner); // SmpOut\n"),
         ("	public void play() {\n",
          "	net.minecraft.client.web.smp.SmpSounds.Rank webRank = net.minecraft.client.web.smp.SmpSounds.PLAIN;\n"
          "	boolean webStolen;   // its slot went to a more important sound (Library.webSteal)\n\n"
@@ -2016,9 +2054,10 @@ def apply_index_edits(root: Path) -> None:
     crash = (HERE / "smp-crash.js").read_text(encoding="utf-8")   # "the game closed by itself" tip (owner 2026-12-14)
     tv = (HERE / "smp-tv-player.js").read_text(encoding="utf-8")  # the TVs' player frame (a script of its own, before all others)
     menu = (HERE / "smp-menu.js").read_text(encoding="utf-8")     # the pictures behind the menus (owner 2026-12-27)
-    if "</script" in (tv + guard + voice + touch + perf + signal + crash + menu).lower():
-        fail("smp-tv-player.js / smp-guard.js / smp-voice.js / smp-touch.js / smp-perf.js / smp-signal.js / smp-crash.js / smp-menu.js must not contain a closing script tag")
-    guard = "\n".join(strip_js_comments(js).strip() for js in (guard, voice, touch, perf, signal, crash, menu))
+    sound = (HERE / "smp-sound.js").read_text(encoding="utf-8")   # sound for whoever only uses a controller
+    if "</script" in (tv + guard + voice + touch + perf + signal + crash + menu + sound).lower():
+        fail("smp-tv-player.js / smp-guard.js / smp-voice.js / smp-touch.js / smp-perf.js / smp-signal.js / smp-crash.js / smp-menu.js / smp-sound.js must not contain a closing script tag")
+    guard = "\n".join(strip_js_comments(js).strip() for js in (guard, voice, touch, perf, signal, crash, menu, sound))
     brand = (HERE / "smp-brand.css").read_text(encoding="utf-8")
     if "</style" in brand.lower():
         fail("smp-brand.css must not contain a closing style tag")

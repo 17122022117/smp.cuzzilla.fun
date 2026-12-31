@@ -93,4 +93,12 @@ class TabTextTest {
     void aServerWithoutItsOwnNumbersShowsItsName() {
         assertEquals("racing", plain(TabText.placeInfo("racing")));
     }
+
+    @Test
+    void brawlShowsWinsFightsAndLives() {
+        assertEquals("brawl  ·  2 wins  ·  7 fights  ·  12 knocked off", plain(TabText.brawlInfo(2, 7, 12)));
+        assertEquals("brawl  ·  1 win  ·  1 fight  ·  0 knocked off", plain(TabText.brawlInfo(1, 1, 0)));
+        assertEquals("  ♥ 5", plain(TabText.livesSuffix(5)));
+        brandOnly(TabText.brawlInfo(2, 7, 12) + TabText.livesSuffix(5));
+    }
 }

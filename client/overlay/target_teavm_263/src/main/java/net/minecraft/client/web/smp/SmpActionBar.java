@@ -98,6 +98,10 @@ final class SmpActionBar {
 
 	/** Hud.webOverlay: moves the pose to the line's middle; {@code alpha}: 0 to 255, how much of it is left. */
 	static void place(final GuiGraphicsExtractor g, final Component text, final int ticks, final int alpha) {
+		if (text.getString().isEmpty()) {
+			drawn = "null";                                         // (somebody took their line away: SmpTvNet)
+			return;
+		}
 		Minecraft mc = Minecraft.getInstance();
 		int w = g.guiWidth(), h = g.guiHeight(), wide = mc.font.width(text) + 4;
 		ChatComponent chat = mc.gui.hud.getChat();

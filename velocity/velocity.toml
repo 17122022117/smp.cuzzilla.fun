@@ -30,6 +30,7 @@ kitpvp = "kitpvp:25565"   # KitPvP arena, its own small server (docs/KITPVP-PLAN
 fps = "fps:25565"         # FPS deathmatch, the guns test range (docs/GUNS-PLAN.md)
 race = "race:25565"       # racing, the cars' side server (docs/RACING-PLAN.md)
 plots = "plots:25565"     # everyone's own creative plot; mostly asleep (docs/PLOTWORLD-PLAN.md)
+brawl = "brawl:25565"     # Brawl, up to four on one of six maps; mostly asleep (docs/BRAWL-PLAN.md)
 try = ["smp", "limbo"]
 
 [forced-hosts]
@@ -43,6 +44,8 @@ try = ["smp", "limbo"]
 "race.track" = ["race"]
 # ... and "plots.build" for /connect/plots (the site's /plots/ page).
 "plots.build" = ["plots"]
+# ... and "brawl.arena" for /connect/brawl (the site's /brawl/ page).
+"brawl.arena" = ["brawl"]
 
 [advanced]
 compression-threshold = 256

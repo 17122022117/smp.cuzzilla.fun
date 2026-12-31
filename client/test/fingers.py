@@ -1,4 +1,20 @@
 """Real multi-touch for the browser tests, through the DevTools protocol (Playwright's touchscreen only taps)."""
+from contextlib import contextmanager
+
+HOLD = """on => { if (!window.__hold) { const raf = window.requestAnimationFrame, held = []; let hold = false;
+    window.requestAnimationFrame = f => hold ? held.push(f) : raf.call(window, f);
+    window.__hold = on => { hold = on; if (!on) { held.splice(0).forEach(f => raf.call(window, f)); } }; }
+  window.__hold(on); }"""
+
+
+@contextmanager
+def between_two_frames(page):
+    """The game's next frame waits until this ends: what fingers do meanwhile lies between two frames, as on a slow phone."""
+    page.evaluate(HOLD, True)
+    try:
+        yield
+    finally:
+        page.evaluate(HOLD, False)
 
 
 class Finger:

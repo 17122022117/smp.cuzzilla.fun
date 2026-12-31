@@ -172,9 +172,9 @@ def step_backup_stop(c: Ctx, t0: float) -> None:
 
 # smp-polish's data files: every one is either wiped (TEST_DATA) or deliberately kept (KEPT_DATA); test_launch.py checks
 # the plugin's sources so a new file can't be forgotten. data.yml is trimmed to the flairs; season0 = the museum's archive.
-TEST_DATA = ["vaults.yml", "graves.yml", "friends.yml", "bases.yml", "raids", "tvs.yml", "tvs-playing.yml", "warps.yml", "images", "images.yml",
+TEST_DATA = ["vaults.yml", "trades.yml", "graves.yml", "friends.yml", "bases.yml", "raids", "tvs.yml", "tvs-playing.yml", "warps.yml", "images", "images.yml",
               "drops.yml", "elevators.yml", "finale.yml", "loaders.yml", "lucky.yml", "mailboxes.yml", "portal-links.yml",
-              "cars-testworld.yml", "cars.yml",                   # (cars: one registry per level; cars.yml = before that)
+              "counters", "cars-testworld.yml", "cars.yml",       # (cars: one registry per level; cars.yml = before that)
               "shops", "shops-ledger.log", "shops-away.yml"]     # chest shops: test-plot shops never reach the season
 KEPT_DATA = ["data.yml", "season0", "tracks", "plots.json", "race-medal-times.json"]   # the last three: the race and plot servers' (never on the smp)
 

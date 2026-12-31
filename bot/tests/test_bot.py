@@ -1201,3 +1201,48 @@ def test_the_raid_dm_finds_the_player_by_minecraft_name(tmp_path):
     assert names.discord_id_of(db, "Bob") is None, "banned"
     assert names.discord_id_of(db, "zed") is None
     assert names.discord_id_of(str(tmp_path / "none.db"), "amy") is None
+
+
+def test_brawl_is_in_cross_chat_only_once_live_and_asleep_is_no_news(monkeypatch, caplog):
+    """BRAWL_LIVE like RACE_LIVE; and as that server sleeps most of the day, a line it can't take is dropped without a word."""
+    import logging
+    from types import SimpleNamespace
+    from smpbot import commands
+    from smpbot.config import Config
+    from smpbot.main import SmpBot, brawl_open
+    from smpbot.rcon import RconError
+    for k, v in {"DISCORD_BOT_TOKEN": "t", "DISCORD_BRIDGE_CHANNEL_ID": "7", "BOT_EVENT_SECRET": "s" * 40, "RCON_PASSWORD": "p",
+                 "BRAWL_EVENT_SECRET": "q" * 40}.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.delenv("BRAWL_LIVE", raising=False)
+    cfg = Config.from_env()
+    assert not cfg.brawl_live and not brawl_open(cfg) and cfg.side_secrets["q" * 40] == "brawl"
+    monkeypatch.setenv("BRAWL_LIVE", "1")
+    assert not brawl_open(Config.from_env()), "never with the season server's password"
+    monkeypatch.setenv("RCON_PASSWORD_BRAWL", "own")
+    assert brawl_open(Config.from_env())
+
+    class Fake:
+        def __init__(self, host, up=True):
+            self.host, self.up, self.got = host, up, []
+
+        async def command(self, cmd):
+            if not self.up:
+                raise RconError("RCON unavailable") from ConnectionRefusedError()
+            self.got.append(cmd)
+            return ""
+    smp, brawl = Fake("smp"), Fake("brawl", up=False)
+    brawl.sleeps = True
+    bot = SimpleNamespace(rcon=smp, kitpvp_rcon=Fake("k"), museum_rcon=Fake("m"), fps_rcon=Fake("f"), brawl_rcon=brawl, brawl_live=False)
+    bot.servers = lambda: SmpBot.servers(bot)
+    bot.relay = lambda r, who, msg, command=None: SmpBot.relay(bot, r, who, msg, command)
+    assert "brawl" not in bot.servers()
+    bot.brawl_live = True
+    with caplog.at_level(logging.INFO):
+        run(SmpBot.mirror(bot, None, "bob", "hi"))
+    assert not caplog.records
+    brawl.up = True
+    run(SmpBot.mirror(bot, None, "bob", "hi"))
+    run(SmpBot.mirror(bot, "brawl", "bob", "look at this"))
+    assert brawl.got == ['smppolish fromserver smp "bob" hi'] and smp.got == ['smppolish fromserver brawl "bob" look at this']
+    assert "1 in Brawl: bob" in commands.online_text(None, None, brawl_out="There are 1 of a max of 10 players online: bob")

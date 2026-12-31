@@ -36,7 +36,9 @@ public final class Net {
     // server → client
     public static final int S_HELLO = 0, S_SNAP = 1, S_CORRECT = 2, S_ADD = 3, S_REMOVE = 4, S_SEAT = 5, S_DRIVE = 6,
             S_RELEASE = 7, S_FX = 8, S_MODS = 9, S_STATUS = 10, S_OWN = 11, S_TOW = 12, S_UNTOW = 13, S_BOX = 14,
-            S_JOINT = 16, S_TIME = 17, S_BEAT = 18;
+            S_JOINT = 16, S_TIME = 17, S_BEAT = 18, S_CLOCKS = 19;
+    /** S_CLOCKS (to a driver): at which step each other moving car is this instant ({@link CarClocks}). A client from before it takes no notice. */
+    public static final int MAX_CLOCKS = 16;
     /** What an S_BEAT says about the driver's car: the driver's; the server stands in or waits for an answer; the server is stopping it. */
     public static final int BEAT_YOURS = 0, BEAT_STANDIN = 1, BEAT_STOPPING = 2;
     /** Most cars one driver can be pushing at once (docs/CARS-PLAN.md § Netcode, "Pushing"). */

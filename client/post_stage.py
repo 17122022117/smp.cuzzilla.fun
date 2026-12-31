@@ -71,6 +71,7 @@ def main() -> None:
         for f in site.glob(icon + "*"):
             f.unlink()
         shutil.copyfile(BRAND / icon, site / icon)
+    shutil.copyfile(HERE / "smp-limiter.js", site / "smp-limiter.js")   # the end of all game sound (overlay SmpOut)
     (site / "brand").mkdir(exist_ok=True)
     for font in ("anton.woff2", "jetbrains-mono.woff2", "arimo-bold.woff2", "noto-arabic-bold.woff2"):
         shutil.copyfile(BRAND / "fonts" / font, site / "brand" / font)

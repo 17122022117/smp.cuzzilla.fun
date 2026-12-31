@@ -873,6 +873,12 @@ public final class CarCheck {
                 return join(ops());
             case "bits":
                 return bits();
+            case "library":
+                return LibCheck.table(Integer.parseInt(p[1]));
+            case "divide":
+                return LibCheck.divide(Integer.parseInt(p[1]), Integer.parseInt(p[2]));
+            case "race":
+                return LibCheck.race(unhex(p[1]));
             case "optrail":
                 return join(opTrail(Integer.parseInt(p[1])));
             case "opinput":

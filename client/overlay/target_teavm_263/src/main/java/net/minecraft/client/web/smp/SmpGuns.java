@@ -113,6 +113,7 @@ public final class SmpGuns {
 		net.minecraft.client.renderer.entity.player.AvatarRenderer.webGunPose = s -> gunId(s) != null;
 		SmpGunNet.install();
 		SmpThermal.install();       // thermal sights: heat sources into a mask
+		SmpOut.install();           // one output with a limiter for all game sound
 		SmpGunFx.audioInit();
 		net.minecraft.client.renderer.GameRenderer.webCameraShake = SmpGuns::cameraShake;
 		net.minecraft.client.renderer.GameRenderer.webHandStencil = SmpGuns::handStencil;

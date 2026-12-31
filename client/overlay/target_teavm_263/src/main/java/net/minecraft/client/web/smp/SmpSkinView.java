@@ -46,12 +46,15 @@ final class SmpSkinView {
 
 	/** Shows this library file (null = nothing). The old texture goes first. */
 	void show(final String next) {
-		if (java.util.Objects.equals(next, this.file)) {
-			return;
+		if (!java.util.Objects.equals(next, this.file)) {
+			this.show(next, next == null ? null : SmpSkins.read(next));
 		}
+	}
+
+	/** Shows these bytes under a name of its own (a skin that isn't in the library: SmpBrowseSkins). */
+	void show(final String next, final byte[] png) {
 		this.free();
 		this.file = next;
-		byte[] png = next == null ? null : SmpSkins.read(next);
 		if (png == null) {
 			return;
 		}

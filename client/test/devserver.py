@@ -37,7 +37,7 @@ def make_app(site: Path, gateway: str | None, port: int) -> web.Application:
     @web.middleware
     async def headers(request, handler):
         resp = await handler(request)
-        if csp and "Content-Security-Policy" not in resp.headers and request.path.startswith(("/game/", "/season0/", "/kitpvp/", "/fps/", "/race/", "/plots/")) and not isinstance(resp, web.WebSocketResponse):
+        if csp and "Content-Security-Policy" not in resp.headers and request.path.startswith(("/game/", "/season0/", "/kitpvp/", "/fps/", "/race/", "/plots/", "/brawl/")) and not isinstance(resp, web.WebSocketResponse):
             resp.headers["Content-Security-Policy"] = csp
             resp.headers.setdefault("Referrer-Policy", "same-origin")     # as nginx/mc.conf sends it (video embeds care)
         return resp
@@ -46,7 +46,7 @@ def make_app(site: Path, gateway: str | None, port: int) -> web.Application:
     async def login_wall(request, handler):
         """SMP_DEV_AUTH=1: like nginx's auth_request: every file of the game pages asks the gateway's /_auth, and a
         request without a session goes to the login page (302 /). Off by default: most tests need no login."""
-        if request.path.startswith(("/game/", "/season0/", "/kitpvp/", "/fps/", "/race/")):
+        if request.path.startswith(("/game/", "/season0/", "/kitpvp/", "/fps/", "/race/", "/brawl/")):
             async with aiohttp.ClientSession() as s:
                 hdrs = {k: v for k, v in request.headers.items() if k.lower() == "cookie"}
                 async with s.get(gateway + "/_auth", headers=hdrs) as r:
@@ -140,6 +140,7 @@ def make_app(site: Path, gateway: str | None, port: int) -> web.Application:
     app.router.add_get("/skins/{tail:.*}", to_gateway)
     app.router.add_route("*", "/gallery", to_gateway)                # like nginx: the screenshot gallery
     app.router.add_route("*", "/gallery/{tail:.*}", to_gateway)
+    app.router.add_route("*", "/browse/{tail:.*}", to_gateway)           # like nginx: Browse skins and schematics
     app.router.add_route("*", "/schematics", to_gateway)             # like nginx: schematics (list, files, upload, delete)
     app.router.add_route("*", "/schematics/{tail:.*}", to_gateway)
     app.router.add_post("/input", to_gateway)                       # like nginx's catch-all: input badges
@@ -151,6 +152,7 @@ def make_app(site: Path, gateway: str | None, port: int) -> web.Application:
     app.router.add_get("/connect/fps", connect)              # like nginx: the deathmatch page's client
     app.router.add_get("/connect/race", connect)             # like nginx: the racing page's client
     app.router.add_get("/connect/plots", connect)            # like nginx: the plots page's client
+    app.router.add_get("/connect/brawl", connect)            # like nginx: the Brawl page's client
     app.router.add_get("/voice", connect)                    # like nginx: proximity voice WebSocket
     app.router.add_static("/game/", site, show_index=False)
     app.router.add_get("/season0/", game_index)              # like nginx: same files as /game/
@@ -162,20 +164,22 @@ def make_app(site: Path, gateway: str | None, port: int) -> web.Application:
     app.router.add_get("/race/", game_index)                 # like nginx: same files as /game/
     app.router.add_static("/race/", site, show_index=False)
 
-    async def plots_page(request):                           # like nginx: only once the plot server is awake
+    async def sleeper_page(request):                         # like nginx: only once the plot server / Brawl is awake
+        name = request.path.strip("/")
         if gateway:
-            hdrs = {"Cookie": request.headers.get("Cookie", ""), "X-SMP-Area": "plots-page"}
+            hdrs = {"Cookie": request.headers.get("Cookie", ""), "X-SMP-Area": name + "-page"}
             async with aiohttp.ClientSession() as s, s.get(gateway + "/_auth", headers=hdrs) as r:
                 if r.status == 401:
                     raise web.HTTPFound("/")
                 if r.status == 403:
-                    async with s.get(gateway + "/plots-wait", headers=hdrs, allow_redirects=False) as w:
+                    async with s.get(gateway + f"/{name}-wait", headers=hdrs, allow_redirects=False) as w:
                         return web.Response(status=w.status, body=await w.read(), headers={
                             k: v for k, v in w.headers.items() if k.lower() in ("content-type", "content-security-policy", "location")})
         return await game_index(request)
-    app.router.add_get("/plots/", plots_page)
-    app.router.add_static("/plots/", site, show_index=False)
-    app.router.add_get("/plots-status", to_gateway)
+    for name in ("plots", "brawl"):
+        app.router.add_get(f"/{name}/", sleeper_page)
+        app.router.add_static(f"/{name}/", site, show_index=False)
+        app.router.add_get(f"/{name}-status", to_gateway)
     app.router.add_get("/brand/{tail:.*}", to_gateway)
     return app
 

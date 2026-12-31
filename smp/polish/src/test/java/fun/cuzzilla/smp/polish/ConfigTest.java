@@ -70,7 +70,7 @@ class ConfigTest {
         // the client's only links (docs/BRANDING.md): our own map, Season 0 (last year's world, its own server) + its map,
         // the kitpvp arena (its own server), the fps deathmatch (guns test range, its own server), racing and the plots (their own servers), stats, the screenshot gallery, the repo (schematics are a screen in the game, no link)
         var links = c.getMapList("server-links");
-        assertEquals(10, links.size());
+        assertEquals(11, links.size());
         assertEquals("https://play.smp.cuzzilla.fun:8443/map/", links.get(0).get("url"));
         assertEquals("https://play.smp.cuzzilla.fun:8443/season0/", links.get(1).get("url"));
         assertEquals("https://play.smp.cuzzilla.fun:8443/season0-map/", links.get(2).get("url"));
@@ -79,12 +79,14 @@ class ConfigTest {
         assertEquals("https://play.smp.cuzzilla.fun:8443/race/", links.get(5).get("url"));
         assertEquals("racing", links.get(5).get("label"));
         assertEquals("race", links.get(5).get("live"), "racing's link waits for RACE_LIVE (core.race.Live)");
-        assertEquals(2, links.stream().filter(l -> l.containsKey("live")).count(), "only racing's and the plots'");
+        assertEquals(3, links.stream().filter(l -> l.containsKey("live")).count(), "only racing's, the plots' and Brawl's");
+        assertEquals("https://play.smp.cuzzilla.fun:8443/brawl/", links.get(7).get("url"));
+        assertEquals("brawl", links.get(7).get("live"), "Brawl's link waits for BRAWL_LIVE");
         assertEquals("https://play.smp.cuzzilla.fun:8443/plots/", links.get(6).get("url"));
         assertEquals("plots", links.get(6).get("live"), "the plots' link waits for PLOTS_LIVE");
-        assertEquals("https://play.smp.cuzzilla.fun:8443/stats", links.get(7).get("url"));
-        assertEquals("https://play.smp.cuzzilla.fun:8443/gallery", links.get(8).get("url"));
-        assertEquals("https://github.com/17122022117/smp.cuzzilla.fun", links.get(9).get("url"));
+        assertEquals("https://play.smp.cuzzilla.fun:8443/stats", links.get(8).get("url"));
+        assertEquals("https://play.smp.cuzzilla.fun:8443/gallery", links.get(9).get("url"));
+        assertEquals("https://github.com/17122022117/smp.cuzzilla.fun", links.get(10).get("url"));
         assertTrue(links.stream().noneMatch(l -> l.toString().contains("schematic")), "no website page for them any more");
         assertFalse(c.getString("lines.hint-schematics", "").contains("site"), "the hint names the screen, not the site");
     }
@@ -156,6 +158,21 @@ class ConfigTest {
                 fun.cuzzilla.smp.polish.core.KitSpec.item(kits.getStringList("mace.items").get(0)).enchants());
         var known = Set.of("speed", "slowness", "strength", "regeneration", "resistance", "jump_boost");
         for (var e : effects) assertTrue(known.contains(e.type()), "unknown/unchecked effect " + e.type());
+    }
+
+    /** What a duel says in the action bar is read in a fight or while clicking: it has to be whole on every screen. */
+    @Test void duelLinesFitTheActionBar() throws Exception {
+        var c = config();
+        assertFalse(c.getBoolean("kitpvp.duels.enabled"), "off until the owner says yes; on in kitpvp/polish.yml");
+        assertEquals(1, c.getInt("kitpvp.duels.best-of") % 2, "an odd number of rounds");
+        for (String k : new String[]{"duel-asked", "duel-waiting", "duel-gone", "duel-too-close", "duel-busy", "duel-free", "duel-free-touch", "duel-free-pad", "duel-watching", "duel-watching-touch", "duel-watching-pad", "duel-watching-rim", "duel-eyes", "duel-eyes-touch", "duel-eyes-pad", "duel-eyes-item", "duel-hurry", "duel-score", "duel-again", "duel-again-touch",
+                "duel-again-pad", "duel-give-up", "duel-kit-locked", "duel-watch-item", "duel-back-item", "duel-menu-arena"}) {
+            String s = c.getString("messages." + k);
+            assertNotNull(s, k);
+            for (String[] v : new String[][]{{"other", "WWWWWWWWWWWWWWWW"}, {"a", "WWWWWWWWWWWWWWWW"}, {"b", "WWWWWWWWWWWWWWWW"}, {"kit", "warrior"},
+                    {"n", "30"}, {"x", "2"}, {"y", "2"}}) s = s.replace("<" + v[0] + ">", v[1]);
+            assertTrue(Hints.fits(s.replaceAll("<[^>]+>", "")), k + " is too wide: " + s);
+        }
     }
 
     /** 1.8 combat: every table item is real, the owner's numbers are what they picked, effects parse. */

@@ -12,7 +12,7 @@ import java.util.Set;
 import java.util.TreeMap;
 
 /**
- * The tab list's network line (owner 2026-12-23), counts only, no names: "5 online: 3 smp · 1 kitpvp · 1 deathmatch".
+ * The tab list's network line (owner 2026-12-23), counts only, no names: "6 online: 3 smp · 1 kitpvp · 1 deathmatch · 1 brawl".
  * smp-return (Velocity) sends the counts per server (velocity-return NetworkCounts: byte 1, short n, n x (UTF name,
  * short count)); this decodes them and renders the line in TAB's legacy hex colours. Pure logic, unit-tested.
  */

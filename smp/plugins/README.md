@@ -12,21 +12,24 @@ Plugins available on Modrinth go in `MODRINTH_PROJECTS` in docker-compose.yml in
 
 `TAB/*.yml` is TAB's stock 6.2.1 config with our edits (see the header comment in `TAB/config.yml`): diff against the new stock
 file when upgrading. The sync does not overwrite a file that is newer in `data/<server>/plugins`, so after editing one here,
-delete the copies in `data/{smp,kitpvp,fps,museum,race,plots}/plugins/TAB/` before restarting those servers.
+delete the copies in `data/{smp,kitpvp,fps,museum,race,plots,brawl}/plugins/TAB/` before restarting those servers.
 
 ## The tab list on every server (owner 2026-12-23)
-The smp, the KitPvP arena (kitpvp), the deathmatch (fps), Season 0 (museum), the racing server (race) and the plots all run TAB + PlaceholderAPI (same pinned
+The smp, the KitPvP arena (kitpvp), the deathmatch (fps), Season 0 (museum), the racing server (race), the plots and Brawl (brawl) all run TAB + PlaceholderAPI (same pinned
 Modrinth versions, `MODRINTH_PROJECTS` of each service) with **one shared config**: docker-compose mounts this `TAB/` folder
 on every server (`./smp/plugins/TAB:/plugins/TAB:ro`), so they can never drift apart. Never copy it per server: what
 differs comes from smp-polish placeholders (`TabLines.java`), which know which server they run on:
 
-| Placeholder | smp | kitpvp | fps (deathmatch) | museum (Season 0) | race |
-|---|---|---|---|---|---|
-| `%smppolish_tab_info%` (footer) | day N | ⚔ kitpvp · kills · K/D · best streak | time left · your score · the leader | last year's world · N visitors so far | the track · your best lap, race lap or drift run there; in the lobby races · wins · podiums |
-| `%smppolish_tab_suffix%` (after names) | ☠ deaths ⏱ playtime | ⚔ kills ☠ deaths | ⚔ kills ☠ deaths (this round) | nothing | 🏆 wins; on a drift map their best run |
-| `%smppolish_below%` / `_below_fancy%` | ☠ deaths | ⚔ kills | ⚔ kills (this round) | off (`disable-condition`) | off |
-| `%smppolish_network%` (footer) | "5 online: 3 smp · 1 kitpvp · 1 deathmatch" on all of them | | | | |
-| `%smppolish_server%` | `smp` | `kitpvp` | `fps` | `museum` (for TAB conditions) | `race` |
+| Placeholder | smp | kitpvp | fps (deathmatch) | museum (Season 0) | race | brawl |
+|---|---|---|---|---|---|---|
+| `%smppolish_tab_info%` (footer) | day N | ⚔ kitpvp · kills · K/D · best streak | time left · your score · the leader | last year's world · N visitors so far | the track · your best lap, race lap or drift run there; in the lobby races · wins · podiums | brawl · wins · fights · knocked off |
+| `%smppolish_tab_suffix%` (after names) | ☠ deaths ⏱ playtime | ⚔ kills ☠ deaths | ⚔ kills ☠ deaths (this round) | nothing | 🏆 wins; on a drift map their best run | ♥ lives in a fight, else 🏆 wins |
+| `%smppolish_below%` / `_below_fancy%` | ☠ deaths | ⚔ kills | ⚔ kills (this round) | off (`disable-condition`) | off | off |
+| `%smppolish_network%` (footer) | "6 online: 3 smp · 1 kitpvp · 1 deathmatch · 1 brawl" on all of them | | | | | |
+| `%smppolish_server%` | `smp` | `kitpvp` | `fps` | `museum` (for TAB conditions) | `race` | `brawl` |
+
+Brawl (`brawl`): the footer has your wins, fights and how many you knocked off; after a name ♥ lives in a fight, else 🏆 wins; nothing
+under names.
 
 The shared parts are the same everywhere: header (wordmark + brand line), ping column, input badge before names
 (`%smppolish_input%`), AFK mark.

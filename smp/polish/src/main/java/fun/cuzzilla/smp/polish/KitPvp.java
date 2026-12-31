@@ -6,6 +6,7 @@ import com.google.gson.reflect.TypeToken;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.tree.LiteralCommandNode;
 import fun.cuzzilla.smp.polish.core.KitSpec;
+import fun.cuzzilla.smp.polish.core.SpawnLine;
 import fun.cuzzilla.smp.polish.core.Streaks;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.command.brigadier.Commands;
@@ -113,6 +114,7 @@ final class KitPvp implements Listener {
     /** The kit menu's own holder, so its clicks are recognised (and always cancelled). */
     static final class Menu implements InventoryHolder {
         Inventory inv;
+        UUID duel;                           // asking this player for a duel; null = the kit for the arena
         final List<String> slots = new ArrayList<>();
 
         @Override public Inventory getInventory() {
@@ -137,11 +139,17 @@ final class KitPvp implements Listener {
     private int[] zone;                      // safe zone box x1 z1 x2 z2 (kitpvp-spot.yml "zone"), null = the circle
     private final Map<java.util.UUID, int[]> zoneCorner = new HashMap<>();   // /kitpvp zone pos1, waiting for pos2
     private boolean dirty;
+    private SpawnLine line;                  // the one line between spawn and arena, made from the spot, the zone and the platform
+    private double lineFloor;                                               // lower than this (feet) nobody is on the spawn's platform
+    private final Map<UUID, Long> clickedPlayer = new HashMap<>();           // one click must not do two things: it also uses the item in the hand
+    private final KitDuels duels;
 
     KitPvp(SmpPolish plugin) {
         this.plugin = plugin;
         this.menuKey = new NamespacedKey(plugin, "kit-menu");
+        this.duels = new KitDuels(plugin, this);
         if (!active()) return;
+        Bukkit.getPluginManager().registerEvents(duels, plugin);
         ConfigurationSection s = section("kitpvp.streaks");
         streaks = new Streaks(s.getIntegerList("announce"), s.getInt("every"), s.getInt("bounty-start"),
                 cfg().getLong("combat-tag-seconds") * 1000L)
@@ -154,6 +162,8 @@ final class KitPvp implements Listener {
             spot = readSpot();
             radius = readRadius();
             zone = readZone();
+            drawLine();
+            duels.build(spot);
             plugin.getLogger().info("kitpvp: arena " + (box == null ? "NOT INSTALLED (./ops.sh kitpvp-install)" : java.util.Arrays.toString(box))
                     + ", spawn " + fmt(spot) + (zone == null ? " r=" + radius : " zone " + java.util.Arrays.toString(zone))
                     + ", " + kits.size() + " kits");
@@ -172,6 +182,7 @@ final class KitPvp implements Listener {
             World w = Bukkit.getWorlds().get(0);
             Map<String, Object> out = new LinkedHashMap<>(Map.of("installed", box != null, "spawn", fmt(spot), "radius", radius,
                     "kits", List.copyOf(kits.keySet()), "border", w.getWorldBorder().getSize(), "autosave", w.isAutoSave(), "players", players));
+            out.put("line", line == null ? "" : line.isPlatform() ? "blocks " + line.blocks() : "circle");
             out.put("zone", zone == null ? null : List.of(zone[0], zone[1], zone[2], zone[3]));
             return out;
         });
@@ -320,6 +331,7 @@ final class KitPvp implements Listener {
 
     void shutdown() {
         if (!active()) return;
+        duels.shutdown();
         saveStats();
         for (World w : Bukkit.getWorlds())
             for (Chunk c : w.getLoadedChunks()) c.unload(false);
@@ -374,8 +386,34 @@ final class KitPvp implements Listener {
 
     boolean inZone(Location l) {
         if (spot == null || !l.getWorld().equals(spot.getWorld())) return false;
+        if (duels.inHall(l)) return false;                   // straight below the spawn, but not a part of it
+        if (line != null) return l.getY() >= lineFloor && line.inside(l.getX(), l.getZ());
         if (zone != null) return KitSpec.inBox(l.getX(), l.getZ(), zone[0], zone[1], zone[2], zone[3]);
         return KitSpec.inZone(l.getX(), l.getZ(), spot.getX(), spot.getZ(), radius);
+    }
+
+    /**
+     * Where the spawn ends (core/SpawnLine): an op's box, else the platform the spawn point stands on, else the circle. The circle
+     * alone left the platform's corners and most of its rim in the arena (owner, 12-23: stuck there). Off
+     * ({@code kitpvp.spawn-edge: false}) = the old rules.
+     */
+    private void drawLine() {
+        line = null;
+        lineFloor = Double.NEGATIVE_INFINITY;
+        if (spot == null || !cfg().getBoolean("spawn-edge")) return;
+        if (zone != null) {
+            line = SpawnLine.box(zone[0], zone[1], zone[2], zone[3]);
+            return;
+        }
+        World w = spot.getWorld();
+        int y = (int) Math.ceil(spot.getY()) - 1;
+        line = SpawnLine.platform((x, z) -> {
+            org.bukkit.block.Block b = w.getBlockAt(x, y, z);
+            if (b.isPassable()) return false;
+            return b.getCollisionShape().getBoundingBoxes().stream().anyMatch(a -> a.getMaxY() > 0.99);
+        }, spot.getBlockX(), spot.getBlockZ(), (int) radius + 8);
+        if (line != null) lineFloor = y + 0.5;                   // pressed against the platform's side, down on the ground, is the arena
+        else line = SpawnLine.circle(spot.getX(), spot.getZ(), radius);
     }
 
     Location spawn() {
@@ -400,7 +438,10 @@ final class KitPvp implements Listener {
         p.getInventory().setItem(0, menuItem());
         p.getInventory().setHeldItemSlot(0);
         if (teleport) p.teleport(spawn());
+        duels.offerWatch(p);
         sidebar(p);
+        if (duels.on() && Bukkit.getOnlinePlayers().stream().anyMatch(o -> !o.equals(p) && inZone(o.getLocation())))
+            plugin.hints().offer(p, "kitpvp-duel");
     }
 
     private ItemStack menuItem() {
@@ -448,6 +489,12 @@ final class KitPvp implements Listener {
         if (!active()) return;
         Player p = e.getPlayer();
         cancelSpawnTimer(p);
+        clickedPlayer.remove(p.getUniqueId());
+        if (duels.quit(p)) {                                     // a duel is given up, never a death in the arena
+            kitOf.remove(p.getUniqueId());
+            lastNag.remove(p.getUniqueId());
+            return;
+        }
         if (kitOf.remove(p.getUniqueId()) != null && streaks.tagged(p.getUniqueId(), plugin.clock().millis())) {
             Bukkit.getOnlinePlayers().forEach(o -> { if (!o.equals(p)) plugin.messenger().send(o, "kitpvp-combat-log",
                     Messenger.Channel.CHAT, Placeholder.unparsed("player", p.getName())); });
@@ -461,6 +508,10 @@ final class KitPvp implements Listener {
         // position, not block: the zone's edge runs through the middle of blocks
         if (!active() || !e.hasChangedPosition() || exempt(e.getPlayer())) return;
         Player p = e.getPlayer();
+        if (duels.holds(p)) {
+            duels.moved(e, p);
+            return;
+        }
         double ceiling = cfg().getDouble("ceiling-y");
         if (ceiling > 0 && e.getTo().getY() > ceiling && e.getTo().getY() > e.getFrom().getY()) {
             Location back = e.getFrom().clone();
@@ -472,10 +523,10 @@ final class KitPvp implements Listener {
         }
         boolean was = inZone(e.getFrom()), now = inZone(e.getTo());
         if (was && !now && !kitOf.containsKey(p.getUniqueId())) {
-            e.setCancelled(true);
+            stop(e, true);
             nag(p, "kitpvp-need-kit");
         } else if (!was && now && kitOf.containsKey(p.getUniqueId())) {
-            e.setCancelled(true);
+            stop(e, false);
             nag(p, "kitpvp-no-hiding");
         }
         Location from = spawnFrom.get(p.getUniqueId());
@@ -483,6 +534,42 @@ final class KitPvp implements Listener {
             cancelSpawnTimer(p);
             nag(p, "kitpvp-spawn-cancel");
         }
+    }
+
+    /**
+     * The line stops them like a wall does: along it and down they go on. Cancelling the step put them back at the old height too,
+     * so whoever fell beside the platform while holding towards it hung in the air.
+     */
+    private void stop(PlayerMoveEvent e, boolean in) {
+        if (line == null) {
+            e.setCancelled(true);
+            return;
+        }
+        Player p = e.getPlayer();
+        Location from = e.getFrom(), to = e.getTo().clone();
+        double[] xz = line.slide(in, from.getX(), from.getZ(), to.getX(), to.getZ());
+        to.setX(xz[0]);
+        to.setZ(xz[1]);
+        double dy = to.getY() - from.getY();
+        if (!fits(p, to)) {                                      // beside the step they took there may be a block
+            to.setX(from.getX());
+            to.setZ(from.getZ());
+            if (!fits(p, to)) {
+                to.setY(from.getY());
+                dy = 0;
+            }
+        }
+        e.setTo(to);
+        if (dy < -0.1) {                                         // being put somewhere stops a fall: it goes on
+            double fall = dy;
+            Bukkit.getScheduler().runTask(plugin, () -> { if (p.isOnline()) p.setVelocity(p.getVelocity().setX(0).setZ(0).setY(fall)); });
+        }
+    }
+
+    private static boolean fits(Player p, Location at) {
+        var b = org.bukkit.util.BoundingBox.of(at.toVector().add(new org.bukkit.util.Vector(0, p.getHeight() / 2, 0)),
+                p.getWidth() / 2 - 0.001, p.getHeight() / 2 - 0.001, p.getWidth() / 2 - 0.001);
+        return !p.getWorld().hasCollisionsIn(b);
     }
 
     /** Pearls and chorus fruit follow the same zone rules as walking (a pearl into the safe zone mid-fight = immunity). */
@@ -493,6 +580,10 @@ final class KitPvp implements Listener {
         if (cause != org.bukkit.event.player.PlayerTeleportEvent.TeleportCause.ENDER_PEARL
                 && cause != org.bukkit.event.player.PlayerTeleportEvent.TeleportCause.CONSUMABLE_EFFECT) return;
         Player p = e.getPlayer();
+        if (duels.holds(p)) {
+            if (!duels.mayTeleport(p, e.getTo())) e.setCancelled(true);
+            return;
+        }
         if (!inZone(e.getFrom()) && inZone(e.getTo()) && kitOf.containsKey(p.getUniqueId())) {
             e.setCancelled(true);
             nag(p, "kitpvp-no-hiding");
@@ -502,8 +593,13 @@ final class KitPvp implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST)
     void onRespawn(PlayerRespawnEvent e) {
         if (!active()) return;
-        e.setRespawnLocation(spawn());
         Player p = e.getPlayer();
+        Location pit = duels.respawnAt(p);
+        if (pit != null) {
+            e.setRespawnLocation(pit);
+            return;
+        }
+        e.setRespawnLocation(spawn());
         Bukkit.getScheduler().runTask(plugin, () -> { if (p.isOnline()) reset(p, false); });
     }
 
@@ -516,6 +612,16 @@ final class KitPvp implements Listener {
     @EventHandler(priority = EventPriority.HIGH)
     void onUse(PlayerInteractEvent e) {
         if (!active() || e.getHand() != EquipmentSlot.HAND) return;
+        boolean right = e.getAction() == Action.RIGHT_CLICK_AIR || e.getAction() == Action.RIGHT_CLICK_BLOCK;
+        if (right && plugin.clock().millis() - clickedPlayer.getOrDefault(e.getPlayer().getUniqueId(), 0L) < 250) {
+            e.setCancelled(true);                                // that click has done its thing already
+            return;
+        }
+        if (right && duels.used(e.getPlayer(), e.getItem())) {
+            e.setCancelled(true);
+            clickedPlayer.put(e.getPlayer().getUniqueId(), plugin.clock().millis());   // (a click on a block comes twice)
+            return;
+        }
         if (isMenuItem(e.getItem()) && (e.getAction() == Action.RIGHT_CLICK_AIR || e.getAction() == Action.RIGHT_CLICK_BLOCK)) {
             e.setCancelled(true);
             openMenu(e.getPlayer());
@@ -527,14 +633,27 @@ final class KitPvp implements Listener {
     }
 
     void openMenu(Player p) {
+        if (duels.holds(p)) {
+            plugin.messenger().send(p, "duel-kit-locked", Messenger.Channel.ACTIONBAR);
+            return;
+        }
         if (kitOf.containsKey(p.getUniqueId())) {
             plugin.messenger().send(p, "kitpvp-kit-locked", Messenger.Channel.ACTIONBAR,
                     Placeholder.unparsed("kit", kits.get(kitOf.get(p.getUniqueId())).name()));
             return;
         }
+        showMenu(p, null, plugin.messenger().render("kitpvp-menu-title", Messenger.Channel.ACTIONBAR));
+    }
+
+    /** The same kits, but the click asks the other player for a duel with it. The compass in the corner: the kit menu after all. */
+    void openDuelMenu(Player p, Player other) {
+        showMenu(p, other.getUniqueId(), plugin.messenger().render("duel-menu-title", Messenger.Channel.ACTIONBAR, Placeholder.unparsed("other", other.getName())));
+    }
+
+    private void showMenu(Player p, UUID duel, Component menuTitle) {
         Menu m = new Menu();
-        int size = Math.max(9, (kits.size() + 8) / 9 * 9);
-        Component menuTitle = plugin.messenger().render("kitpvp-menu-title", Messenger.Channel.ACTIONBAR);
+        m.duel = duel;
+        int size = Math.max(9, (kits.size() + (duel == null ? 8 : 9)) / 9 * 9);
         m.inv = Bukkit.createInventory(m, size, menuTitle == null ? Component.text("pick a kit") : menuTitle);
         for (Kit k : kits.values()) {
             ItemStack icon = new ItemStack(k.icon());
@@ -550,6 +669,14 @@ final class KitPvp implements Listener {
             m.inv.setItem(m.slots.size(), icon);
             m.slots.add(k.id());
         }
+        if (duel != null && !kitOf.containsKey(p.getUniqueId())) {
+            ItemStack back = new ItemStack(Material.COMPASS);
+            ItemMeta meta = back.getItemMeta();
+            Component c = plugin.messenger().render("duel-menu-arena", Messenger.Channel.ACTIONBAR);
+            if (c != null) meta.displayName(c.decoration(TextDecoration.ITALIC, false));
+            back.setItemMeta(meta);
+            m.inv.setItem(size - 1, back);
+        }
         p.openInventory(m.inv);
         plugin.testHooks().log("SMPKITPVP", Map.of("event", "menu", "player", p.getName()));
     }
@@ -561,15 +688,22 @@ final class KitPvp implements Listener {
             e.setCancelled(true);
             if (e.getClickedInventory() != e.getInventory() || !(e.getWhoClicked() instanceof Player p)) return;
             int slot = e.getSlot();
+            if (m.duel != null && slot == e.getInventory().getSize() - 1 && e.getCurrentItem() != null) {
+                Bukkit.getScheduler().runTask(plugin, () -> openMenu(p));
+                return;
+            }
             if (slot < 0 || slot >= m.slots.size()) return;
             String id = m.slots.get(slot);
             Bukkit.getScheduler().runTask(plugin, () -> {
                 p.closeInventory();
-                giveKit(p, id);
+                if (m.duel != null) duels.ask(p, m.duel, id);
+                else giveKit(p, id);
             });
             return;
         }
         if (isMenuItem(e.getCurrentItem()) || isMenuItem(e.getCursor())) e.setCancelled(true);  // the compass stays put
+        if (duels.ours(e.getCurrentItem()) || duels.ours(e.getCursor())
+                || e.getHotbarButton() >= 0 && e.getWhoClicked() instanceof Player p && duels.ours(p.getInventory().getItem(e.getHotbarButton()))) e.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)
@@ -587,7 +721,22 @@ final class KitPvp implements Listener {
 
     boolean giveKit(Player p, String id) {
         Kit k = kits.get(id);
-        if (k == null || kitOf.containsKey(p.getUniqueId())) return false;
+        if (k == null || kitOf.containsKey(p.getUniqueId()) || duels.holds(p)) return false;
+        dress(p, id);
+        kitOf.put(p.getUniqueId(), id);
+        streaks.usedKit(p.getUniqueId(), id);
+        dirty = true;
+        plugin.messenger().send(p, "kitpvp-kit", Messenger.Channel.ACTIONBAR, Placeholder.unparsed("kit", k.name()));
+        if (streaks.get(p.getUniqueId()).kits.values().stream().mapToLong(Long::longValue).sum() == 1)
+            plugin.hints().offerChat(p, "kitpvp-streaks", "hint-kitpvp-streaks");
+        plugin.testHooks().log("SMPKITPVP", Map.of("event", "kit", "player", p.getName(), "kit", id));
+        return true;
+    }
+
+    /** A kit's things and effects, nothing else (the arena and the duels both dress people here). */
+    void dress(Player p, String id) {
+        Kit k = kits.get(id);
+        if (k == null) return;
         p.getInventory().clear();
         for (PotionEffect e : p.getActivePotionEffects()) p.removePotionEffect(e.getType());
         ItemStack[] armor = new ItemStack[4];                    // boots, leggings, chestplate, helmet
@@ -609,14 +758,24 @@ final class KitPvp implements Listener {
         p.setFoodLevel(20);
         p.setSaturation(0f);
         p.getInventory().setHeldItemSlot(0);
-        kitOf.put(p.getUniqueId(), id);
-        streaks.usedKit(p.getUniqueId(), id);
+    }
+
+    boolean hasKit(Player p) {
+        return kitOf.containsKey(p.getUniqueId());
+    }
+
+    String kitName(String id) {
+        return kits.containsKey(id) ? kits.get(id).name() : id;
+    }
+
+    void duelCounted(UUID winner, UUID loser) {
+        streaks.get(winner).duelWins++;
+        streaks.get(loser).duelLosses++;
         dirty = true;
-        plugin.messenger().send(p, "kitpvp-kit", Messenger.Channel.ACTIONBAR, Placeholder.unparsed("kit", k.name()));
-        if (streaks.get(p.getUniqueId()).kits.values().stream().mapToLong(Long::longValue).sum() == 1)
-            plugin.hints().offerChat(p, "kitpvp-streaks", "hint-kitpvp-streaks");
-        plugin.testHooks().log("SMPKITPVP", Map.of("event", "kit", "player", p.getName(), "kit", id));
-        return true;
+        for (UUID id : List.of(winner, loser)) {
+            Player p = Bukkit.getPlayer(id);
+            if (p != null) sidebar(p);
+        }
     }
 
     private ItemStack stack(KitSpec.Item it) {
@@ -663,7 +822,8 @@ final class KitPvp implements Listener {
      */
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     void onShoot(org.bukkit.event.entity.EntityShootBowEvent e) {
-        if (active() && e.getEntity() instanceof Player p && !exempt(p) && inZone(p.getLocation())) {
+        if (active() && e.getEntity() instanceof Player p && duels.holds(p) && duels.mayShoot(p)) return;
+        if (active() && e.getEntity() instanceof Player p && !exempt(p) && (duels.holds(p) || inZone(p.getLocation()))) {
             e.setCancelled(true);
             e.setConsumeItem(false);
             p.updateInventory();
@@ -674,7 +834,8 @@ final class KitPvp implements Listener {
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     void onThrow(com.destroystokyo.paper.event.player.PlayerLaunchProjectileEvent e) {
         Player p = e.getPlayer();
-        if (active() && !exempt(p) && inZone(p.getLocation())) {
+        if (active() && duels.holds(p) && duels.mayShoot(p)) return;
+        if (active() && !exempt(p) && (duels.holds(p) || inZone(p.getLocation()))) {
             e.setShouldConsume(false);
             e.setCancelled(true);
             p.updateInventory();
@@ -691,6 +852,10 @@ final class KitPvp implements Listener {
             return;
         }
         if (by == null || by.equals(victim)) return;
+        if (duels.holds(victim) || duels.holds(by)) {            // no word of a duel gets into the arena's tags and streaks
+            if (!duels.mayHit(by, victim)) e.setCancelled(true);
+            return;
+        }
         if (inZone(victim.getLocation()) || inZone(by.getLocation()) || !kitOf.containsKey(by.getUniqueId())) {
             e.setCancelled(true);
             nag(by, "kitpvp-safe");
@@ -706,8 +871,19 @@ final class KitPvp implements Listener {
     /** Nothing hurts in the safe zone (falls, a stray wind charge). */
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     void onDamage(EntityDamageEvent e) {
+        if (active() && e.getEntity() instanceof Player d && duels.holds(d)) {
+            duels.damaged(e, d);
+            return;
+        }
         if (active() && e.getEntity() instanceof Player p && inZone(p.getLocation())
                 && e.getCause() != EntityDamageEvent.DamageCause.KILL && e.getCause() != EntityDamageEvent.DamageCause.VOID) e.setCancelled(true);
+    }
+
+    /** No advancements here: a kit put on by the server is no achievement, and the "Suit Up" pop-up covers the map just as a fight starts.
+     *  Only those with an entry of their own: the hidden recipe ones ask again every tick until they are granted. */
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    void onAdvancement(com.destroystokyo.paper.event.player.PlayerAdvancementCriterionGrantEvent e) {
+        if (active() && e.getAdvancement().getDisplay() != null) e.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
@@ -717,7 +893,12 @@ final class KitPvp implements Listener {
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     void onEntityUse(PlayerInteractEntityEvent e) {
-        if (active() && !exempt(e.getPlayer()) && !(e.getRightClicked() instanceof Player)) e.setCancelled(true);
+        if (!active() || exempt(e.getPlayer())) return;
+        if (!(e.getRightClicked() instanceof Player other)) e.setCancelled(true);
+        else if (e.getHand() == EquipmentSlot.HAND && duels.clicked(e.getPlayer(), other)) {
+            e.setCancelled(true);
+            clickedPlayer.put(e.getPlayer().getUniqueId(), plugin.clock().millis());
+        }
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
@@ -732,6 +913,7 @@ final class KitPvp implements Listener {
         e.setDroppedExp(0);
         e.setKeepInventory(false);
         Player p = e.getPlayer();
+        if (duels.died(p)) return;
         kitOf.remove(p.getUniqueId());
         died(p, p.getKiller(), false);
     }
@@ -794,7 +976,8 @@ final class KitPvp implements Listener {
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     void onSwap(PlayerSwapHandItemsEvent e) {
-        if (active() && (isMenuItem(e.getMainHandItem()) || isMenuItem(e.getOffHandItem()))) e.setCancelled(true);
+        if (active() && (isMenuItem(e.getMainHandItem()) || isMenuItem(e.getOffHandItem())
+                || duels.ours(e.getMainHandItem()) || duels.ours(e.getOffHandItem()))) e.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
@@ -831,6 +1014,7 @@ final class KitPvp implements Listener {
         o.getScore("deaths").setScore((int) Math.min(Integer.MAX_VALUE, r.deaths));
         o.getScore("streak").setScore(r.streak);
         o.getScore("best").setScore((int) Math.min(Integer.MAX_VALUE, r.best));
+        if (r.duelWins > 0) o.getScore("duels won").setScore((int) Math.min(Integer.MAX_VALUE, r.duelWins));
     }
 
     // ------------------------------------------------------------------ commands
@@ -871,6 +1055,10 @@ final class KitPvp implements Listener {
                 .requires(s -> active() && s.getExecutor() instanceof Player)
                 .executes(c -> {
                     Player p = (Player) c.getSource().getExecutor();
+                    if (duels.holds(p)) {
+                        duels.spawnCommand(p);
+                        return SINGLE_SUCCESS;
+                    }
                     if (!kitOf.containsKey(p.getUniqueId())) {
                         p.teleport(spawn());
                         return SINGLE_SUCCESS;
@@ -906,7 +1094,7 @@ final class KitPvp implements Listener {
         spawnFrom.put(p.getUniqueId(), p.getLocation());
     }
 
-    private void cancelSpawnTimer(Player p) {
+    void cancelSpawnTimer(Player p) {
         spawnFrom.remove(p.getUniqueId());
         BukkitTask t = spawnTimers.remove(p.getUniqueId());
         if (t != null) t.cancel();
@@ -931,7 +1119,8 @@ final class KitPvp implements Listener {
                     radius = IntegerArgumentType.getInteger(c, "blocks");
                     saveSpot();
                     c.getSource().getSender().sendMessage(Brand.tag().append(Component.text(" kitpvp safe zone radius: " + (int) radius
-                            + (zone != null ? " (not used: a zone box is set, /kitpvp zone clear)" : ""), Brand.IRON)));
+                            + (zone != null ? " (not used: a zone box is set, /kitpvp zone clear)"
+                            : line != null && line.isPlatform() ? " (not used: the spawn's platform is the zone)" : ""), Brand.IRON)));
                     return SINGLE_SUCCESS;
                 })))
                 .then(Commands.literal("zone")
@@ -969,13 +1158,15 @@ final class KitPvp implements Listener {
                             zone = null;
                             saveSpot();
                             c.getSource().getSender().sendMessage(Brand.tag().append(Component.text(
-                                    " kitpvp safe zone: the circle again (radius " + (int) radius + ")", Brand.IRON)));
+                                    " kitpvp safe zone: " + (line != null && line.isPlatform() ? "the spawn's platform (" + line.blocks() + " blocks)"
+                                            : "the circle again (radius " + (int) radius + ")"), Brand.IRON)));
                             return SINGLE_SUCCESS;
                         })))
                 .build();
     }
 
     private void saveSpot() {
+        drawLine();
         YamlConfiguration y = new YamlConfiguration();
         y.set("spawn", String.format(Locale.ROOT, "%.1f %.1f %.1f %.0f", spot.getX(), spot.getY(), spot.getZ(), spot.getYaw()));
         y.set("safe-radius", radius);

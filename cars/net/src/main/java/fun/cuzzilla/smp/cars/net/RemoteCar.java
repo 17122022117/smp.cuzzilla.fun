@@ -112,7 +112,8 @@ public final class RemoteCar {
             base = Double.NaN;
             rewrites = true;
         } else if (m.track != track && hadPose && n > 0 && standIn[n - 1] && (m.flags & (Net.SNAP_SERVER | Net.SNAP_GUESS)) == 0
-                && s.seq * Net.STEP < play - HOLD_BACK && play <= buf[n - 1].seq * Net.STEP) {
+                && s.seq * Net.STEP < (ahead ? buf[n - 1].seq * Net.STEP : play) - HOLD_BACK
+                && (ahead ? now - lastArrival < 0.3 : play <= buf[n - 1].seq * Net.STEP)) {
             // The driver speaks again after the server stood in for it, and begins with what its line held back: the
             // reports of the whole silence, oldest first, over a frame or two. They are of a past the picture went
             // through on the server's stand-in line; the picture stays on that line until the driver's own reaches
@@ -161,8 +162,17 @@ public final class RemoteCar {
             n--;
         }
         standIn[n] = (m.flags & Net.SNAP_GUESS) != 0;
+        if (!standIn[n]) {
+            stopping = (m.flags & (Net.SNAP_SERVER | Net.SNAP_JUMP)) == Net.SNAP_SERVER
+                    && (stopping || n > 0 && standIn[n - 1] && s.seq * Net.STEP > spoke + TAKEOVER - 0.1);
+            spoke = s.seq * Net.STEP;
+        }
         cut[n] = isCut;
         buf[n++].set(s);
+        ranFrom = Integer.MIN_VALUE;
+        if (trails != null && n > 0) {
+            trails.note(buf[n - 1], id);
+        }
         boolean resync = (m.flags & Net.SNAP_RESYNC) != 0;
         if (resync) {
             base = Double.NaN;
@@ -191,6 +201,9 @@ public final class RemoteCar {
             late = Math.max(late, Math.min(d - base, 0.190));
         }
         lastArrival = now;
+        if (!M.nan(zero)) {
+            usual = Math.max(0, base - zero) + Net.SEND_EVERY * Net.STEP;
+        }
         if (resync && (m.flags & Net.SNAP_JUMP) == 0) {
             // the car's clock stood still while it slept and ours ran on: set ours by this snapshot now, while the car
             // still stands where it slept (later the picture would run ahead of everything known and jump)
@@ -210,6 +223,7 @@ public final class RemoteCar {
             play = s.seq * Net.STEP;
             blend.clear();
             owed = false;
+            off.clear();
             jumps++;
         } else if (hadPose && (guessed || rewrites)) {
             // the guess (or the superseded line) against the news: blended at the next frame, see settle
@@ -240,18 +254,160 @@ public final class RemoteCar {
         owed = false;
         sample(play, raw);
         if (owedLanding) {
-            blend.expect(owedFrom.speed() + 2);          // (its speed × up to a second of lag: a landing, not a teleport)
+            // (its speed × up to a second of lag: a landing, not a teleport. The faster of the two: after a wait the
+            // picture had almost stopped, and 16 blocks back went through as a jump)
+            blend.expect(Math.max(owedFrom.speed(), raw.speed()) + 2);
+        }
+        if (ahead) {
+            off.moved(owedFrom, raw);
+            return;
         }
         blend.moved(owedFrom, raw);
         if (owedLanding) {
             // from the present back onto the playback's past: the gap is speed × delay; over five delays (a second
             // at least) the slip is about 0.3 m/s a frame at 25 m/s whatever the ping (over three it was up to 1.7)
-            blend.stretch(M.clamp(5 * blend.size() / Math.max(1, owedFrom.speed()), 1.0, 3));
+            blend.stretch(M.clamp(5 * blend.size() / Math.max(1, Math.max(owedFrom.speed(), raw.speed())), 1.0, 3));
         }
     }
 
     private boolean owed, owedLanding;
     private final CarView owedFrom = new CarView();
+
+    // ---- in the present (docs/CARS-PLAN.md § Netcode, "The others in the present")
+    private double zero = Double.NaN, zeroAt, zeroNow = Double.NaN;   // our clock at this car's step 0, as told; as followed (eased)
+    private boolean ahead;                               // the picture is of now, not of the past
+    private final RunOn way1 = new RunOn();
+    private int ranFrom = Integer.MIN_VALUE;             // the snapshot way1 runs on from
+    private double usual;                                // how old the newest snapshot normally is
+    /** Without word of its clock for this long the picture goes back to the past. */
+    private static final double CLOCK_LOST = 3;
+    /** Run on this long beyond the usual age of the news, then ease to a standstill over FADE. */
+    static final double HOLD_ON = 0.9, FADE = 0.8;
+    /** An error in the picture is worked off no faster than this (m/s): this much, or this share of the car's speed. */
+    static final double WORK_OFF = 2.5, WORK_SHARE = 0.08;
+    /** ... and this much for a car that stands: it braked, we saw it go on, and now it rolls back a little. */
+    static final double STANDING = 1.8;
+    /** 1/s: after a stall of a second it may be ten blocks. Out of place for five seconds is worse than a second of catching up. */
+    static final double WORK_BIG = 0.6;
+    /** From the past into the present (we just got in) it catches up at this share of its speed: no boost to be seen. */
+    static final double HURRY = 0.15;
+
+    /** We drive, and the server told us where this car's clock stands: its step 0 was at {@code zero} on our clock. */
+    public void present(double zero, double now) {
+        this.zero = zero;
+        zeroAt = now;
+    }
+
+    /** We don't drive any more: this car is shown in the past again, as every watcher sees it. */
+    public void past() {
+        zero = Double.NaN;
+    }
+
+    /** A joint simulation has begun and eases this picture over to its own: it stays in the past until that is done. */
+    boolean held;
+    private boolean hurry;                               // on its way from the past into the present
+
+    /** Is this car shown where it is now (true), or a playback delay behind the newest snapshot? */
+    public boolean inPresent() {
+        return ahead;
+    }
+
+    /** Can this car be shown where it is now (we drive and know its clock)? */
+    boolean known() {
+        return !M.nan(zero) && lastArrival - zeroAt < CLOCK_LOST && n > 0;
+    }
+
+    /** Its news is so late that nobody knows where it is: nothing may touch the picture. */
+    boolean lost() {
+        return ahead && ranOn && over > usual + 0.3;
+    }
+
+    /** The ways driven here before, for its guesses. */
+    public void trails(Trails t) {
+        trails = t;
+        way1.trails(t, id);
+    }
+
+    private Trails trails;
+
+    private double real = 1;
+
+    /**
+     * A driver unheard of for this long: the server brings the car to rest (CarServer.Tuning.takeoverMs). Until then its stand-in rolls
+     * on, and everybody knows when that ends. Guessed on as if it went on for ever, the car was 10 blocks too far when the news of
+     * the braking came (ping 300), and rolled back for four seconds.
+     */
+    static final double TAKEOVER = 2.5;
+    /** How hard it brakes, as long as we have not seen it (m/s²). */
+    static final double STOPS = 18;
+    private double spoke = Double.NEGATIVE_INFINITY;     // car clock: the last word that was no stand-in's
+    private boolean stopping;                            // ... and it was the server's, bringing the car to rest
+
+    private void begin() {
+        CarView s = buf[n - 1];
+        ranFrom = s.seq;
+        int a = n - 1, b;
+        while (a > 0 && !cut[a] && s.seq - buf[a].seq < RunOn.SHORT * Net.STEP_HZ - 0.5) {
+            a--;
+        }
+        b = a;
+        while (b > 0 && !cut[b] && s.seq - buf[b].seq < RunOn.LONG * Net.STEP_HZ - 0.5) {
+            b--;
+        }
+        CarView p = buf[a], l = buf[b];
+        double dt = (s.seq - p.seq) * Net.STEP, dl = (s.seq - l.seq) * Net.STEP;
+        double sp = Math.sqrt(s.vx * s.vx + s.vz * s.vz), was = Math.sqrt(p.vx * p.vx + p.vz * p.vz);
+        double turn = s.wy, turnLong = 0, spin = s.wy, pull = 0;
+        double dvx = s.vx - p.vx, dvz = s.vz - p.vz, most = (spec.maxAccel * dt + 1) * 1.5;
+        if (dt > 0.04 && dt < 0.6 && dvx * dvx + dvz * dvz < most * most) {      // (no hit in between, and no gap)
+            pull = M.clamp((sp - was) / dt, M.neg(spec.maxAccel), spec.maxAccel);
+            spin = M.halfTurn(M.yaw(s.qx, s.qy, s.qz, s.qw) - M.yaw(p.qx, p.qy, p.qz, p.qw)) / dt;
+            if (sp > 2 && was > 2) {
+                turn = M.halfTurn(Math.atan2(s.vx, s.vz) - Math.atan2(p.vx, p.vz)) / dt;
+                if (dl < 1.2 && l.vx * l.vx + l.vz * l.vz > 4) {
+                    turnLong = M.halfTurn(Math.atan2(s.vx, s.vz) - Math.atan2(l.vx, l.vz)) / dl;
+                }
+            }
+        } else if (sp < 2) {
+            turn = 0;
+        }
+        // A car that pushes against something has a speed and gets nowhere (its state's speed is from before the contact):
+        // what counts is the way it made.
+        real = 1;
+        if (dt > 0.04 && dt < 0.6) {
+            double made = M.len(s.px - p.px, s.py - p.py, s.pz - p.pz), meant = (s.speed() + p.speed()) / 2 * dt;
+            if (meant > 0.02 && made < 0.8 * meant) {
+                real = made / meant;
+                pull = 0;
+            }
+        }
+        way1.begin(s, spec, way, turn, turnLong, spin, pull, real);
+        if (stopping) {
+            way1.stops(0, pull < -6 ? M.neg(pull) : STOPS);
+        } else if (standIn[n - 1]) {
+            way1.stops(Math.max(0, spoke + TAKEOVER - s.seq * Net.STEP), STOPS);
+        }
+    }
+
+    /** Carried on from the newest snapshot by {@code by} seconds. */
+    private void runOn(CarView s, double by, CarView out) {
+        if (s.atRest()) {
+            out.set(s);
+            return;
+        }
+        if (ranFrom != s.seq) {
+            begin();
+        }
+        double full = (ahead ? usual : leader.usual) + HOLD_ON, u = M.clamp((by - full) / FADE, 0, 1), scale = 1 - u * u * (3 - 2 * u);
+        way1.at(Math.min(by, full) + FADE * (u - u * u * u + u * u * u * u / 2), out);
+        out.vx *= scale;
+        out.vy *= scale;
+        out.vz *= scale;
+        out.wy *= scale;
+    }
+
+    /** What the picture in the present is off by, worked off slowly enough that the car is never seen to surge or to brake. */
+    private final Settle off = new Settle();
 
     private RemoteCar leader;
     private int leadOff;
@@ -287,18 +443,69 @@ public final class RemoteCar {
 
     /** The car as it should be drawn at {@code now}. */
     public void view(double now, CarView out) {
-        settle();
         double dt = M.nan(lastView) ? 0 : Math.max(0, now - lastView);
-        lastView = now;
+        boolean fresh = false;                           // (an offset that began with this very frame stays for it)
+        boolean told = !M.nan(zero) && now - zeroAt < CLOCK_LOST && leader == null && !seeded && n > 0 && !(held && !ahead);
+        if (told != ahead) {                             // from the past into the present, or back: one long, gentle ease
+            settle();
+            sample(play + dt * (ahead ? 1 : rate), before);     // (this frame, had nothing changed)
+            fresh = true;
+            ahead = told;
+            zeroNow = zero;
+            lastView = now;
+            play = told ? now - zero : now - base - delay();
+            shift = Double.NaN;
+            rate = 1;
+            sample(play, raw);
+            hurry = told;
+            if (told) {
+                blend.advance(dt);
+                blend.apply(before);                     // (what was drawn, all of it, goes over)
+                blend.clear();
+                off.clear();
+                off.moved(before, raw);
+            } else {
+                off.advance(dt, WORK_OFF, Settle.HARDEST);
+                off.apply(before);
+                off.clear();
+                blend.clear();
+                blend.expect(raw.speed() + 2);
+                blend.moved(before, raw);
+                blend.stretch(M.clamp(5 * blend.size() / Math.max(1, raw.speed()), 0.3, 3));
+            }
+        } else if (ahead) {
+            settle();
+            lastView = now;
+            if (Math.abs(zero - zeroNow) > 0.1) {        // its clock was set anew
+                sample(play + dt, before);
+                fresh = true;
+                zeroNow = zero;
+                sample(now - zeroNow, raw);
+                off.advance(dt, WORK_OFF, Settle.HARDEST);
+                off.moved(before, raw);
+            } else {
+                zeroNow += (zero - zeroNow) * (1 - Math.exp(M.neg(dt) / 1.0));
+            }
+            play = now - zeroNow;
+        } else {
+            settle();
+            lastView = now;
+            follow(now, dt);
+        }
+        finish(dt, fresh, out);
+    }
+
+    /** The playback clock, a little in the past. */
+    private void follow(double now, double dt) {
         // The clock's zero and the delay move in steps (a snapshot later than any before raises the delay by its
         // lateness at once); the playback follows them through a short ease, so the slew below starts without a kink
         // (a step of 15 ms put 0.07 m/s into one frame of a car at 30 m/s; nothing to see, but it was half the drawn
         // jerk of a clean ping-250 link). Big moves (a new zero, a handover) go through as they are.
-        double zero = base + delay();
-        if (M.nan(shift) || M.nan(play) || Math.abs(zero - shift) > 0.08) {
-            shift = zero;
+        double late0 = base + delay();
+        if (M.nan(shift) || M.nan(play) || Math.abs(late0 - shift) > 0.08) {
+            shift = late0;
         } else {
-            shift += (zero - shift) * (1 - Math.exp(M.neg(dt) / 0.3));
+            shift += (late0 - shift) * (1 - Math.exp(M.neg(dt) / 0.3));
         }
         double target = now - shift;
         double lead = leader == null ? Double.NaN : leader.clock(now) + leadOff * Net.STEP;
@@ -332,12 +539,23 @@ public final class RemoteCar {
             play += dt * rate;
             crossCuts(was);
         }
+    }
+
+    private void finish(double dt, boolean fresh, CarView out) {
         sample(play, raw);
         if (ranOn) {
             guessedFrames++;
         }
-        blend.advance(dt);
         out.set(raw);
+        if (ahead) {
+            hurry &= off.size() > 0.5;
+            double go = Math.sqrt(raw.vx * raw.vx + raw.vz * raw.vz);
+            boolean goes = go > 5;
+            off.advance(fresh ? 0 : dt, Math.max(Math.max(Math.min(WORK_OFF, STANDING + 0.1 * raw.speed()), WORK_SHARE * raw.speed()), hurry ? Math.min(2 * off.size(), Math.max(WORK_OFF, HURRY * raw.speed())) : WORK_BIG * off.size()), hurry ? Settle.GENTLE : Settle.HARDEST,
+                    goes ? raw.vx / go : 0, goes ? raw.vz / go : 0);
+            off.apply(out);
+        }
+        blend.advance(fresh ? 0 : dt);                   // (in the present: only a shove we predicted, see kick)
         blend.apply(out);
         // the small parts: a light low-pass rounds the corners of the 20 Hz samples
         double k = M.nan(fSteer) ? 1 : 1 - Math.exp(M.neg(dt) / 0.035);
@@ -372,6 +590,41 @@ public final class RemoteCar {
         }
     }
 
+    /** Below this (m/s, both cars) a contact is with the car as it was a moment ago, above with where it is by now. */
+    private static final double WALK = 5;
+
+    /**
+     * Where our own car meets this one, at the instant {@code t}; true: it is in the present, and then it can stand in
+     * our way but not push us. Pushing is for the joint simulation, which there always is by then (both clocks are
+     * known), and for the server's word. At speed it has to be the
+     * present: the late picture is blocks behind the car, and whoever followed one closely ran into it (up to 45
+     * corrections a minute at a ping of 300). At walking pace the late picture is within a block, and it is what
+     * happened: a guess knows nothing of us, so a car leaning on ours would be reckoned on into it and push it away.
+     */
+    boolean contactPose(double t, double own, CarView out) {
+        pose(out);
+        if (!ahead || n == 0) {
+            return false;
+        }
+        if (own < WALK && buf[n - 1].speed() < WALK) {
+            CarView last = buf[n - 1];
+            if (ranFrom != last.seq) {
+                begin();
+            }
+            out.set(last);                               // (what we were told, at the speed it really makes)
+            out.vx *= real;
+            out.vy *= real;
+            out.vz *= real;
+            blend.apply(out);                            // (with the shoves we have given it: hit once, not at every step)
+            return true;
+        }
+        double dt = M.clamp(t - lastView, 0, 0.1);       // (the pose is the last frame's: at racing speed a frame is half a block)
+        out.px += out.vx * dt;
+        out.py += out.vy * dt;
+        out.pz += out.vz * dt;
+        return true;
+    }
+
     /** The pose of the last {@link #view} (what the driver's own car bumps into, where riders sit). */
     public void pose(CarView out) {
         out.set(shown);
@@ -384,6 +637,8 @@ public final class RemoteCar {
      */
     public void handedOver(CarView drawn, double now) {
         land = false;
+        ahead = false;
+        ranFrom = Integer.MIN_VALUE;
         n = 0;
         standIn[0] = false;
         cut[0] = false;
@@ -413,6 +668,22 @@ public final class RemoteCar {
      * line at once and the whole difference becomes one long, gentle blend (the picture never slows by more than half).
      */
     public void handedBack(CarView drawn, double now) {
+        if (!M.nan(zero) && now - zeroAt < CLOCK_LOST && n > 0) {
+            // our simulation of it was of the present and so is this picture: the snapshots went on coming all along
+            zeroNow = zero;
+            ahead = true;
+            owed = false;
+            play = now - zeroNow;
+            lastView = now;
+            blend.clear();
+            before.set(drawn);
+            sample(play, raw);
+            off.clear();
+            off.moved(before, raw);
+            shown.set(drawn);
+            clearing = false;
+            return;
+        }
         handedOver(drawn, now);
         land = true;
         clearing = true;
@@ -514,6 +785,39 @@ public final class RemoteCar {
         return true;
     }
 
+    /**
+     * In the present: a guess never stands inside our own car. {@code out} (as {@link #view} just gave it) is moved out
+     * of {@code our} car, sideways only, and what it was moved by goes into the offset, so it comes back as gently as
+     * any other error. Real contact is drawn from the joint simulation. Returns true if it had to be.
+     */
+    private static final double STAND_OFF = 2.5;
+    /** Blocks a frame: one that got deep into us (it changed sides, or came past) is let out, not thrown out. */
+    static final double OUT_MOST = 0.12;
+
+    boolean standOff(CarView our, CarSpec ourSpec, CarView out, Collide.Contact c) {
+        if (off.size() > STAND_OFF || !Collide.overlap(our, ourSpec, out, spec, c)) {
+            return false;                                // (far from where it is, it has to get past us, or it is held behind us)
+        }
+        double h = Math.sqrt(c.nx * c.nx + c.nz * c.nz);
+        if (h < 0.3) {
+            return false;                                // (one above the other)
+        }
+        double ux = c.nx / h, uz = c.nz / h, by = Math.min(OUT_MOST, c.depth / h), in = Math.max(0, (our.vx - out.vx) * ux + (our.vz - out.vz) * uz);
+        if ((out.px - off.x - our.px) * ux + (out.pz - off.z - our.pz) * uz < 0) {
+            return false;                                // (where we think it is lies on our other side)
+        }
+        off.x += ux * by;
+        off.z += uz * by;
+        off.vx += ux * in;
+        off.vz += uz * in;
+        out.px += ux * by;
+        out.pz += uz * by;
+        out.vx += ux * in;
+        out.vz += uz * in;
+        shown.set(out);
+        return true;
+    }
+
     /** A predicted shove: our car just hit this one; show it yielding before its simulator says so. */
     public void kick(double dvx, double dvy, double dvz) {
         if (lastView - lastKick < 0.5) {
@@ -533,7 +837,11 @@ public final class RemoteCar {
         CarView newest = buf[n - 1];
         double tn = newest.seq * Net.STEP;
         if (t >= tn) {
-            guess(newest, t - tn, out);
+            if (ahead || leader != null && leader.ahead) {
+                runOn(newest, t - tn, out);
+            } else {
+                guess(newest, t - tn, out);
+            }
             ranOn = t - tn > 1e-9 && !newest.atRest();
             over = t - tn;
             return;

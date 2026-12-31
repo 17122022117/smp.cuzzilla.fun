@@ -54,10 +54,39 @@ Layout: `kitpvp/README.md`. Why: DECISIONS.md § KitPvP arena.
       (moving higher is refused, "that's as high as the arena goes"). e2e 14/14 (one slow-boot run had a count off by
       one; two clean reruns).
 
+## Spawn edge (branch `pvp`, not live)
+Owner, 12-23: standing on the very edge of the spawn, you can get stuck between spawn and arena.
+- **Why:** the spawn platform is a 17 x 17 square, the line was a circle of radius 9 around its middle. In the corners, and on the rim away
+  from the middle of each side, a player still stands on the platform but counts as "in the arena": with a kit every step back was cancelled.
+  The cancel also put them back at the old height, so whoever fell beside the platform and steered towards it hung in the air.
+- **Now** (`core/SpawnLine`): one line for walking, hits, shots and damage. It is the platform's own floor, found once at start from the spawn
+  point, and reaches half a body past it: whoever can still stand on the spawn is in the spawn. A box from `/kitpvp zone` wins; a spawn level
+  with the ground has no edge and keeps the circle. The line stops you like a wall: along it and down you go on.
+- Switch `kitpvp.spawn-edge` (on; `false` = the old rules). Tests: `SpawnLineTest`, e2e `qol/test_kitpvp_edge.py`.
+
+## Duels (branch `pvp`, not live, off by default)
+Switch `kitpvp.duels.enabled`: to open them, set it to true in `kitpvp/polish.yml` and restart the arena. It also brings the /help lines.
+- **Asking:** in the spawn, right-click a player, pick a kit (both get the same; owner, 12-30). They right-click back = yes; doing nothing = no, after 30 s.
+- **Pit** (`core/DuelPit`, `KitDuels.build`): built at each start under the arena's bedrock, straight below the spawn. Same chunks as the
+  spawn, so no loading; nobody in the arena sees it. If a block is in the way, nothing is built and duels stay off (log line);
+  its own blocks, written into the map by a `save-all`, are not in the way.
+- **Round** (`core/Duel`): 3 s countdown held in place, 2 minutes at most (then more health wins), best of 3. The deadly blow is cancelled and
+  ends the round: no respawn screen. Both down in the same tick = a draw, played again, at most 2 extra rounds.
+- **Their own things:** kept in memory and given back exactly, with health, effects and place. Kills, deaths, streaks and bounties don't
+  move; duels have their own numbers (`duelWins`, `duelLosses`; stats page "duels won", only once there are any).
+- **Leaving:** the other one wins (owner, 12-30). It counts for the numbers only after a real fight: a blow had ended a round, or the leaver had
+  lost half their health to the other one (`Duel.counts`), so taking turns leaving gives nothing. Before the first round it is called off. Every join on this server starts with an empty kit, so leaving, a
+  crash or a stop can neither keep nor double anything. `/spawn` twice = giving up.
+- **Watching:** while a duel runs, everyone in the spawn without a kit has an eye in the last slot: right-click = the rim, 4 blocks over
+  the pit's floor (pit radius 9, so the two are near). There the first two slots show what a fighter sees (`kitpvp.duels.eyes`; the game's own
+  spectating, sneak = back to the rim), the last one leads back, and the sidebar shows both names' hearts and the rounds. An unseen wall is
+  between rim and pit; hits, shots and damage across it are refused. One duel at a time: whoever asks meanwhile, or had asked
+  before, is told the pit is taken, and again when it's free.
+
 ## Open
-- nothing; ideas below.
+- See the two sections above; next in the list: weekly board, kit of the day, King of the Hill, supply drops, kit unlocks, kill effects.
 
 ## Later ideas (not built)
-1v1 duels (`/duel`, own pit), rotating "kit of the day", Discord kill feed + `/kitpvp` slash leaderboard, King of the
+Rotating "kit of the day", Discord kill feed + `/kitpvp` slash leaderboard, King of the
 Hill on the spawn roof, timed supply drops in the biome zones, kit unlocks by kills, weekly leaderboard reset,
 cosmetic kill effects tied to flair, spectator view from spawn.

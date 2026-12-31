@@ -88,7 +88,7 @@ final class SmpTvFull extends Screen {
 			line = SmpTvNet.news;
 			color = SmpHudKit.GLOW;
 		} else if (t == null) {
-			line = "that was the last one";
+			line = SmpTvNet.overWhy();
 			color = SmpHudKit.IRON;
 		} else if (!SmpTvNet.why().isEmpty()) {
 			line = SmpTvNet.needsTap ? "tap the picture to start it" : SmpTvNet.whyOnPage();

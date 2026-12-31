@@ -2,6 +2,7 @@ package fun.cuzzilla.smp.polish;
 
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.tree.LiteralCommandNode;
+import fun.cuzzilla.smp.polish.core.TradeBook;
 import fun.cuzzilla.smp.polish.core.TradeFlow;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.command.brigadier.Commands;
@@ -9,6 +10,7 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.Sound;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -20,11 +22,14 @@ import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.persistence.PersistentDataType;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -32,6 +37,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.logging.Level;
 
 import static com.mojang.brigadier.Command.SINGLE_SUCCESS;
 
@@ -41,9 +47,10 @@ import static com.mojang.brigadier.Command.SINGLE_SUCCESS;
  * the partner's offer mirrored on the right (read-only), a ready button bottom-left, the partner's state
  * bottom-right, the countdown in the middle. Both ready → countdown; any change resets it (core/TradeFlow).
  * <p>
- * Safety: everything runs on the main thread; on EXECUTE both offers are taken out of the screens before anything is
- * handed over; leftovers that don't fit drop at the receiver's feet. Closing, quitting, dying or changing world
- * cancels and returns each offer to its owner, exactly once (TradeFlow.settle()).
+ * Safety: everything runs on the main thread. What lies on a trade screen is also written into its owner's own data (their
+ * "tray"), so a save plus a crash doesn't lose it; the swap itself is core/TradeBook's (trades.yml: both sides or neither,
+ * whenever the server dies). What doesn't fit waits in the receiver's tray until there is room. Closing, quitting, dying or
+ * changing world cancels and returns each offer to its owner, exactly once (TradeFlow.settle()).
  */
 final class Trade implements Listener {
     static final int[] OFFER = {0, 1, 2, 3, 9, 10, 11, 12, 18, 19, 20, 21, 27, 28, 29, 30};
@@ -75,16 +82,39 @@ final class Trade implements Listener {
     private final Map<UUID, Long> lastRequest = new ConcurrentHashMap<>();
     private volatile Map<String, Object> last = Map.of();
 
+    private final NamespacedKey seqKey, trayKey;
+    private final File file, playerDir;
+    private TradeBook<ItemStack> book;                          // null: trades.yml can't be read, no trading
+
     Trade(SmpPolish plugin) {
         this.plugin = plugin;
+        this.seqKey = new NamespacedKey(plugin, "trade-seq");
+        this.trayKey = new NamespacedKey(plugin, "trade-tray");
+        this.file = new File(plugin.getDataFolder(), "trades.yml");
+        this.playerDir = ShopFiles.playerData(Shops.levelOf(Bukkit.getWorlds().get(0).getWorldFolder()));
+        load();
+        Bukkit.getScheduler().runTaskTimer(plugin, this::unfinished, 100, 100);
+        Bukkit.getScheduler().runTaskTimer(plugin, () -> { for (Player p : Bukkit.getOnlinePlayers()) if (!sessions.containsKey(p.getUniqueId())) handOut(p); }, 20, 20);
         Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 1, 1);
         Bukkit.getScheduler().runTaskTimer(plugin, this::nearbyHint, 100, 100);
         plugin.testHooks().state("trade", a -> {
             Map<String, Object> m = new LinkedHashMap<>(last);
             m.put("sessions", new java.util.HashSet<>(sessions.values()).size());
             m.put("requests", requests.size());
+            m.put("traysMatch", sessions.values().stream().allMatch(s -> matches(s, true) && matches(s, false)));
             return m;
         });
+        plugin.testHooks().state("trade-crash", a -> { stopAt = a.trim(); return Map.of("at", stopAt); });
+        // the server stands still for a moment: what players do meanwhile then arrives in one and the same tick
+        plugin.testHooks().state("trade-stall", a -> {
+            long ms = Long.parseLong(a.trim());
+            Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                long end = System.nanoTime() + ms * 1_000_000L, left;      // (a packet that comes in ends a park early)
+                while ((left = end - System.nanoTime()) > 0) java.util.concurrent.locks.LockSupport.parkNanos(left);
+            }, 2);
+            return Map.of("ms", ms);
+        });
+        plugin.testHooks().state("trade-cost", this::cost);
         plugin.testHooks().ledgerExtra(() -> {
             List<TestHooks.Held> all = new ArrayList<>();
             for (Session s : new java.util.HashSet<>(sessions.values()))
@@ -93,8 +123,144 @@ final class Trade implements Listener {
                         ItemStack it = sd.inv.getItem(slot);
                         if (it != null && !it.isEmpty()) all.add(new TestHooks.Held(null, 0, 0, 0, it));
                     }
+            for (Player p : Bukkit.getOnlinePlayers())          // (in an open trade the tray is only a copy of the screen)
+                if (!sessions.containsKey(p.getUniqueId())) for (ItemStack it : tray(p)) all.add(new TestHooks.Held(null, 0, 0, 0, it));
             return all;
         });
+    }
+
+    private String stopAt = "";
+
+    // ------------------------------------------------------------------ the journal and the trays
+    private void load() {
+        SafeYaml.Loaded l = SafeYaml.load(file, plugin.getLogger());
+        if (!l.broken()) try {
+            book = new TradeBook<>(TradeFile.entries(l.yaml()), open -> SafeYaml.save(TradeFile.yaml(open), file),
+                    u -> ShopFiles.savedPseq(playerDir, u, seqKey.toString()), this::alert, this::point);
+            return;
+        } catch (RuntimeException e) {
+            plugin.getLogger().log(Level.SEVERE, "trades.yml", e);
+        }
+        alert("trading is OFF: trades.yml can't be read (nothing is written over it)");
+    }
+
+    private void alert(String text) {
+        plugin.getLogger().severe(text);
+        plugin.relay().admin(text.length() > 300 ? text.substring(0, 300) + "… (all of it is in the server log)" : text);
+        plugin.testHooks().log("SMPTRADE", Map.of("event", "alert", "text", text));
+    }
+
+    /** Test server only ({@code state trade-crash <point>}): the main thread stops at this step, the test then kills the server. */
+    private void point(TradeBook.Point p) {
+        if (!p.name().equals(stopAt)) return;
+        plugin.testHooks().log("SMPTRADECRASH", Map.of("point", p.name()));
+        while (true) java.util.concurrent.locks.LockSupport.parkNanos(1_000_000_000L);
+    }
+
+    private List<ItemStack> tray(Player p) {
+        byte[] b = p.getPersistentDataContainer().get(trayKey, PersistentDataType.BYTE_ARRAY);
+        return b == null ? List.of() : List.of(ItemStack.deserializeItemsFromBytes(b));
+    }
+
+    private void tray(Player p, List<ItemStack> items) {
+        if (items.isEmpty()) p.getPersistentDataContainer().remove(trayKey);
+        else p.getPersistentDataContainer().set(trayKey, PersistentDataType.BYTE_ARRAY, ItemStack.serializeItemsAsBytes(items));
+    }
+
+    private boolean matches(Session s, boolean a) {
+        Player p = Bukkit.getPlayer(a ? s.a : s.b);
+        return p != null && tray(p).equals(offer(s.side(a)));
+    }
+
+    /** Somebody else is about to save this player: in an open trade the note of their offer may be a click old. */
+    void fresh(Player p) {
+        Session s = sessions.get(p.getUniqueId());
+        if (s != null && !s.flow.settled()) remember(s);
+    }
+
+    /** Test server only: what a full swap and one click cost, two players with 16 full shulker boxes each ({@code <a> <b> <times>}). */
+    private Map<String, Object> cost(String args) {
+        String[] w = args.trim().split(" ");
+        Player pa = Bukkit.getPlayerExact(w[0]), pb = Bukkit.getPlayerExact(w[1]);
+        int n = Integer.parseInt(w[2]);
+        ItemStack box = new ItemStack(Material.SHULKER_BOX);
+        var meta = (org.bukkit.inventory.meta.BlockStateMeta) box.getItemMeta();
+        var state = (org.bukkit.block.ShulkerBox) meta.getBlockState();
+        for (int i = 0; i < 27; i++) {
+            ItemStack pick = new ItemStack(Material.DIAMOND_PICKAXE);
+            pick.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.EFFICIENCY, 5);
+            pick.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.UNBREAKING, 3);
+            state.getInventory().setItem(i, pick);
+        }
+        meta.setBlockState(state);
+        box.setItemMeta(meta);
+        List<ItemStack> all = java.util.Collections.nCopies(16, box);
+        double[] swap = new double[n], click = new double[n];
+        for (int i = 0; i < n; i++) {
+            pa.getInventory().clear();
+            pb.getInventory().clear();
+            long t = System.nanoTime();
+            tray(pa, all);
+            tray(pb, all);
+            click[i] = (System.nanoTime() - t) / 1e6;
+            t = System.nanoTime();
+            if (book.trade(new Port(pa), new Port(pb)) != TradeBook.Result.YES) return Map.of("failed", i);
+            swap[i] = (System.nanoTime() - t) / 1e6;
+        }
+        java.util.Arrays.sort(swap);
+        java.util.Arrays.sort(click);
+        return Map.of("swapMedian", swap[n / 2], "swapMax", swap[n - 1], "clickMedian", click[n / 2], "clickMax", click[n - 1], "times", n);
+    }
+
+    /**
+     * What is in the tray goes into the inventory, as far as there is room; the rest stays in it. Not while trades.yml can't be read: it
+     * may say that these things are the partner's by now.
+     */
+    private void handOut(Player p) {
+        if (book == null || p.isDead() || !p.getPersistentDataContainer().has(trayKey) || !plugin.settings().play(p.getWorld())) return;
+        List<ItemStack> all = tray(p), rest = give(p, all);
+        if (count(rest) == count(all)) return;
+        tray(p, rest);
+        if (!rest.isEmpty()) say(p, "trade-rest");
+    }
+
+    private static int count(List<ItemStack> l) { return l.stream().mapToInt(ItemStack::getAmount).sum(); }
+
+    /** An open trade writes both offers into their owners' data, so whatever saves a player now saves their offer too. */
+    private void remember(Session s) {
+        for (boolean a : new boolean[]{true, false}) {
+            Player p = Bukkit.getPlayer(a ? s.a : s.b);
+            if (p != null) tray(p, offer(s.side(a)));
+        }
+    }
+
+    /** A crash left a trade open for them, or an offer on a screen that is gone. First of all: nothing else has touched their things yet. */
+    @EventHandler(priority = EventPriority.LOWEST)
+    void onJoin(PlayerJoinEvent e) {
+        if (book != null && book.join(new Port(e.getPlayer(), true))) plugin.testHooks().log("SMPTRADE", Map.of("event", "finished", "player", e.getPlayer().getName()));
+        if (book == null && e.getPlayer().getPersistentDataContainer().has(trayKey)) say(e.getPlayer(), "trade-held");
+        handOut(e.getPlayer());
+    }
+
+    /** A save that didn't land is made up for. Nothing to do in all but the rarest case. */
+    private void unfinished() {
+        if (book == null || book.open().isEmpty()) return;
+        for (Player p : Bukkit.getOnlinePlayers()) if (book.unsaved(new Port(p))) p.saveData();
+        book.close();
+    }
+
+    private final class Port implements TradeBook.Port<ItemStack> {
+        final Player p;
+        final boolean toTray;                                   // joining: they may be dead or in another world, handOut() knows
+        Port(Player p) { this(p, false); }
+        Port(Player p, boolean toTray) { this.p = p; this.toTray = toTray; }
+        @Override public UUID id() { return p.getUniqueId(); }
+        @Override public long seq() { return p.getPersistentDataContainer().getOrDefault(seqKey, PersistentDataType.LONG, 0L); }
+        @Override public void setSeq(long v) { p.getPersistentDataContainer().set(seqKey, PersistentDataType.LONG, v); }
+        @Override public List<ItemStack> tray() { return Trade.this.tray(p); }
+        @Override public void setTray(List<ItemStack> items) { Trade.this.tray(p, items); }
+        @Override public List<ItemStack> give(List<ItemStack> items) { return toTray ? items : Trade.give(p, items); }
+        @Override public void save() { p.saveData(); }
     }
 
     private boolean on(Player p) {
@@ -135,6 +301,7 @@ final class Trade implements Listener {
         if (sessions.containsKey(from.getUniqueId()) || sessions.containsKey(to.getUniqueId())) { say(from, "trade-busy", "name", to.getName()); return 0; }
         if (!on(to)) { say(from, "trade-off"); return 0; }
         if (inFight(from, from) || inFight(to, from)) return 0;
+        if (waiting(from, from) || waiting(to, from)) return 0;
         long now = plugin.clock().millis();
         Long last = lastRequest.get(from.getUniqueId());
         if (last != null && now - last < REQUEST_GAP_MS) { say(from, "trade-slow"); return 0; }   // no request spam
@@ -152,6 +319,14 @@ final class Trade implements Listener {
         if (left <= 0) return false;
         plugin.messenger().send(tell, "trade-combat", Messenger.Channel.CHAT,
                 Placeholder.unparsed("time", fun.cuzzilla.smp.polish.core.GraveRules.mmss(left)));
+        return true;
+    }
+
+    /** No new trade while something of the last one waits for room in the inventory, or for a save. */
+    private boolean waiting(Player who, Player tell) {
+        if (book == null) { say(tell, "trade-not-now"); return true; }
+        if (!book.busy(who.getUniqueId()) && !who.getPersistentDataContainer().has(trayKey)) return false;
+        say(tell, who == tell ? "trade-rest" : "trade-not-now");
         return true;
     }
 
@@ -193,6 +368,7 @@ final class Trade implements Listener {
         if (from == null || !on(from) || !on(to)) { say(to, "trade-offline", "name", fromName); return 0; }
         if (sessions.containsKey(from.getUniqueId()) || sessions.containsKey(to.getUniqueId())) { say(to, "trade-busy", "name", fromName); return 0; }
         if (inFight(from, to) || inFight(to, to)) return 0;
+        if (waiting(from, to) || waiting(to, to)) return 0;
         int ticks = Math.max(1, plugin.settings().merged().getInt("trade.countdown-seconds") * 20);
         Session s = new Session(from.getUniqueId(), to.getUniqueId(), ticks);
         s.sideA = screen(s, true, to.getName());
@@ -301,6 +477,8 @@ final class Trade implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST)
     void onDrag(InventoryDragEvent e) {
         if (!(e.getView().getTopInventory().getHolder(false) instanceof Side sd)) return;
+        plugin.testHooks().log("SMPTRADE", Map.of("event", "drag", "player", e.getWhoClicked().getName(), "over", sd.s.flow.settled()));
+        if (sd.s.flow.settled()) { e.setCancelled(true); return; }   // over, the screen closes next tick: whatever lands in it is lost
         int top = e.getView().getTopInventory().getSize();
         for (int raw : e.getRawSlots()) if (raw < top && !isOffer(raw)) { e.setCancelled(true); return; }
         sd.s.flow.changed();                     // now, not next tick (see onClick)
@@ -310,6 +488,7 @@ final class Trade implements Listener {
     private void changed(Session s) {
         if (s.flow.settled()) return;
         s.flow.changed();
+        remember(s);
         refresh(s);
     }
 
@@ -324,6 +503,10 @@ final class Trade implements Listener {
     void onDeath(PlayerDeathEvent e) {
         Session s = sessions.get(e.getEntity().getUniqueId());
         if (s != null) cancel(s, e.getEntity().getName(), e.getEntity().getUniqueId(), e.getDrops());
+        else if (book != null && !e.getKeepInventory()) {       // what was still waiting for room
+            e.getDrops().addAll(tray(e.getEntity()));
+            tray(e.getEntity(), List.of());
+        }
     }
     @EventHandler void onWorld(PlayerChangedWorldEvent e) { Session s = sessions.get(e.getPlayer().getUniqueId()); if (s != null) cancel(s, e.getPlayer().getName()); }
 
@@ -340,29 +523,42 @@ final class Trade implements Listener {
         for (boolean a : new boolean[]{true, false}) {
             UUID u = a ? s.a : s.b;
             Player p = Bukkit.getPlayer(u);
+            if (p != null) tray(p, List.of());
             if (u.equals(dead) && deathDrops != null) deathDrops.addAll(back.get(a));
-            else if (p != null) give(p, back.get(a));
+            else if (p != null) handBack(p, back.get(a));
             else dropAtLastKnown(u, back.get(a));
             if (p != null) say(p, "trade-cancelled", "name", by);
         }
         plugin.testHooks().log("SMPTRADE", Map.of("event", "cancelled", "by", by));
     }
 
+    /** Back to its owner; what doesn't fit any more waits in their tray. */
+    private void handBack(Player p, List<ItemStack> items) { tray(p, give(p, items)); }
+
     private void execute(Session s) {
         Player pa = Bukkit.getPlayer(s.a), pb = Bukkit.getPlayer(s.b);
         List<ItemStack> fromA = takeOffer(s.sideA), fromB = takeOffer(s.sideB);
+        // closed before anything is saved: a stack on the cursor goes back into the inventory, and no player file knows the cursor
+        for (Player p : new Player[]{pa, pb}) if (p != null) p.closeInventory();
         end(s);
         if (pa == null || pb == null) { // can't happen (quit cancels), but never lose items
-            if (pa != null) give(pa, fromA); else dropAtLastKnown(s.a, fromA);
-            if (pb != null) give(pb, fromB); else dropAtLastKnown(s.b, fromB);
+            if (pa != null) handBack(pa, fromA); else dropAtLastKnown(s.a, fromA);
+            if (pb != null) handBack(pb, fromB); else dropAtLastKnown(s.b, fromB);
             return;
         }
-        give(pb, fromA);
-        give(pa, fromB);
-        // both files at once (red team 12-24 #8): a crash must never find one side saved and the other not; a chest
-        // shop's own save of one of them would otherwise make exactly that likely
-        pa.saveData();
-        pb.saveData();
+        tray(pa, fromA);                                        // what lay on the screens now, whatever was noted before
+        tray(pb, fromB);
+        boolean saving = Bukkit.getWorlds().get(0).isAutoSave();  // (off: a backup is copying the player files)
+        TradeBook.Result r = book == null || !saving ? TradeBook.Result.NO : book.trade(new Port(pa), new Port(pb));
+        if (r == TradeBook.Result.NO) {
+            for (Player p : List.of(pa, pb)) {
+                handOut(p);
+                say(p, "trade-not-now");
+            }
+            plugin.testHooks().log("SMPTRADE", Map.of("event", "failed"));
+            return;
+        }
+        for (Player p : List.of(pa, pb)) if (p.getPersistentDataContainer().has(trayKey)) say(p, "trade-rest");
         for (Player p : List.of(pa, pb)) {
             p.playSound(p.getLocation(), Sound.ENTITY_VILLAGER_YES, 0.6f, 1.2f);
             say(p, "trade-done", "name", p.equals(pa) ? pb.getName() : pa.getName());
@@ -392,7 +588,7 @@ final class Trade implements Listener {
                 UUID u = a ? s.a : s.b;
                 Player p = Bukkit.getPlayer(u);
                 if (p == null) { dropAtLastKnown(u, back); continue; }
-                give(p, back);
+                handBack(p, back);
                 p.closeInventory();                                 // the cursor's stack goes back too (vanilla)
                 p.saveData();
             }
@@ -400,12 +596,16 @@ final class Trade implements Listener {
     }
 
     private static List<ItemStack> takeOffer(Side sd) {
+        List<ItemStack> l = offer(sd);
+        if (sd != null) for (int slot : OFFER) sd.inv.setItem(slot, null);
+        return l;
+    }
+
+    private static List<ItemStack> offer(Side sd) {
         List<ItemStack> l = new ArrayList<>();
-        if (sd == null) return l;
-        for (int slot : OFFER) {
+        if (sd != null) for (int slot : OFFER) {
             ItemStack it = sd.inv.getItem(slot);
             if (it != null && !it.isEmpty()) l.add(it.clone());
-            sd.inv.setItem(slot, null);
         }
         return l;
     }
@@ -418,9 +618,11 @@ final class Trade implements Listener {
             if (sd != null) for (var v : new ArrayList<>(sd.inv.getViewers())) Bukkit.getScheduler().runTask(plugin, () -> v.closeInventory());
     }
 
-    private static void give(Player p, List<ItemStack> items) {
-        for (ItemStack it : items)
-            for (ItemStack rest : p.getInventory().addItem(it).values()) p.getWorld().dropItemNaturally(p.getLocation(), rest);
+    /** Into the inventory; returns what didn't fit. */
+    private static List<ItemStack> give(Player p, List<ItemStack> items) {
+        List<ItemStack> rest = new ArrayList<>();
+        for (ItemStack it : items) rest.addAll(p.getInventory().addItem(it.clone()).values());
+        return rest;
     }
 
     private void dropAtLastKnown(UUID u, List<ItemStack> items) {

@@ -226,7 +226,7 @@ when the game has to say it. Its limit is separate from the raids', so alarms ca
 
 ## 4. Things of someone else inside a new base
 From now on a container, stand, boat, cart or frame remembers who placed it (in its own data). Inside a base its placer may still open, use and take it, both halves
-of a double chest being theirs. Pets are known by their tamer. Shops and mailboxes: as today (they stay, or the owner sends them back).
+of a double chest being theirs. Pets are known by their tamer. Shops and mailboxes: as today (their owners still dig them up, a shop only when it is empty; they stay, or the owner sends them back).
 
 Six or more containers of one player who isn't a friend on the land mean that somebody lives there: no base ("someone who isn't your friend lives here"), like
 with a bed. They count while they stand, so nobody can block land for good that way: until it is a base anybody can break them.

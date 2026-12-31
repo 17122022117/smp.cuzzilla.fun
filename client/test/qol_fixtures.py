@@ -266,6 +266,15 @@ class QolStack(stack_mod.Stack):
         import yaml as _yaml
         d = _yaml.safe_load(self.kitpvp_private.read_text()) or {}
         d.setdefault("kitpvp", {}).setdefault("streaks", {})["repeat-kill-minutes"] = 0
+        d["kitpvp"].setdefault("duels", {})["enabled"] = True       # the switch the owner flips to open them (off in config.yml)
+        import os
+        for kv in filter(None, os.environ.get("KITPVP_MUTATE", "").split(",")):     # like QOL_MUTATE: "spawn-edge=false" = the old rules
+            path, val = kv.split("=", 1)
+            *parents, leaf = path.split(".")
+            node = d["kitpvp"]
+            for part in parents:
+                node = node.setdefault(part, {})
+            node[leaf] = _yaml.safe_load(val)
         self.kitpvp_private.write_text(_yaml.safe_dump(d, sort_keys=False, allow_unicode=True))
 
     def write_fps(self):

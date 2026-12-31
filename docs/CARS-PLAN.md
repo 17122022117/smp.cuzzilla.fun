@@ -81,6 +81,13 @@ tests, and fails on any of them):
    identically twice.
 5. Trigonometry, exp, log, pow and degree conversions only in the named setup-only methods (`Quat.fromYawDegrees`,
    `Quat.axisAngle`, `CarGeometry`), one side, by design.
+6. **No `Math.IEEEremainder`, not even for a picture**: TeaVM cuts its quotient off instead of rounding it, so −0.08 rad asked as 6.2 stays 6.2.
+   Other people's cars left the road at every bend that crosses ±180° (found in the first race between two real browsers, 2026-12-30; no JVM
+   simulation can show it). `M.halfTurn`; `NetRulesTest#nobodyAsksForTheIeeeRemainder` covers the client overlay too.
+What a picture may use differs in value as well: `LibCheck` asks every library function in use about 49 awkward numbers (11,900 answers), and plays a
+recorded race at 300 ms through `CarClient`; `test_car_determinism.py` compares browser and JVM (the race: the same to 10⁻¹³ blocks) and holds the
+list of differences with the reason each does no harm. `LibCheckTest` fails when a function in use isn't in the table. After a change of the wire or
+the netcode's messages, record the race again (`LibCheckTest`, `-Dcars.record=true`; the public car shape only).
 Equal and allowed: `+ − × ÷`, multiply-add (no fusing), sqrt, abs, min, max, floor, ceil, signum, casts, `==`,
 `Double.compare`, bit conversions, int/long arithmetic. The rewrite (82 unary minuses, 7 rounds) moved no golden: no
 golden state ever held a −0.0 (checked with a hash that folds ±0.0 together, before and after: identical).
@@ -808,6 +815,7 @@ suspension and spin, rpm, gear, flags).
 | 16 | `S_JOINT` | server → each driver in it | car, epoch, flags, seq; start: the other cars' ids (from your report `seq` on you are in a joint simulation with these); state: your car's exact state at `seq`, the number of other cars (1 to 3) and for each its id, step, input and exact state at the same instant and its driver's inputs known beyond it; end: your car's exact state, it is yours again, then the number of cars (0 to 3) that stay with you as pushed cars from that step (a driver got out of a car the joint held against yours) and for each its id, step, held input and exact state: `S_TOW` in the same message, at the joint's last step | driven cars meet (see "Two driven cars meeting", up to `JOINT_MAX` 4 in one): start once per car, then every tick while they move, end once per car. A state that names one car more or fewer than the last is how the others learn that a car came in or left **`JOINT_FIRST` (flag 4, 2026-12-23, within protocol 6):** sent with the start of a new pair, before the group has stepped: your car at `seq` (your last report, exactly) and the other car as its last report has it, plus for it one i32, the step of yours at which that state holds (the group's own lining-up of the two reports). Your client runs the other car on alone up to its replay's start if that step is earlier, or brings it into the replay at that step if later; the server runs nothing forward. Without it the client had nothing of the other car until the group's first state, a round trip after the start (see Open, "The thunderclap floored..."). A client needs nothing of its own: `CarClient.receive` as for every state |
 | 17 | `S_TIME` | server → driver | the server's clock (ms, 32 bits) | while another driven car is within 128 blocks: every tick until 32 answers, then once a second |
 | 18 | `S_BEAT` | server → driver | whose the car is (u8): 0 the driver's (its reports decide), 1 the server stands in for a silent driver or waits for the answer to a correction, 2 the server is stopping the car (a takeover, until it is answered); then the round trip the server measured for this driver (u8, steps of 4 ms, the fastest of its samples): the client takes a silence for a dead line after a beat + 2.5 of it + 0.1 s (`Predictor.link`: 0.6 s up to ping 140, 0.8 at 250, at most 1.2) | every 250 ms, and at once (the same tick) when what it says changes. It asks for no answer. A lone driver hears nothing else from the server, so without it silence means nothing (see "A driver's line silent for seconds"); three bytes within protocol 6: no protocol-6 client was built or shipped with the two-byte beat. **A client needs nothing of its own for any of this:** every car message goes to `CarClient.receive(data, now)` with `now` the same clock in seconds that `CarClient.frame` gets; `receive` calls `Predictor.heard(now)` for every message, and `beat` and `link` for this one |
+| 19 | `S_CLOCKS` | server → driver | every 250 ms: the server's stamp, the driver's usual round trip, and for each other car it sees (up to 16) the step that car is at right now, in 1/16 steps. For pictures only ("The others in the present"). An older client skips it, an older server never sends it: `Net.VERSION` stays 8 |
 
 The horn: the server sends `S_FX` horn on the rising edge of the driver's horn bit in accepted input, at most once a
 second, to everyone but the driver, whose client plays its own at the key press and keeps the same second.
@@ -2562,7 +2570,7 @@ before that (links not timed yet, the other driver idle or late).
 - After a joint ends with one client sending in 700 ms bursts, the server's car for that client is up to 700 ms
   old and the two server positions are not of one instant (up to 4.8 blocks "inside each other" on paper at
   19 m/s); hits there are judged against the old position.
-- The joint simulation waits up to 400 ms for a driver's inputs: with one driver's line stalled longer, the steps in
+- The joint simulation waits up to 400 ms for a driver's inputs (up to 1 s while nobody can be reached): with one driver's line stalled longer, the steps in
   between run on that driver's last input (counted: `jointLateSteps`), and that driver gets a replay when it is back.
 - A pushed car someone gets into, that a third car hits, or whose server-owned values change, is taken back at once;
   reports still naming it are taken like a touch (limits, not re-simulation) until one comes without it.
@@ -2620,6 +2628,51 @@ states), and `Predictor.keepOff` draws it no deeper than touching us, easing ont
 (An older way to push a car whose driver sat in it with no pedal down handed that car to the pusher's client:
 `S_PUSHED` 14, `S_WHEEL` 15, `C_WHEEL` 5, class `Towed`. It made the pushed driver steer through a ping and a half of
 lag, was superseded by the joint simulation below and is deleted since 2026-12-22; the three ids stay unused.)
+
+### The others in the present (`S_CLOCKS`, 2026-12-30)
+
+**What was wrong.** Another driver's car was drawn from its snapshots: where it was a trip and a half ago. With both at
+300 ms that is 0.45 s, 13 to 16 blocks at racing speed, on both screens at once: each saw the other behind. Every time
+the two came close enough for one simulation (`S_JOINT`) the picture was pulled from that past to the present, and back
+when they parted: the car shot forward, dropped back and shot forward again. On top, one's own car bumped into the late
+picture and was put right by the server. Not the line: with the joint simulation and that bump switched off, the same
+lines gave no corrections at all.
+
+**Now a driver sees the other cars where they are now**, all the time, so there is nothing to pull when they meet.
+- The server says at which step each car is (`S_CLOCKS`), from the middle of the last trip times. The quickest ones, as used
+  everywhere else, were up to 34 ms wrong here: a block.
+- `RemoteCar` runs the newest snapshot on to that step, along the way the car was going (`Trails`: the road others
+  drove, walls and ground by ray), never further than the news allows: old news fades to a stop.
+- Every piece of news corrects the guess. `Settle` works the difference off softly: small news softly, sideways faster than
+  lengthways (nobody takes that for a boost), and it doesn't carry on with the old sideways speed in a bend.
+- **A guess can block, never push.** It isn't drawn inside our own car (`standOff`), and only what the server says moves our car.
+- Changing hands (driver, stand-in, parked, pushed, one simulation) eases from the pose last drawn. After a line that hung for a
+  second the car is caught up at 22 m/s at most.
+- Not known (an old server, the first second, a passenger or somebody on foot): the snapshots' past, as before.
+
+**A lying clock.** The clocks move pictures. Finish times come from arrivals only (`serverMs`), the slipstream from
+the server's own poses. RacePresentTest: a client that claims 0.4 s more finishes no earlier, and gains nothing door to door.
+Known, and older than this: held-back echoes line that car up earlier in the joint simulation (`ranAt`), and behind another car that was worth 6 %
+more slipstream over ten races (level x seconds). It looks like a slow line, so it isn't fought; `S_CLOCKS` adds nothing to it.
+
+**Nobody near, nobody shoved (2026-12-30).** At 300 ms the joint simulation begins some 18 blocks apart (the look-ahead plus what a pedal can add), and one lost
+packet made the far driver's keys later than `shoveWaitMs`: the server went on with the old ones and their car was moved by up to 6 blocks with nobody near it (23 times in
+50 races half a second apart, 0 now). While no other car can have reached this one since the last steps we have (`CarServer.alone`), it waits up to `shoveRoomMs` 1000 for
+them, on the way into the joint too. Meanwhile whoever watches hears a stand-in on the keys we have (`standIn`, `SNAP_GUESS`), void when the driver
+speaks, and nobody leaves the waiting group; without these two a car whose line had died rolled back at 9 m/s on the others' screens. A driver unheard of for
+longer than that is waited for no more. In reach nothing changed: side by side at 20/300 about one such move a race, as before (82 in 80 races, 76 before the change). Holding packets back on purpose brings no more
+A driver unheard of for 2.5 s is stopped by the server (`takeoverMs`). The watcher's guess knows that moment (`RemoteCar.TAKEOVER`, `RunOn.stops`) and brakes with it; before, a car seen at
+ping 300 was drawn 10 blocks too far and rolled back for four seconds (PresentHandoverTest#aCarTheServerStopsDoesNotRollBack).
+slipstream than driving honestly, no earlier clock, and moves nobody (`holdingPacketsBackGainsNothing`); a line that dies stops its car as before (`aDeadLineStopsItsCarAsBefore`,
+one draw of six 0.45 s later). **Known:** a guess at 300 ms can touch us where the real car doesn't: usually under 0.1 blocks deep, once 1.9 (three blocks apart in a bend).
+
+**Known, as before:** a driver changing on a rolling car while a packet is lost, at 300 ms: one jolt of 16 m/s in the watcher's picture. And while a
+driver's own line hangs, the server drives on with their last keys: whoever watches sees that, up to 13 blocks off after 0.75 s of braking, then
+the car eases back over about 3 s.
+
+**What stays.** Nobody can know what the other does in the last third of a second: after a sudden brake or turn the car is
+drawn wrong and eases back. RaceScene measures an ideal guess beside ours. Numbers: `wave1-notes/car-lag.md`; the bars are
+`RacePresentTest` and `PresentHandoverTest`.
 
 ### Two driven cars meeting (`S_JOINT`, `C_INPUT`: one simulation on the server, both clients predict it)
 

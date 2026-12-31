@@ -78,6 +78,26 @@ abstract class SmpCardScreen extends Screen {
 		this.dragAt = SmpCarNet.now();
 	}
 
+	/** Where on the slide's way the finger was last seen. */
+	private double way;
+
+	final void pressed(final Slide s, final double at) {
+		this.pressed(s);
+		this.way = at;
+	}
+
+	/**
+	 * The finger is here now: call it when it moves AND before {@link #released}. The game hands on its way once a frame, but its lifting at
+	 * once: a flick that fits between two frames came as a press on the spot and opened what lay under the finger (a slow phone, 2026-12-31).
+	 */
+	final void moved(final Slide s, final double at) {
+		double d = at - this.way;
+		this.way = at;
+		if (d != 0) {
+			this.dragged(s, d);
+		}
+	}
+
 	final void dragged(final Slide s, final double d) {
 		double now = SmpCarNet.now(), dt = Math.max(0.004, now - this.dragAt);
 		this.dragAt = now;

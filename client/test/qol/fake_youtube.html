@@ -31,6 +31,8 @@ const life = /^die(\d\d)/.exec(id);                      // "die08.....": every 
 const play = () => { if (S.dead) return; if (now() < free) { S.wanted = 1; return; } sound.muted = S.muted; sound.play().then(run, no); };
 addEventListener("click", () => { S.tapped = true; if (S.needs && S.state !== 1) run(); });     // (iOS: only a tap on the player itself starts it)
 const run = () => { if (S.needs && !S.tapped || S.blocked && !S.muted) { no(); return; } if (S.state !== 1) { state(3); setTimeout(() => { if (S.state === 3) state(1); }, 150); if (life && !S.dies) S.dies = setTimeout(S.die, life[1] * 1000); } };
+// (seen 2026-12-31: a player whose servers were gone and came back: not started, and error 5)
+S.err = n => { state(-1); S.dead = true; out({event: "onError", info: n}); };
 S.hang = sec => { state(3); setTimeout(() => state(1), sec * 1000); };
 addEventListener("message", e => {
 	if (e.source !== parent || e.origin !== q.get("origin")) return;

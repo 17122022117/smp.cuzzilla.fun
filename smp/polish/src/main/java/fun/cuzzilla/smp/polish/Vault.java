@@ -271,7 +271,7 @@ final class Vault implements Listener {
             Bukkit.getScheduler().runTask(plugin, () -> {    // the vault file and the inventories now agree on disk
                 for (UUID u : owners) {
                     Player p = Bukkit.getPlayer(u);
-                    if (p != null && p.isOnline()) p.saveData();
+                    if (p != null && p.isOnline()) plugin.savePlayer(p);
                 }
                 inFlight.removeAll(owners);
             });

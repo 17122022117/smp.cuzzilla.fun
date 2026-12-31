@@ -20,7 +20,7 @@ class Box:
         self.backups.mkdir()
         Path(str(self.backups) + "-gateway").mkdir()
         self.clock = 1_900_000_000.0
-        self.down, self.site, self.cert, self.free = set(), {"/": 200, "/healthz": 200, "/season0/": 302, "/kitpvp/": 302, "/fps/": 302, "/race/": 302, "/plots/": 302, "/map/": 302, "/gallery": 302}, 60.0, 500 * 2**30
+        self.down, self.site, self.cert, self.free = set(), {"/": 200, "/healthz": 200, "/season0/": 302, "/kitpvp/": 302, "/fps/": 302, "/race/": 302, "/plots/": 302, "/brawl/": 302, "/map/": 302, "/gallery": 302}, 60.0, 500 * 2**30
         self.rcon_ok, self.dms, self.polish, self.rcon_down = True, [], True, set()
         self.restarts, self.health, self.dm_ok, self.ps_broken = {}, {}, True, False
         self.started = {}                                # service -> epoch seconds it (re)started
@@ -354,6 +354,17 @@ def test_the_plots_are_never_checked_until_plots_live_and_sleeping_is_fine(box):
     assert "starting for 6 min" in reasons()["plots:start"]
     says("broken three starts in a row failed (x)")
     assert "three starts in a row failed" in reasons()["plots:start"]
+    # killed, and up again since the players' pages rang at once: still said, five minutes later too, but not for ever
+    crashed = box.data / "plots-run" / "crashed"
+    for word, ago, told in (("starting", 60, True), ("asleep", 360, True), ("asleep", 660, True), ("asleep", 7200, False)):
+        says(word, 10)
+        crashed.write_text(f"{int(box.clock) - ago} it ended unexpectedly (code 255)\n")
+        assert reasons() == ({"plots:crash": "the plot server: it ended unexpectedly (code 255)"} if told else {}), (word, ago)
+    crashed.write_text("nonsense")
+    assert reasons() == {}
+    crashed.unlink()
+    says("full 2100 MB free, a start needs 2500")
+    assert reasons() == {"plots:start": "somebody wants the plot server, but the computer has too little memory: 2100 MB free, a start needs 2500"}
     says("running", 60)
     assert "RCON" in reasons()["plots:rcon"]
     box.rcon_down.clear()
@@ -407,3 +418,49 @@ def test_show_prints_the_view_distance_cap_and_never_alerts_on_it(box):
     assert not any(k.startswith("view") for k in watchdog.checks(c)), "info, not a check"
     c.run = lambda argv: (1, "refused") if argv[-1] == "smppolish view" else run(argv)
     assert watchdog.info(c) == []
+
+
+def test_brawl_is_never_checked_until_brawl_live_and_sleeping_is_fine(box):
+    box.down.add("brawl")
+    box.rcon_down.add("brawl")
+    box.site["/brawl/"] = 0
+    out = {}
+    watchdog.check_brawl(box.ctx(), out)
+    assert not any(out.values())
+    assert watchdog.shut(box.ctx(), "/brawl/") and watchdog.shut(box.ctx(), "brawl")
+    box.env["BRAWL_LIVE"] = "1"
+    assert not watchdog.shut(box.ctx(), "/brawl/")
+
+    def reasons(says=None):
+        f = box.data / "brawl-run" / "state"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        if says:
+            word, _, why = says.partition(" ")
+            f.write_text(f"{word} {int(box.ctx().now()) - 400} {why}")
+        out = {}
+        watchdog.check_brawl(box.ctx(), out)
+        return out
+    assert "doesn't say what it is doing" in reasons()["brawl:start"]
+    assert not any(reasons("asleep").values())
+    assert "starting for 6 min" in reasons("starting")["brawl:start"]
+    assert "the map isn't installed" in reasons("broken the map isn't installed")["brawl:start"]
+    assert "RCON" in reasons("running")["brawl:rcon"]
+    box.rcon_down.clear()
+    assert not any(reasons("running").values())
+
+
+def test_a_killed_sleeper_reaches_the_owner_although_the_players_woke_it_again_at_once(box):
+    box.env["BRAWL_LIVE"] = "1"
+    run = box.data / "brawl-run"
+    run.mkdir()
+    (run / "state").write_text(f"running {int(box.clock)} \n")
+    box.tick()
+    box.tick()
+    before = len(box.dms)
+    (run / "crashed").write_text(f"{int(box.clock)} it ended unexpectedly (code 255)\n")
+    (run / "state").write_text(f"running {int(box.clock) + 60} \n")
+    for _ in range(11):
+        box.backup()
+        box.tick()
+    told = [m for m in box.dms[before:] if "unexpectedly" in m]
+    assert len(told) == 1 and "the Brawl server: it ended unexpectedly (code 255)" in told[0], box.dms

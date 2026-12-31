@@ -31,7 +31,9 @@ import java.util.UUID;
  * server → client: 0 FEATURES(int bits: 1 sort, 2 quick-stack, 4 crafting buttons, 8 trash, 16 faster ladders,
  *                  32 mouse tweaks, 64 chest peek, 128 pickup feed, 256 ping, 512 activity,
  *                  1024 typing bubble, 2048 friends, 4096 moving pictures, 8192 lucky block reel,
- *                  16384 live activity, 32768 AFK pose, 65536 TVs, 262144 this server has 20 HUD: racing) · 1 VIEW(int window,
+ *                  16384 live activity, 32768 AFK pose, 65536 TVs, 262144 this server has 20 HUD: racing,
+ *                  16777216 no minimap on this server: Brawl, 33554432 a name close by stays small: Brawl;
+ *                  2097152, 4194304 and 8388608 are taken by branches, the next free one is 1 << 26) · 1 VIEW(int window,
  *                  byte flags: 1 = the open container can be sorted, 2 = a button menu: no inventory buttons) · 2 TRASHED(int seq, byte result: 1 = the trash
  *                  slot now holds what that request deleted, 0 = it is empty, 2 = nothing changed; seq -1 = emptied by
  *                  a death) · 3 LINES (LookNet) · 4 PINGED (PingNet) · 5 ACTS (ActivityNet)
@@ -56,7 +58,7 @@ final class QolNet implements PluginMessageListener, Listener {
     static final int HUD = 20;
     static final int HELLO = 0, SORT = 1, QUICK_STACK = 2, CRAFT = 3, TRASH = 4;
     static final int F_SORT = 1, F_QUICK = 2, F_CRAFT = 4, F_TRASH = 8, F_LADDER = 16, F_MOUSE = 32, F_PEEK = 64, F_FEED = 128, F_PING = 256, F_ACT = 512;
-    static final int F_TYPING = 1024, F_PICTURES = 4096, F_HUD = 1 << 18;
+    static final int F_TYPING = 1024, F_PICTURES = 4096, F_HUD = 1 << 18, F_NO_MAP = 1 << 24, F_NEAR_NAMES = 1 << 25;
     static final int F_LIVE = 16384, F_SLEEP = 32768;
     /** Minimum gap per message type (ms). The sort's own 250 ms gap (Sorting) applies on top. */
     private static final long[] GAP_MS = {500, 0, 400, 60, 60, 150, 0, 250};

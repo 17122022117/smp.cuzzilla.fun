@@ -213,9 +213,9 @@ general-topics:
     fullText: |
       /help tv: build a TV, watch YouTube together
       chunk loader: craft one (recipe book), 2 per player
-      its chunk keeps running while you're away: furnaces, hoppers, redstone, animals (crops only grow with someone near)
-      schematics: Options, SMP Settings, Schematics: add a .litematic, see it in 3D, Place here, or save it as a file again
-      placed, it's a see-through guide with the blocks you still need
+      its chunk keeps running while you're away, crops excepted
+      schematics: Options, SMP Settings, Schematics: Browse builds or add a .litematic; see it in 3D, Place here, Share...
+      placed, it guides you layer by layer, with an arrow to the next missing block
       /help cards: how it works, one card for each thing
   Map:
     shortText: minimap, world map, waypoints
@@ -315,10 +315,10 @@ general-topics:
     shortText: the other places (pause menu, Server Links)
     permission: bukkit.command.help
     fullText: |
-      pause menu, Server Links: the map, stats, the screenshot gallery (members only, the Discord sees it)
-      same menu: season 0 (last year's world), the kitpvp arena, the fps deathmatch (pick guns, then click Deploy)[[race:, racing]][[plots:, plots]]
+      pause menu, Server Links: the map, stats, the screenshot gallery (for members)
+      same menu: season 0 (last year's world), kitpvp, fps deathmatch (pick guns, click Deploy)[[race:, racing]][[plots:, plots]][[brawl:, brawl]]
       over there, the same menu leads back to smp.cuzzilla.fun
-      chat reaches every server; the grey tag before a name ([arena], [[race:[race], ]][[plots:[plots], ]][season 0]) says where they are
+      chat reaches every server; the grey tag before a name ([arena], [[race:[race], ]][[plots:[plots], ]][[brawl:[brawl], ]][season 0]) is where they are
       hold Tab on any server: how many are on each one
   Lucky:
     shortText: lucky blocks (a gamble)

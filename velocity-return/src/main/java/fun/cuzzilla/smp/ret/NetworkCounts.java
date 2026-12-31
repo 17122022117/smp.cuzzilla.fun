@@ -7,7 +7,7 @@ import java.io.UncheckedIOException;
 import java.util.Map;
 
 /**
- * The tab list's network line (owner 2026-12-23: "5 online: 3 smp · 1 kitpvp · 1 deathmatch" on every server). Velocity
+ * The tab list's network line (owner 2026-12-23: "6 online: 3 smp · 1 kitpvp · 1 deathmatch · 1 brawl" on every server). Velocity
  * is the one place that knows who is on which server, so smp-return sends every backend the counts per server over
  * plugin messaging (channel {@code smp:network}); smp-polish turns them into the line (labels, order, colours there).
  * Pure encoding here, unit-tested; the Paper side decodes the same layout (core/NetworkLine.java).

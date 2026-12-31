@@ -1,6 +1,9 @@
 """Fast checks on shipped config files (no server): a YAML typo silently disables a whole file in Bukkit/Paper."""
 import json
+import re
 from pathlib import Path
+
+import pytest
 
 import yaml
 
@@ -46,11 +49,11 @@ def _plain(template: str, **values) -> str:
     return re.sub(r"</?[a-z]+>", "", out)
 
 
-def race_live_text(line: str, live: bool, plots: bool | None = None) -> str:
-    """smp-polish core.race.Live.text: [[race:...]], [[plots:...]] and [[medals:...]] parts of a help line only while that is open (on)."""
+def race_live_text(line: str, live: bool, plots: bool | None = None, brawl: bool | None = None) -> str:
+    """smp-polish core.race.Live.text: [[race:...]], [[plots:...]], [[brawl:...]], [[medals:...]] and [[duels:...]] parts of a help line only while that is open (on)."""
     import re
-    on = {"race": live, "plots": live if plots is None else plots, "medals": live}
-    return re.sub(r"\[\[(race|plots|medals):(.*?)]]", lambda m: m.group(2) if on[m.group(1)] else "", line)
+    on = {"race": live, "plots": live if plots is None else plots, "brawl": live if brawl is None else brawl, "medals": live, "duels": live}
+    return re.sub(r"\[\[(race|plots|brawl|medals|duels):(.*?)]]", lambda m: m.group(2) if on[m.group(1)] else "", line)
 
 
 def test_chat_wrap_matches_what_the_client_drew():
@@ -67,7 +70,7 @@ def test_every_help_page_fits_closed_chat_as_drawn():
     2026-12-22). Now: header + every line as the client wraps it + the back line, at most 10, on every server."""
     cfg = yaml.safe_load((SMP / "smp" / "polish" / "src" / "main" / "resources" / "config.yml").read_text())
     m = cfg["messages"]
-    for server in ("smp", "kitpvp", "museum", "fps", "race", "plots"):
+    for server in ("smp", "kitpvp", "museum", "fps", "race", "plots", "brawl"):
         topics = yaml.safe_load((SMP / server / "config" / "help.yml").read_text())["general-topics"]
         for name, page in topics.items():
             rendered = chat_wrap(_plain(m["help-topic-header"], topic=name.lower(), short=page["shortText"]))
@@ -99,7 +102,7 @@ def test_every_help_page_can_be_reached_by_clicking():
             if link:
                 todo.append(link.group(1))
     assert seen == set(topics), f"no way to click to: {sorted(set(topics) - seen)}"
-    for server in ("kitpvp", "museum", "fps", "race", "plots"):
+    for server in ("kitpvp", "museum", "fps", "race", "plots", "brawl"):
         t = yaml.safe_load((SMP / server / "config" / "help.yml").read_text())["general-topics"]
         for page in t.values():
             for link in re.findall(r"(?m)^\s*/help ([a-z0-9]+):", page["fullText"]):
@@ -342,7 +345,7 @@ def test_kitpvp_server_is_wired_like_season0_and_never_generates():
     assert page.index("auth_request /_auth;") < page.index("}"), "the arena page is behind the login like /game/"
     ops = (SMP / "ops.sh").read_text()
     assert "cmd_kitpvp_install() { arena_install kitpvp" in ops and 'season0_void.py "$work/$name"' in ops
-    assert ops.index('season0_void.py "$work/$name"') < ops.index('"forceload add $box"'), \
+    assert ops.index('season0_void.py "$work/$name"') < ops.index('"forceload add $part"'), \
         "void generators BEFORE the arena chunks are loaded"
 
 
@@ -379,7 +382,7 @@ def test_every_player_server_has_the_tab_list():
     services = yaml.safe_load((SMP / "docker-compose.yml").read_text())["services"]
     servers = {n: s for n, s in services.items() if any(str(v).split(":")[0] in ("./smp/plugins", "./smp/plugins/smp-polish.jar")
                                                           for v in s.get("volumes", []))}
-    assert {"smp", "museum", "kitpvp", "fps", "race", "plots"} <= set(servers), sorted(servers)
+    assert {"smp", "museum", "kitpvp", "fps", "race", "plots", "brawl"} <= set(servers), sorted(servers)
     pins = {n: {m.split(":")[0]: m for m in str(s["environment"].get("MODRINTH_PROJECTS", "")).split()} for n, s in servers.items()}
     for name, s in servers.items():
         for plugin in ("tab-was-taken", "placeholderapi"):
@@ -427,10 +430,10 @@ def test_race_server_is_wired_like_fps():
     assert page.index("auth_request /_auth_race;") < page.index("}"), "the racing page is behind the login like /game/"
     ops = (SMP / "ops.sh").read_text()
     assert "RACE_EVENT_SECRET" in ops and "RCON_PASSWORD_RACE" in ops, "./ops.sh secrets makes its own"
-    assert "smp museum kitpvp fps race plots; do docker compose exec" in ops, "a ban kicks them off the race server too"
+    assert "smp museum kitpvp fps race plots brawl; do docker compose exec" in ops, "a ban kicks them off the race server too"
     guard = (SMP / "client" / "smp-guard.js").read_text()
-    assert "season0|kitpvp|fps|race|plots)" in guard, "the /race/ page connects to /connect/race"
-    assert "game|kitpvp|fps|race|plots|season0" in guard, "a Server Link to /race/ switches in this tab"
+    assert "season0|kitpvp|fps|race|plots|brawl)" in guard, "the /race/ page connects to /connect/race"
+    assert "game|kitpvp|fps|race|plots|brawl|season0" in guard, "a Server Link to /race/ switches in this tab"
     assert "\\/race" in (SMP / "client" / "smp-voice.js").read_text(), "voice from the /race/ page"
     links = yaml.safe_load((SMP / "smp" / "polish" / "src" / "main" / "resources" / "config.yml").read_text())["server-links"]
     assert [(l["url"], l["live"]) for l in links if l["label"] == "racing"] == [("https://play.smp.cuzzilla.fun:8443/race/", "race")]
@@ -447,7 +450,7 @@ def test_env_placeholders_are_only_filled_in_synced_configs():
     compose = yaml.safe_load((SMP / "docker-compose.yml").read_text())
     users = {name: svc for name, svc in compose["services"].items()
              if str((svc.get("environment") or {}).get("REPLACE_ENV_VARIABLES", "")).upper() == "TRUE"}
-    assert {"smp", "museum", "kitpvp", "fps", "race", "plots"} <= set(users)
+    assert {"smp", "museum", "kitpvp", "fps", "race", "plots", "brawl"} <= set(users)
     for name, svc in users.items():
         env = svc["environment"]
         assert str(env.get("REPLACE_ENV_IN_PLACE")).upper() == "FALSE", name
@@ -567,7 +570,7 @@ def test_services_dont_get_secrets_they_never_read():
     # review REG-13: the side servers' RCON passwords are their own, made by ./ops.sh secrets
     svc = d["services"]
     assert svc["smp"]["environment"]["RCON_PASSWORD"] == "${RCON_PASSWORD}"
-    for side in ("museum", "kitpvp", "fps", "race", "plots"):
+    for side in ("museum", "kitpvp", "fps", "race", "plots", "brawl"):
         assert svc[side]["environment"]["RCON_PASSWORD"].startswith(f"${{RCON_PASSWORD_{side.upper()}:-"), side
         assert f"RCON_PASSWORD_{side.upper()}" in (SMP / "ops.sh").read_text().split("cmd_secrets()", 1)[1].split("}", 1)[0]
     assert bot["SESSION_SECRET"] == "" and bot["DISCORD_CLIENT_SECRET"] == ""
@@ -583,7 +586,7 @@ def test_side_servers_have_their_own_internal_secret():
     assert env["museum"]["SMP_BOT_SECRET"] == "${MUSEUM_EVENT_SECRET:-}"
     assert env["kitpvp"]["SMP_BOT_SECRET"] == "${KITPVP_EVENT_SECRET:-}"
     assert env["museum"]["SMP_BOT_URL"] == env["kitpvp"]["SMP_BOT_URL"] == "http://bot:8090"
-    for side in ("fps", "race", "plots"):
+    for side in ("fps", "race", "plots", "brawl"):
         e = d["services"][side]["environment"]
         assert e["SMP_BOT_SECRET"] == f"${{{side.upper()}_EVENT_SECRET:-}}" and e["SMP_BOT_URL"] == "http://bot:8090", side
         assert f"{side.upper()}_EVENT_SECRET" not in d["services"]["bot"]["environment"], side
@@ -603,7 +606,7 @@ def test_nginx_hardening():
     s0 = conf.split("location /season0-map/ {", 1)[1].split("\n    }", 1)[0]
     assert "Content-Security-Policy" in s0 and "auth_request /_auth;" in s0 and "Referrer-Policy" in s0
     assert "location = /season0-map/tiles/players.json {" in conf, "Season 0's map must not list players either"
-    for side in ("/season0/", "/kitpvp/", "/fps/", "/race/", "/plots/"):
+    for side in ("/season0/", "/kitpvp/", "/fps/", "/race/", "/plots/", "/brawl/"):
         assert f"location {side}objects/ {{" in conf, f"{side} re-downloads the build every visit"
     auth = conf.split("location = /_auth {", 1)[1].split("}", 1)[0]
     assert "proxy_http_version 1.1;" in auth
@@ -760,6 +763,18 @@ def test_gateway_backups_are_checked_inside_the_gateway_image(tmp_path):
     assert "stop gateway" not in calls
 
 
+@pytest.mark.parametrize("flag", ["F_NO_MAP", "F_NEAR_NAMES"])
+def test_only_brawl_takes_the_minimap_away_and_keeps_near_names_small(flag):
+    """The switch is a feature bit the server gives; the client reads the same bit, and nobody but Brawl gives it."""
+    polish = SMP / "smp/polish/src/main/java/fun/cuzzilla/smp/polish"
+    client = SMP / "client/overlay/target_teavm_263/src/main/java/net/minecraft/client/web/smp"
+    bit = re.compile(flag + r" = 1 << (\d+)")
+    assert bit.search((polish / "QolNet.java").read_text())[1] == bit.search((client / "SmpQolNet.java").read_text())[1]
+    assert [f.name for f in sorted(polish.rglob("*.java")) if "QolNet." + flag in f.read_text()] == ["BrawlView.java"]
+    start = (polish / "Brawl.java").read_text()
+    assert start.index("if (!active()) return;") < start.index("new BrawlView("), "made on the Brawl server only"
+
+
 def test_the_minimap_cannot_be_esp():
     """Owner 2026-12-10: "make sure players can't use the minimap as ESP". The minimap (and what it draws on: its own
     texture + your own waypoints) must never look at entities or below the surface: no entity/player lists, no
@@ -812,7 +827,7 @@ def test_inlined_scripts_lose_their_comments_and_stay_valid(tmp_path):
     assert apply_smp.strip_js_comments('var a = "http://x"; // note\nvar r = /\\/\\//g; /* b */ var c = a / 2 / 1;') == \
         'var a = "http://x";\nvar r = /\\/\\//g;   var c = a / 2 / 1;'
     node = shutil.which("node")
-    for name in ("smp-tv-player.js", "smp-guard.js", "smp-voice.js", "smp-touch.js", "smp-perf.js", "smp-signal.js", "smp-crash.js", "smp-menu.js"):
+    for name in ("smp-tv-player.js", "smp-guard.js", "smp-voice.js", "smp-touch.js", "smp-perf.js", "smp-signal.js", "smp-crash.js", "smp-menu.js", "smp-sound.js"):
         out = apply_smp.strip_js_comments((SMP / "client" / name).read_text())
         assert "finale" not in out.lower() and "owner 20" not in out, name
         if node:
@@ -905,7 +920,7 @@ def test_ci_runs_every_fast_suite_of_test_all():
     for d in ("gateway", "bot", "client/test", "teaser", "heartbeat", "smp/polish", "velocity-return"):
         assert f" {d} " in allsh.replace("\n", " ") or d in allsh, f"test-all.sh lost {d}"
         assert d in workdirs, f"CI has no step for {d}"
-    fast = "test_configs.py test_watchdog.py test_launch.py"
+    fast = "test_configs.py test_side_servers.py test_watchdog.py test_launch.py"
     assert fast in allsh and any(fast in (s.get("run") or "") for s in steps), "the ops-tools files differ"
     later = [s for job in ci["jobs"].values() for s in job["steps"][2:]]
     assert all("cancelled" in str(s.get("if", "")) for s in later if "name" in s), "a failing step must not hide the next"
@@ -947,7 +962,8 @@ def test_every_setting_the_code_reads_is_in_env_example():
             read |= set(re.findall(r'(?:environ\.get|getenv|env\.get|environ\[|env\()\(?\s*"([A-Z][A-Z0-9_]+)"', f.read_text()))
     example = set(re.findall(r"(?m)^#? ?([A-Z][A-Z0-9_]+)=", (SMP / ".env.example").read_text()))
     internal = {"BACKUP_DIR", "DB_PATH", "BIND_HOST", "BIND_PORT", "GAME_PATH", "FORWARD_HOST", "MUSEUM_HOST", "KITPVP_HOST", "FPS_HOST", "RACE_HOST",
-                    "PLOTS_HOST", "PLOTS_SERVER", "PLOTS_PORT", "PLOTS_WAKE",
+                    "PLOTS_HOST", "PLOTS_SERVER", "PLOTS_PORT", "PLOTS_WAKE", "PLOTS_STATE",
+                    "BRAWL_HOST", "BRAWL_SERVER", "BRAWL_PORT", "BRAWL_WAKE", "BRAWL_STATE",
                 "DISCORD_API_BASE", "BOT_PORT", "BOT_STATE_PATH", "RCON_HOST", "RCON_PORT", "GATEWAY_DB", "BOT_URL",
                 "VELOCITY_HOST", "VELOCITY_PORT", "PROXY_PROTOCOL", "SMP_OPENS_AT", "SMP_LEVEL", "SMP_OPS",
                 "SMP_DATA_DIR", "SMP_BACKUP_DIR"}
@@ -1139,11 +1155,12 @@ def test_every_static_file_is_behind_the_login_the_gun_pack_too():
     names = re.findall(r"^    location ([^\n{]+?) \{", conf, re.M)
     assert len(names) >= 25 and len(blocks) >= 18, "the config's top-level locations (4-space indent)"
     static = [(n, b) for n, b in blocks if re.search(r"^\s*(root|alias)\s", b, re.M)]
-    assert {"/game/", "/fps/", "/race/", "/plots/", "= /plots/", "/kitpvp/", "/season0/", "/download/"} <= {n for n, _ in static}, [n for n, _ in static]
+    assert {"/game/", "/fps/", "/race/", "/plots/", "= /plots/", "/brawl/", "= /brawl/", "/kitpvp/", "/season0/", "/download/"} <= {n for n, _ in static}, [n for n, _ in static]
     for name, body in static:
         head = body.split("location ", 1)[0]
         # /_auth_race is the same login check, asked as "race" (test_racing_stays_hidden_until_race_live)
-        asked = {"/race/": "/_auth_race", "/plots/": "/_auth_plots", "= /plots/": "/_auth_plots_page"}.get(name, "/_auth")
+        asked = {"/race/": "/_auth_race", "/plots/": "/_auth_plots", "= /plots/": "/_auth_plots_page",
+                 "/brawl/": "/_auth_brawl", "= /brawl/": "/_auth_brawl_page"}.get(name, "/_auth")
         assert f"auth_request {asked};" in head, \
             f"location {name} serves files without the login"
     for name in names:
@@ -1233,6 +1250,8 @@ def test_the_tab_lists_network_line_uses_velocitys_server_names():
     assert 'if (!plugin.raceLive()) hidden.add("race");' in tab
     assert net["labels"]["plots"] == "plots"
     assert 'if (!plugin.plotsLive()) hidden.add("plots");' in tab
+    assert net["labels"]["brawl"] == "brawl" and 'if (!plugin.brawlLive()) hidden.add("brawl");' in tab
+    assert 'if (s.on("brawl.server")) return "brawl";' in tab
 
 def test_the_racing_welcome_is_three_lines_and_points_to_real_pages():
     """Racing (docs/RACING-PLAN.md § Lobby): the first-join welcome is 3 lines on screen (pick a track, a car, R to
@@ -1254,6 +1273,7 @@ def test_the_racing_welcome_is_three_lines_and_points_to_real_pages():
         priv = yaml.safe_load((SMP / other / "polish.yml").read_text())
         assert "race" not in priv, f"{other} must never switch racing on"
         assert "plots" not in priv, f"{other} must never switch the plots on"
+        assert "brawl" not in priv, f"{other} must never switch Brawl on"
 
 
 def test_the_plot_server_is_wired_and_shares_nothing_with_the_season():
@@ -1267,7 +1287,7 @@ def test_the_plot_server_is_wired_and_shares_nothing_with_the_season():
     for word in ("SMP_SEED", "CFG_SEED", "TEST_SEED", "BOT_EVENT_SECRET", "smp/private", "docker.sock", "privileged"):
         assert word not in text, word
     refs = set(re.findall(r"\$\{(\w+)", text))
-    assert refs <= {"PLOTS_LIVE", "SMP_VERSION", "PAPER_BUILD", "PLOTS_MEMORY", "SMP_OPS", "RCON_PASSWORD_PLOTS", "PLOTS_EVENT_SECRET",
+    assert refs <= {"PLOTS_LIVE", "BRAWL_LIVE", "SMP_VERSION", "PAPER_BUILD", "PLOTS_MEMORY", "SMP_OPS", "RCON_PASSWORD_PLOTS", "PLOTS_EVENT_SECRET",
                     "SMP_DATA_DIR", "SMP_BACKUP_DIR"}, refs
     assert env["RCON_PASSWORD"] == "${RCON_PASSWORD_PLOTS:-}", "never the season server's, not even as a fallback"
     assert env["SEED"] == "0" and env["LEVEL"] == "plots" and env["MODE"] == "creative" and env["FORCE_GAMEMODE"] == "true"
@@ -1295,13 +1315,93 @@ def test_the_plot_server_is_wired_and_shares_nothing_with_the_season():
     gw = d["gateway"]
     assert gw["environment"]["PLOTS_WAKE"] == "/wake/plots"
     assert "${SMP_DATA_DIR:-./data}/plots-wake:/wake" in gw["volumes"]
-    assert not [v for v in gw["volumes"] if "plots" in v and "plots-wake" not in v], "the gateway sees none of its files"
+    assert [v for v in gw["volumes"] if "plots" in v and "plots-wake" not in v] == ["${SMP_DATA_DIR:-./data}/plots-run:/run-plots:ro"], \
+        "of its files the gateway sees only run.sh's one word (asleep, full ...), and can't write it"
+    assert gw["environment"]["PLOTS_STATE"] == "/run-plots/state"
     priv = yaml.safe_load((SMP / "plots" / "polish.yml").read_text())
     assert priv == {"plots": {"server": True}, "qol": {"worlds": []}, "test-guard": {"worlds": []}, "voice": {"server": "plots"},
                     "guns": {"enabled": False}, "shops": {"enabled": False}}
     assert (SMP / "plots" / "config" / "config" / "paper-global.yml").read_text().count("${CFG_FORWARDING_SECRET}") == 1
     toml = (SMP / "velocity" / "velocity.toml").read_text()
     assert 'plots = "plots:25565"' in toml and '"plots.build" = ["plots"]' in toml
+
+
+def test_the_brawl_server_is_wired_and_shares_nothing_with_the_season():
+    """docs/BRAWL-PLAN.md: a server of its own like the plots, asleep with the same script. Nothing of the season server's in it."""
+    import re
+    d = yaml.safe_load((SMP / "docker-compose.yml").read_text())["services"]
+    k, env, vols = d["brawl"], d["brawl"]["environment"], d["brawl"]["volumes"]
+    assert "env_file" not in k and "ports" not in k and "depends_on" not in k
+    text = yaml.safe_dump(k)
+    for word in ("SMP_SEED", "CFG_SEED", "TEST_SEED", "BOT_EVENT_SECRET", "smp/private", "docker.sock", "privileged"):
+        assert word not in text, word
+    refs = set(re.findall(r"\$\{(\w+)", text))
+    assert refs == {"RACE_LIVE", "PLOTS_LIVE", "BRAWL_LIVE", "SMP_VERSION", "PAPER_BUILD", "BRAWL_MEMORY", "SMP_OPS", "RCON_PASSWORD_BRAWL",
+                    "BRAWL_EVENT_SECRET", "SMP_DATA_DIR"}, refs
+    assert env["RCON_PASSWORD"] == "${RCON_PASSWORD_BRAWL:-}", "never the season server's, not even as a fallback"
+    assert env["LEVEL"] == "brawl" and env["MODE"] == "adventure" and env["SEED"] == "0" and env["GENERATE_STRUCTURES"] == "false"
+    for v in vols:
+        host = v.split(":/", 1)[0]
+        assert "/brawl" in host and "SMP_DATA_DIR" in host or v.endswith(":ro"), v
+    assert [v for v in vols if ":/wake" in v] == ["${SMP_DATA_DIR:-./data}/brawl-wake:/wake:ro"], "the signal: read-only"
+    assert k["entrypoint"] == ["/bin/bash", "/plots/run.sh"] and "./plots/run.sh:/plots/run.sh:ro" in vols and env["SLEEPER"] == "brawl"
+    gw = d["gateway"]
+    assert gw["environment"]["BRAWL_WAKE"] == "/wake-brawl/brawl" and "${SMP_DATA_DIR:-./data}/brawl-wake:/wake-brawl" in gw["volumes"]
+    assert [v for v in gw["volumes"] if "brawl" in v and "brawl-wake" not in v] == ["${SMP_DATA_DIR:-./data}/brawl-run:/run-brawl:ro"], \
+        "of its files the gateway sees only run.sh's one word (asleep, full ...), and can't write it"
+    assert gw["environment"]["BRAWL_STATE"] == "/run-brawl/state"
+    assert "brawl" not in d["velocity"].get("depends_on", [])
+    priv = yaml.safe_load((SMP / "brawl" / "polish.yml").read_text())
+    assert priv == {"brawl": {"server": True}, "qol": {"worlds": []}, "voice": {"server": "brawl"}, "guns": {"enabled": False}}
+    assert (SMP / "brawl" / "config" / "config" / "paper-global.yml").read_text().count("${CFG_FORWARDING_SECRET}") == 1
+    toml = (SMP / "velocity" / "velocity.toml").read_text()
+    assert 'brawl = "brawl:25565"' in toml and '"brawl.arena" = ["brawl"]' in toml
+    ops = (SMP / "ops.sh").read_text()
+    assert "arena_install brawl" in ops and "brawl_world.py --check" in ops, "its command blocks go before anything runs"
+
+
+def test_when_memory_runs_out_a_sleeper_goes_first():
+    """The homelab is shared and close to full: Linux must take a server that sleeps most of the day, never the season's."""
+    d = yaml.safe_load((SMP / "docker-compose.yml").read_text())["services"]
+    sleepers = {n for n, k in d.items() if k.get("entrypoint") == ["/bin/bash", "/plots/run.sh"]}
+    assert sleepers == {"plots", "brawl"}
+    for n, k in d.items():
+        assert "oom_score_adj" not in k, f"{n}: run.sh gives the points to Java alone, not to the shell that waits (test_plots_run.py)"
+    assert d["brawl"]["mem_limit"] == d["brawl"]["memswap_limit"] == "2g", "Brawl can't grow into the others' memory"
+    assert {n for n, k in d.items() if "cpu_shares" in k} == sleepers and all(d[n]["cpu_shares"] <= 256 for n in sleepers), \
+        "while one of them starts, the servers people play on come first"
+
+
+def test_brawl_stays_hidden_until_brawl_live():
+    """BRAWL_LIVE, off by default, like PLOTS_LIVE: no Server Link, no /help words, no page, and nothing that wakes it."""
+    import re
+    assert re.search(r"(?m)^BRAWL_LIVE=0$", (SMP / ".env.example").read_text())
+    compose = yaml.safe_load((SMP / "docker-compose.yml").read_text())["services"]
+    for svc in ("smp", "museum", "kitpvp", "fps", "race", "plots", "brawl", "velocity"):
+        assert compose[svc]["environment"]["BRAWL_LIVE"] == "${BRAWL_LIVE:-0}", svc
+    links = yaml.safe_load((SMP / "smp/polish/src/main/resources/config.yml").read_text())["server-links"]
+    assert [l["url"] for l in links if l.get("live") == "brawl"] == ["https://play.smp.cuzzilla.fun:8443/brawl/"]
+    assert len([l for l in links if "brawl" in l["url"]]) == 1
+    help_smp = (SMP / "smp" / "config" / "help.yml").read_text().splitlines()
+    assert "brawl" not in "\n".join(race_live_text(l, True, brawl=False) for l in help_smp)
+    on = "\n".join(race_live_text(l, False, brawl=True) for l in help_smp)
+    assert "[brawl]" in on and ", brawl" in on
+    nginx = (SMP / "nginx" / "mc.conf").read_text()
+
+    def block(head):
+        b = nginx[nginx.index(head):]
+        return b[:b.index("\n    }")]
+    for area in ("brawl", "brawl-page"):
+        b = block("location = /_auth_" + area.replace("-", "_") + " {")
+        assert "internal;" in b and "proxy_pass http://smp_gateway/_auth;" in b and f"X-SMP-Area {area};" in b
+    page, files = block("location = /brawl/ {"), block("location /brawl/ {")
+    assert "auth_request /_auth_brawl_page;" in page and "auth_request /_auth_brawl;" in files
+    for b in (page, files):
+        assert "error_page 403 = @brawl_wait;" in b and "error_page 401 = @login;" in b
+    assert "rewrite ^ /brawl-wait break;" in block("location @brawl_wait {")
+    assert "location = /brawl { return 301 /brawl/; }" in nginx and "location = /connect/brawl {" in nginx
+    readme = (SMP / "brawl" / "README.md").read_text()
+    assert "BRAWL_LIVE" in readme and "Order:" in readme
 
 
 def test_the_plots_stay_hidden_until_plots_live():

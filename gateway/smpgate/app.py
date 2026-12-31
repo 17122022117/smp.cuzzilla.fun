@@ -212,9 +212,11 @@ async def stats(request: web.Request) -> web.StreamResponse:
             return not_member_page(cfg)
     except DiscordError:
         return message("Discord isn't answering", "Try again in a minute.", "", 503)
-    which = {"0": "museum", "kitpvp": "kitpvp", "fps": "fps", "race": "race"}.get(request.query.get("s", ""), "smp")
+    which = {"0": "museum", "kitpvp": "kitpvp", "fps": "fps", "race": "race", "brawl": "brawl"}.get(request.query.get("s", ""), "smp")
     if which == "race" and not cfg_race_live(cfg):
         which = "smp"                            # racing isn't open yet (RACE_LIVE): no tab, no page
+    if which == "brawl" and not cfg.brawl_live:
+        which = "smp"                            # the same (BRAWL_LIVE)
     return page("Stats", stats_page.render(request.app, player.mc_name, which), 200, "The numbers")
 
 
@@ -332,8 +334,10 @@ async def auth_check(request: web.Request) -> web.Response:
     if request.headers.get("X-SMP-Area") == "race" and not cfg_race_live(request.app["cfg"]):
         return web.Response(status=403)          # nginx shows /race-closed (racing isn't open yet: RACE_LIVE)
     area = request.headers.get("X-SMP-Area")
-    if area in ("plots", "plots-page"):          # the page itself only once the server is awake (nginx: /plots-wait)
-        if not request.app["cfg"].plots_live or area == "plots-page" and not await request.app["plots"].up():
+    from . import plots
+    if area in ("plots", "plots-page", "brawl", "brawl-page"):   # the page itself only once the server is awake (nginx: /plots-wait)
+        name = area.removesuffix("-page")
+        if not plots.live(request.app["cfg"], name) or area.endswith("-page") and not await request.app[name].up():
             return web.Response(status=403)
     return web.Response(status=204, headers={"X-SMP-Player": player.mc_name})
 
@@ -508,6 +512,7 @@ def create_app(cfg: Config, discord: Discord | None = None, db: DB | None = None
     app.router.add_get("/connect/fps", handle_connect)       # FPS deathmatch server (guns test range)
     app.router.add_get("/connect/race", handle_connect)      # racing server (docs/RACING-PLAN.md)
     app.router.add_get("/connect/plots", handle_connect)     # the plot server (docs/PLOTWORLD-PLAN.md)
+    app.router.add_get("/connect/brawl", handle_connect)     # Brawl (docs/BRAWL-PLAN.md)
     app.router.add_get("/voice", handle_voice)                # proximity voice (voice.py)
     app.router.add_post("/internal/voice/positions", handle_positions)  # smp-polish only (docker network)
     app.router.add_post("/internal/stats", stats_page.handle_post)      # smp-polish only (docker network)
@@ -527,6 +532,8 @@ def create_app(cfg: Config, discord: Discord | None = None, db: DB | None = None
     plots.setup(app)
     from . import inputs
     inputs.setup(app)
+    from . import browse                    # the skins and schematics to browse in the game (docs/BROWSE-PLAN.md)
+    browse.setup(app)
     return app
 
 

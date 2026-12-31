@@ -66,12 +66,12 @@ public final class SmpHud {
 
 	/** Driving on a track, the server says (SmpQolNet HUD): the minimap would cover the windscreen. Its switch, its key
 	 *  and the world map stay as they are; out of the car, or on a server without racing, it is back whatever was said
-	 *  last. */
+	 *  last. A server whose map says nothing (Brawl: redstone rooms and a void) has none at all: F_NO_MAP. */
 	static boolean driving;
 
 	static boolean minimapShown() {
 		net.minecraft.client.player.LocalPlayer p = Minecraft.getInstance().player;
-		return minimap && !(driving && SmpQolNet.has(SmpQolNet.F_HUD) && p != null && p.isPassenger());
+		return minimap && !SmpQolNet.has(SmpQolNet.F_NO_MAP) && !(driving && SmpQolNet.has(SmpQolNet.F_HUD) && p != null && p.isPassenger());
 	}
 
 	public static void install() {
@@ -87,6 +87,8 @@ public final class SmpHud {
 		SmpNameMarks.register(SmpActivity::mark);
 		SmpVoiceTags.install();
 		SmpTyping.install();
+		// a fight at arm's length (Brawl): the name of whoever you hit would cover half the screen
+		net.minecraft.client.renderer.SubmitNodeCollection.webNearNames = () -> SmpQolNet.has(SmpQolNet.F_NEAR_NAMES);
 		SmpPictures.install();
 		Hud.webCrosshair = SmpGunFx::crosshair;   // guns: blooming crosshair, none while aiming
 		Hud.webFoodOverlay = (g, p, y, x) -> food && SmpFood.draw(g, p, y, x);
@@ -202,7 +204,7 @@ public final class SmpHud {
 		try {
 			if (minimapShown()) {
 				moving |= SmpMinimap.draw(g);
-			} else if (driving) {
+			} else if (driving || SmpQolNet.has(SmpQolNet.F_NO_MAP)) {
 				SmpMinimap.shown = false;
 			}
 			if (waypoints) {

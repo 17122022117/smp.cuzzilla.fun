@@ -38,7 +38,7 @@ public final class SmpQolNet {
 	static final int VERSION = 1;
 	static final Identifier CHANNEL = Identifier.fromNamespaceAndPath("smp", "qol");
 	private static final Identifier REGISTER = Identifier.fromNamespaceAndPath("minecraft", "register");
-	public static final int F_SORT = 1, F_QUICK = 2, F_CRAFT = 4, F_TRASH = 8, F_LADDER = 16, F_MOUSE = 32, F_PEEK = 64, F_FEED = 128, F_PING = 256, F_ACT = 512, F_TYPING = 1024, F_FRIENDS = 2048, F_PICTURES = 4096, F_REEL = 8192, F_LIVE = 16384, F_SLEEP = 32768, F_TV = 65536, F_HUD = 1 << 18, F_CARDS = 1 << 19, F_LINKS = 1 << 20;
+	public static final int F_SORT = 1, F_QUICK = 2, F_CRAFT = 4, F_TRASH = 8, F_LADDER = 16, F_MOUSE = 32, F_PEEK = 64, F_FEED = 128, F_PING = 256, F_ACT = 512, F_TYPING = 1024, F_FRIENDS = 2048, F_PICTURES = 4096, F_REEL = 8192, F_LIVE = 16384, F_SLEEP = 32768, F_TV = 65536, F_HUD = 1 << 18, F_CARDS = 1 << 19, F_LINKS = 1 << 20, F_NO_MAP = 1 << 24, F_NEAR_NAMES = 1 << 25;
 	public static final int AREA_TOP = 0, AREA_MAIN = 1;
 	public static final int ROTATE = 0, SPREAD = 1, CLEAR = 2;
 

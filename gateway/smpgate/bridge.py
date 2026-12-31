@@ -23,7 +23,7 @@ class Conn:
         self.ws = ws
         self.writer: asyncio.StreamWriter | None = None
         self.name = name        # bound Minecraft name
-        self.server = server    # "smp", "museum", "kitpvp", "fps", "race" or "plots": whose voice positions may speak for this player
+        self.server = server    # "smp", "museum", "kitpvp", "fps", "race", "plots" or "brawl": whose voice positions may speak for this player
         self.ip = ""
 
     async def kill(self, reason: str) -> None:
@@ -46,16 +46,17 @@ def client_ip(request: web.Request) -> str:
 
 
 def side_host(cfg, path: str) -> str | None:
-    """The handshake host of a side server (/connect/season0, /connect/kitpvp), or None for the SMP itself. Side
+    """The handshake host of a side server (/connect/season0, /connect/kitpvp, /connect/brawl …), or None for the SMP itself. Side
     servers stay open while the launch gate keeps the SMP shut."""
     tail = path.rstrip("/").rsplit("/", 1)[-1]
     return {"season0": cfg.museum_host, "kitpvp": cfg.kitpvp_host, "fps": cfg.fps_host,
-            "race": cfg.race_host, "plots": getattr(cfg, "plots_host", "")}.get(tail)
+            "race": cfg.race_host, "plots": getattr(cfg, "plots_host", ""),
+            "brawl": getattr(cfg, "brawl_host", "")}.get(tail)
 
 
 def server_of(path: str) -> str:
     return {"season0": "museum", "kitpvp": "kitpvp", "fps": "fps", "race": "race",
-            "plots": "plots"}.get(path.rstrip("/").rsplit("/", 1)[-1], "smp")
+            "plots": "plots", "brawl": "brawl"}.get(path.rstrip("/").rsplit("/", 1)[-1], "smp")
 
 
 async def handle_connect(request: web.Request) -> web.StreamResponse:
@@ -81,15 +82,18 @@ async def handle_connect(request: web.Request) -> web.StreamResponse:
     if request.path == "/connect/plots":
         if not getattr(cfg, "plots_live", False):
             return web.Response(status=403, text="the plots aren't open yet")
+    if request.path == "/connect/brawl" and not getattr(cfg, "brawl_live", False):
+        return web.Response(status=403, text="Brawl isn't open yet")
     try:
         if not await app["discord"].is_member(player.discord_id):
             return web.Response(status=403, text="not in the Discord server")
     except DiscordError:
         return web.Response(status=503, text="Discord unavailable, try again")
 
-    if side == getattr(cfg, "plots_host", None) and not await app["plots"].up():
-        app["plots"].want()                      # a tab from before it went to sleep: it starts, the page asks again
-        return web.Response(status=503, text="the plots are waking up")
+    sleeper = server_of(request.path)
+    if sleeper in ("plots", "brawl") and not await app[sleeper].up():
+        app[sleeper].want()                      # a tab from before it went to sleep: it starts, the page asks again
+        return web.Response(status=503, text="the plots are waking up" if sleeper == "plots" else "Brawl is waking up")
 
     conns: dict[str, set[Conn]] = app["conns"]
     ip = client_ip(request)
@@ -112,7 +116,7 @@ async def handle_connect(request: web.Request) -> web.StreamResponse:
         await ws.close(code=1000, message=b"raw")
         return ws
 
-    # /connect/season0 and /connect/kitpvp (the site's /season0/ and /kitpvp/ pages): side servers next to the SMP. The
+    # /connect/season0, /connect/kitpvp, /connect/brawl … (the site's /season0/, /kitpvp/, /brawl/ pages): side servers next to the SMP. The
     # handshake address is the only routing signal Velocity sees (forced host); login and identity are identical.
     host = side or cfg.forward_host
     rewriter = mcproto.LoginRewriter(player.mc_name, host, cfg.velocity_port)

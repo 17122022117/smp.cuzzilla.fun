@@ -14,7 +14,7 @@ from pathlib import Path
 
 from aiohttp import web
 
-from . import mcproto
+from . import masks, mcproto
 
 MAX_BYTES = 64 * 1024
 PNG_SIG = b"\x89PNG\r\n\x1a\n"
@@ -129,6 +129,8 @@ async def get(request: web.Request) -> web.StreamResponse:
     uid, ext = request.match_info["uid"], request.match_info["ext"]
     if not UUID_HEX.match(uid):
         raise web.HTTPNotFound()
+    if uid in masks.HEADS:                       # one of Brawl's masks, not a player
+        return await masks.answer(request, uid, ext)
     found = by_uuid(request.app, uid)
     if not found:
         raise web.HTTPNotFound()
@@ -144,6 +146,7 @@ async def get(request: web.Request) -> web.StreamResponse:
 
 
 def setup(app: web.Application) -> None:
+    masks.setup(app)
     app.router.add_post("/skin", upload)
     app.router.add_delete("/skin", upload)
     app.router.add_get("/skins/index.json", index)

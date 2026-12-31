@@ -7,7 +7,7 @@ import org.bukkit.OfflinePlayer;
 import java.time.Instant;
 
 /** %smppolish_*% for TAB: deaths, playtime, flair, day, afk, input, voice, and the tab list's per-server parts (server,
- *  network, tab_info, tab_suffix, below, below_fancy: TabLines). Reads caches only. */
+ *  network, tab_info, tab_suffix, below, below_fancy: TabLines; tag: Brawl). Reads caches only. */
 final class PolishExpansion extends PlaceholderExpansion {
     private final SmpPolish plugin;
 
@@ -32,6 +32,7 @@ final class PolishExpansion extends PlaceholderExpansion {
             case "tab_suffix": return tab.row(p.getUniqueId()).suffix();
             case "below": return Long.toString(tab.row(p.getUniqueId()).below());
             case "below_fancy": return tab.row(p.getUniqueId()).belowFancy();
+            case "tag": return BrawlView.tag(p.getUniqueId());        // over the head (brawl: the player's number and colour)
             default: break;
         }
         Stats.Snap s = plugin.stats().get(p.getUniqueId());

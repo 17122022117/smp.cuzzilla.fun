@@ -15,10 +15,13 @@ SMP_CHECK_BROWSER=firefox runs it in Firefox instead (if Playwright has it).
 """
 from __future__ import annotations
 
+import gzip
 import json
 import os
 import re
+import struct
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -334,3 +337,98 @@ def test_two_cars_pushing_hash_the_same(page, jvm):
             failures.append(f"{a} into {b}: first differing second {bad}")
     REPORT["pairs"] = table
     assert not failures, failures
+
+
+# What this compiler's class library answers differently, by value: {function: how, and why that does no harm}. A function that is not here must
+# answer what Java answers (numbers to 1 part in 10^9; which zero, and which NaN, does not count).
+LIBRARY_DIFFERENT = {
+    "Math.round": "halves away from zero: half a pixel in the overlay; the car code has M.round",
+    "Math.round float": "as Math.round",
+    "Math.rint": "it is Math.round there: only asked whether a small number is whole",
+    "Math.tanh": "NaN beyond 709 (e^x / e^x): asked for a steering wheel's and a gun's angle, over 25 and 70",
+    "Math.hypot": "NaN instead of infinity when the other side is NaN",
+    "Double.isInfinite": "true for NaN: banned in the car code, one use in a debug line that asks isNaN first",
+    "Double.parseDouble": "the words NaN and Infinity throw: nothing writes them",
+    "Double.toString": "asked by reading the words back, see Double.parseDouble",
+    "Double.valueOf": "as Double.parseDouble",
+    "Float.parseFloat": "as Double.parseDouble",
+    "%": "a - (whole part of a / b) * b: another answer for b = 0 or infinite, less exact for a over 10^9; ours are angles % 360",
+    "%  float": "as %",
+    "less": "a NaN can take the true branch (docs/CARS-PLAN.md, Determinism, rule 4)",
+}
+
+
+def number(bits: str) -> float:
+    return struct.unpack(">d", bytes.fromhex(bits))[0]
+
+
+def same_answer(a: str, b: str) -> bool:
+    if a[0] != "D" or b[0] != "D":                         # (L: a whole number, T: words, X: it throws)
+        return a == b
+    x, y = number(a[1:]), number(b[1:])
+    return x == y or x != x and y != y or abs(x - y) <= 1e-9 * max(1e-3, abs(x), abs(y))
+
+
+def quick_ask(g: Game, line: str, seconds=20) -> str | None:
+    """One answer, or None: a trap (no Java exception: nothing catches it) ends the frame before the answer is given."""
+    g.js("(q) => { window.__smpCarCheckOut = []; window.__smpCarCheck = q; }", [line])
+    end = time.time() + seconds
+    while time.time() < end:
+        if out := g.js("() => window.__smpCarCheckOut"):
+            return out[0]["answer"]
+        g.page.wait_for_timeout(50)
+    return None
+
+
+def test_the_class_library_answers_what_java_answers(page, jvm):
+    """Every library function the cars and our layer use (LibCheckTest holds that list complete), on awkward numbers, by VALUE. The bits test
+    above only told "different": Math.IEEEremainder stood there as allowed while it gave 6.2 for -0.08 and threw cars off the road."""
+    there, here, traps = [], [], []
+    k = 0
+    while rows := jvm.ask(f"library {k}"):
+        there += rows.strip(";").split(";")
+        name = rows.split("|")[0]
+        if (got := quick_ask(page, f"library {k}")) is None:
+            traps.append(name)
+            here += [r.rsplit("|", 1)[0] + "|Xtraps" for r in rows.strip(";").split(";")]
+        else:
+            here += got.strip(";").split(";")
+        k += 1
+    assert k > 50 and len(there) == len(here) > 5000
+    odd = {}
+    for a, b in zip(there, here):
+        n, x, y, want = a.split("|")
+        got = b.split("|")
+        assert got[:3] == [n, x, y], (a, b)
+        if not same_answer(want, got[3]):
+            show = lambda v: repr(number(v[1:])) if v[0] == "D" else str(int(v[1:], 16)) if v[0] == "L" else v[1:]
+            odd.setdefault(n, []).append(f"({number(x)!r}, {number(y)!r}): java {show(want)}, browser {show(got[3])}")
+    REPORT["library"] = {"answers compared": len(there), "different": odd, "traps": traps}
+    new = {n: v[:12] for n, v in odd.items() if n not in LIBRARY_DIFFERENT}
+    assert not new, f"these functions answer something else in the browser: {json.dumps(new, indent=1)}"
+    # the one whole division WebAssembly refuses: it must stay the only kind (a client that did it would lose that frame)
+    assert jvm.ask("divide -2147483648 -1") == "-2147483648" and quick_ask(page, "divide 7 -2") == "-3"
+    assert quick_ask(page, "divide -2147483648 -1", 5) is None, "no trap any more: put the pair back into LibCheck.table"
+    assert not (gone := set(LIBRARY_DIFFERENT) - set(odd)), f"no longer different, take them off the list: {gone}"
+
+
+def test_a_recorded_race_is_drawn_the_same(page, jvm):
+    """One driver's whole race at 300 ms (cars/check/src/test/resources, LibCheckTest records it) through the client's netcode: messages in, a
+    picture a frame. Every car stands where the JVM draws it, to a millimetre."""
+    tape = gzip.decompress((SMP / "cars/check/src/test/resources/race-300.tape.gz").read_bytes()).hex()
+    there = jvm.ask("race " + tape).strip(";").split(";")
+    here = browser_ask(page, ["race " + tape])[0]
+    got = here["answer"].strip(";").split(";")
+    assert len(there) == len(got) > 2000
+    worst, at, turn = 0.0, None, 0.0
+    for f, (a, b) in enumerate(zip(there, got)):
+        x, y = a.split(), b.split()
+        assert len(x) == len(y) and x[::8] == y[::8], f"other cars in frame {f}"
+        for i in range(0, len(x), 8):
+            p, q = [number(v) for v in x[i + 1:i + 8]], [number(v) for v in y[i + 1:i + 8]]
+            d = max(abs(u - v) for u, v in zip(p[:3], q[:3]))
+            if not d <= worst:
+                worst, at = d, f"frame {f}, car {x[i]}: java {p[:3]}, browser {q[:3]}"
+            turn = max(turn, min(max(abs(u - v) for u, v in zip(p[3:], q[3:])), max(abs(u + v) for u, v in zip(p[3:], q[3:]))))
+    REPORT["recorded race"] = {"frames": len(got), "worst (blocks)": worst, "where": at, "worst turn (quaternion)": turn, "browser ms": round(here["ms"])}
+    assert worst < 0.001 and turn < 0.001, f"the browser draws the recorded race differently: {worst} blocks, {turn}; {at}"

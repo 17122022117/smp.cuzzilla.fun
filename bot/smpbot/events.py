@@ -160,7 +160,7 @@ def make_app(secret: str, outbox: Outbox, post: Callable[[str], Awaitable[None]]
             except Exception as e:  # noqa: BLE001
                 log.warning("late gallery post %s could not be removed: %r", mid, e)
     def side_server(given: str) -> str | None:
-        """The side server (kitpvp, Season 0) whose own secret this is, or None."""
+        """The side server (kitpvp, brawl, Season 0) whose own secret this is, or None."""
         found = None
         for s, label in (side_secrets or {}).items():
             if len(s) >= 32 and hmac.compare_digest(given.encode(), s.encode()):

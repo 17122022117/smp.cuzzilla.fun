@@ -143,7 +143,8 @@ def test_unsafe_landing_is_refused_without_using_the_cooldown(qol, ps):
     warp(qol, visitor, code, "warp-blocked")
     qol.scene.fill(A[0], A[1], A[2], A[0], A[1] + 1, A[2], "lava")
     warp(qol, visitor, code, "warp-blocked")
-    qol.scene.fill(A[0], A[1], A[2], A[0], A[1] + 1, A[2], "air")
+    # all of the lava: it spreads after 1.5 s, and what has spread flows back into the spot
+    qol.scene.fill(A[0] - 4, A[1], A[2] - 4, A[0] + 4, A[1] + 1, A[2] + 4, "air")
     warp(qol, visitor, code, "warp-done")                     # no cooldown was used by the refusals
 
 
@@ -172,6 +173,8 @@ def test_riding_and_a_pearl_in_flight_and_another_dimension(qol, ps):
     owner, visitor = ps[OWNER], ps[VISITOR]
     # a warp in the nether
     qol.con.run(f"execute in minecraft:the_nether run forceload add {A[0] - 8} {A[2] - 8} {A[0] + 8} {A[2] + 8}")
+    # a closed shell first: the terrain is another one in every run, and a lava pocket behind the wall ran into the room (12-31)
+    qol.con.run(f"execute in minecraft:the_nether run fill {A[0] - 3} 69 {A[2] - 3} {A[0] + 3} 75 {A[2] + 3} netherrack")
     qol.con.run(f"execute in minecraft:the_nether run fill {A[0] - 2} 70 {A[2] - 2} {A[0] + 2} 74 {A[2] + 2} air")
     qol.con.run(f"execute in minecraft:the_nether run fill {A[0] - 2} 69 {A[2] - 2} {A[0] + 2} 69 {A[2] + 2} netherrack")
     qol.con.run(f"execute in minecraft:the_nether run tp {OWNER} {A[0] + 0.5} 70 {A[2] + 0.5}")

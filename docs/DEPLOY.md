@@ -99,6 +99,12 @@ On the exact commit that gets released, with a clean tree, both runs:
 - Cars: the registry `plugins/SmpPolish/cars-<level>.yml` (one per world set: `cars-world.yml` in the season) and the
   players' `world/playerdata` hold the car items between them: restore them together, from the same archive (a whole
   `./ops.sh restore` does). One without the other can show a car twice, or lose one.
+- Trades: `plugins/SmpPolish/trades.yml` holds trades that count but aren't in both players' files yet; almost always
+  `open: []`. It belongs to the player files: restore both from the same archive. A player file older than an open trade gets
+  nothing from it: the admin note and the server log list what was not handed out, give it back by hand if it is owed.
+  **"trading is OFF: trades.yml can't be read":** nobody can trade, and things waiting from a trade stay with their owners,
+  unseen. Stop the smp, repair the file (a copy lies beside it as `trades.yml.corrupt-<time>`), start it. Only
+  delete it if `open:` was empty: an entry in it is one half of somebody's trade.
 - The web map's tiles are not in the backups (regenerable): run `./ops.sh map-render` after a world restore.
 - Real restore of the name bindings: `./ops.sh restore-gateway <gateway-*.db>` (integrity check, asks, stops the
   gateway, keeps the old DB in the volume's `before-restore-<stamp>/`, drops `-wal`/`-shm`, copies the skins mirror

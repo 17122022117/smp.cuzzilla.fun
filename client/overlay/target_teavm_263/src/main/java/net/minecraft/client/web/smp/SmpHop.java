@@ -1,4 +1,4 @@
-// SMP: switching game pages on a phone (smp <-> kitpvp <-> season 0, smp-guard.js section 9). Part of the smp overlay,
+// SMP: switching game pages on a phone (smp <-> kitpvp <-> brawl <-> season 0, smp-guard.js section 9). Part of the smp overlay,
 // not upstream. The page asks (window.__smpHopTo); this disconnects like the pause menu's Disconnect, so the world is
 // freed and the server logs the player out at once, then lets the page navigate (window.__smpHopGo).
 

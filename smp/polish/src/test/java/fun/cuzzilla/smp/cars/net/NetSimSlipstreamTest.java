@@ -50,12 +50,13 @@ class NetSimSlipstreamTest {
             for (NetSim.Link l : new NetSim.Link[] {lead.up, lead.down, me.up, me.down}) l.tcp = true;
             lead.script = t -> t < 3 ? 0 : CarInput.pack(1, 0, 0, 0);
             // looks out of the wake for 3 s of every 9 and lifts 3 blocks behind the car ahead until it is 8 back: by what it sees, since one
-            // that lifted by the clock fell out of the wake for good on a bad line, and then this showed nothing
+            // that lifted by the clock fell out of the wake for good on a bad line, and then this showed nothing. It is back on the throttle in
+            // time to be 8 back (0.7 s ahead by how fast the gap opens), as a driver is: waiting for the 8 themselves it fell out for good too
             boolean[] lifts = new boolean[1];
-            double[] gap = {10};
+            double[] gap = {10, 0};                                // blocks, and how fast it opens
             me.script = t -> {
                 if (gap[0] < 3) lifts[0] = true;
-                if (gap[0] > 8) lifts[0] = false;
+                if (gap[0] + gap[1] * 0.7 > 8) lifts[0] = false;
                 int flags = hand && t > 20 ? CarInput.MANUAL : 0;
                 return CarInput.pack(t < 3.1 || lifts[0] ? 0 : 1, 0, 0, flags);
             };
@@ -79,6 +80,7 @@ class NetSimSlipstreamTest {
                     s.tick(List.of(new Slipstream.Car("1", a.px, a.py, a.pz, a.vx, a.vz, 3), new Slipstream.Car("2", b.px - LANE + aside, b.py, b.pz, b.vx, b.vz, 3)), 0.05, (x, y) -> wake);
                     int level = s.level("2");
                     gap[0] = a.pz - b.pz - 6;
+                    gap[1] = a.vz - b.vz;
                     if (level != told[0]) {
                         told[0] = level;
                         told[1]++;

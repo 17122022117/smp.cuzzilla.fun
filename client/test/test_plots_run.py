@@ -23,7 +23,7 @@ import plots_backup  # noqa: E402
 
 FAKE_SERVER = """#!/bin/bash
 # "Minecraft": up after $BOOT seconds, writes the time into the world, stops on TERM or when the file `stop` appears
-cd "$BOX"; echo "$$ $(date +%s.%N)" >> starts; ls plugins-seen >/dev/null 2>&1
+cd "$BOX"; echo "$$ $(date +%s.%N)" >> starts; cat /proc/$$/oom_score_adj > points; ls plugins-seen >/dev/null 2>&1
 [[ -e crash-early ]] && exit 1
 [[ -e hang ]] && { trap 'exit 1' TERM; while :; do sleep 0.1; done; }
 trap 'echo saved > data/plots/saved; rm -f up; echo stopped >> stops; exit 0' TERM
@@ -53,8 +53,14 @@ class Box:
         self.env = dict(os.environ, BOX=str(d), PATH=f"{d / 'bin'}:{os.environ['PATH']}", PLOTS_WAKE=str(d / "wake/plots"),
                         PLOTS_STATE=str(d / "state/state"), PLOTS_DATA=str(d / "data"), PLOTS_BACKUPS=str(d / "backups"),
                         PLOTS_START=str(d / "bin/server"), PLOTS_FAWE=str(d / "fawe.jar"),
-                        FAWE_SHA512=hashlib.sha512(b"the pinned plugin").hexdigest(), PLOTS_START_SECONDS="4", PLOTS_REST_SECONDS="5")
+                        FAWE_SHA512=hashlib.sha512(b"the pinned plugin").hexdigest(), PLOTS_START_SECONDS="4", PLOTS_REST_SECONDS="5",
+                        PLOTS_MEMINFO=str(d / "meminfo"), PLOTS_FULL_SECONDS="3")
+        self.free(6000)
         self.p = None
+
+    def free(self, mb):
+        """What the computer has left, as Linux says it (MemFree is something else, and always small)."""
+        (self.d / "meminfo").write_text(f"MemTotal:       32000000 kB\nMemFree:          300000 kB\nMemAvailable:   {mb * 1024} kB\n")
 
     def tool(self, name, text):
         f = self.d / "bin" / name
@@ -111,7 +117,7 @@ def test_asleep_until_somebody_rings_and_asleep_again_after(box):
     assert box.starts() == 0, "nothing starts by itself"
     box.ring()
     box.until("running")
-    assert box.starts() == 1
+    assert box.starts() == 1 and not (box.d / "state/crashed").exists()
     assert not list((box.d / "data/plugins").glob("FastAsync*.jar")), "an old copy of FAWE is gone before the start"
     (box.d / "stop").touch()                                 # ten minutes empty: it stops by itself
     box.until("asleep")
@@ -332,3 +338,183 @@ def test_the_backup_check(tmp_path):
         f.write_bytes(data)
         with pytest.raises(ValueError):
             print(what, plots_backup.check(str(f)))
+
+
+# ---------------------------------------------------------------- the same script for Brawl (SLEEPER=brawl)
+def brawl_box(d: Path, map_there=True) -> Box:
+    b = Box(d)
+    if map_there:
+        (d / "data/brawl-map/region").mkdir(parents=True)
+        (d / "data/brawl-map/.smp-arena").touch()
+        (d / "data/brawl-map/region/r.0.0.mca").write_text("the map")
+    b.env.pop("FAWE_SHA512")
+    b.env.pop("PLOTS_FAWE")
+    b.env["SLEEPER"] = "brawl"
+    return b
+
+
+def test_brawl_starts_when_wanted_and_packs_nothing(tmp_path):
+    b = brawl_box(tmp_path).run()
+    try:
+        time.sleep(1.5)
+        assert b.starts() == 0, "nobody rang"
+        b.ring()
+        b.until("running")
+        (tmp_path / "stop").touch()
+        b.until("asleep")
+        assert b.starts() == 1 and not list((tmp_path / "backups").iterdir()), "every start takes a clean map: nothing to pack"
+        assert (tmp_path / "data/plugins/FastAsyncWorldEdit-old.jar").exists(), "the plots' business"
+        b.ring()
+        b.until("running")
+        assert b.starts() == 2
+    finally:
+        os.killpg(b.p.pid, signal.SIGTERM)
+        b.p.wait(15)
+
+
+@pytest.mark.parametrize("end", ["stop", "kill"])
+def test_every_brawl_start_has_a_clean_map(tmp_path, end):
+    """Whatever got written into the world, by a stop without our plugin for one: it must not be there next time."""
+    b = brawl_box(tmp_path).run()
+    world, clean = tmp_path / "data/brawl", tmp_path / "data/brawl-map"
+    try:
+        b.ring()
+        b.until("running")
+        assert (world / "region/r.0.0.mca").read_text() == "the map"
+        (world / "region/r.0.0.mca").write_text("a hole in the bridge")
+        (world / "region/r.9.9.mca").write_text("new")
+        if end == "stop":
+            (tmp_path / "stop").touch()
+        else:
+            os.kill(int((tmp_path / "starts").read_text().split()[0]), signal.SIGKILL)
+            (tmp_path / "up").unlink()
+        b.until("asleep")
+        b.ring()
+        b.until("running")
+        assert sorted(f.name for f in (world / "region").iterdir()) == ["r.0.0.mca"] == [f.name for f in (clean / "region").iterdir()]
+        assert (world / "region/r.0.0.mca").read_text() == (clean / "region/r.0.0.mca").read_text() == "the map"
+        assert (tmp_path / "data/plugins/SmpPolish/plots.json").exists(), "the plugins' data (the wins) is no part of the map"
+    finally:
+        b.kill()
+
+
+def test_half_a_copy_of_the_map_never_starts(tmp_path):
+    b = brawl_box(tmp_path)
+    b.tool("cp", '#!/bin/bash\n[[ -e "$BOX/full-disk" ]] || exec /usr/bin/cp "$@"\nmkdir -p "${@: -1}"; exit 1\n')
+    (tmp_path / "full-disk").touch()
+    b.run()
+    try:
+        b.ring()
+        end = time.time() + 10
+        while time.time() < end and "could not copy" not in (tmp_path / "log").read_text():
+            time.sleep(0.05)
+        assert "could not copy" in (tmp_path / "log").read_text()
+        assert b.starts() == 0
+        (tmp_path / "full-disk").unlink()
+        b.until("asleep")
+        b.ring()
+        b.until("running")
+        assert (tmp_path / "data/brawl/region/r.0.0.mca").read_text() == "the map"
+    finally:
+        b.kill()
+
+
+def test_brawl_never_starts_without_its_map(tmp_path):
+    """A start would make up a fresh world instead."""
+    b = brawl_box(tmp_path, map_there=False).run()
+    try:
+        b.ring()
+        assert "brawl-install" in b.until("broken")
+        assert b.starts() == 0
+    finally:
+        os.killpg(b.p.pid, signal.SIGKILL)
+        b.p.wait(15)
+
+
+# ---------------------------------------------------------------- too little memory: nobody else's server may die for it
+@pytest.mark.parametrize("name", ["plots", "brawl"])
+def test_no_start_while_the_computer_is_full_and_one_by_itself_once_there_is_room(tmp_path, name):
+    b = Box(tmp_path) if name == "plots" else brawl_box(tmp_path)
+    b.free(2400)
+    b.run()
+    try:
+        for _ in range(4):                                   # the waiting page rings every two seconds: more often than "broken" needs
+            b.ring()
+            assert re.fullmatch(r"full \d+ 2400 MB free, a start needs 2500\n?", b.until("full"))
+            time.sleep(1.3)
+        assert b.starts() == 0 and b.state().startswith("full")
+        b.free(2600)
+        b.ring()
+        b.until("running")
+        assert b.starts() == 1
+    finally:
+        b.kill()
+
+
+def test_full_is_forgotten_when_nobody_waits_any_more(box):
+    box.free(100)
+    box.run()
+    box.ring()
+    box.until("full")
+    box.until("asleep", timeout=8)
+    assert box.starts() == 0
+
+
+def test_a_computer_that_doesnt_say_how_much_is_left_starts_as_before(box):
+    (box.d / "meminfo").unlink()
+    box.run()
+    box.ring()
+    box.until("running")
+
+
+# ---------------------------------------------------------------- a server that was killed is not a server that stopped
+def test_a_killed_server_is_said_and_its_backup_pushes_no_good_one_out(box):
+    good = [box.d / "backups" / f"plots-20260101-0000{i:02}.tar.gz" for i in range(14)]
+    for f in good:
+        f.write_bytes(b"good")
+    box.run()
+    for _ in range(4):
+        box.ring()
+        box.until("running")
+        os.kill(int((box.d / "starts").read_text().splitlines()[-1].split()[0]), signal.SIGKILL)
+        (box.d / "up").unlink()
+        box.until("asleep")
+        assert re.fullmatch(r"\d+ it ended unexpectedly \(code 137\)\n", (box.d / "state/crashed").read_text())
+        time.sleep(1.1)                                      # names are per second
+    assert all(f.exists() for f in good), "the fourteen good ones stay"
+    bad = [f for f in box.backups() if f not in good]
+    assert len(bad) == 3 and all(f.name.startswith("crashed-plots-") for f in bad), bad
+    box.ring()
+    box.until("running")
+    (box.d / "stop").touch()
+    box.until("asleep")
+    assert [f.name for f in box.backups() if f.name.startswith("plots-") and f not in good]
+
+
+def test_a_killed_brawl_is_said_too(tmp_path):
+    b = brawl_box(tmp_path).run()
+    try:
+        b.ring()
+        b.until("running")
+        os.kill(int((b.d / "starts").read_text().split()[0]), signal.SIGKILL)
+        b.ring()                                             # the players' pages reconnect at once
+        b.until("asleep")
+        b.ring()
+        b.until("running")
+        assert b.starts() == 2 and "ended unexpectedly (code 137)" in (b.d / "state/crashed").read_text(), "still said while it is up again"
+        t = (b.d / "state/crashed").read_text()
+        (b.d / "stop").touch()
+        b.until("asleep")
+        assert (b.d / "state/crashed").read_text() == t, "a clean stop afterwards doesn't hide it: the watchdog looks every five minutes"
+    finally:
+        b.kill()
+
+
+def test_only_the_server_goes_first_when_memory_runs_out_never_the_waiting_script(box):
+    """A tiny shell with 500 points would be ended before the season's server, and free nothing."""
+    before = Path("/proc/self/oom_score_adj").read_text().strip()
+    box.run()
+    box.ring()
+    box.until("running")
+    assert (box.d / "points").read_text().strip() == "500"
+    assert Path(f"/proc/{box.p.pid}/oom_score_adj").read_text().strip() == before

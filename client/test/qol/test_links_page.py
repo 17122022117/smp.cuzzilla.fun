@@ -13,6 +13,7 @@ import pytest
 import yaml
 
 from conftest import Game
+from fingers import between_two_frames
 from qol_fixtures import FPS_PLAYERS, KITPVP_PLAYERS, MUSEUM_PLAYER, SMP, VIEW, Driver, cap_frames
 
 from .test_gamepad import A as PAD_A, B as PAD_B, DOWN, RIGHT, STUB, Pad
@@ -268,6 +269,29 @@ def test_on_phones(qol):
         opened(p)
         f.tap(*center(g, ".st-back"))
         until(g, lambda: top(g) == "PauseScreen", "the phone's back button closes it")
+    finally:
+        ctx.close()
+        qol.forget(B)
+
+
+def test_a_flick_between_two_frames_opens_no_link(qol):
+    """The game hands on a finger's way once a frame, but its lifting at once: on a slow phone a fast flick asked to open the link under it."""
+    ctx, g, p, f = phone(qol, B, (568, 320))                       # (small: there is something to slide)
+    try:
+        c = opened(p)
+        assert c["most"] > 30, c
+        x, y = middle(p, c["cards"][1], 0.7)
+        with between_two_frames(p.page):
+            f.start(0, x, y)
+            f.move(0, x, y - 84, steps=6, ms=90)
+            f.end(0)
+        p.page.wait_for_timeout(1200)
+        assert top(g) != "ConfirmLinkScreen", "a flick is no tap"
+        after = rested(g)
+        assert after["y"] > c["y"] + 20, ("the page went along", c["y"], after["y"])
+        card = whole(after)[-1]
+        f.tap(*middle(p, card))                                    # and a tap is still a tap
+        asks(p, card["url"], back=None)
     finally:
         ctx.close()
         qol.forget(B)

@@ -22,12 +22,12 @@ import java.util.concurrent.ConcurrentHashMap;
  * The tab list on every server (owner 2026-12-23): TAB runs with ONE shared config everywhere (smp/plugins/TAB/), and
  * what differs per server comes from here through PlaceholderAPI (PolishExpansion):
  * <ul>
- *   <li>%smppolish_server%: this server's Velocity name (smp, kitpvp, fps, museum, race, plots): TAB conditions use it</li>
+ *   <li>%smppolish_server%: this server's Velocity name (smp, kitpvp, fps, museum, race, plots, brawl): TAB conditions use it</li>
  *   <li>%smppolish_tab_info%: footer line (smp: the day; kitpvp: your kills, K/D, best streak; deathmatch: time left,
  *       your score, the leader; Season 0: last year's world + visitors so far; racing: the track you are on and your best
- *       there, in the lobby your races, wins and podiums)</li>
+ *       there, in the lobby your races, wins and podiums; brawl: your wins, fights and how many you knocked off)</li>
  *   <li>%smppolish_tab_suffix%: after each name (smp: ☠ deaths ⏱ playtime; the arenas: ⚔ kills ☠ deaths; racing: 🏆 wins,
- *       on a drift map their best run there)</li>
+ *       on a drift map their best run there; brawl: ♥ lives in a fight, else 🏆 wins)</li>
  *   <li>%smppolish_below% / %smppolish_below_fancy%: under name tags (smp: ☠ deaths; the arenas: ⚔ kills)</li>
  *   <li>%smppolish_network%: "5 online: 3 smp · 1 kitpvp · 1 deathmatch", counts from smp-return (channel smp:network)</li>
  * </ul>
@@ -69,6 +69,7 @@ final class TabLines implements PluginMessageListener {
         sources.put("fps", deathmatch());
         sources.put("museum", museum());
         sources.put("race", race());
+        sources.put("brawl", brawl());
     }
 
     /** This server's Velocity name, from its mode (the private config of each side server switches one on). */
@@ -79,6 +80,7 @@ final class TabLines implements PluginMessageListener {
         if (s.on("season0.server")) return "museum";
         if (s.on("race.server")) return "race";            // (Velocity's name for it; the label says "racing")
         if (s.on("plots.server")) return "plots";
+        if (s.on("brawl.server")) return "brawl";
         return "smp";
     }
 
@@ -177,6 +179,7 @@ final class TabLines implements PluginMessageListener {
         Set<String> hidden = new HashSet<>(merged.getStringList("tab.network.hidden"));
         if (!plugin.raceLive()) hidden.add("race");          // racing stays unnamed until RACE_LIVE (race/README.md)
         if (!plugin.plotsLive()) hidden.add("plots");        // and the plots until PLOTS_LIVE (plots/README.md)
+        if (!plugin.brawlLive()) hidden.add("brawl");        // and Brawl until BRAWL_LIVE (brawl/README.md)
         return NetworkLine.line(counts, countsAt, plugin.clock().millis(), staleMs(), order, labels(),
                 hidden, server, here);
     }
@@ -216,6 +219,21 @@ final class TabLines implements PluginMessageListener {
             public String suffix(Player p) { var r = r(p); return TabText.fightSuffix(r.kills, r.deaths); }
             public long below(Player p) { return r(p).kills; }
             public String belowFancy(Player p) { return TabText.killsFancy(r(p).kills); }
+        };
+    }
+
+    private Source brawl() {
+        return new Source() {
+            public String info(Player p) {
+                var l = plugin.brawl().book().of(p.getUniqueId());
+                return TabText.brawlInfo(l.wins, l.fights, l.knockedOff);
+            }
+            public String suffix(Player p) {
+                int lives = plugin.brawl().lives(p);
+                return lives >= 0 ? TabText.livesSuffix(lives) : TabText.raceSuffix(plugin.brawl().book().of(p.getUniqueId()).wins);
+            }
+            public long below(Player p) { return 0; }              // (TAB's belowname is off here: config.yml condition)
+            public String belowFancy(Player p) { return ""; }
         };
     }
 

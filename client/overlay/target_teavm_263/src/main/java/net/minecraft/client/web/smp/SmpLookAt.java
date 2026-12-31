@@ -208,7 +208,7 @@ public final class SmpLookAt {
 		if (hit instanceof BlockHitResult b && hit.getType() == HitResult.Type.BLOCK) {
 			BlockPos pos = b.getBlockPos();
 			BlockState s = mc.level.getBlockState(pos);
-			if (s.isAir()) {
+			if (s.isAir() || s.is(Blocks.BARRIER)) {     // a wall nobody sees has no name either (the duel pit's rim, 12-30)
 				return;
 			}
 			title = s.getBlock().getName().getString();

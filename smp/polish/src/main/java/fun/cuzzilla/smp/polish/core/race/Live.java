@@ -8,12 +8,12 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * The go-live switches of racing and the plots (operator env {@code RACE_LIVE}, {@code PLOTS_LIVE}, off by default;
- * race/README.md, plots/README.md). Until one is on, nothing outside that server points at it: no Server Link, no /help line. Pure, so the off and on cases are unit-tested.
+ * The go-live switches of racing, the plots and Brawl (operator env {@code RACE_LIVE}, {@code PLOTS_LIVE}, {@code BRAWL_LIVE}, off by default;
+ * race/README.md, plots/README.md, brawl/README.md). Until one is on, nothing outside that server points at it: no Server Link, no /help line. Pure, so the off and on cases are unit-tested.
  */
 public final class Live {
-    /** {@code [[race:text]]}, {@code [[plots:text]]} in a help line: the text only while that server is live; {@code [[medals:text]]}: while race.medals is on. */
-    private static final Pattern PART = Pattern.compile("\\[\\[(race|plots|medals):(.*?)]]");
+    /** {@code [[race:text]]}, {@code [[plots:text]]}, {@code [[brawl:text]]} in a help line: the text only while that server is live; {@code [[medals:text]]}: while race.medals is on; {@code [[duels:text]]}: kitpvp.duels.enabled. */
+    private static final Pattern PART = Pattern.compile("\\[\\[(race|plots|brawl|medals|duels):(.*?)]]");
 
     private Live() {
     }
@@ -34,7 +34,7 @@ public final class Live {
         return out.toString();
     }
 
-    /** Server Link entries: one marked {@code live: race} (or plots) only while that server is live. */
+    /** Server Link entries: one marked {@code live: race} (or plots, brawl) only while that server is live. */
     public static List<Map<?, ?>> links(List<Map<?, ?>> entries, Set<String> live) {
         List<Map<?, ?>> out = new ArrayList<>();
         for (Map<?, ?> e : entries) if (e.get("live") == null || live.contains(String.valueOf(e.get("live")))) out.add(e);

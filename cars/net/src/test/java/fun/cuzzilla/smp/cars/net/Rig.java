@@ -143,6 +143,7 @@ final class Rig implements CarServer.Host {
                     send(m);
                 }
                 pred.view(tmp);
+                trails.note(tmp, pred.car);
                 record(drawn.computeIfAbsent(pred.car, k -> new ArrayList<>()), t, tmp, pred.blend.size(), false);
                 // the truth: every simulated step, at the time it stands for
                 int newest = pred.state().seq;
@@ -224,7 +225,11 @@ final class Rig implements CarServer.Host {
             to.add(f);
         }
 
+        /** A listener for every message as it arrives (the recorder's: LibCheckTest). */
+        java.util.function.Consumer<byte[]> heard = m -> { };
+
         void receive(byte[] data) {
+            heard.accept(data);
             if (pred != null && !modified) {
                 pred.heard(clockAt(net.now));
             }
@@ -234,6 +239,7 @@ final class Rig implements CarServer.Host {
                     CarCodec.Add a = new CarCodec.Add();
                     CarCodec.readAdd(in, a);
                     RemoteCar r = new RemoteCar(a.car, a.spec, a.state, a.track, net.now);
+                    r.trails(trails);
                     specs.put(a.car, a.physSpec);
                     r.way = (x, y, z, dx, dy, dz, dist) -> {
                         terrain.use(world);
@@ -332,7 +338,14 @@ final class Rig implements CarServer.Host {
                         }
                     }
                 }
-                case Net.S_TIME -> echo.add(CarCodec.time(Net.C_TIME, in.i32()));
+                case Net.S_TIME -> {
+                    byte[] back = CarCodec.time(Net.C_TIME, in.i32());
+                    if (lieRtt > 0) {
+                        net.at(net.now + lieRtt, () -> echo.add(back));
+                    } else {
+                        echo.add(back);
+                    }
+                }
                 case Net.S_UNTOW -> {
                     int car = in.varint();
                     if (pred != null) {
@@ -347,6 +360,7 @@ final class Rig implements CarServer.Host {
                             pred.view(tmp);
                             r.handedOver(tmp, lastFrame);
                         }
+                        remotes.values().forEach(RemoteCar::past);
                         pred = null;
                         releases++;
                     }
@@ -372,6 +386,11 @@ final class Rig implements CarServer.Host {
                         pred.mods(m.version, m.from, m.blob);
                     }
                 }
+                case Net.S_CLOCKS -> {
+                    if (!before19) {
+                        clocks.receive(in, net.now, id -> pred == null || pred.car == id ? null : remotes.get(id), remotes.values());
+                    }
+                }
                 case Net.S_BEAT -> {
                     if (pred != null && !modified) {
                         pred.beat(in.u8());
@@ -383,6 +402,12 @@ final class Rig implements CarServer.Host {
             }
         }
 
+        final CarClocks clocks = new CarClocks();
+        final Trails trails = new Trails();
+        /** A page from before S_CLOCKS: it takes no notice of it. */
+        boolean before19;
+        /** Answers the server's clock questions this much later than it could (s): a line that claims to be slower than it is. */
+        double lieRtt;
         double cheatPower = 1;
         /**
          * A broken or modified client: a car it is told about again (S_ADD) keeps its old picture as well, frozen where

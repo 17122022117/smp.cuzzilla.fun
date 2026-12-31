@@ -52,7 +52,7 @@ rsync -a --delete "${lim[@]}" "$jdk/" "$host:$base/jdk/"
 rsync -a "${lim[@]}" "$HOME/.gradle/wrapper/" "$host:$base/gradle/wrapper/"
 rsync -a "${lim[@]}" "$HOME/.gradle/caches/modules-2" "$host:$base/gradle/caches/"
 # the tracked files as they are on disk now; never .env, client packs or notes
-(cd "$root" && git ls-files -z -c -o --exclude-standard -- smp cars race tools docker-compose.yml client/icons client/links client/*.json docs/*.md kitpvp fps museum |
+(cd "$root" && git ls-files -z -c -o --exclude-standard -- smp cars race tools docker-compose.yml client/icons client/links client/*.json docs/*.md kitpvp fps museum brawl |
   rsync -a "${lim[@]}" --from0 --files-from=- --ignore-missing-args ./ "$host:$base/tree/$name/")
 # the private files, and nothing else in that folder: an earlier run's must not lie there (the tests look for them)
 far="$base/tree/$name/smp/private"

@@ -28,7 +28,7 @@ final class ReturnState {
 
     /**
      * Newest tab wins: the disconnect text for the OLD session when the same player connects again. Two lines (title,
-     * detail). {@code to}: where the new tab goes ("season 0", "kitpvp"; null = the smp, see {@link #destination});
+     * detail). {@code to}: where the new tab goes ("season 0", "kitpvp", "brawl"; null = the smp, see {@link #destination});
      * {@code fromSmp}: the old session was on the smp.
      */
     static String[] replacedLines(String to, boolean fromSmp) {
@@ -36,7 +36,7 @@ final class ReturnState {
         return new String[] {title, fromSmp ? "this one's done · your smp spot is saved" : "this one's done"};
     }
 
-    /** Where a handshake host leads: "season 0" (/connect/season0), "kitpvp" (/connect/kitpvp), or null (the smp). */
+    /** Where a handshake host leads: "season 0" (/connect/season0), "kitpvp" (/connect/kitpvp), "brawl" …, or null (the smp). */
     /** A session younger than this isn't replaced by a newer tab (two loading tabs used to kick each other in turn). */
     static final long REPLACE_COOLDOWN_MS = 10_000;
 
@@ -51,6 +51,7 @@ final class ReturnState {
         if ("deathmatch".equals(destination)) return "fps";
         if ("racing".equals(destination)) return "race";
         if ("plots".equals(destination)) return "plots";
+        if ("brawl".equals(destination)) return "brawl";
         return null;
     }
 
@@ -70,6 +71,13 @@ final class ReturnState {
 
     /** ... plus "plots" (/connect/plots, the plot server: docs/PLOTWORLD-PLAN.md). */
     static String destination(String host, String museumHost, String kitpvpHost, String fpsHost, String raceHost, String plotsHost) {
+        return destination(host, museumHost, kitpvpHost, fpsHost, raceHost, plotsHost, null);
+    }
+
+    /** ... plus "brawl" (/connect/brawl: docs/BRAWL-PLAN.md). */
+    static String destination(String host, String museumHost, String kitpvpHost, String fpsHost, String raceHost, String plotsHost,
+                              String brawlHost) {
+        if (isHost(host, brawlHost)) return "brawl";
         if (isHost(host, museumHost)) return "season 0";
         if (isHost(host, kitpvpHost)) return "kitpvp";
         if (isHost(host, fpsHost)) return "deathmatch";
@@ -79,8 +87,8 @@ final class ReturnState {
     }
 
     /**
-     * A side server's handshake host while it is live (env RACE_LIVE or PLOTS_LIVE "1"/"true"/"yes"), else null (nothing is
-     * ever called "racing" or "plots" before it opens).
+     * A side server's handshake host while it is live (env RACE_LIVE, PLOTS_LIVE or BRAWL_LIVE "1"/"true"/"yes"), else null (nothing is
+     * ever called "racing", "plots" or "brawl" before it opens).
      */
     static String liveHost(String live, String host) {
         if (live == null) return null;

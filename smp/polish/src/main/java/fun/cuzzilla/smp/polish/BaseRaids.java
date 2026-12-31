@@ -431,6 +431,8 @@ final class BaseRaids implements Listener {
             raider(r, f.owner(), p);
         } else if (r != null && diggable(b)) {
             pace(p, r, b);
+        } else if (plugin.ownThing(p, b)) {                              // (also in a raid: it can only be from before the base)
+            normal(p);
         } else if (r == null && bases.raidedAt(p, b) != null) {          // (a TV across two bases, a raid on one: it stays, but it is no wall)
             speed(p, 0);
             hold(h, me, new Hold(bases.raidedAt(p, b), What.PAST, b, e.getBlockFace(), now), now);

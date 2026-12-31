@@ -1132,6 +1132,59 @@ def test_a_film_lost_in_the_middle_comes_back(qol, room):
     assert len(embeds(asked, V1)) == 2 and tv(a)["why"] == "", tv(a)
 
 
+def overlay(p):
+    return json.dumps(hud(p).get("overlay"), ensure_ascii=False)
+
+
+def test_a_film_that_loads_for_long_says_so(qol, room):
+    """2026-12-31, real YouTube with its film servers gone: "loading" once and then nothing. The TV stood there without a word."""
+    a, _ = room
+    asked = running(qol, a)
+    fake(a, "fake.hang(4)")                                 # an ordinary jump, or a slow moment: no word
+    t0 = time.time()
+    while time.time() - t0 < 6:
+        assert not tv(a)["why"] and "loading" not in overlay(a), tv(a)
+        a.page.wait_for_timeout(200)
+    fake(a, "fake.hang(22)")
+    t0 = time.time()
+    wait(a, lambda: tv(a)["why"] == "YouTube is loading ...", "it says so", 12)
+    said = time.time() - t0
+    wait(a, lambda: "YouTube is loading" in overlay(a), "above the hotbar", 3)
+    assert 7 < said < 10 and reds(pic(a, "loading-says")) > 100, f"nothing lies over the picture: {said}"
+    a.page.keyboard.press("F8")
+    wait(a, lambda: tv(a)["full"], "full screen")
+    pic(a, "loading-full")
+    a.page.keyboard.press("Escape")
+    wait(a, lambda: not tv(a)["full"], "out of it")
+    wait(a, lambda: "YouTube is loading" in overlay(a), "it still says so", 4)
+    wait(a, lambda: player(a).get("state") == 1, "it runs", 20)
+    a.page.wait_for_timeout(500)
+    assert not tv(a)["why"], tv(a)
+    assert "loading" not in overlay(a), "gone at once, not three seconds later"
+    assert len(embeds(asked, V1)) == 1 and not tv(a)["errors"], "nothing was asked again"
+
+
+def test_an_error_in_a_running_film(qol, room):
+    """2026-12-31, real YouTube: servers gone and back, then error 5 in the middle. This player gets a new one with a word, the others keep the film."""
+    a, b = room
+    asked = running(qol, a)
+    look(b, 5, 2)
+    wait(b, lambda: player(b).get("begun"), "B watches", 20)
+    n = tvs(qol)[0]["play"]["entry"]
+    fake(a, "fake.err(5)")
+    wait(a, lambda: "trying again" in tv(a)["why"], "it says that it tries again", 3)
+    wait(a, lambda: "trying again" in tv(a)["card"], "on the TV itself", 2)
+    pic(a, "error-in-the-middle")
+    wait(a, lambda: len(embeds(asked, V1)) == 2 and player(a).get("begun") and not tv(a)["why"], "a new player runs", 15)
+    a.page.wait_for_timeout(4000)
+    off = fake(a) - tvs(qol)[0]["play"]["position"] / 1000
+    print("TVERR5 off", round(off, 2), flush=True)
+    assert abs(off) < 0.5, "at everybody's moment"
+    play = tvs(qol)[0]["play"]
+    assert play["entry"] == n and play["video"] == V1, "nobody lost the film"
+    assert player(b)["state"] == 1 and len(embeds(asked, V1)) == 2 and not tv(b)["errors"], tv(b)
+
+
 def test_try_again_on_a_lost_film(qol, room):
     """The first press builds the new player at once, the next ones wait longer and longer, and then it gives up: nobody presses past ad after ad."""
     a, _ = room
@@ -1149,6 +1202,7 @@ def test_try_again_on_a_lost_film(qol, room):
             wait(a, lambda: tv(a)["full"], "full screen")
         wait(a, lambda: widget(a, "Try again"), "the button", 20)
         pic(a, f"lost-{'full' if full else 'page'}")
+        a.page.wait_for_timeout(700)                        # (on the page a press in the first half second after the button came does nothing)
         press_at.append(time.time())
         press(a, "Try again")
         if len(press_at) <= 4:
@@ -1671,15 +1725,107 @@ def test_the_builder_switches_skip_votes_and_the_others_read_why(qol, room):
     press(a, "Skip")
     wait(b, lambda: tvs(qol)[0]["play"].get("video") == V2 and widget(b, "Skip"), "their own video: they skip it")
     fits(b)
+    b.page.wait_for_timeout(700)                            # (a press in the first half second of a new film does nothing)
     press(b, "Skip")
     wait(b, lambda: tvs(qol)[0]["play"].get("video") == "", "and it is gone")
-    wait(a, lambda: not widget(a, "Skip"), "A's page knows: a film's row of buttons moves all the others")
     press(a, "YouTube link")
     a.page.keyboard.type(LINK + V1)
     a.page.keyboard.press("Enter")
     wait(a, lambda: tvs(qol)[0]["play"].get("video") == V1 and widget(a, "Skip"), "A's again, on A's page too")
     press(a, "Votes: OFF")
     wait(b, lambda: widget(b, "Vote skip"), "back")
+
+
+def places(p):
+    return {w["label"].split(":")[0]: (w["x"], w["y"], w["w"]) for w in hud(p)["widgets"] if w["label"].split(":")[0] in
+            ("Who picks", "Lock", "Votes", "Take it down", "TV volume", "Make it bigger", "Done")}
+
+
+def test_the_pages_buttons_keep_their_places(qol, room):
+    """2026-12-30: "Votes" was pressed as a film started; its row came above the others and "Skip" was under the mouse."""
+    a, b = room
+    build(qol, a)
+    open_page(a)
+    wait(a, lambda: widget(a, "Make it bigger"), "all of the page")
+    pic(a, "places-nothing-on")
+    without = places(a)
+    assert {"Who picks", "Lock", "Votes", "Take it down", "TV volume"} <= without.keys(), without
+    leave(a)                                                # (put_on opens the page itself)
+    put_on(qol, a)
+    wait(a, lambda: widget(a, "Skip"), "a film's row")
+    fits(a)
+    with_film = places(a)
+    a.page.wait_for_timeout(700)
+    press(a, "Skip")
+    wait(a, lambda: not tvs(qol)[0]["play"].get("video") and not widget(a, "Skip"), "nothing on again")
+    print("TVPLACES", without, with_film, places(a), flush=True)
+    assert without == with_film == places(a)
+    # a viewer who may not vote, and whose own film may be skipped by them: the line about it takes no more room than before
+    press(a, "Votes: ON")
+    wait(a, lambda: not tvs(qol)[0]["voting"], "votes off")
+    leave(a)
+    open_page(b)
+    wait(b, lambda: widget(b, "TV volume"), "B's page")
+    b.page.wait_for_timeout(1500)
+    before = places(b)
+    put_on(qol, a)
+    wait(b, lambda: widget(b, "Full screen") and not widget(b, "Skip"), "A's film: B may not skip it")
+    assert places(b) == before
+
+
+def test_a_press_meant_for_the_film_before_does_nothing(qol, room):
+    """The film changes in the moment somebody presses: "Skip" was meant for the one that is gone, and must not end the new one."""
+    a, _ = room
+    build(qol, a)
+    put_on(qol, a)
+    leave(a)                                                # (put_on opens the page itself)
+    put_on(qol, a, V2)
+    wait(a, lambda: widget(a, "Skip") and tvs(qol)[0]["play"]["queue"], "A's page, one more waits")
+    a.page.wait_for_timeout(700)
+    at = middle(a, "Skip")
+    first = tvs(qol)[0]["play"]["entry"]
+    a.page.mouse.click(*at)
+    end = time.time() + 5
+    while tvs(qol)[0]["play"]["entry"] == first:
+        assert time.time() < end, "the first press skips"
+    t0 = time.time()
+    a.page.wait_for_timeout(120)                            # (the news reaches the page)
+    a.page.mouse.click(*at)
+    late = time.time() - t0
+    a.page.wait_for_timeout(1000)
+    now = tvs(qol)[0]["play"]
+    print("TVMEANT", round(late, 2), now["video"], flush=True)
+    assert late < 0.45, "too late to prove anything"
+    assert now["video"] == V2, "the new film stays"
+    a.page.mouse.click(*at)
+    wait(a, lambda: tvs(qol)[0]["play"]["entry"] != now["entry"], "and a press meant for it ends it")
+
+
+@pytest.mark.parametrize("why", ["down", "power", "list"])
+def test_the_full_picture_says_why_it_ends(qol, room, why):
+    """2026-12-31: it said "that was the last one" when its builder had taken the TV down. The view closes by itself after 3 s, as before."""
+    a, b = room
+    build(qol, a)
+    put_on(qol, a)
+    leave(a)
+    look(b, 5, 2)
+    wait(b, lambda: player(b).get("begun"), "B watches", 30)
+    cmd(b, "tv full")
+    wait(b, lambda: tv(b)["full"], "full screen")
+    if why == "down":
+        assert qol.con.test("state", "tv-down", A, tvs(qol)[0]["id"])["ok"]
+    elif why == "power":
+        qol.scene.set(X, GROUND, Z + 1, "air")
+    else:
+        open_page(a)
+        press(a, "Skip")
+    wait(b, lambda: iframes(b) == 0, "the film is gone", 5)
+    t0 = time.time()
+    said = wait(b, lambda: tv(b).get("over"), "it says why", 1.5)
+    pic(b, f"over-{why}")
+    wait(b, lambda: not tv(b)["full"], "and closes", 4.5)
+    print("TVOVER", why, said, round(time.time() - t0, 1), flush=True)
+    assert said == {"down": "the TV is gone", "power": "the TV has no power", "list": "that was the last one"}[why]
 
 
 @pytest.mark.parametrize("size", [(844, 390), (667, 375), (568, 320)])
@@ -1711,7 +1857,18 @@ def test_the_builders_page_on_a_phone(qol, room, size):
         p.page.wait_for_timeout(1000)
         use()
         tap = lambda label: (f.tap(*middle(p, label)), p.page.wait_for_timeout(400))
+
+        def slider():
+            w = widget(p, "TV volume")
+            (x0, y0), (x1, y1) = p.gui_xy(w["x"], w["y"]), p.gui_xy(w["x"] + w["w"], w["y"] + w["h"])
+            return p.page.screenshot(clip={"x": x0, "y": y0, "width": x1 - x0, "height": y1 - y0})
+        p.page.wait_for_timeout(5000)                          # (whatever the touch on "Use" left behind)
+        bare = slider()
         tap("Votes: ON")
+        explained = slider()
+        p.page.wait_for_timeout(5000)
+        assert explained != bare, "the button's explanation lies over the slider, or the next line proves nothing"
+        assert slider() == bare, "and goes by itself, without another touch"
         wait(p, lambda: widget(p, "Votes: OFF") and not tvs(qol)[0]["voting"], "off")
         pic(p, f"votes-off-phone-builder-{size[0]}")
         print("TVROW", size, hud(p)["screen"], [(w["label"], w["x"], w["w"]) for w in hud(p)["widgets"]], flush=True)
@@ -1720,7 +1877,7 @@ def test_the_builders_page_on_a_phone(qol, room, size):
             wait(p, lambda: widget(p, "Who picks: " + who), who)
             pic(p, "who-" + who.replace(" ", "-").lower() + f"-phone-{size[0]}")
             tap("Who picks")
-        tap("TV volume")                                       # (the button's explanation lies over it: the touch goes through and it is gone)
+        tap("TV volume")                                       # (the button's explanation may lie over it: the touch goes through and it is gone)
         wait(p, lambda: not widget(p, "TV volume: 70%"), "the slider took the touch")
         pic(p, f"volume-phone-{size[0]}")
         tap("YouTube link")
@@ -1730,6 +1887,38 @@ def test_the_builders_page_on_a_phone(qol, room, size):
         p.page.wait_for_timeout(600)
         fits(p)                                                # (one more row now)
         pic(p, f"video-on-phone-{size[0]}")
+    finally:
+        ctx.close()
+
+
+def test_whoever_watches_is_there(qol, room):
+    """A film in view and no key for ten minutes: the game goes on as for somebody who plays. A paused film, or a look away, is nobody."""
+    from .test_present import away, boot, fps, later, playing
+    a, _ = room
+    build(qol, a)
+    put_on(qol, a)
+    leave(a)
+    qol.con.run(f"execute in minecraft:overworld run tp {A} {X + 6.5} {GROUND} {Z - 2.5} 60 0")
+    ctx, p = boot(qol, B, viewport={"width": 1280, "height": 720})
+    try:
+        stand_in(p.page)
+        says_yes(p)
+        leave(p)
+        look(p, 5)
+        wait(p, lambda: player(p).get("begun"), "it plays", 40)
+        assert playing(fps(p))
+        assert playing(later(p, 1)) and playing(later(p, 10)), "they watch"
+        qol.con.run(f"execute in minecraft:overworld run tp {B} {X + 0.5} {GROUND} {Z - 4.5} 180 0")
+        p.page.wait_for_timeout(1500)
+        away(p)
+        look(p, 5)
+        wait(p, lambda: player(p).get("state") == 1, "it runs again", 20)
+        assert playing(fps(p))
+        open_page(a)
+        press(a, "Pause")
+        wait(p, lambda: player(p).get("state") == 2, "paused")
+        p.page.wait_for_timeout(1500)
+        away(p)
     finally:
         ctx.close()
 

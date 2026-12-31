@@ -156,6 +156,11 @@ public final class SmpSkins {
 
 	/** The library entry with the same picture as {@code png}, else a new entry "worn skin" holding it. */
 	static String adopt(final byte[] png, final String model) {
+		return keep("worn_skin", png, model);
+	}
+
+	/** The same with a name for a new entry; it never goes over another skin of that name. Null = it couldn't be stored. */
+	static String keep(final String title, final byte[] png, final String model) {
 		if (validate(png) != null) {
 			return null;
 		}
@@ -169,9 +174,9 @@ public final class SmpSkins {
 				return e.file();
 			}
 		}
-		String name = "worn_skin.png";
+		String base = sanitize(title), name = base;
 		for (int n = 2; new File(DIR + "/" + name).exists(); n++) {
-			name = "worn_skin_" + n + ".png";
+			name = base.replace(".png", "_" + n + ".png");
 		}
 		if (add(name, png) != null) {
 			return null;

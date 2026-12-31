@@ -1,0 +1,10 @@
+# smp-polish private config for the Brawl server (public on purpose: nothing secret here). docs/BRAWL-PLAN.md
+# Brawl mode on; every SMP feature that keys on the season worlds is off because there are none here.
+brawl:
+  server: true
+qol:
+  worlds: []
+voice:
+  server: brawl
+guns:
+  enabled: false

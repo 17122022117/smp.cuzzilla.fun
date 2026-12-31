@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import org.bukkit.Bukkit;
@@ -62,14 +63,15 @@ import org.bukkit.persistence.PersistentDataType;
  * {@link TvNet}'s business, its parts are {@link TvItems}'.
  * <p>
  * A TV is one item that remembers its size. tvs.yml says which stand where; the blocks (iron trapdoors open without
- * power, a state vanilla never makes) only follow it: missing ones are put back, and where one of ours stood they go. Every change that
- * moves an item goes through core/TvBook (exactly once, whenever the server dies).
+ * power, a state vanilla never makes) only follow it: missing ones are put back. Which blocks are ours is written into their chunk's own
+ * data, saved together with them: a block with that mark and no TV (the world is from before it went, or wasn't loaded then) goes, any other
+ * is somebody's build. Every change that moves an item goes through core/TvBook (exactly once, whenever the server dies).
  * <p>
  * Anyone can break a TV outside a base, but nobody gets it that way: it goes back to its builder. So a wall of TVs is
  * no shelter, and an expensive one is no loot.
  */
 final class Tvs implements Listener {
-    static final NamespacedKey PSEQ = new NamespacedKey("smp", "tv-pseq"), TIER = new NamespacedKey("smp", "tv-tier");
+    static final NamespacedKey PSEQ = new NamespacedKey("smp", "tv-pseq"), TIER = new NamespacedKey("smp", "tv-tier"), CELLS = new NamespacedKey("smp", "tv-cells");
     private static final Material CELL = Material.IRON_TRAPDOOR;
 
     /** One part of a price: a {@link TvItems} part ("tv:panel") or a material. */
@@ -85,7 +87,10 @@ final class Tvs implements Listener {
     private final Map<UUID, Long> placedAt = new HashMap<>(), roomTold = new HashMap<>();
     private final Set<String> powered = new HashSet<>();
     private final Set<String> saveFails = new HashSet<>();
-    /** Where TVs stood that are gone: a world saved before that (a crash) still has their blocks. Only there blocks are ever taken away. */
+    /** Whose blocks are all marked in the saved world too, from when on: such a TV needs no place on the list below. Blocks from before the marks
+     *  (12-31) got theirs later: a world saved in between has none, so those count only half an hour after. */
+    private final Map<TvSpot, Long> marked = new HashMap<>();
+    /** Where TVs stood that are gone and weren't {@link #marked}: a world saved before that (a crash) still has their blocks, known only by their looks. */
     private final Set<TvSpot> stood = new java.util.LinkedHashSet<>();
     private final Map<TvSpot, Long> cleaned = new HashMap<>();
     private Set<TvSpot> onDisk = Set.of();
@@ -102,7 +107,10 @@ final class Tvs implements Listener {
         net = new TvNet(plugin, this);
         for (Listener l : new Listener[]{this, items, net}) Bukkit.getPluginManager().registerEvents(l, plugin);
         Bukkit.getScheduler().runTaskTimer(plugin, () -> net.measured(this::verify), 20, 1200);
-        Bukkit.getScheduler().runTask(plugin, () -> standing().forEach(f -> stand(f.tv())));
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            for (World w : Bukkit.getWorlds()) for (Chunk c : w.getLoadedChunks()) sweep(c);
+            standing().forEach(f -> stand(f.tv()));
+        });
         Bukkit.getScheduler().runTaskTimer(plugin, () -> net.measured(this::handOver), 60, 60);
         Bukkit.getScheduler().runTaskTimer(plugin, () -> net.measured(this::beat), 10, 1);
         if (enabled()) plugin.howTo().add(HowTo.card("tv", p -> item(0)).covers("tv-paste").next(this::openNearest));
@@ -251,7 +259,7 @@ final class Tvs implements Listener {
 
     /** A screen block without its TV: the world is from before it went (a crash), or half of it wasn't loaded then. It goes soon, and is worth nothing. */
     private boolean leftover(Block b) {
-        return isCell(b) && stood.stream().anyMatch(s -> s.world().equals(b.getWorld().getName()) && s.has(b.getX(), b.getY(), b.getZ()));
+        return isCell(b) && (cells(b.getChunk()).contains(pack(b.getX(), b.getY(), b.getZ())) || stood.stream().anyMatch(s -> s.world().equals(b.getWorld().getName()) && s.has(b.getX(), b.getY(), b.getZ())));
     }
 
     /** Nothing in the world changes this block: a TV's, a leftover, or (tvs.yml can't be read, so nobody knows) one that looks like ours. */
@@ -387,6 +395,7 @@ final class Tvs implements Listener {
         // (creative keeps its item, like any block)
         Stack[] after = p.getGameMode() == GameMode.CREATIVE ? slots : TvBook.pay(slots, List.of(ShopFiles.stack(held.asOne())), port.heldSlot());
         Tv tv = new Tv(UUID.randomUUID().toString(), spot, tier, Who.FRIENDS);
+        marked.put(spot, now());                                         // (whatever comes to stand there gets its mark in the same moment)
         if (after == null || commit(p, after, r -> r.withName(p.getName()).plus(tv), "place") != Result.OK) { bar(p, "tv-failed"); return; }
         stand(tv);
         placedAt.put(p.getUniqueId(), now());
@@ -448,6 +457,8 @@ final class Tvs implements Listener {
         Port port = new Port(p);
         Stack[] after = p.getGameMode() == GameMode.CREATIVE ? port.storage() : TvBook.pay(port.storage(), price(n), port.heldSlot());
         if (after == null) { refuse(p, "tv-price", Bases.ph("cost", priceText(n))); return false; }
+        Long since = marked.get(f.tv().spot());
+        if (since != null) marked.put(big, since);
         if (commit(p, after, r -> r.change(id, t -> t.with(big, from + 1)), "upgrade") != Result.OK) { bar(p, "tv-failed"); return false; }
         stand(byId(id).tv());
         middle(big).getWorld().playSound(middle(big), Sound.BLOCK_SMITHING_TABLE_USE, SoundCategory.BLOCKS, 1f, 0.9f);
@@ -477,14 +488,18 @@ final class Tvs implements Listener {
     }
 
     /**
-     * Its blocks go, and what it played. Its place is known and in the file at once, not with the next write: a block in a chunk that isn't
-     * loaded now (its builder just teleported there) goes when that comes, and is worth nothing until then (12-31: 144 iron trapdoors).
+     * Its blocks go, and what it played. Those in a chunk that isn't loaded now (its builder just teleported there) go by their marks when it
+     * comes, and are worth nothing until then (12-31: 144 iron trapdoors). Without marks its place is known and in the file at once instead.
      */
     private void gone(Found f) {
-        cleaned.remove(f.tv().spot());                                   // (an older TV's look at the same place doesn't count for this one)
-        stood.add(f.tv().spot());
-        clear(f.tv().spot(), true);
-        book.flush();
+        TvSpot s = f.tv().spot();
+        boolean sure = sure(s);
+        if (!sure) {
+            cleaned.remove(s);                                           // (an older TV's look at the same place doesn't count for this one)
+            stood.add(s);
+        }
+        clear(s, true);
+        if (!sure) book.flush();
         powered.remove(f.tv().id());
         net.gone(f.tv().id());
         middle(f.tv().spot()).getWorld().playSound(middle(f.tv().spot()), Sound.BLOCK_COPPER_BREAK, SoundCategory.BLOCKS, 1f, 0.8f);
@@ -498,7 +513,11 @@ final class Tvs implements Listener {
             if (broken && isCell(e.getBlock())) {
                 e.setCancelled(true);
                 bar(p, "tv-unreadable");
-            } else if (leftover(e.getBlock())) e.setDropItems(false);    // (its builder has the whole TV)
+            } else if (leftover(e.getBlock())) {                         // (its builder has the whole TV)
+                e.setDropItems(false);
+                Set<Long> marks = cells(e.getBlock().getChunk());
+                if (marks.remove(pack(e.getBlock().getX(), e.getBlock().getY(), e.getBlock().getZ()))) cells(e.getBlock().getChunk(), marks);
+            }
             return;
         }
         e.setCancelled(true);                                            // (what goes, goes with its record)
@@ -546,21 +565,70 @@ final class Tvs implements Listener {
     private static boolean isCell(Block b) { return b.getType() == CELL && isCell((TrapDoor) b.getBlockData()); }
     private static boolean isCell(TrapDoor d) { return d.isOpen() && !d.isPowered(); }
 
+    private static long pack(int x, int y, int z) { return ((long) y << 8) | ((x & 15) << 4) | (z & 15); }
+
+    /** The blocks of this chunk that a TV put there. */
+    private static Set<Long> cells(Chunk c) {
+        Set<Long> s = new HashSet<>();
+        long[] v = c.getPersistentDataContainer().get(CELLS, PersistentDataType.LONG_ARRAY);
+        if (v != null) for (long x : v) s.add(x);
+        return s;
+    }
+
+    private static void cells(Chunk c, Set<Long> s) {
+        if (s.isEmpty()) c.getPersistentDataContainer().remove(CELLS);
+        else c.getPersistentDataContainer().set(CELLS, PersistentDataType.LONG_ARRAY, s.stream().mapToLong(Long::longValue).toArray());
+    }
+
+    /** Every block this TV has or had is marked, also in a world that a crash brings back. */
+    private boolean sure(TvSpot s) {
+        Long from = marked.get(s);
+        return from != null && now() >= from;
+    }
+
+    /** Its loaded cells, chunk by chunk (a TV is one block thick: three chunks at most). */
+    private static Map<Chunk, List<Block>> loaded(World w, TvSpot s) {
+        Map<Chunk, List<Block>> l = new LinkedHashMap<>();
+        for (Cell c : s.cells())
+            if (w.isChunkLoaded(c.x() >> 4, c.z() >> 4)) l.computeIfAbsent(w.getChunkAt(c.x() >> 4, c.z() >> 4), k -> new ArrayList<>()).add(w.getBlockAt(c.x(), c.y(), c.z()));
+        return l;
+    }
+
     private void stand(Tv t) {
         TvSpot s = t.spot();
         World w = Bukkit.getWorld(s.world());
         if (w == null) return;
         BlockFace face = BlockFace.valueOf(s.face().name());
-        for (Cell c : s.cells()) {
-            if (!w.isChunkLoaded(c.x() >> 4, c.z() >> 4)) continue;
-            Block b = w.getBlockAt(c.x(), c.y(), c.z());
-            if (isCell(b) && ((TrapDoor) b.getBlockData()).getFacing() == face) continue;
-            TrapDoor d = (TrapDoor) CELL.createBlockData();
-            d.setFacing(face);
-            d.setOpen(true);
-            d.setWaterlogged(water(b));
-            b.setBlockData(d, false);
+        boolean old = false;
+        int there = 0;
+        for (var e : loaded(w, s).entrySet()) {
+            Set<Long> marks = cells(e.getKey());
+            boolean more = false;
+            for (Block b : e.getValue()) {
+                there++;
+                boolean stands = isCell(b) && ((TrapDoor) b.getBlockData()).getFacing() == face;
+                if (marks.add(pack(b.getX(), b.getY(), b.getZ()))) {
+                    more = true;
+                    old |= stands;
+                }
+                if (stands) continue;
+                TrapDoor d = (TrapDoor) CELL.createBlockData();
+                d.setFacing(face);
+                d.setOpen(true);
+                d.setWaterlogged(water(b));
+                b.setBlockData(d, false);
+            }
+            if (more) cells(e.getKey(), marks);
         }
+        if (old) marked.put(s, now() + FORGET_MS);
+        else if (there == s.w() * s.h()) marked.putIfAbsent(s, now());
+    }
+
+    /** By then the world has saved itself several times. */
+    private static final long FORGET_MS = 1_800_000;
+
+    private boolean standsAt(World w, int x, int y, int z) {
+        return standing().stream().anyMatch(f -> f.tv().spot().has(x, y, z) && f.tv().spot().world().equals(w.getName()));
     }
 
     /**
@@ -572,12 +640,38 @@ final class Tvs implements Listener {
         World w = Bukkit.getWorld(s.world());
         if (w == null) return;
         List<Block> go = new ArrayList<>();
-        for (Cell c : s.cells()) {
-            if (!w.isChunkLoaded(c.x() >> 4, c.z() >> 4)) continue;
-            Block b = w.getBlockAt(c.x(), c.y(), c.z());
-            if ((any ? b.getType() == CELL : isCell(b)) && at(b) == null) go.add(b);
-        }
+        loaded(w, s).forEach((c, l) -> {
+            Set<Long> marks = cells(c);
+            boolean less = false;
+            for (Block b : l) {
+                if (standsAt(w, b.getX(), b.getY(), b.getZ())) continue;
+                if (any ? b.getType() == CELL : isCell(b)) go.add(b);
+                less |= marks.remove(pack(b.getX(), b.getY(), b.getZ()));
+            }
+            if (less) cells(c, marks);
+        });
+        remove(go);
+    }
+
+    private static void remove(List<Block> go) {
         for (Block b : go) if (b.getBlockData() instanceof TrapDoor d) b.setType(d.isWaterlogged() ? Material.WATER : Material.AIR);
+    }
+
+    /** A chunk came: marked blocks without a TV go, and so does a mark whose block is something else by now. Only while TVs are on. */
+    private void sweep(Chunk c) {
+        World w = c.getWorld();
+        if (broken || !c.getPersistentDataContainer().has(CELLS, PersistentDataType.LONG_ARRAY) || !on(w)) return;
+        Set<Long> marks = cells(c), stay = new HashSet<>();
+        List<Block> go = new ArrayList<>();
+        for (long m : marks) {
+            int x = (c.getX() << 4) + (int) (m >> 4 & 15), y = (int) (m >> 8), z = (c.getZ() << 4) + (int) (m & 15);
+            if (standsAt(w, x, y, z)) { stay.add(m); continue; }
+            Block b = w.getBlockAt(x, y, z);
+            if (isCell(b)) go.add(b);
+        }
+        if (stay.size() == marks.size()) return;
+        cells(c, stay);
+        remove(go);
     }
 
     /** Water that belongs there (a source, or poured into the screen): it is there again when the TV goes. Flowing water comes back by itself. */
@@ -587,8 +681,8 @@ final class Tvs implements Listener {
     }
 
     /**
-     * A world saved before a TV went (the server died in between) still has its blocks: they go. Only at places the record knows, and only
-     * while TVs are on: any other open iron trapdoor is somebody's build (WorldEdit, an imported map).
+     * The same for TVs from before the marks (12-31): their blocks are known by their place and looks, for half an hour after the place was
+     * loaded, and only while TVs are on.
      */
     private void leftovers() {
         long now = now();
@@ -599,7 +693,7 @@ final class Tvs implements Listener {
             if (s.cells().stream().allMatch(c -> w.isChunkLoaded(c.x() >> 4, c.z() >> 4))) cleaned.putIfAbsent(s, now);
             // (by then the world has saved itself several times: the place is anybody's again; the file forgets it with its next write)
             Long at = cleaned.get(s);
-            if (at != null && now - at > 1_800_000) {
+            if (at != null && now - at > FORGET_MS) {
                 stood.remove(s);
                 cleaned.remove(s);
             }
@@ -617,6 +711,7 @@ final class Tvs implements Listener {
         Chunk c = e.getChunk();
         Bukkit.getScheduler().runTask(plugin, () -> {
             if (!c.isLoaded()) return;
+            sweep(c);
             if (stood.stream().anyMatch(s -> in(s, c))) leftovers();
             for (Found f : standing()) if (in(f.tv().spot(), c)) stand(f.tv());
         });
@@ -707,6 +802,7 @@ final class Tvs implements Listener {
             recs = fromYaml(l.yaml());
             for (Map<?, ?> m : l.yaml().getMapList("stood")) stood.add(spot(m));
             onDisk = spots(recs);
+            for (TvSpot s : markedIn(l.yaml())) marked.put(s, now());
         } catch (RuntimeException e) {
             broken = true;
             plugin.getLogger().log(java.util.logging.Level.SEVERE, "tvs.yml", e);
@@ -716,6 +812,10 @@ final class Tvs implements Listener {
             return;
         }
         int[] n = book.load(recs, u -> ShopFiles.savedPseq(playerDir, u, PSEQ.toString()));
+        // (a take-down whose end never reached the file, and the file can't be written now: its place is known all the same)
+        Set<TvSpot> now = new HashSet<>();
+        standing().forEach(f -> now.add(f.tv().spot()));
+        for (TvSpot s : onDisk) if (!now.contains(s) && !sure(s)) stood.add(s);
         log("loaded", null, Map.of("kept", n[0], "undone", n[1], "held", n[2]));
     }
 
@@ -725,13 +825,16 @@ final class Tvs implements Listener {
         Set<TvSpot> now = spots(all), gone = new java.util.LinkedHashSet<>(stood);
         gone.addAll(onDisk);
         gone.removeAll(now);
-        YamlConfiguration y = toYaml(all);
+        gone.removeIf(this::sure);
+        YamlConfiguration y = toYaml(all, this::sure);
         y.set("stood", gone.stream().map(Tvs::map).toList());
         SafeYaml.save(y, file);
         gone.stream().filter(s -> !stood.contains(s)).forEach(cleaned::remove);
         stood.clear();
         stood.addAll(gone);
+        Set<TvSpot> before = onDisk;
         onDisk = now;
+        marked.keySet().removeIf(x -> !now.contains(x) && !before.contains(x));     // (one that just went is still asked about)
     }
 
     /** Every place a TV has in these records, an open change's old ones too. */
@@ -744,21 +847,23 @@ final class Tvs implements Listener {
         return s;
     }
 
-    static YamlConfiguration toYaml(Map<UUID, Rec> all) {
+    static YamlConfiguration toYaml(Map<UUID, Rec> all) { return toYaml(all, s -> false); }
+
+    private static YamlConfiguration toYaml(Map<UUID, Rec> all, Predicate<TvSpot> sure) {
         YamlConfiguration y = new YamlConfiguration();
         all.forEach((u, r) -> {
             ConfigurationSection c = y.createSection("players." + u);
             c.set("name", r.name());
-            c.set("tvs", list(r.tvs()));
+            c.set("tvs", list(r.tvs(), sure));
             if (r.journal() == null) return;
             c.set("journal.pseq", r.journal().pseq());
             c.set("journal.op", r.journal().op());
-            c.set("journal.before", list(r.journal().before()));
+            c.set("journal.before", list(r.journal().before(), sure));
         });
         return y;
     }
 
-    private static List<Map<String, Object>> list(List<Tv> tvs) {
+    private static List<Map<String, Object>> list(List<Tv> tvs, Predicate<TvSpot> sure) {
         List<Map<String, Object>> l = new ArrayList<>();
         for (Tv t : tvs) {
             Map<String, Object> m = new LinkedHashMap<>();
@@ -767,7 +872,10 @@ final class Tvs implements Listener {
             m.put("who", t.who().name());
             m.put("voting", t.voting());
             TvSpot s = t.spot();
-            if (s != null) m.putAll(map(s));
+            if (s != null) {
+                m.putAll(map(s));
+                if (sure.test(s)) m.put("marked", true);
+            }
             l.add(m);
         }
         return l;
@@ -787,6 +895,15 @@ final class Tvs implements Listener {
 
     private static TvSpot spot(Map<?, ?> m) {
         return new TvSpot(String.valueOf(m.get("world")), num(m, "x"), num(m, "y"), num(m, "z"), TvSpot.Face.valueOf(String.valueOf(m.get("face"))), num(m, "w"), num(m, "h"));
+    }
+
+    /** The places whose blocks all have their marks. */
+    private static List<TvSpot> markedIn(YamlConfiguration y) {
+        List<TvSpot> l = new ArrayList<>();
+        ConfigurationSection s = y.getConfigurationSection("players");
+        if (s != null) for (String k : s.getKeys(false)) for (String part : new String[]{"tvs", "journal.before"})
+            for (Map<?, ?> m : s.getMapList(k + "." + part)) if (Boolean.TRUE.equals(m.get("marked")) && m.get("world") != null) l.add(spot(m));
+        return l;
     }
 
     static Map<UUID, Rec> fromYaml(YamlConfiguration y) {
@@ -894,6 +1011,30 @@ final class Tvs implements Listener {
             String[] v = a.trim().split("\\s+");
             if (v[1].equals("on")) saveFails.add(v[0]); else saveFails.remove(v[0]);
             return Map.of("ok", true);
+        });
+        t.state("tv-old", a -> {                                         // every TV as from before the marks
+            for (Found f : standing()) {
+                marked.remove(f.tv().spot());
+                loaded(Bukkit.getWorld(f.tv().spot().world()), f.tv().spot()).keySet().forEach(c -> cells(c, new HashSet<>()));
+            }
+            return Map.of("ok", true);
+        });
+        t.state("tv-mark", a -> {                                        // `<x y z> <x y z>`: these blocks as a TV that is gone left them
+            int[] v = java.util.Arrays.stream(a.trim().split("\\s+")).mapToInt(Integer::parseInt).toArray();
+            World w = Bukkit.getWorlds().getFirst();
+            for (int x = v[0]; x <= v[3]; x++) for (int y = v[1]; y <= v[4]; y++) for (int z = v[2]; z <= v[5]; z++) {
+                Chunk c = w.getChunkAt(x >> 4, z >> 4);
+                Set<Long> marks = cells(c);
+                marks.add(pack(x, y, z));
+                cells(c, marks);
+            }
+            return Map.of("ok", true);
+        });
+        t.state("tv-marks", a -> {                                       // `<x> <z>`: how many blocks of that chunk are marked; -1 = not loaded
+            String[] v = a.trim().split("\\s+");
+            World w = Bukkit.getWorlds().getFirst();
+            int x = Integer.parseInt(v[0]) >> 4, z = Integer.parseInt(v[1]) >> 4;
+            return Map.of("n", w.isChunkLoaded(x, z) ? cells(w.getChunkAt(x, z)).size() : -1);
         });
         t.state("tv-diskfail", a -> { diskFails = a.trim().equals("on"); return Map.of("ok", true); });
         t.state("tv-upgrade", a -> {                                    // `<player> <id>`

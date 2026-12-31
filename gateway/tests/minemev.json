@@ -1,0 +1,29 @@
+{
+  "_": "The shape of real answers of minemev.com/api/v2 (read 2026-12-30), with invented posts and authors",
+  "search": {
+    "posts": [
+      {"post_name": "Iron Farm 70+ stacks per hour", "uuid": "f0000000-5937-4378-b0d8-000000000001",
+       "images": ["https://cdn.minemev.com/media/post_files/user_somebody/iron.jpg"], "description": "",
+       "tags": ["early-game", "iron-golem", "mob-farming"], "tag_details": [{"id": 77, "name": "early-game", "display_name": "Early Game"}],
+       "versions": ["1.20.1", "1.20", "1.19.4", "1.19"], "User": "somebody", "user_picture": "https://cdn.minemev.com/media/p_pictures/default.png",
+       "yt_link": "", "downloads": 21598, "published_at": "2025-05-19T09:52:22.302831Z",
+       "thumbnail_url": "https://cdn.minemev.com/media/post_files/user_somebody/iron.jpg", "vendor": "minemev"},
+      {"post_name": "Walking House", "uuid": "f0000000-5937-4378-b0d8-000000000002", "images": [], "description": "", "tags": ["decorations"],
+       "tag_details": [], "versions": ["Unknown"], "User": "builder", "user_picture": "", "yt_link": "", "downloads": 1498,
+       "published_at": "2025-10-22T06:00:31.080660Z", "thumbnail_url": "", "vendor": "minemev"},
+      {"post_name": "From another site", "uuid": "chaibao1", "images": ["https://redcdn.minemev.com/hashed/a.jpg"], "description": "", "tags": [],
+       "tag_details": [], "versions": ["1.21.x"], "User": "x", "downloads": 1, "vendor": "redenmc", "url_redirect": ""}
+    ],
+    "total_pages": 9, "total_items": 198, "pagesize": 24, "page": 1
+  },
+  "details": {"post_name": "Iron Farm 70+ stacks per hour", "uuid": "f0000000-5937-4378-b0d8-000000000001",
+    "images": ["https://cdn.minemev.com/media/post_files/user_somebody/iron.jpg"], "description": "Four villages.\r\n\r\nStand 30 blocks\taway.",
+    "description_md": "", "tags": ["early-game", "iron-golem", "mob-farming"], "tag_details": [], "versions": ["1.20.1", "1.20", "1.19.4", "1.19"],
+    "User": "somebody", "yt_link": "", "downloads": 21598, "published_at": "2025-05-19T09:52:22.302831Z", "owner": false, "creators": "somebody"},
+  "files": [
+    {"id": 647, "default_file_name": "Iron farm 3-4kh.litematic",
+     "file": "https://www.minemev.com/api/minemev/download/f0000000-5937-4378-b0d8-000000000001/Iron_farm_3-4kh_QV5aA8A.litematic", "file_size": 7695,
+     "versions": ["1.20.1"], "downloads": 22382, "file_type": "litematic", "status": "verified", "is_verified": true, "vt_report_url": "",
+     "stacking_config": null}
+  ]
+}

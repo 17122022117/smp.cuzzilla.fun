@@ -24,6 +24,10 @@ final class SmpTvScreen extends Screen {
 	private long sureAt;
 	private int sure;                               // the button that waits for a second press
 	private final List<SmpTvNet.Line> shown = new ArrayList<>();
+	/** What the film's row and the list stood for when they were built last, and since when. */
+	private String film, lines;
+	private long filmAt, linesAt, touchedAt;
+	private static final int STEADY = 500, EXPLAINED = 4000;
 
 	SmpTvScreen(final int number) {
 		super(Component.literal("TV"));
@@ -65,6 +69,16 @@ final class SmpTvScreen extends Screen {
 		return b;
 	}
 
+	/** A press in the first half second after its row came to mean something else was meant for what stood there before (another film, somebody
+	 *  else's line): it does nothing. */
+	private Runnable steady(final boolean list, final Runnable does) {
+		return () -> {
+			if (System.currentTimeMillis() - (list ? this.linesAt : this.filmAt) > STEADY) {
+				does.run();
+			}
+		};
+	}
+
 	/** Asks once more before it does it. */
 	private void twice(final int which, final Runnable does) {
 		if (this.sure == which && System.currentTimeMillis() - this.sureAt < 4000) {
@@ -102,37 +116,43 @@ final class SmpTvScreen extends Screen {
 		y += ROW + 11;                                              // (the reply line sits between)
 		this.cardTop = y;
 		y += CARD;
+		// the film's row has its place without a film too: the rows under it never move (12-30: "Votes" was pressed as a film started, "Skip" came under it)
+		boolean stuck = SmpTvNet.playing == t && SmpTvNet.cant;      // (no picture here: the way to it instead of the jumps)
+		boolean stands = SmpTvNet.playing == t && SmpTvNet.stands();
+		boolean mine = t.yours || this.minecraft.player != null && t.by.equals(this.minecraft.player.getGameProfile().name());
+		boolean noSkip = t.noVotes && !mine;                         // (no dead button: a line below says who can)
+		String means = t.entry == 0 ? "" : t.entry + " " + stuck + stands + mine + noSkip + (stuck && SmpTvNet.gaveUp());
+		if (!means.equals(this.film)) {
+			this.filmAt = this.film == null ? 0 : System.currentTimeMillis();
+			this.film = means;
+		}
 		if (t.entry != 0) {
 			this.button(t.playing || t.waits ? "Pause" : "Play", "For everybody at this TV", 0, 46, y, () -> SmpTvNet.act(t, t.playing || t.waits ? SmpTvNet.PAUSE : SmpTvNet.PLAY, 0)).active = t.choose;
-			boolean stuck = SmpTvNet.playing == t && SmpTvNet.cant;  // (no picture here: the way to it instead of the jumps)
 			if (stuck) {
-				this.button("On YouTube", "Opens this video on YouTube's own site", 48, 78, y, () -> SmpTvSettings.open(SmpTvNet.link(t)));
-			} else if (SmpTvNet.playing == t && SmpTvNet.stands()) {
-				this.button("Try again", "Asks YouTube for it once more, only for you", 48, 78, y, SmpTvNet::again);
+				this.button("On YouTube", "Opens this video on YouTube's own site", 48, 78, y, this.steady(false, () -> SmpTvSettings.open(SmpTvNet.link(t))));
+			} else if (stands) {
+				this.button("Try again", "Asks YouTube for it once more, only for you", 48, 78, y, this.steady(false, SmpTvNet::again));
 			} else {
-				this.button("-15 s", null, 48, 38, y, () -> SmpTvNet.act(t, SmpTvNet.SEEK, (int) Math.max(0, t.position() - 15_000))).active = t.choose;
-				this.button("+15 s", null, 88, 38, y, () -> SmpTvNet.act(t, SmpTvNet.SEEK, (int) (t.position() + 15_000))).active = t.choose;
+				this.button("-15 s", null, 48, 38, y, this.steady(false, () -> SmpTvNet.act(t, SmpTvNet.SEEK, (int) Math.max(0, t.position() - 15_000)))).active = t.choose;
+				this.button("+15 s", null, 88, 38, y, this.steady(false, () -> SmpTvNet.act(t, SmpTvNet.SEEK, (int) (t.position() + 15_000)))).active = t.choose;
 			}
-			boolean mine = t.yours || this.minecraft.player != null && t.by.equals(this.minecraft.player.getGameProfile().name());
-			boolean noSkip = t.noVotes && !mine;              // (no dead button: a line below says who can)
 			if (!noSkip) {
 				this.button(mine ? "Skip" : "Vote skip " + t.votes + "/" + t.needed, mine ? "The next one" : "Enough of those watching, and the next one comes",
-					128, 84, y, () -> SmpTvNet.act(t, mine ? SmpTvNet.SKIP : SmpTvNet.VOTE, 0));
+					128, 84, y, this.steady(false, () -> SmpTvNet.act(t, mine ? SmpTvNet.SKIP : SmpTvNet.VOTE, t.entry)));   // (the film it is meant for)
 			}
 			int fx = noSkip ? 128 : 214, fw = 310 - fx;
 			String key = SmpHud.keyName(SmpTv.keyFull);
 			if (stuck && SmpTvNet.gaveUp()) {
-				this.button("Try again", "Asks YouTube for it once more, only for you", fx, fw, y, SmpTvNet::again);
+				this.button("Try again", "Asks YouTube for it once more, only for you", fx, fw, y, this.steady(false, SmpTvNet::again));
 			} else {
-				Button f = this.button("Full screen", SmpFullscreen.touchOnly() ? null : "Or press " + key + " near the TV", fx, fw, y, SmpTv::openFull);
+				Button f = this.button("Full screen", SmpFullscreen.touchOnly() ? null : "Or press " + key + " near the TV", fx, fw, y, this.steady(false, SmpTv::openFull));
 				f.active = SmpTvNet.playing == t;
 			}
-			y += ROW;
 			if (noSkip) {
-				this.whyTop = y;
-				y += 13;
+				this.whyTop = y + ROW;
 			}
 		}
+		y += ROW + (t.noVotes && !t.yours ? 13 : 0);
 		if (t.yours) {
 			String[] who = {"Friends", "Only me", "Anyone"};
 			int now = p == null ? 0 : Math.min(2, p.who);
@@ -158,11 +178,16 @@ final class SmpTvScreen extends Screen {
 		int per = Math.max(1, (this.height - 28 - y) / ROW), pages = Math.max(1, (all.size() + per - 1) / per);
 		this.page = Math.max(0, Math.min(this.page, pages - 1));
 		this.shown.clear();
+		String order = String.valueOf(all.stream().map(SmpTvNet.Line::n).toList());
+		if (!order.equals(this.lines)) {
+			this.linesAt = this.lines == null ? 0 : System.currentTimeMillis();
+			this.lines = order;
+		}
 		for (int i = this.page * per; i < Math.min(all.size(), (this.page + 1) * per); i++) {
 			SmpTvNet.Line l = all.get(i);
 			this.shown.add(l);
 			if (l.yours() || t.yours) {
-				this.button("✕", "Off the list", 290, 20, y, () -> SmpTvNet.act(t, SmpTvNet.REMOVE, l.n()));
+				this.button("✕", "Off the list", 290, 20, y, this.steady(true, () -> SmpTvNet.act(t, SmpTvNet.REMOVE, l.n())));
 			}
 			y += ROW;
 		}
@@ -195,13 +220,14 @@ final class SmpTvScreen extends Screen {
 
 	@Override
 	public boolean mouseClicked(final MouseButtonEvent e, final boolean doubleClick) {
+		this.touchedAt = System.currentTimeMillis();
 		if (super.mouseClicked(e, doubleClick)) {
 			return true;
 		}
 		SmpTvNet.Tv t = tv();
 		int x0 = sx(70), x1 = sx(310), y = this.cardTop + 30;
 		if (t != null && t.choose && t.entry != 0 && t.length > 0 && e.x() >= x0 && e.x() <= x1 && e.y() >= y - 4 && e.y() <= y + 8) {
-			SmpTvNet.act(t, SmpTvNet.SEEK, (int) (t.length * (e.x() - x0) / (x1 - x0)));
+			this.steady(false, () -> SmpTvNet.act(t, SmpTvNet.SEEK, (int) (t.length * (e.x() - x0) / (x1 - x0)))).run();
 			return true;
 		}
 		return false;
@@ -244,7 +270,9 @@ final class SmpTvScreen extends Screen {
 	@Override
 	public void extractRenderState(final GuiGraphicsExtractor g, final int mouseX, final int mouseY, final float a) {
 		g.fill(0, 0, this.width, this.height, 0xB0050607);
-		super.extractRenderState(g, mouseX, mouseY, a);
+		// a finger leaves no cursor behind: a button's explanation goes after a while, it would lie over the row below until the next touch
+		boolean gone = SmpFullscreen.touchOnly() && System.currentTimeMillis() - this.touchedAt > EXPLAINED;
+		super.extractRenderState(g, gone ? -1 : mouseX, gone ? -1 : mouseY, a);
 		SmpTvNet.Tv t = tv();
 		if (t == null) {
 			return;
@@ -258,7 +286,7 @@ final class SmpTvScreen extends Screen {
 		g.centeredText(this.font, SmpHudKit.fit(this.font, line, this.width - 8), mid, this.cardTop - 10, SmpHudKit.TEXT);
 		int x = sx(0), y = this.cardTop;
 		if (t.entry == 0) {
-			g.centeredText(this.font, "nothing on", mid, y + 14, SmpHudKit.IRON);
+			g.centeredText(this.font, "nothing on", mid, y + 14 + ROW / 2, SmpHudKit.IRON);
 		} else {
 			SmpTvPoster.Poster s = SmpTvNet.consent == 1 ? SmpTvPoster.get(t.video) : null;
 			g.fill(x, y, x + 64, y + 36, 0xFF101A15);

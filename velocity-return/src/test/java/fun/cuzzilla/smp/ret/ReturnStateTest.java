@@ -63,6 +63,10 @@ class ReturnStateTest {
         assertEquals("plots", ReturnState.destination("plots.build", "season0.museum", "kitpvp.arena", "fps.arena", null, "plots.build"));
         assertNull(ReturnState.destination("plots.build", "season0.museum", "kitpvp.arena", "fps.arena", null, null), "not live");
         assertEquals("plots", ReturnState.serverFor("plots"));
+        assertEquals("brawl", ReturnState.destination("Brawl.Arena:25565", "season0.museum", "kitpvp.arena", "fps.arena", null, null, "brawl.arena"));
+        assertEquals("kitpvp", ReturnState.destination("kitpvp.arena", "season0.museum", "kitpvp.arena", "fps.arena", null, null, "brawl.arena"));
+        assertNull(ReturnState.destination("brawl.arena", "season0.museum", "kitpvp.arena", "fps.arena", null, null, null), "not live");
+        assertEquals("brawl", ReturnState.serverFor("brawl"));
         // RACE_LIVE off (the default): no race host, so nothing is ever "racing" before it opens
         assertNull(ReturnState.liveHost(null, "race.track"));
         assertNull(ReturnState.liveHost("0", "race.track"));

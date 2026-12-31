@@ -245,7 +245,7 @@ public final class SmpLinks extends SmpCardScreen {
 			this.onClose();
 		} else {
 			this.held = true;                                   // what it was on is decided when it is let go: it may be a drag
-			this.pressed(this.page);
+			this.pressed(this.page, e.y());
 		}
 		return true;
 	}
@@ -253,7 +253,7 @@ public final class SmpLinks extends SmpCardScreen {
 	@Override
 	public boolean mouseDragged(final MouseButtonEvent e, final double dx, final double dy) {
 		if (this.held) {
-			this.dragged(this.page, dy);
+			this.moved(this.page, e.y());
 		}
 		return true;
 	}
@@ -262,6 +262,9 @@ public final class SmpLinks extends SmpCardScreen {
 	public boolean mouseReleased(final MouseButtonEvent e) {
 		boolean was = this.held;
 		this.held = false;
+		if (was) {
+			this.moved(this.page, e.y());
+		}
 		if (was && this.released(this.page)) {
 			int i = this.cardAt(e.x(), e.y());
 			if (i >= 0) {

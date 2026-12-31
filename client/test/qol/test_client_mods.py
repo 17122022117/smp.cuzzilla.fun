@@ -57,6 +57,10 @@ def test_the_look_at_panel_names_blocks_and_mobs(qol, player):
     wait(lambda: hud(p).get("lookat", {}).get("title") == "Cow", f"cow: {hud(p).get('lookat')}")
     assert "❤ 7/10" in hud(p)["lookat"]["lines"] and "baby" in hud(p)["lookat"]["lines"], hud(p)["lookat"]
     qol.con.run(f"kill @e[type=cow,x={X},y={GROUND},z={Z},distance=..10]")
+    # a wall nobody sees has no name (the rim of the duel pit said "Barrier" all the time, 12-30)
+    qol.scene.set(X + 2, GROUND, Z, "barrier")
+    p.aim(X, GROUND, Z, at=(X + 2, GROUND, Z), dy=0.5)
+    wait(lambda: not hud(p).get("lookat", {}).get("title"), f"barrier: {hud(p).get('lookat')}")
     # review CMAP-20: a note block's note by name, a horse's speed and jump (same numbers as the action bar's)
     qol.scene.set(X + 2, GROUND, Z, "note_block[note=6]")
     p.aim(X, GROUND, Z, at=(X + 2, GROUND, Z), dy=0.5)

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import secrets
 import sqlite3
 import time
 from dataclasses import dataclass
@@ -35,6 +36,16 @@ CREATE TABLE IF NOT EXISTS shots (
     discord_message TEXT
 );
 CREATE INDEX IF NOT EXISTS shots_by_player ON shots(discord_id, created_at);
+-- schematics their owner shares with the others (browse_schem.py). A row = shared; unsharing deletes it, and sharing again makes
+-- a new id, so an address from before the unsharing never works again. The files: schematics.py
+CREATE TABLE IF NOT EXISTS shared_schematics (
+    id         TEXT PRIMARY KEY,
+    discord_id TEXT NOT NULL,
+    sid        TEXT NOT NULL,
+    top        TEXT NOT NULL DEFAULT '[]',
+    shared_at  INTEGER NOT NULL,
+    UNIQUE (discord_id, sid)
+);
 """
 # added later; applied with ALTER TABLE when missing
 MIGRATIONS = [
@@ -43,6 +54,7 @@ MIGRATIONS = [
     # bumped by `players logout`: every session issued before is dead (sessions are signed cookies, so this is the
     # only server-side way to end them)
     ("session_gen", "ALTER TABLE players ADD COLUMN session_gen INTEGER NOT NULL DEFAULT 0"),
+    ("skin_copy", "ALTER TABLE players ADD COLUMN skin_copy INTEGER NOT NULL DEFAULT 1"),   # may friends copy it (browse_skins.py)
 ]
 
 
@@ -159,6 +171,7 @@ class DB:
             self._retire(p.mc_name, discord_id)
             self.conn.execute("DELETE FROM players WHERE discord_id=?", (discord_id,))
             self.conn.execute("DELETE FROM shots WHERE discord_id=?", (discord_id,))   # files: cli forget
+            self.conn.execute("DELETE FROM shared_schematics WHERE discord_id=?", (discord_id,))
             self.conn.execute("COMMIT")
         except BaseException:
             self.conn.execute("ROLLBACK")
@@ -179,6 +192,19 @@ class DB:
         """(discord_id, mc_name, model, updated) for players with a skin."""
         return list(self.conn.execute(
             "SELECT discord_id, mc_name, skin_model, skin_updated FROM players WHERE skin_model IS NOT NULL AND banned=0"))
+
+    def worn_skins(self) -> list[tuple[str, str, str, int, int]]:
+        """Like skins(), newest first, with the wearer's "friends may copy it"."""
+        return list(self.conn.execute(
+            "SELECT discord_id, mc_name, skin_model, skin_updated, skin_copy FROM players"
+            " WHERE skin_model IS NOT NULL AND banned=0 ORDER BY skin_updated DESC, mc_name"))
+
+    def skin_copy(self, discord_id: str) -> bool:
+        row = self.conn.execute("SELECT skin_copy FROM players WHERE discord_id=?", (discord_id,)).fetchone()
+        return bool(row[0]) if row else True
+
+    def set_skin_copy(self, discord_id: str, yes: bool) -> None:
+        self.conn.execute("UPDATE players SET skin_copy=? WHERE discord_id=?", (int(yes), discord_id))
 
     def session_gen(self, discord_id: str) -> int:
         row = self.conn.execute("SELECT session_gen FROM players WHERE discord_id=?", (discord_id,)).fetchone()
@@ -224,6 +250,34 @@ class DB:
 
     def delete_shot(self, shot_id: str) -> None:
         self.conn.execute("DELETE FROM shots WHERE id=?", (shot_id,))
+
+    # ------------------------------------------------------------ shared schematics
+    def share_schematic(self, discord_id: str, sid: str, top: str) -> None:
+        """Shared already = nothing changes (the same id stays)."""
+        self.conn.execute("INSERT INTO shared_schematics (id, discord_id, sid, top, shared_at) VALUES (?,?,?,?,?) "
+                          "ON CONFLICT (discord_id, sid) DO NOTHING",
+                          (secrets.token_hex(8), discord_id, sid, top, int(time.time())))
+
+    def unshare_schematic(self, discord_id: str, sid: str) -> None:
+        self.conn.execute("DELETE FROM shared_schematics WHERE discord_id=? AND sid=?", (discord_id, sid))
+
+    def own_shares(self, discord_id: str) -> set[str]:
+        return {r[0] for r in self.conn.execute("SELECT sid FROM shared_schematics WHERE discord_id=?", (discord_id,))}
+
+    _SHARED = ("SELECT s.id, s.discord_id, s.sid, s.top, s.shared_at, p.mc_name FROM shared_schematics s "
+               "JOIN players p ON p.discord_id = s.discord_id WHERE p.banned=0")
+
+    def shared_schematics(self) -> list[dict]:
+        """Newest first; a banned player's are hidden."""
+        return [self._shared(r) for r in self.conn.execute(self._SHARED + " ORDER BY s.shared_at DESC, s.rowid DESC")]
+
+    def shared_schematic(self, share_id: str) -> dict | None:
+        row = self.conn.execute(self._SHARED + " AND s.id=?", (share_id,)).fetchone()
+        return self._shared(row) if row else None
+
+    @staticmethod
+    def _shared(row) -> dict:
+        return dict(zip(("id", "discord_id", "sid", "top", "shared_at", "mc_name"), row))
 
     @staticmethod
     def _shot(row) -> dict | None:

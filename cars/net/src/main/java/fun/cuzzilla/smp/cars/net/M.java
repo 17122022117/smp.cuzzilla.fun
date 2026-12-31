@@ -40,6 +40,14 @@ public final class M {
         return v != v ? v : v < lo ? lo : v > hi ? hi : v;
     }
 
+    /**
+     * An angle brought to −π..π. Never Math.IEEEremainder: the browser's build cuts its quotient off instead of rounding it, so
+     * 6.2 rad stays 6.2 there. A car whose heading crossed ±180° was then guessed to spin at 40 rad/s and flew off the road.
+     */
+    public static double halfTurn(double a) {
+        return a - 2 * Math.PI * Math.floor(a / (2 * Math.PI) + 0.5);
+    }
+
     public static double len(double x, double y, double z) {
         return Math.sqrt(x * x + y * y + z * z);
     }

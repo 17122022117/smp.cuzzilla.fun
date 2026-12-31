@@ -37,17 +37,12 @@ class TrackRulesTest {
      * speed is felt and a tow is worth something. On the key search's lap, without a tow: a statement about the track, not about
      * what an ordinary driver gets there.
      *
-     * <p>PROVISIONAL, 2026-12-28 (agreed with the racing reviewer): 5 s on {@link RaceDriver}'s lap until the owner chose the calmer
-     * acceleration; that driver leaves corners so slowly that no straight was long enough. Laps of a line search held it for
-     * 8.1 s and more on all three such tracks, and for 6.6 s at most once a third of the longest straight was cut out (Night
-     * Shift's cut was made flat as well: its ramp didn't fit any more). To be measured again on the final physics with the key search, three
-     * searches a car, cut tracks too: the limit goes midway between the two groups, which must be 1 s apart.
-     *
-     * <p>KNOWN RED, 2026-12-28: The Cauldron, 6.70 s (thunderclap) and 6.95 s (vandal) on its key laps. Neither skipped nor loosened: that
-     * measurement is still to be made, without The Cauldron's own laps in it, or the limit would always come out below them. The track
-     * stays as it is; if it misses the measured limit as well, it becomes an exception here with its own number and the reason.
+     * <p>5.5 s, measured 2026-12-30 with the key search on the final physics, by a rule fixed with the racing reviewer before the numbers were there:
+     * midway between the lowest of Coldlight's and Night Shift's laps (6.30 s) and the highest once a third of the longest straight is cut
+     * out of all three such tracks (4.85 s), to the nearest half second. The Cauldron's own laps weren't in the full group, so that it had to pass
+     * a limit it had no part in: 6.70 and 6.95 s. All searches: docs/RACE-MAPS-PLAN.md § How long at top speed.
      */
-    static final double HELD = 0.97, HELD_SECONDS = 7;
+    static final double HELD = 0.97, HELD_SECONDS = 5.5;
 
     /**
      * The numbers per format ({@link TrackSpec.Format}): from - to. CLUB is the reviewer's rules (12-23). The others are laid out for

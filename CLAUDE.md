@@ -52,7 +52,8 @@ browser ─(smp.cuzzilla.fun Worker → link/redirect)→ https://play.smp.cuzzi
                                                         ├─ kitpvp (arena, forced host kitpvp.arena)
                                                         ├─ fps    (gun deathmatch)
                                                         ├─ race   (races, time trials, drifting: race/README.md)
-                                                        └─ plots  (everyone's creative plot, asleep until wanted: plots/README.md)
+                                                        ├─ plots  (everyone's creative plot, asleep until wanted: plots/README.md)
+                                                        └─ brawl  (four-player Brawl, asleep until wanted: brawl/README.md)
 ```
 - Client: https://github.com/chiikabu/webcraft, **pinned at `7852f0e72294c99cf772c73f90d1de1174e4d26f`**
   (2026-12-15 upstream; moved from c892cb0 on 2026-12-21 by the owner after the trial: ~16 % less memory, all 429 browser tests pass; see client/UPSTREAM.md). It is a young, single-author project, so do not bump it casually. It ships an
@@ -69,11 +70,12 @@ browser ─(smp.cuzzilla.fun Worker → link/redirect)→ https://play.smp.cuzzi
 ```
 CLAUDE.md            this file (+ gitignored CLAUDE.local.md: machine/ops specifics)
 docs/                STATUS (where we are), DECISIONS (why), DEPLOY (runbook), SETUP (owner-only steps), PLAN, *-PLAN
-docker-compose.yml   velocity, smp, limbo, museum, kitpvp, fps, race, plots, gateway, bot, backup
+docker-compose.yml   velocity, smp, limbo, museum, kitpvp, fps, race, plots, brawl, gateway, bot, backup
 .env.example         every setting + secret name (the real .env is gitignored)
 velocity/            velocity.toml            velocity-return/  our Velocity plugin (limbo return, newest tab wins)
 smp/                 config/ (Paper yml, help.yml), plugins/, polish/ (our Paper plugin smp-polish)
 museum/, kitpvp/     Season 0 and the arena (config + install helpers)
+brawl/               the Brawl server (config, README; sleeps with plots/run.sh)
 fps/, race/          gun deathmatch; racing + drifting (race/tracks/*.yml)
 cars/                vehicle physics + netcode, shared by the server plugin and the client (docs/CARS-PLAN.md)
 plots/               the plot server: run.sh (sleeps until the gateway touches a file), config, README
@@ -90,7 +92,7 @@ brand/               login + error pages (the gateway serves them)      .github/
 ## Gateway notes
 - Package `gateway/smpgate/`: `mcproto.py` (framing, rewrite, PROXY v2), `bridge.py` (/connect),
   `app.py` (routes + revocation loop), `discord.py`, `db.py`, `names.py`, `sessions.py`, `config.py`, `cli.py`,
-  `voice.py` (relay), `skins.py`, `stats.py`, `gallery.py` (screenshot gallery), `plots.py` (/plots/: waiting page, wakes the plot server), `schematics.py` + `nbt.py`, `builds.py` (builds saved on the plot server, docs/PLOTWORLD-PLAN.md),
+  `voice.py` (relay), `skins.py`, `stats.py`, `gallery.py` (screenshot gallery), `plots.py` (/plots/: waiting page, wakes the plot server), `schematics.py` + `nbt.py`, `browse*.py` (Browse skins/schematics, docs/BROWSE-PLAN.md), `builds.py` (builds saved on the plot server, docs/PLOTWORLD-PLAN.md),
   `uploads.py` (upload worker + per-player hold), `inputs.py` (input badges: POST /input), `backup.py`.
 - Dev: `cd gateway && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-dev.txt`,
   then `.venv/bin/python -m pytest`.
@@ -131,7 +133,7 @@ brand/               login + error pages (the gateway serves them)      .github/
 ## Client build
 - Overlay classes (client/overlay/…/web/smp/): SmpLock (lockdown + frame hooks), SmpHud/SmpMinimap/SmpWorldMap/SmpMapScreen/
   SmpWaypoints/SmpLookAt/SmpFood (HUD), SmpTooltips/SmpSchematics, SmpCombat, SmpTouch/SmpGamepad/SmpPadMenu, SmpVoice*,
-  SmpSkins*, SmpSkinView, SmpFullscreen (key label, Ctrl tip, install), SmpGallery*, SmpPacks, SmpClouds,
+  SmpSkins*, SmpSkinView, SmpBrowse*/SmpSkinShelf/SmpSchemDetail (Browse), SmpFullscreen (key label, Ctrl tip, install), SmpGallery*, SmpPacks, SmpClouds,
   SmpCar* (cars), SmpGun*/SmpOptic/SmpLens/SmpThermal (guns), SmpCard*/SmpLinks/SmpPictures (picture menus), SmpDriftHud/SmpHype, SmpFriends*, SmpActivity/SmpLive* (what friends are doing), SmpReel (lucky block),
   SmpTv* (TVs, off). Page scripts: client/smp-*.js (inlined into /game/ without comments).
 - `client/build.sh` builds the pinned webcraft (our layer and TeaVM fixes: `client/UPSTREAM.md`, `client/fix_teavm.py`),

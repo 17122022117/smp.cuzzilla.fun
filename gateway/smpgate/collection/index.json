@@ -1,0 +1,160 @@
+[
+ {
+  "id": "deep_miner",
+  "name": "Deep Miner",
+  "model": "classic",
+  "line": "lamp and overalls",
+  "tags": [
+   "miner",
+   "cave",
+   "work",
+   "job"
+  ]
+ },
+ {
+  "id": "lumberjack",
+  "name": "Lumberjack",
+  "model": "classic",
+  "line": "a very big beard",
+  "tags": [
+   "wood",
+   "forest",
+   "axe",
+   "winter",
+   "job"
+  ]
+ },
+ {
+  "id": "beekeeper",
+  "name": "Beekeeper",
+  "model": "classic",
+  "line": "one bee along",
+  "tags": [
+   "bees",
+   "honey",
+   "garden",
+   "job"
+  ]
+ },
+ {
+  "id": "deep_diver",
+  "name": "Deep Diver",
+  "model": "classic",
+  "line": "copper helmet",
+  "tags": [
+   "ocean",
+   "water",
+   "sea",
+   "copper"
+  ]
+ },
+ {
+  "id": "stargazer",
+  "name": "Stargazer",
+  "model": "classic",
+  "line": "gold visor",
+  "tags": [
+   "space",
+   "astronaut",
+   "moon",
+   "stars"
+  ]
+ },
+ {
+  "id": "green_knight",
+  "name": "Green Knight",
+  "model": "classic",
+  "line": "eyes in the dark",
+  "tags": [
+   "armor",
+   "sword",
+   "castle",
+   "medieval"
+  ]
+ },
+ {
+  "id": "night_wizard",
+  "name": "Night Wizard",
+  "model": "classic",
+  "line": "robe of stars",
+  "tags": [
+   "magic",
+   "wizard",
+   "stars",
+   "robe"
+  ]
+ },
+ {
+  "id": "mess_hall_chef",
+  "name": "Mess Hall Chef",
+  "model": "classic",
+  "line": "soup on the apron",
+  "tags": [
+   "cook",
+   "food",
+   "kitchen",
+   "job"
+  ]
+ },
+ {
+  "id": "scrap_robot",
+  "name": "Scrap Robot",
+  "model": "classic",
+  "line": "slightly rusty",
+  "tags": [
+   "robot",
+   "machine",
+   "metal",
+   "redstone"
+  ]
+ },
+ {
+  "id": "pumpkin_farmer",
+  "name": "Pumpkin Farmer",
+  "model": "classic",
+  "line": "carved with love",
+  "tags": [
+   "pumpkin",
+   "halloween",
+   "farm",
+   "autumn"
+  ]
+ },
+ {
+  "id": "night_racer",
+  "name": "Night Racer",
+  "model": "classic",
+  "line": "always the visor",
+  "tags": [
+   "race",
+   "drift",
+   "car",
+   "helmet",
+   "driver"
+  ]
+ },
+ {
+  "id": "fox_hoodie",
+  "name": "Fox Hoodie",
+  "model": "classic",
+  "line": "ears up, hood on",
+  "tags": [
+   "fox",
+   "animal",
+   "hoodie",
+   "cosy"
+  ]
+ },
+ {
+  "id": "signal_scout",
+  "name": "Signal Scout",
+  "model": "classic",
+  "line": "radio on the back",
+  "tags": [
+   "radio",
+   "scout",
+   "forest",
+   "green"
+  ]
+ }
+]

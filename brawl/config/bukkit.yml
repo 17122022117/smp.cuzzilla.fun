@@ -1,0 +1,3 @@
+# Brawl has one world (Bukkit adds everything else it needs to this file itself).
+settings:
+  allow-end: false

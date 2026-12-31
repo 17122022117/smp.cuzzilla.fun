@@ -18,7 +18,7 @@ public final class Streaks {
     /** Lifetime numbers for the stats page, plus the live streak. */
     public static final class Record {
         public String name = "";
-        public long kills, deaths, best, bounties;
+        public long kills, deaths, best, bounties, duelWins, duelLosses;
         public int streak;
         public Map<String, Long> kits = new HashMap<>();
 

@@ -300,6 +300,8 @@ public final class SmpLock {
 	static boolean allowedOutOfWorld(final Screen s) {
 		return s instanceof OptionsScreen
 			|| s instanceof SmpSkinScreen
+			|| s instanceof SmpBrowseSkins
+			|| s instanceof SmpBrowseSkins.Large
 			// our settings screens, reachable from Options on the connecting / kicked screen (review COVL-3): changing a
 			// skin, voice keys, the controller or the HUD doesn't need a world (People and Schematics do: not here)
 			|| s instanceof SmpVoiceScreen.Hub

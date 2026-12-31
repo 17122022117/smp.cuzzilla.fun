@@ -162,7 +162,7 @@ INPUT_EMOJI = {"kbm": "⌨️", "pad": "🎮", "touch": "📱"}
 
 def chat_line(name: str, msg: str, flair: str | None = None, input_mode: str | None = None, where: str | None = None) -> str:
     """Game chat as posted in Discord (same order as in game: ✦flair✦ [input] name » msg). where: the side server it
-    came from ("kitpvp", "season 0"), shown first; None = the smp itself."""
+    came from ("kitpvp", "brawl", "season 0"), shown first; None = the smp itself."""
     name, msg, flair = _flat(name), _flat(msg), _flat(flair) if flair else flair
     pre = f"`{where}` " if where else ""
     pre += f"✦{escape_md(flair)}✦ " if flair and flair.strip() else ""

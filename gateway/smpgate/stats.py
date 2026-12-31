@@ -1,6 +1,6 @@
 """Stats page (owner, 2026-12-05): /stats for logged-in members. smp-polish posts snapshots of everyone's vanilla
 statistics to /internal/stats (the SMP every minute, the Season 0 museum hourly, the kitpvp arena's own kill/streak
-numbers every minute; docker network only, shared secret,
+numbers and Brawl's wins every minute; docker network only, shared secret,
 refused through nginx); the gateway keeps the newest per server (memory + a file next to the DB, so a restart doesn't
 blank the page) and renders leaderboards server-side. Every value is escaped: names come from the game.
 """
@@ -15,18 +15,20 @@ from pathlib import Path
 from aiohttp import web
 
 log = logging.getLogger("smpgate.stats")
-SERVERS = ("smp", "museum", "kitpvp", "fps", "race")
+SERVERS = ("smp", "museum", "kitpvp", "fps", "race", "brawl")
 ARENAS = ("kitpvp", "fps")   # kill/death boards (the deathmatch server exports the same shape as the arena)
 NUMBERS = ("playMinutes", "deaths", "mobKills", "playerKills", "travelKm", "diamonds", "fish", "trades", "dragon",
-           "kills", "bestStreak", "bounties", "drops", "wins", "podiums", "races", "raceKm", "shopSales", "shopBuys")
+           "kills", "bestStreak", "bounties", "drops", "wins", "podiums", "races", "raceKm", "shopSales", "shopBuys", "fights", "knockedOff", "falls", "duelWins")
 BOARDS = [("playMinutes", "playtime"), ("deaths", "deaths"), ("mobKills", "mobs killed"), ("playerKills", "players killed"),
           ("travelKm", "distance"), ("diamonds", "diamonds mined"), ("fish", "fish caught"), ("trades", "villager trades"),
           ("drops", "signal drops claimed"), ("shopSales", "shop sales")]
 # the arena (kitpvp/): "kd" is worked out here, and only for people with KD_MIN_KILLS kills (one lucky kill isn't a K/D)
 KITPVP_BOARDS = [("kills", "kills"), ("kd", "K/D (10+ kills)"), ("bestStreak", "best streak"), ("bounties", "bounties claimed"),
-                 ("deaths", "deaths")]
+                 ("deaths", "deaths"), ("duelWins", "duels won")]
 KD_MIN_KILLS = 10
 # racing (race/): the server's own clock; best laps per track and class come as their own boards ("tracks")
+# Brawl (brawl/): fights to the end, practice alone doesn't count
+BRAWL_BOARDS = [("wins", "wins"), ("knockedOff", "knocked off the map"), ("fights", "fights"), ("falls", "lives lost")]
 RACE_BOARDS = [("wins", "wins"), ("podiums", "podiums"), ("races", "races"), ("raceKm", "distance raced")]
 FIRSTS = {"death": "first death", "nether": "first in the nether", "end": "first in the end", "diamond": "first diamond",
           "dragon": "dragon slayer", "shop": "first shop", "sale": "first shop sale", "tv": "first giant TV"}
@@ -196,9 +198,12 @@ def boards(snap: dict, me: str, which=None) -> str:
     players = snap["players"]
     if snap.get("server") in ARENAS:
         players = [dict(p, kd=(p["kills"] / max(1, p["deaths"]) if p["kills"] >= KD_MIN_KILLS else 0)) for p in players]
-    for key, label in (KITPVP_BOARDS if snap.get("server") in ARENAS else RACE_BOARDS if snap.get("server") == "race" else BOARDS):
+    for key, label in (KITPVP_BOARDS if snap.get("server") in ARENAS else RACE_BOARDS if snap.get("server") == "race"
+                       else BRAWL_BOARDS if snap.get("server") == "brawl" else BOARDS):
         if snap.get("server") == "fps" and key == "bounties":
             continue   # no bounties in deathmatch
+        if key == "duelWins" and not any(p.get(key, 0) > 0 for p in players):
+            continue   # duels aren't open yet (kitpvp.duels.enabled), or nobody fought one
         rows = sorted((p for p in players if p.get(key, 0) > 0), key=lambda p: -p[key])[:10]
         out.append(f'<section class="board"><h3>{html.escape(label)}</h3><ol>')
         if not rows:
@@ -241,11 +246,13 @@ def render(app, me: str, which: str) -> str:
     stats = app.get("stats", {})
     race_tab = f'<a href="/stats?s=race"{" class=on" if which == "race" else ""}>racing</a>' \
         if getattr(app["cfg"], "race_live", False) else ""
+    brawl_tab = f'<a href="/stats?s=brawl"{" class=on" if which == "brawl" else ""}>brawl</a>' \
+        if getattr(app["cfg"], "brawl_live", False) else ""
     tabs = ('<nav class="tabs">'
             f'<a href="/stats"{" class=on" if which == "smp" else ""}>this season</a>'
             f'<a href="/stats?s=0"{" class=on" if which == "museum" else ""}>season 0</a>'
             f'<a href="/stats?s=kitpvp"{" class=on" if which == "kitpvp" else ""}>kitpvp</a>'
-            f'<a href="/stats?s=fps"{" class=on" if which == "fps" else ""}>deathmatch</a>{race_tab}</nav>')
+            f'<a href="/stats?s=fps"{" class=on" if which == "fps" else ""}>deathmatch</a>{race_tab}{brawl_tab}</nav>')
     snap = stats.get(which)
     if which == "smp":
         if snap is None or snap["day"] <= 0:
@@ -264,6 +271,9 @@ def render(app, me: str, which: str) -> str:
             + (boards(snap, me) if snap and snap["players"] else '<p class="lead">No fights yet.</p>')
     elif which == "fps":
         body = '<p class="lead">Deathmatch, all time. Pause menu → Server Links → <a href="/fps/">fps deathmatch</a>.</p>' \
+            + (boards(snap, me) if snap and snap["players"] else '<p class="lead">No fights yet.</p>')
+    elif which == "brawl":
+        body = '<p class="lead">Brawl, all time. Pause menu → Server Links → <a href="/brawl/">brawl</a>.</p>' \
             + (boards(snap, me) if snap and snap["players"] else '<p class="lead">No fights yet.</p>')
     elif which == "race":
         body = '<p class="lead">Racing, all time, by the server\'s clock. <b>time trial</b>: alone on the track. ' \

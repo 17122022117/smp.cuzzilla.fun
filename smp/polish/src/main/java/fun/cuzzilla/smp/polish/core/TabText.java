@@ -50,7 +50,7 @@ public final class TabText {
 
     // ------------------------------------------------------------------ the arenas
 
-    /** After a name on kitpvp and the deathmatch. */
+    /** After a name on kitpvp and the deathmatch (brawl: livesSuffix). */
     public static String fightSuffix(long kills, long deaths) {
         return "  " + EMBER + "⚔ " + kills + "  " + RUST + "☠ " + deaths;
     }
@@ -96,6 +96,19 @@ public final class TabText {
     public static String raceInfo(String track, String what, String best) {
         String at = EMBER + "racing" + SEP + TEXT + track;
         return what == null ? at : at + SEP + IRON + "your " + what + " " + TEXT + (best == null ? "none yet" : best);
+    }
+
+    // ------------------------------------------------------------------ brawl
+
+    /** Brawl: what the one reading the list has done there. */
+    public static String brawlInfo(long wins, long fights, long knockedOff) {
+        return EMBER + "brawl" + SEP + TEXT + wins + " " + IRON + plural(wins, "win", "wins") + SEP + TEXT + fights + " " + IRON
+                + plural(fights, "fight", "fights") + SEP + TEXT + knockedOff + " " + IRON + "knocked off";
+    }
+
+    /** After the name of somebody in a round: the lives they have left. */
+    public static String livesSuffix(int lives) {
+        return "  " + RUST + "♥ " + lives;
     }
 
     // ------------------------------------------------------------------ season 0

@@ -7,13 +7,14 @@ import pytest
 
 from qol_fixtures import GROUND, PLAYERS, VIEW, Driver
 
+from .test_bases import lying
 from .test_chest_peek import lookat
-from .test_gamepad import A as PAD_A, LT, STUB, Pad
+from .test_gamepad import A as PAD_A, LT, RT, STUB, Pad
 from .test_mailbox_inputs import wake_cursor
 from .test_shops import (A, B, HOT, ROWS, SHOP, X, Z, close_dialog, displays, find, inv_count, owner_tap,   # noqa: F401
                          assert_displays_match, place_chest, runs, setup_shop, shops, stock, ux, wait, wait_screen)
-from .test_shops_core import conserved, fp
-from .test_touch_controls import Finger, center
+from .test_shops_core import conserved, fp, run as core_run, shops as core_shops
+from .test_touch_controls import Finger, center, set_screen_taps
 
 
 def widget_xy(p, label, exact=True):
@@ -179,3 +180,80 @@ def test_a_controller_buys_from_a_shop(qol, shops):
         p.page.wait_for_timeout(200)
         close_dialog(p)
         p.close_any_screen()
+
+
+def dig_up(qol, p, sid, hold, let_go):
+    """The owner holds "dig" on their shop with an empty hand: stocked it stands and says why, empty it comes down, once."""
+    qol.con.run(f"gamemode survival {A}")
+    qol.scene.clear_inv(A)
+    qol.con.run(f"kill @e[type=item,x={X},y={GROUND},z={Z},distance=..40]")
+    face_shop(qol, p)
+    standing = lambda: qol.con.block(*SHOP)["type"] == "chest"
+    before, mark, n = fp(qol), qol.con.mark, len(p.g.screens)
+    hold()
+    try:
+        wait(lambda: [m for m in qol.con.logs("SMPMSG", mark) if m["to"] == A and m["key"] == "shop-break-close-first"], "the reason", timeout=12)
+    finally:
+        let_go()
+    p.page.wait_for_timeout(600)
+    assert standing() and p.g.screens[n:] == [], f"holding opened something: {p.g.screens[n:]}"
+    conserved(qol, before)
+    assert core_run(qol, A, kind="STOCK_OUT", shop=sid, shopSlot=0)["ok"]
+    for i in range(9):                                     # (the goods to the bag, so that the hand stays empty)
+        qol.con.run(f"item replace entity {A} hotbar.{i} with air")
+    before, mark = fp(qol), qol.con.mark
+    hold()
+    try:
+        wait(lambda: not standing(), "the shop comes down", timeout=12)
+    finally:
+        let_go()
+    time.sleep(1.5)
+    assert [m for m in qol.con.logs("SMPMSG", mark) if m["to"] == A and m["key"] == "shop-broken"]
+    got = sum(inv_count(qol, w, "chest") for w in (A, B))
+    ground = lying(qol, X, Z, r=16)
+    assert got + sum(i[1] for i in ground if i[0] == "minecraft:chest") == 1, (got, ground)
+    assert sum(v["amount"] for v in qol.con.inv(A)["slots"].values() if v["type"].endswith("sign")) == 1
+    conserved(qol, before, allowed={"chest": got})
+
+
+@pytest.mark.parametrize("how", ("button", "screen"))
+def test_a_phone_owner_digs_up_their_shop(qol, shops, how):
+    pa, _ = shops
+    sell_shop(qol, pa, logs=8)
+    sid = next(s["id"] for s in core_shops(qol)["shops"] if not s["ended"])
+    qol.forget(A)
+    ctx, g, p, f = phone(qol, A)
+    try:
+        if how == "screen":
+            set_screen_taps(g, f, True)
+        at = center(g, ".st-attack") if how == "button" else (VIEW[0] * 0.7, VIEW[1] * 0.5)
+        dig_up(qol, p, sid, lambda: f.start(3, *at), lambda: f.end(3))
+        p.screenshot(f"shops-phone-dug-{how}")
+    finally:
+        ctx.close()
+        time.sleep(1.5)
+
+
+def test_a_controller_owner_digs_up_their_shop(qol, shops):
+    pa, _ = shops
+    sell_shop(qol, pa, logs=8)
+    sid = next(s["id"] for s in core_shops(qol)["shops"] if not s["ended"])
+    pa.g.js(STUB)
+    pad = Pad(pa)
+    pad.neutral()
+    pa.page.wait_for_timeout(300)
+    try:
+        dig_up(qol, pa, sid, lambda: pad.button(RT, 1), lambda: pad.button(RT, 0))
+    finally:
+        pad.neutral()
+        pa.g.js("() => { if (window.__smpRealPads) navigator.getGamepads = window.__smpRealPads; }")
+        pa.page.wait_for_timeout(200)
+        pa.close_any_screen()
+
+
+def test_a_mouse_owner_digs_up_their_shop(qol, shops):
+    pa, _ = shops
+    sell_shop(qol, pa, logs=8)
+    sid = next(s["id"] for s in core_shops(qol)["shops"] if not s["ended"])
+    pa.grab()
+    dig_up(qol, pa, sid, lambda: pa.page.mouse.down(button="left"), lambda: pa.page.mouse.up(button="left"))

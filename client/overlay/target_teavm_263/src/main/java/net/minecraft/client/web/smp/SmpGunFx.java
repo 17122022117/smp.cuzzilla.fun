@@ -225,7 +225,7 @@ final class SmpGunFx {
 		+ " o.type = 'sine'; o.frequency.setValueAtTime(3300, t); o.frequency.linearRampToValueAtTime(3150, t + secs);"
 		+ " g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.05);"
 		+ " g.gain.exponentialRampToValueAtTime(0.0001, t + secs);"
-		+ " o.connect(g); g.connect(C.destination); o.start(t); o.stop(t + secs + 0.05);"
+		+ " o.connect(g); g.connect((window.__smpOut ? window.__smpOut.input(C) : C.destination)); o.start(t); o.stop(t + secs + 0.05);"
 		+ "} catch (e) {}")
 	private static native void ring(float vol, float secs);
 
@@ -407,9 +407,9 @@ final class SmpGunFx {
 	@org.teavm.jso.JSBody(params = {"vol", "pan"}, script = "try {"
 		+ " var C = window.__smpFxCtx; if (!C || vol <= 0) return; if (C.state === 'suspended') C.resume();"
 		+ " var t = C.currentTime + 0.01, dur = 0.24, sr = C.sampleRate;"
-		+ " var out = C.destination;"
+		+ " var end = (window.__smpOut ? window.__smpOut.input(C) : C.destination), out = end;"
 		+ " if (C.createStereoPanner) { var p = C.createStereoPanner(); p.pan.setValueAtTime(pan, t);"
-		+ "   p.pan.linearRampToValueAtTime(pan * 0.35, t + dur); p.connect(C.destination); out = p; }"
+		+ "   p.pan.linearRampToValueAtTime(pan * 0.35, t + dur); p.connect(end); out = p; }"
 		+ " var nb = C.createBuffer(1, Math.floor(sr * dur), sr), nd = nb.getChannelData(0);"
 		+ " for (var i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;"
 		+ " var src = C.createBufferSource(); src.buffer = nb;"
@@ -429,7 +429,7 @@ final class SmpGunFx {
 	@org.teavm.jso.JSBody(script = "if (window.__smpFxInit) return; window.__smpFxInit = 1;"
 		+ " var mk = function () { try { if (!window.__smpFxCtx) window.__smpFxCtx = new (window.AudioContext || window.webkitAudioContext)();"
 		+ "   if (window.__smpFxCtx.state === 'suspended') window.__smpFxCtx.resume(); } catch (e) {} };"
-		+ " ['pointerdown', 'keydown', 'touchend'].forEach(function (ev) { window.addEventListener(ev, mk, true); });")
+		+ " ['pointerdown', 'keydown', 'touchend', 'smpsound'].forEach(function (ev) { window.addEventListener(ev, mk, true); });")
 	static native void audioInit();
 
 	/** The ammo counter's content, for the HUD cache fingerprint (redraw when it changes, not every tick). */

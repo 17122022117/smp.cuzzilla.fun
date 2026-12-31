@@ -25,7 +25,7 @@ public final class SmpSchematicScreen extends Screen {
 	private static final int RED = -4173747;      // brand blood #c0504d
 	private static final int ROWS = 12, TOP = 28, GAP = 8, LIST_MIN = 150, LIST_MAX = 210, VIEW_MAX = 320;
 	private final Screen parent;
-	private boolean guide, confirm, opened;
+	private boolean guide, confirm, sharing, opened;
 	private int page, rows, listX, listW, viewX, viewW, viewH;
 	private String pageText = "", reveal;
 	private SmpSchemView view;
@@ -85,9 +85,10 @@ public final class SmpSchematicScreen extends Screen {
 			SmpSchematics.Entry e = l.get(i);
 			boolean on = e == picked;
 			String label = (on ? "> " : "") + e.name() + (e.id().equals(SmpSchematics.loadedId) && SmpSchematics.origin != null ? " · placed" : "")
+				+ (e.shared() ? " · shared" : "")
 				+ (on ? " <" : "");
 			this.addRenderableWidget(Button.builder(Component.literal(label), b -> {
-				this.confirm = false;
+				this.confirm = this.sharing = false;
 				SmpSchematics.say("", false);
 				SmpSchematics.select(e.id());
 				this.rebuildWidgets();
@@ -108,7 +109,19 @@ public final class SmpSchematicScreen extends Screen {
 		if (picked != null) {
 			this.addRenderableWidget(this.view.widget(this.viewX, TOP, this.viewW, this.viewH));
 		}
-		int by = this.height - 52, x0 = this.width / 2 - 154, x1 = this.width / 2 - 50, x2 = this.width / 2 + 54;
+		int by = this.height - 52;
+		if (this.sharing && picked != null) {
+			this.addRenderableWidget(Button.builder(Component.literal("Share it"), b -> {
+				this.sharing = false;
+				SmpSchematics.share(picked, true);
+				this.rebuildWidgets();
+			}).bounds(this.width / 2 - 102, by + 24, 100, 20).build());
+			this.addRenderableWidget(Button.builder(Component.literal("Keep it private"), b -> {
+				this.sharing = false;
+				this.rebuildWidgets();
+			}).bounds(this.width / 2 + 2, by + 24, 100, 20).build());
+			return;
+		}
 		if (this.confirm && picked != null) {
 			this.addRenderableWidget(Button.builder(Component.literal("Delete it"), b -> {
 				this.confirm = false;
@@ -122,29 +135,48 @@ public final class SmpSchematicScreen extends Screen {
 			return;
 		}
 		boolean busy = SmpSchematics.busy();
-		this.button("Add file...", x0, by, !busy, b -> SmpSchematics.addFile());
-		this.button("Place here", x1, by, SmpSchematics.viewed != null && this.minecraft.level != null, b -> {
+		this.button("Browse...", 0, 0, true, b -> this.minecraft.gui.setScreen(new SmpBrowseSchem(this)));
+		this.button("Add file...", 1, 0, !busy, b -> SmpSchematics.addFile());
+		this.button("Place here", 2, 0, SmpSchematics.viewed != null && this.minecraft.level != null, b -> {
 			SmpSchematics.placeSelected();
 			this.guide = true;
 			this.rebuildWidgets();
 		});
-		this.button("Save as file", x2, by, picked != null && !busy, b -> {
+		boolean shared = picked != null && picked.shared();
+		this.button(shared ? "Stop sharing" : "Share...", 3, 0, picked != null && !busy, b -> {
+			if (shared) {
+				SmpSchematics.share(picked, false);
+			} else if (!picked.own()) {
+				SmpSchematics.say("Only who added it can share it: this one is by " + (picked.by().isEmpty() ? "somebody else" : picked.by()) + ".", true);
+			} else {
+				SmpSchematics.say("", false);
+				this.sharing = true;
+			}
+			this.rebuildWidgets();
+		});
+		this.button("Save as file", 0, 1, picked != null && !busy, b -> {
 			SmpSchematics.save(picked);
 			this.rebuildWidgets();
 		});
-		this.button("Delete...", x0, by + 24, picked != null && !busy, b -> {
+		this.button("Delete...", 1, 1, picked != null && !busy, b -> {
 			this.confirm = true;
 			this.rebuildWidgets();
 		});
-		this.button("Building guide...", x1, by + 24, SmpSchematics.schem != null, b -> {
+		this.button(this.buttonW() < 96 ? "Guide..." : "Building guide...", 2, 1, SmpSchematics.schem != null, b -> {
 			this.guide = true;
 			this.rebuildWidgets();
 		});
-		this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose()).bounds(x2, by + 24, 100, 20).build());
+		this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose())
+			.bounds(this.buttonX(3), by + 24, this.buttonW(), 20).build());
 	}
 
-	private void button(final String text, final int x, final int y, final boolean active, final Button.OnPress press) {
-		Button b = Button.builder(Component.literal(text), press).bounds(x, y, 100, 20).build();
+	/** Four beside each other, narrower where the screen is (a phone held upright). */
+	private int buttonW() { return Math.min(100, (this.width - 12 - 3 * 4) / 4); }
+
+	private int buttonX(final int col) { return this.width / 2 - 2 * this.buttonW() - 6 + col * (this.buttonW() + 4); }
+
+	private void button(final String text, final int col, final int row, final boolean active, final Button.OnPress press) {
+		Button b = Button.builder(Component.literal(text), press).bounds(this.buttonX(col), this.height - 52 + 24 * row, this.buttonW(), 20).build();
 		b.active = active;
 		this.addRenderableWidget(b);
 	}
@@ -272,7 +304,8 @@ public final class SmpSchematicScreen extends Screen {
 		if (SmpSchematics.list.isEmpty()) {
 			g.centeredText(this.font, Component.literal(SmpSchematics.listing() ? "loading your schematics…" : "No schematics yet."), cx, 56, GREY);
 			if (!SmpSchematics.listing()) {
-				g.centeredText(this.font, Component.literal("Get a .litematic from a schematics site, then press Add file."), cx, 68, GREY);
+				g.centeredText(this.font, Component.literal("Press Browse to find farms, machines and your friends' builds."), cx, 68, GREY);
+				g.centeredText(this.font, Component.literal("Have a .litematic already? Press Add file."), cx, 80, GREY);
 			}
 		}
 		SmpSchematics.Entry e = SmpSchematics.selected == null ? null : SmpSchematics.entry(SmpSchematics.selected);
@@ -299,6 +332,14 @@ public final class SmpSchematicScreen extends Screen {
 		}
 		if (this.confirm && e != null) {
 			g.centeredText(this.font, this.fit("Delete " + e.name() + "? This can't be undone.", this.width - 16), cx, this.height - 46, -1);
+			return;
+		}
+		if (this.sharing && e != null) {
+			String before = "Friends can find ", after = " under Browse and copy it.";
+			int room = this.width - 16 - this.font.width(before + after);   // (a long name is cut, never the words after it)
+			g.fill(0, this.height - 59, this.width, this.height - 31, 0xC0050607);   // over the hearts
+			g.centeredText(this.font, Component.literal(before + this.fit(e.name(), room).getString() + after), cx, this.height - 54, -1);
+			g.centeredText(this.font, this.fit("Stop any time. Copies they took by then stay theirs.", this.width - 16), cx, this.height - 42, GREY);
 			return;
 		}
 		this.status(g, this.height - 64);

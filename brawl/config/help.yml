@@ -1,0 +1,56 @@
+# /help on the Brawl server (smp-polish HelpCommand; synced to /data like the other side servers').
+ignore-plugins:
+  - All
+index-topics:
+  Default:
+    shortText: smp.cuzzilla.fun
+    permission: bukkit.command.help   # required: left out, Bukkit reads "" and no player can see the index
+    preamble: "brawl: knock the others off the map, last one standing wins. Commands you have:"
+    commands:
+      - Brawl
+      - Fighters
+      - Items
+      - Credits
+      - /again
+      - /play
+      - /leave
+      - /msg
+general-topics:
+  Brawl:
+    shortText: how a round goes
+    permission: bukkit.command.help
+    fullText: |
+      step on a colour's plate, then on a fighter's, or click the star
+      press an arena's button: 3, 2, 1, fight (up to four play)
+      5 lives each: falling off or dying costs one, lamps show them
+      back in after 4 seconds, 6 more seconds nobody can hurt you
+      late or out? fly around and watch; /play gets you in line
+      /again: same colour, same fighter; /leave: back to the lobby
+      back to the smp: pause menu, Server Links, smp.cuzzilla.fun
+  Fighters:
+    shortText: the eight and what they do
+    permission: bukkit.command.help
+    fullText: |
+      skeleton: bow that knocks back; wither: bow, decay potions
+      zombie: hits hard and far; spider: fast, jumps high
+      creeper: 4 stacks of harming potions; enderman: 64 pearls
+      blaze: fire, the highest jump; cactus: hurts whoever hits it
+      every hit counts, no cooldown; sprinting hits push further
+  Items:
+    shortText: what falls from the sky
+    permission: bukkit.command.help
+    fullText: |
+      one falls every few seconds; walk over it, then right-click
+      bomb: throw it FAR, it kills everybody near it, you too
+      hammer: hit somebody, they fly off the map; good for 2 hits
+      ball: use it on the ground, a monster comes out
+      golden apple: heals; the shiny one makes you nearly unkillable
+      potions, all for drinking: healing, speed, strength,
+      invisibility (your armour still shows), fire resistance
+  Credits:
+    shortText: who made the original
+    permission: bukkit.command.help
+    fullText: |
+      this is "Super Craft Bros: Brawl" by SethBling, January 2013
+      the arenas and the rules are the original's (Minecraft 1.4.7)
+      it ran on command blocks and redstone, here a plugin does it

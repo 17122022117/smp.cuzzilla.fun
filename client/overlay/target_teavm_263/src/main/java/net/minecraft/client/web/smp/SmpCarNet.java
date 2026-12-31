@@ -68,6 +68,7 @@ public final class SmpCarNet {
 	private static ClientPacketListener said;       // the connection we said hello on
 	private static CarClient client;
 	private static final SmpCarWorld WORLD = new SmpCarWorld();
+	private static net.minecraft.client.multiplayer.ClientLevel level;
 	private static final Map<Integer, Seen> SEEN = new HashMap<>();
 	private static final Map<Integer, Integer> ROOTS = new HashMap<>();   // the vanilla stand-in entity → car
 	/** The server answered our hello: it has cars (no answer: cars are simply absent, nothing shows). */
@@ -185,6 +186,10 @@ public final class SmpCarNet {
 			c.send(new ServerboundCustomPayloadPacket(new DiscardedPayload(REGISTER, CHANNEL.toString().getBytes(StandardCharsets.UTF_8))));
 			client = new CarClient(WORLD);
 			send(client.hello());
+		}
+		if (mc.level != level) {                       // (the ways cars drove belong to the world they drove them in)
+			level = mc.level;
+			client.elsewhere();
 		}
 		WORLD.level(mc.level);
 		byte[] m;
@@ -514,7 +519,7 @@ public final class SmpCarNet {
 			s.wheelbase = wb > 0.5 ? wb : 2.6;
 		}
 		for (int i = 0; i < wheels; i++) {                // rolled on, never wrapped (the model reads how fast it turns)
-			double d = Math.IEEEremainder(k.wheelAngle[i] - s.lastAngle[i], 2 * Math.PI);
+			double d = fun.cuzzilla.smp.cars.net.M.halfTurn(k.wheelAngle[i] - s.lastAngle[i]);
 			s.lastAngle[i] = k.wheelAngle[i];
 			s.spinTurns[i] += Math.toDegrees(d);
 		}

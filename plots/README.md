@@ -13,7 +13,11 @@ The container is always up, but Minecraft in it only runs while somebody is ther
 `data/plots-wake/plots` (it looks at that file's time and at nothing else; the gateway has no access to Docker), starts the
 server, and packs `backups-plots/plots-*.tar.gz` (the last 14) once it has stopped again: smp-polish stops it after 10 minutes
 without players. `docker compose exec plots rcon-cli` therefore only answers while it is awake.
-What it is doing: `cat data/plots-run/state` (asleep, starting, running, backup, broken + why). The watchdog reads the same file.
+What it is doing: `cat data/plots-run/state` (asleep, starting, running, backup, full, broken + why). `full` = less than 2.5 GB of memory left on the computer, so nothing starts; the waiting page says so and it starts by itself once there is room (`ROOM_MB` in run.sh).
+That check is the real protection: short of memory, the computer swaps first, so every server gets slow long before Linux ends
+one. If it comes to that, `run.sh` has given its Java (and only that) the points to go first (`OOM_POINTS`), before the season's server.
+A server that was killed leaves the time and the exit code in `data/plots-run/crashed` (the watchdog reports it for an hour, also when it is up again), and its backup is called
+`crashed-plots-*` and kept apart (the last 3): its world may be cut off in the middle. The watchdog reads the same file.
 
 FastAsyncWorldEdit is pinned by hash in docker-compose.yml. `./ops.sh plots-install` downloads it; `run.sh` never starts with
 another file. A new version means: the hash and file name there, in `run.sh` and `ops.sh`, the version in

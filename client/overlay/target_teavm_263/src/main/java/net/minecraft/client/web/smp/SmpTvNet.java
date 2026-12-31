@@ -314,6 +314,7 @@ final class SmpTvNet {
 
 	// ------------------------------------------------------------------ the player
 	static Tv playing;                            // whose video is in the player
+	private static Tv last;                       // ... or was: the full screen's last words are about it
 	private static String video = "";
 	private static int entry;
 	private static boolean ready, begun, muted, silent;
@@ -336,7 +337,12 @@ final class SmpTvNet {
 	 *  no "play" or jump brought it back). As long as {@link #NO_FILM}'s wait: an ad may look the same meanwhile. */
 	private static long lost;
 	private static final int LOST_SAY = 8_000, LOST_NEW = 45_000;
+	/** How long a film that ran has been loading, in ms. While YouTube's servers are gone the player says "loading" once and then nothing (measured
+	 *  2026-12-31), so there is only the time to go by. The words are true on a slow connection too; nothing is asked again, it comes back by itself. */
+	private static long loading;
+	private static final int LOADING_SAY = 8_000;
 	private static long saidLost;
+	private static String said = "";                  // our line above the hotbar, "" = none
 	/** A film was lost: only a long good run forgets the tries, or a player that dies every minute would be built for ever. */
 	private static boolean lostOne;
 	private static long retryAt;                      // 0 = none is planned
@@ -380,6 +386,10 @@ final class SmpTvNet {
 		return playing != null && !cant && retryAt == 0 && lost > LOST_SAY;
 	}
 
+	private static boolean loads() {
+		return playing != null && !cant && retryAt == 0 && loading > LOADING_SAY;
+	}
+
 	/** "Try again", on the page and in the full screen. For a film that stands the first press builds the new player at once; every further one
 	 *  counts like a try of its own, with the same growing pauses, so nobody presses past ad after ad. */
 	static void again() {
@@ -408,6 +418,11 @@ final class SmpTvNet {
 		pageVersion++;
 	}
 
+	/** Why there is no film any more, for the moment the full picture still stands. */
+	static String overWhy() {
+		return last == null || tvs.get(last.n) != last ? "the TV is gone" : !last.power ? "the TV has no power" : last.entry == 0 ? "that was the last one" : "one moment";
+	}
+
 	/** The video on YouTube's own site, at this moment. */
 	static String link(final Tv t) {
 		return "https://www.youtube.com/watch?v=" + t.video + "&t=" + t.position() / 1000 + "s";
@@ -431,6 +446,9 @@ final class SmpTvNet {
 		}
 		if (stands()) {
 			return "the film isn't running here" + hint();
+		}
+		if (loads()) {
+			return "YouTube is loading ...";
 		}
 		if (needsTap) {
 			return SmpFullscreen.touchOnly() ? "your browser wants a tap first: open the TV, Full screen, tap the picture" : "click to watch";
@@ -463,6 +481,11 @@ final class SmpTvNet {
 	@JSBody(script = "var a = navigator.userActivation; return !a || a.hasBeenActive;")
 	private static native boolean jsClicked();
 
+	/** A film runs in view: whoever watches presses nothing (12-31: after ten minutes the game around the film drew 10 frames a second). */
+	static boolean watched() {
+		return playing != null && playing.playing && begun && state == 1 && System.currentTimeMillis() - unseenAt < 1000;
+	}
+
 	/** There is a picture in the player for this TV (else the TV shows its card). */
 	static boolean shows(final Tv t) {
 		return t == playing && begun && !cant && retryAt == 0 && t.entry == entry;
@@ -472,12 +495,15 @@ final class SmpTvNet {
 		if (playing != null || !video.isEmpty()) {
 			jsClose();
 		}
+		if (!said.isEmpty()) {
+			unsay(Minecraft.getInstance());
+		}
 		playing = null;
 		video = "";
 		entry = 0;
 		ready = begun = cant = needsTap = false;
 		tries = 0;
-		lost = 0;
+		lost = loading = 0;
 		lostOne = false;
 		retryAt = 0;
 		errors = "";
@@ -486,7 +512,7 @@ final class SmpTvNet {
 
 	private static void open(final Tv t) {
 		stop();
-		playing = t;
+		playing = last = t;
 		video = t.video;
 		entry = t.entry;
 		state = -1;
@@ -592,9 +618,13 @@ final class SmpTvNet {
 				lostOne = false;
 			}
 		}
-		if (stands() && t.seen && mc.gui.screen() == null && now - saidLost > 2000) {
+		loading = ready && begun && state == 3 && !cant && retryAt == 0 && t.playing ? loading + step : 0;
+		if (!(stands() || loads()) && !said.isEmpty()) {
+			unsay(mc);
+		} else if ((stands() || loads()) && t.seen && mc.gui.screen() == null && now - saidLost > 2000) {
 			saidLost = now;
-			mc.gui.hud.setOverlayMessage(Component.literal("▚ " + why()), false);
+			said = "▚ " + why();
+			mc.gui.hud.setOverlayMessage(Component.literal(said), false);
 		}
 		if (silent && asked && presses != pressedAt) {
 			asked = false;
@@ -639,6 +669,14 @@ final class SmpTvNet {
 			pageVersion++;                              // the page's and the full screen's button comes and goes with it
 		}
 		return lost;
+	}
+
+	/** The film runs: our line goes at once, not with the game's three seconds. Somebody else's line stays. */
+	private static void unsay(final Minecraft mc) {
+		if (SmpActionBar.drawn.contains(said)) {
+			mc.gui.hud.setOverlayMessage(Component.empty(), false);
+		}
+		said = "";
 	}
 
 	private static void read(final long now) {
@@ -824,7 +862,7 @@ final class SmpTvNet {
 			.append(",\"clocks\":").append(clocks).append(",\"trip\":").append(best == Long.MAX_VALUE ? -1 : best).append(",\"offset\":").append(offset)
 			.append(",\"news\":").append(SmpHud.json(news)).append(",\"reply\":").append(SmpHud.json(reply)).append(",\"why\":").append(SmpHud.json(why()))
 			.append(",\"full\":").append(SmpTv.full()).append(",\"house\":").append(SmpTv.houseLights()).append(",\"clicked\":").append(clicked)
-			.append(",\"card\":").append(SmpHud.json(SmpTv.drawn)).append(",\"gaveUp\":").append(gaveUp()).append(",\"tries\":").append(tries).append(",\"lost\":").append(lost).append(",\"errors\":").append(SmpHud.json(errors)).append(",\"player\":");
+			.append(",\"card\":").append(SmpHud.json(SmpTv.drawn)).append(",\"over\":").append(SmpHud.json(playing != null || !SmpTv.full() ? "" : overWhy())).append(",\"gaveUp\":").append(gaveUp()).append(",\"tries\":").append(tries).append(",\"lost\":").append(lost).append(",\"errors\":").append(SmpHud.json(errors)).append(",\"player\":");
 		if (playing == null) {
 			b.append("null");
 		} else {

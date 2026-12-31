@@ -35,6 +35,7 @@ KNOWN_SITE_FILES = {
     "minecraft-web-net.js", "minecraft-web-shell.js", "minecraft-web-simd-kernels.js", "minecraft-web-wgsl.js", "objects",
     "objects.bin", "objects_sha.json", "pipelines.json", "shard_meta.json", "smp-packs", "sounds_index.json", "sounds.json",
     "smp-cars",    # the private car pack, loose files behind the login (post_stage.stage_cars; absent on builds without it)
+    "smp-limiter.js",  # the limiter at the end of all game sound, our own client/smp-limiter.js (post_stage.py)
     "smp-race",    # the race menu's track pictures, our own race/tracks/*.card.png (post_stage.py)
     "smp-links",   # the Server Links page's pictures, our own client/links/*.png (post_stage.py)
     "structures.bin", "structures_index.json", "version.json", "wasm-gc", "wasm-profiles.json", "webcraft-version.json",

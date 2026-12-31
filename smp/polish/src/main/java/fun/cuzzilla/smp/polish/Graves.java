@@ -301,10 +301,19 @@ final class Graves implements Listener {
             b.setBlockData(r, false);
         }
         if (b.getState(false) instanceof Skull skull) {
-            skull.setProfile(io.papermc.paper.datacomponent.item.ResolvableProfile.resolvableProfile(Bukkit.createProfile(g.owner, g.ownerName)));
-            skull.getPersistentDataContainer().set(pdcKey, PersistentDataType.STRING, g.id.toString());
+            dress(skull, g.owner, g.ownerName, g.id);
             skull.update(true, false);
         }
+    }
+
+    private void dress(Skull skull, UUID owner, String name, UUID id) {
+        skull.setProfile(io.papermc.paper.datacomponent.item.ResolvableProfile.resolvableProfile(Bukkit.createProfile(owner, name)));
+        skull.getPersistentDataContainer().set(pdcKey, PersistentDataType.STRING, id.toString());
+    }
+
+    /** A head that is in no world and belongs to nobody. (Warmup: the first one loads what the server knows about every kind of block, half of the first death's 100 ms.) */
+    void warm() {
+        if (Material.PLAYER_HEAD.createBlockData().createBlockState() instanceof Skull skull) dress(skull, new UUID(0, 0), "nobody", new UUID(0, 0));
     }
 
     private static BlockFace yawFace(float yaw) {

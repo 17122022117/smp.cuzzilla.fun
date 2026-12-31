@@ -309,7 +309,8 @@ def test_velocity_down(tmp_path):
 
 
 @pytest.mark.parametrize("path,host", [("/connect/season0", "season0.museum"), ("/connect/kitpvp", "kitpvp.arena"),
-                                       ("/connect/fps", "fps.arena"), ("/connect/race", "race.track"), ("/connect/plots", "plots.build")])
+                                       ("/connect/fps", "fps.arena"), ("/connect/race", "race.track"), ("/connect/plots", "plots.build"),
+                                       ("/connect/brawl", "brawl.arena")])
 def test_side_server_route_sends_its_host_same_identity(tmp_path, path, host):
     """/connect/season0 and /connect/kitpvp (the site's /season0/ and /kitpvp/ pages) differ from /connect ONLY in the
     handshake address (Velocity's forced host for that server); the login name is still forced, auth + origin still
@@ -319,6 +320,8 @@ def test_side_server_route_sends_its_host_same_identity(tmp_path, path, host):
         client.app["cfg"].race_live = True       # racing's route only once it's open (test_racing_is_shut_until_race_live)
         client.app["cfg"].plots_live = True      # (and the plots': test_plots.py)
         client.app["plots"].up = _yes
+        client.app["cfg"].brawl_live = True
+        client.app["brawl"].up = _yes
         try:
             await client.ws_connect(path, headers={"Origin": ORIGIN})
             raise AssertionError("no login must fail")
@@ -438,6 +441,12 @@ def test_kitpvp_stats_tab(tmp_path):
         assert "lucky" not in kd, "3 kills: no K/D yet"
         assert "playtime" not in t, "SMP boards stay on the SMP tab"
         assert 'class=on>kitpvp' in t
+        assert "duels won" not in t, "duels are shut or nobody fought one: no empty board"
+        snap["players"][1]["duelWins"] = 2
+        assert (await client.post("/internal/stats", json=snap, headers=h)).status == 204
+        t = await (await client.get("/stats?s=kitpvp", headers=session_header("111"))).text()
+        duels = t[t.index("<h3>duels won</h3>"):]
+        assert "1. lucky" in duels[:duels.index("</ol>")] and "steve" not in duels[:duels.index("</ol>")]
     run(tmp_path, fn)
 
 

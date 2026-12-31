@@ -52,12 +52,20 @@ public final class CarClient {
     private final List<byte[]> out = new ArrayList<>(), echo = new ArrayList<>();
     private final CarView tmp = new CarView();
     private Predictor pred;
+    private final CarClocks clocks = new CarClocks();
+    /** Where cars drove lately, for the guesses. */
+    private final Trails trails = new Trails();
     private double lastFrame;
     /** Counters, for tests and a debug overlay. */
     public int corrections, tows, joints, jointEnds, releases;
 
     public CarClient(World world) {
         this.world = world;
+    }
+
+    /** We are in another world now: what is remembered of the last one does not hold here. */
+    public void elsewhere() {
+        trails.clear();
     }
 
     /** The first message to send, once the channel is registered. */
@@ -128,6 +136,7 @@ public final class CarClient {
                     others.remove(old.remote);
                 }
                 Known k = new Known(a, now);
+                k.remote.trails(trails);
                 k.remote.way = (x, y, z, dx, dy, dz, dist) -> {
                     terrain.use(world);
                     return terrain.raycast(x, y, z, dx, dy, dz, dist, hit) ? hit.distance : dist;
@@ -246,6 +255,10 @@ public final class CarClient {
                     releases++;
                 }
             }
+            case Net.S_CLOCKS -> clocks.receive(in, now, id -> {
+                Known k = pred == null || pred.car == id ? null : cars.get(id);
+                return k == null ? null : k.remote;
+            }, others);
             case Net.S_BEAT -> {
                 if (pred != null) {
                     pred.beat(in.u8());
@@ -275,6 +288,9 @@ public final class CarClient {
             pred.view(tmp);
             k.remote.handedOver(tmp, lastFrame);
         }
+        for (Known o : cars.values()) {
+            o.remote.past();                             // (on foot, or in another's car: as every watcher sees them)
+        }
         pred = null;
     }
 
@@ -300,6 +316,7 @@ public final class CarClient {
             double px = k.shown.px, py = k.shown.py, pz = k.shown.pz, at = k.shownAt;
             if (pred != null && k.id == pred.car) {
                 pred.view(k.shown);
+                trails.note(k.shown, k.id);
             } else if (pred != null && pred.draws(k.id)) {
                 for (int i = 0; i < pred.pushed(); i++) {
                     if (pred.pushedCar(i) == k.id) {
@@ -320,7 +337,7 @@ public final class CarClient {
             }
             if (!M.nan(at) && now > at && now - at < 0.25) {
                 for (int i = 0; i < k.shown.wheels; i++) {
-                    k.wheelAngle[i] = Math.IEEEremainder(k.wheelAngle[i] + k.shown.spin[i] * (now - at), 2 * Math.PI);
+                    k.wheelAngle[i] = M.halfTurn(k.wheelAngle[i] + k.shown.spin[i] * (now - at));
                 }
             }
             k.shownAt = now;

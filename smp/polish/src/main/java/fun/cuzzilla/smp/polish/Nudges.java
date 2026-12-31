@@ -44,7 +44,8 @@ final class Nudges implements Listener {
                         && !plugin.hints().seen(p, "tv-raw") && !plugin.hints().seen(p, "tv-crafted")),
                 new Nudge("arena", p -> p.getStatistic(Statistic.ENTITY_KILLED_BY, EntityType.PLAYER) > 0),
                 new Nudge("deathmatch", p -> plugin.gunsmithOn() && plugin.hints().seen(p, "bench-opened")),
-                new Nudge("racing", p -> plugin.raceLive() && plugin.hints().seen(p, "car-keys")));
+                new Nudge("racing", p -> plugin.raceLive() && plugin.hints().seen(p, "car-keys")),
+                new Nudge("brawl", p -> brawl(plugin.brawlLive(), played(p, "brawl"), Bukkit.getOnlinePlayers().size())));
         if (plugin.sideServer()) return;                                   // (the smp itself: there the minutes are counted)
         plugin.getServer().getPluginManager().registerEvents(this, plugin);
         Bukkit.getScheduler().runTaskTimer(plugin, this::round, EVERY * 20, EVERY * 20);
@@ -57,6 +58,9 @@ final class Nudges implements Listener {
                     : nudges.stream().filter(n -> n.when().test(p)).map(Nudge::id).toList());
         });
     }
+
+    /** The hint about Brawl: only once it is open, and not for somebody alone (it is no game alone). */
+    static boolean brawl(boolean live, boolean playedEnough, int online) { return live && playedEnough && online > 1; }
 
     private int cfg(String key) { return plugin.settings().merged().getInt("nudges." + key); }
 

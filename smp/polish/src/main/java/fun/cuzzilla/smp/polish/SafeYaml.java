@@ -5,11 +5,14 @@ import org.bukkit.configuration.file.YamlConfiguration;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
+import java.nio.channels.WritableByteChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.util.function.UnaryOperator;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -49,11 +52,19 @@ final class SafeYaml {
     }
 
     static void save(YamlConfiguration y, File file) throws IOException {
+        save(y, file, ch -> ch);
+    }
+
+    /** {@code disk}: a test puts a disk in between that takes only a part, or nothing. */
+    static void save(YamlConfiguration y, File file, UnaryOperator<WritableByteChannel> disk) throws IOException {
         File tmp = new File(file.getParentFile(), file.getName() + ".tmp");
         byte[] data = y.saveToString().getBytes(StandardCharsets.UTF_8);
         try (FileChannel ch = FileChannel.open(tmp.toPath(), StandardOpenOption.CREATE, StandardOpenOption.WRITE,
                 StandardOpenOption.TRUNCATE_EXISTING)) {
-            ch.write(java.nio.ByteBuffer.wrap(data));
+            // a nearly full disk may take only a part without an error; moved over the good file, that was half a vaults.yml
+            WritableByteChannel to = disk.apply(ch);
+            ByteBuffer b = ByteBuffer.wrap(data);
+            while (b.hasRemaining()) if (to.write(b) <= 0) throw new IOException(file.getName() + ": the disk takes nothing more");
             ch.force(true);
         }
         Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);

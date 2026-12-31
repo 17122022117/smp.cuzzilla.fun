@@ -49,10 +49,11 @@ import org.bukkit.event.player.PlayerQuitEvent;
  * What TVs play, over smp:qol (docs/TV-PLAN.md § Keeping everyone in step). The client half is SmpTvNet; change both.
  * <pre>
  * client → server: 16 TV_CLOCK(long its own ms)            answered at once with the server's: how its clock differs
- *                  17 TV_ACT(int tv, byte op, int arg)     0 PAGE (its page is open; repeated) 1 PLAY 2 PAUSE 3 SEEK(ms) 4 SKIP
- *                                                          5 VOTE 6 REMOVE(entry) 7 LOCK(0/1) 8 WHO(0 friends 1 only me 2 anyone)
+ *                  17 TV_ACT(int tv, byte op, int arg)     0 PAGE (its page is open; repeated) 1 PLAY 2 PAUSE 3 SEEK(ms) 4 SKIP(entry)
+ *                                                          5 VOTE(entry) 6 REMOVE(entry) 7 LOCK(0/1) 8 WHO(0 friends 1 only me 2 anyone)
  *                                                          9 CLEAR 10 UPGRADE(from tier) 11 TAKE_DOWN 12 HOW (the card)
  *                                                          13 VOTING(0/1): may viewers vote to skip
+ *                                                          (4, 5: the film it is meant for; 0 = whatever is on)
  *                  18 TV_ADD(int tv, UTF what was pasted)
  *                  19 TV_REPORT(int tv, int entry, byte 0 = plays, 1 = can't be played here, int length in ms, 0 = unknown)
  * server → client: 16 TVS(short n, n × (int tv, int x, int y, int z, byte face N S E W, byte w, byte h, byte tier, short range))
@@ -256,7 +257,7 @@ final class TvNet implements Listener {
                 if (ok) tell(f, op == 1 ? "tv-did-play" : op == 2 ? "tv-did-pause" : "tv-did-seek", name, Bases.ph("time", time(t.clock().position(now()))));
             }
             case 4 -> {
-                if (t.current() == null) return;
+                if (t.current() == null || arg != 0 && arg != t.current().n()) return;      // (meant for the film before this one)
                 if (!owns && !t.current().by().equals(me)) { if (f.tv().voting()) refuse(p, f, t); else noVotes(p, f); return; }
                 String was = t.current().title();
                 t.next(now());
@@ -264,7 +265,7 @@ final class TvNet implements Listener {
             }
             case 5 -> {
                 if (!f.tv().voting()) { noVotes(p, f); return; }
-                if (t.current() == null || !watches(f).test(me)) return;
+                if (t.current() == null || arg != 0 && arg != t.current().n() || !watches(f).test(me)) return;
                 int need = TvPlay.needed(count(f), share());
                 String was = t.current().title();
                 if (t.vote(me, watches(f), count(f), share(), now())) tell(f, "tv-voted", Bases.ph("title", was));

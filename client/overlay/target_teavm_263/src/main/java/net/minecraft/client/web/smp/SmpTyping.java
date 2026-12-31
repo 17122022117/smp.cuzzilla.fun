@@ -191,6 +191,7 @@ public final class SmpTyping {
 		pose.pushPose();
 		pose.translate(state.nameTagAttachment.x, state.nameTagAttachment.y + 0.5, state.nameTagAttachment.z);
 		pose.rotate(camera.orientation);
+		SubmitNodeCollection.webNear(pose);
 		pose.scale(0.025F, -0.025F, 0.025F);
 		pose.translate(0.0F, offset - 3.0F, 0.0F);                       // the tag's plate starts one above its text
 		pose.scale(SCALE, SCALE, SCALE);

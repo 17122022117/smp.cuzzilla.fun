@@ -70,11 +70,17 @@ matches**, and the build stops with `apply_smp: anchor found 0x ...` (or `fix_te
      A memory kill (owner 12-24, no failed frames): overlay `SmpCrashRecover` (from `SmpRecover.frameOk`) undoes a heavy
      change at the next boot from `smp-crash.js`'s verdict; `Options.webPresetGate`, `ShaderPacks.webSelectGate` and
      `ShaderPackScreen.onApplyAndReload` let overlay `SmpHeavy` ask a phone before High or a shader pack.
+   - One output with a limiter for all game sound (`SmpOut`, `client/smp-limiter.js`, shipped by post_stage): `WebAudio` takes its
+     context from it, `Channel` connects to it instead of the destination (2 places). Values of the original's sound library:
+     1 ms look-ahead, 2 ms hold, 200 ms release. Tests: `test_sound_limiter.py` (samples), `qol/test_sound_limiter.py` (game).
    - Menu background (owner 12-27, 12-29): `CubeMapTexture` (never reads a panorama file, the bundle's or a pack's: `smpDark`
      makes a plain one, `smpReload` keeps our picture through a resource reload; `smpWantsPicture`/`smpShowPicture` use upstream's
      own predecoded-bitmap upload, `window.__minecraftPanoramaBitmaps`), `Gui.webScreenUnder` (fade and shade between panorama and screen), overlay
      `SmpMenu`, `client/smp-menu.js`; `client/menu_background.py` rewrites the asset bundle, so a new bundle format stops the
      build there. Tests: `test_panorama.py` (fast), `test_menu_background.py` (browser).
+   - Sound with only a controller: `WebAudio.armGesture` also starts at our page event `smpsound` (`client/smp-sound.js`, sent
+     from `SmpGamepad` at a button when `navigator.userActivation` allows it; else one note). Upstream listens to mouse, key
+     and touch only. Tests: `test_pad_sound.py` (page), `qol/test_pad_sound.py` (game). Not testable here: iPhone Safari.
    - Branding touch points (docs/BRANDING.md): `index.html` (title, meta, wordmark instead of the Mojang boot logo,
      inlined `client/smp-brand.css`), `vendor/lwjgl/.../sdl/SDLBrowser.setDocumentTitle` (made a no-op so the tab keeps
      its title), `wasm-gc/minecraft-web-shell.js` (splash stays up until the vanilla loading overlay is gone), and

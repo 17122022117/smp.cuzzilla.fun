@@ -6,6 +6,7 @@ on "Join": the race menu's own test only tapped the middle of "Join".)
 """
 import pytest
 
+from fingers import Finger, between_two_frames
 from qol_fixtures import RACE_PLAYERS
 
 from .test_drift import R, join
@@ -87,4 +88,29 @@ def test_close_can_be_tapped_on_its_edge(race, phone):                          
     x, y = c["close"]
     d.page.touchscreen.tap(*d.gui_xy(x - 32, y))
     wait_for(lambda: d.page.wait_for_timeout(100) or cards(d) is None, "the menu is gone", 5)
+    act(race, R, "lobby")
+
+
+def test_a_flick_between_two_frames_picks_no_card(race, phone):                                              # noqa: F811
+    """The game hands on a finger's way once a frame, but its lifting at once: on a slow phone a fast flick picked the card it ended on."""
+    d, f = phone, Finger(phone.page)
+    d.page.set_viewport_size({"width": 844, "height": 390})
+    d.page.wait_for_timeout(1500)
+    _, c = opened(race, d, R)
+    d.page.wait_for_timeout(1000)
+    c = cards(d)
+    wide = c["size"][0]
+    other = next((k, v) for k, v in c["cards"].items() if k != c["card"] and 0 < v[0] < wide)              # one beside the chosen one, in sight
+    x, y = d.gui_xy(*other[1][:2])
+    x = min(max(x, 40), 804)
+    back = -1 if x > 422 else 1                                    # the finger ends on it, coming from the middle
+    with between_two_frames(d.page):
+        f.start(0, x + back * 120, y)
+        f.move(0, x, y, steps=6, ms=90)
+        f.end(0)
+    d.page.wait_for_timeout(1200)
+    after = cards(d)
+    assert after["card"] == c["card"], f"a flick that ends on {other[0]} picks nothing"
+    f.tap(*d.gui_xy(*after["cards"][other[0]][:2]))                # and a tap is still a tap
+    wait_for(lambda: d.page.wait_for_timeout(100) or cards(d)["card"] == other[0], f"{other[0]} is chosen", 5)
     act(race, R, "lobby")

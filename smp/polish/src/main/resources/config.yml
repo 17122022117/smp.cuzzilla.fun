@@ -36,6 +36,10 @@ server-links:
     url: "https://play.smp.cuzzilla.fun:8443/plots/"
     live: plots               # only once the operator sets PLOTS_LIVE=1 (plots/README.md)
     card: {title: "plots", line: "your plot, free blocks", picture: "smp-links/plots", server: plots, count: building}
+  - label: "brawl"
+    url: "https://play.smp.cuzzilla.fun:8443/brawl/"
+    live: brawl               # only once the operator sets BRAWL_LIVE=1 (brawl/README.md)
+    card: {line: "knock each other off the map", picture: "smp-links/brawl", server: brawl}
   - label: "stats (leaderboards)"
     url: "https://play.smp.cuzzilla.fun:8443/stats"
     card: {title: "stats", line: "who leads in what", picture: "smp-links/stats"}
@@ -50,7 +54,7 @@ link-cards:
   count: playing
   here: "you are here"
 
-# On a side server (fps deathmatch, kitpvp arena, racing, plots, season 0) these come first: the way back to the smp (the site's
+# On a side server (fps deathmatch, kitpvp arena, racing, plots, brawl, season 0) these come first: the way back to the smp (the site's
 # front door, which sends a member straight into the game).
 side-server-links:
   - label: "smp.cuzzilla.fun (back to the smp)"
@@ -515,7 +519,7 @@ wind-charge:
 # client's gun pack. Every number here is live-tunable on the fps server (/gun set, /gun reload) and is sent to the
 # clients on join (fire rate, recoil, zoom). GunMathTest pins the balance targets against these values.
 guns:
-  enabled: true             # on from day 1 on the smp (owner); fps on; museum + kitpvp switch it off in their polish.yml
+  enabled: true             # on from day 1 on the smp (owner); fps on; museum + kitpvp + brawl switch it off in their polish.yml
   # how a bullet meets armour: armour part = min(cap, per-point × armour + per-toughness × toughness) × (1 - pen);
   # enchant part = min(epf-cap, per-epf × (Protection + 2 × Projectile Protection)), summed over the worn pieces
   armour: {per-point: 0.0165, per-toughness: 0.0238, cap: 0.7, per-epf: 0.025, epf-cap: 0.6, projectile-epf-weight: 2}
@@ -648,8 +652,21 @@ guns:
     rpg7:         {name: "RPG-7", sound-3p: "smpguns:rpg7/rpg7_shoot", class: launcher, tier: dm, damage: 30, head: 1, rpm: 20, mag: 1, pen: 0.6, falloff-start: 200, falloff-end: 300, falloff-min: 1, range: 150, spread-hip: 1, spread-ads: 0.2, recoil-v: 5, recoil-h: 1, ammo: rocket, zoom: 1.3, blast: {radius: 5, damage: 24}}
     m320:         {name: "M320", sound-3p: "smpguns:m320/m320_shoot", class: launcher, tier: dm, damage: 22, head: 1, rpm: 30, mag: 1, pen: 0.6, falloff-start: 200, falloff-end: 300, falloff-min: 1, range: 150, spread-hip: 1, spread-ads: 0.2, recoil-v: 5, recoil-h: 1, ammo: rocket, zoom: 1.2, blast: {radius: 4, damage: 18}}
 
-# Cars (docs/CARS-PLAN.md). OFF: the netcode is in (the plugin channel smp:car, the session that decides where every car
-# is, the vanilla entities that carry one); the survival layer (items, fuel, repairs) and the client's rendering are not.
+# Whatever is said to more than one player (docs/AIRTIME.md)
+airtime:
+  news-gap-seconds: 8         # between two news lines
+  news-most: 6                # and no more than this many
+  news-window-minutes: 10     # in this long
+  wait-seconds: 120           # how long news waits for its turn, or for somebody in a fight
+  title-gap-seconds: 60       # between two titles for the same player
+
+# What counts towards records, titles and boards (docs/COUNTERS.md). Off: nothing new is counted, what is there stays. A change needs a restart.
+engage:
+  counters:
+    enabled: true
+
+# Cars (docs/CARS-PLAN.md): items, workshop, fuel, repairs and trunks in the season worlds, race cars on the racing server. Built and live;
+# off by default here, each server that has cars switches them on in its own config (racing: race/polish.yml).
 cars:
   enabled: false
   net:
@@ -1119,6 +1136,32 @@ season0:
   imageframe: true       # restore last year's ImageFrame pictures onto their old map ids
   imageframe-skip: []    # picture indices (meta/imageframe/data/<n>) to leave out
 
+# Brawl (docs/BRAWL-PLAN.md): a remake of "Super Craft Bros: Brawl", SethBling's map of January 2013, on its OWN server
+# (compose service "brawl"; Brawl.java). server: true only in that server's private config (brawl/polish.yml).
+brawl:
+  server: false
+  hits: "1.4.7"            # "1.4.7": hits, armour, potions, apples and pushes as in the original, and nobody is
+                           # moved by whoever stands close; "kitpvp": the arena's (legacy-combat), and close players push as everywhere
+  soften-push: false       # in the original a push arrived in full or halved, depending only on who had joined first (measured);
+                           # false: always in full, true: always the weaker one
+  fighters: {skeleton: "Skeleton", zombie: "Zombie", spider: "Spider", creeper: "Creeper", enderman: "Enderman", blaze: "Blaze", cactus: "Cactus", wither: "Wither"}
+  arenas: {fortress: "Nether Fortress", village: "Village", mushroom: "Mushroom Island", stronghold: "Stronghold", end: "The End", towers: "Tower Control"}
+  items: {ball: "Monster Ball", golden_apple: "Golden Apple", enchanted_apple: "Enchanted Golden Apple", hammer: "Hammer", invisibility: "Invisibility", speed: "Speed", healing: "Healing", strength: "Strength", fire_resistance: "Fire Resistance", bomb: "Bomb", harming: "Harming", decay: "Decay", spine: "Cactus Spine"}
+  about:                   # three short lines a fighter: beside its portrait, in the menu, after choosing (28 characters fit a phone's sidebar)
+    skeleton: ["bow that pushes far", "weak up close", "jumps 2 blocks high"]
+    zombie: ["shovel with the hardest push", "nothing for far away", "jumps 2 blocks high"]
+    spider: ["runs faster than anybody", "hits up to 6, some push", "jumps 4 blocks high"]
+    creeper: ["256 potions to throw", "they hurt you too, up close", "jumps 2 blocks high"]
+    enderman: ["hits up to 9, some push", "pearl: throw it, be there", "jumps 2 blocks high"]
+    blaze: ["rod and bow set on fire", "good near and far", "jumps 6 blocks high"]
+    cactus: ["hurts whoever hits it", "strong armour, wooden sword", "jumps 2 blocks high"]
+    wither: ["bow, pushes up close too", "256 potions, strong armour", "jumps 6 blocks high"]
+  masks:                   # skin textures (textures.minecraft.net) of the four faces that aren't mob heads
+    spider: f61a49541a836aa8f4f76e0d4cb2ff04888c62f9411ea10cbacf1f2a54424240
+    enderman: a09b5595f76c94e9987122d39a6ae5050e871088d1f291bfd1fab867ad6e95fb
+    blaze: d06e342f90ec538aaa1552b224f264a040840902e126d91ece6139aa5b3c7cc3
+    cactus: ed6767dfcf7fb9204b396794615328abbf648e66082d907b9f60dcaabe19e2b1
+
 # KitPvP arena (docs/KITPVP-PLAN.md): a custom map on its OWN server (compose service "kitpvp"; KitPvp.java).
 # server: true only in that server's private config (kitpvp/polish.yml); the SMP never runs it. The arena box comes from
 # plugins/SmpPolish/kitpvp-arena.txt (./ops.sh kitpvp-install); ops can move the spawn in-game: /kitpvp setspawn,
@@ -1127,6 +1170,19 @@ kitpvp:
   server: false
   spawn: ""                # "x y z [yaw]"; empty = the map's own world spawn
   safe-radius: 10          # blocks around the spawn: no fighting, a kit is needed to walk out, no walking back in
+  spawn-edge: true         # the zone = the spawn platform's own floor, up to where a player can still stand (core/SpawnLine), instead
+                           # of the circle; a zone box set with /kitpvp zone wins; no platform = the circle. false = the old rules
+  # 1v1 duels in a pit under the spawn (KitDuels, docs/KITPVP-PLAN.md § Duels): right-click a player in the spawn, pick the kit
+  # both get. Off until the owner's yes: switched on in kitpvp/polish.yml.
+  duels:
+    enabled: false
+    eyes: true             # from the rim: right-click to see through a fighter's eyes, sneak = back
+    best-of: 3             # rounds; draws are played again, 2 extra rounds at most
+    ask-seconds: 30        # so long the other one can say yes
+    ready-seconds: 3       # countdown before a round, both held in place
+    round-seconds: 120     # then the one with more health has the round
+    break-seconds: 3       # after a round
+    end-seconds: 3.5       # after the result, then everyone is back where they were
   border-margin: 0         # world border = the arena box + this much on every side (0: right on the outer wall; with
                            # any margin, wind charges get people over the wall into the strip behind it)
   ceiling-y: 40            # nobody goes higher (feet), so wind charges can't park people above the arena; 0 = off
@@ -1200,7 +1256,7 @@ kitpvp:
 # smp:network channel, no names). Keys are Velocity's server names (velocity/velocity.toml).
 tab:
   network:
-    order: [smp, kitpvp, fps, museum, race, plots, limbo]   # servers not listed come after these, alphabetically
+    order: [smp, kitpvp, fps, museum, race, plots, brawl, limbo]   # servers not listed come after these, alphabetically
     labels:
       smp: smp
       kitpvp: kitpvp
@@ -1208,6 +1264,7 @@ tab:
       museum: season 0
       race: racing             # (left out of the line until RACE_LIVE)
       plots: plots             # (left out of the line until PLOTS_LIVE)
+      brawl: brawl             # (left out of the line until BRAWL_LIVE)
       limbo: reconnecting      # the waiting room while the smp restarts
     hidden: []                 # servers never shown (their players are left out of the total too)
     stale-seconds: 20          # smp-return pushes every 5 s; older counts fall back to "N online" (this server)
@@ -1228,7 +1285,7 @@ radio:
 voice:
   enabled: true
   position-ticks: 4      # 5 updates a second
-  server: smp            # prefix for world names + the stats page's server (Season 0 sends "museum", the arena "kitpvp")
+  server: smp            # prefix for world names + the stats page's server (Season 0 sends "museum", the arena "kitpvp", Brawl "brawl")
 
 # Chunk loaders (owner, 2026-12-09): an expensive crafted lodestone (obsidian corners, eye of ender on top, 3 diamond
 # blocks + a netherite ingot) that keeps its own chunk loaded. Season worlds + the test plot; can't be blown up or pushed. Its look
@@ -2133,10 +2190,11 @@ messages:
   hint-zoom-touch: ""
   hint-zoom-pad: ""
   hint-flair: "<glow>▚</glow> <text>one hour in · put a word by your name: /flair</text>"
-  hint-skins: "<glow>▚</glow> <text>your own skin: Options, SMP Settings, Skins</text>"
+  hint-skins: "<glow>▚</glow> <text>new skin? Options, SMP Settings, Skins, Browse</text>"
   hint-arena: "<glow>▚</glow> <text>lost a fight? practise for free: pause menu, Server Links, kitpvp arena</text>"
   hint-deathmatch: "<glow>▚</glow> <text>try every gun for free: pause menu, Server Links, fps deathmatch</text>"
   hint-racing: "<glow>▚</glow> <text>like driving? race tracks: pause menu, Server Links, racing</text>"
+  hint-brawl: "<glow>▚</glow> <text>got friends on? knock them off a map: pause menu, Server Links, brawl</text>"
   gun-no-ammo: "<glow>▚</glow> <text>out of <ammo> · craft more: recipe book, needs gunpowder</text>"
   gun-no-ammo-arena: "<glow>▚</glow> <text>out of <ammo></text>"
   elevator-alone: "<glow>▚</glow> <text>this elevator is alone · put a second one straight above or below it</text>"
@@ -2156,6 +2214,9 @@ messages:
   trade-title: "<doom>⇄ <name></doom>"
   trade-cancelled: "<iron>▚ trade cancelled (<name>) · your items are back</iron>"
   trade-done: "<glow>▚</glow> <text>traded with <name></text>"
+  trade-rest: "<glow>▚</glow> <text>no room for all of it</text> <iron>· the rest of the trade comes as soon as you have space</iron>"
+  trade-held: "<blood>▚</blood> <text>things of yours from a trade are kept safe</text> <iron>· you get them once an admin has repaired the trades file</iron>"
+  trade-not-now: "<iron>▚ that trade can't happen right now · nothing changed hands, try again in a minute</iron>"
   hint-trade: "<glow>▚</glow> <text>/trade <name> swaps items safely, both have to confirm</text>"
   image-usage: "<glow>▚</glow> <text>/image link</text> <iron>· or /image link w h (up to 4×4) · look at a wall · costs one empty map + one item frame per tile</iron>"
   image-off: "<iron>▚ pictures work in the season worlds</iron>"
@@ -2616,6 +2677,115 @@ messages:
   hint-race-menu-touch: "<glow>▚</glow> <text>one tap and you're driving</text> <iron>· car menu button: restart, reset</iron>"
   hint-race-menu-pad: "<glow>▚</glow> <text>one tap and you're driving</text> <iron>· X in the car: restart, reset</iron>"
   race-get-ready: "<text>get ready</text>"             # title subtitle under 3, 2, 1 before the first light (fade 0)
+  brawl-colour: "<player> <text>is</text> <number>"
+  brawl-fighter: "<player> <text>is the <fighter></text>"
+  brawl-taken: "<number> <text>is taken by</text> <player> <iron>· step on another colour's plate</iron>"
+  brawl-kept: "<text>that colour is kept for</text> <player> <text>for <n> more seconds</text> <iron>· step on another one</iron>"
+  brawl-colour-first: "<ember>pick a colour first</ember> <iron>· step on a plate in the lobby</iron>"
+  brawl-fighter-first: "<ember>pick a fighter first</ember> <iron>· step on the plate under a picture</iron>"
+  brawl-running: "<ember>a fight is on</ember> <iron>· the next one starts from the lobby when it's over</iron>"
+  brawl-chosen: "<iron>already chosen: <arena></iron>"
+  brawl-arena: "<player> <text>picked</text> <glow><arena></glow>"
+  brawl-get-ready: "<text>starts in <n> seconds</text> <iron>· step on a colour to join in, then pick a fighter</iron>"
+  brawl-random-soon: "<ember><n> seconds to pick a fighter</ember> <iron>· step on a plate, or you get a random one</iron>"
+  brawl-random: "<text>time's up: you're the <fighter></text>"
+  brawl-watch: "<text>you're watching this one</text> <iron>· fly around, nobody sees you</iron>"
+  brawl-late: "<text>a fight is on, you're watching</text> <iron>· fly around ·</iron> <click:run_command:'/play'><glow>[play the next one]</glow></click>"
+  brawl-out: "<player> <text>is out of the game!</text>"
+  brawl-gave-up: "<player> <text>gave up</text>"
+  brawl-winner: "<player> <glow>is the winner!</glow>"
+  brawl-draw: "<glow>a draw!</glow> <text>the last ones fell together</text>"
+  brawl-away: "<player> <text>left</text> <iron>· the place is kept for <n> seconds</iron>"
+  brawl-back: "<player> <text>is back with <n> lives</text>"
+  brawl-in-line: "<text>you're in line</text> <iron>· you get a free colour when this fight is over</iron>"
+  brawl-not-in-line: "<text>you're only watching again</text>"
+  brawl-your-turn-to-watch: "<player> <text>was waiting and plays the next one</text> <iron>· you were out first, so you watch it</iron>"
+  brawl-again-offer: "<click:run_command:'/again'><glow>[again?]</glow></click> <iron>· same fighter, kept for <n> seconds</iron>"
+  brawl-arena-first: "<ember>pick an arena</ember> <iron>· press the button under a picture</iron>"
+  brawl-in-it: "<iron>you're in this fight already · /leave gives up</iron>"
+  brawl-already-lobby: "<iron>you're in the lobby · step on a colour's plate to play</iron>"
+  brawl-again-late: "<iron>your colour isn't kept anymore · step on a plate</iron>"
+  brawl-welcome: "<text>brawl: knock the others off the map, the last one standing wins.</text> <iron>step on a colour, pick a fighter, press an arena's button · a remake of</iron> <text>Super Craft Bros: Brawl by SethBling</text> <iron>(2013)</iron>"
+  brawl-welcome-short: "<text>brawl</text> <iron>· step on a colour to play · after Super Craft Bros: Brawl by SethBling</iron>"
+  brawl-title-lobby: "<glow>brawl</glow>"
+  brawl-title-lobby-how: "<text>step on a colour to play</text>"
+  brawl-title-fighter: "<glow><fighter></glow>"
+  brawl-title-podium: "<glow><arena></glow>"
+  brawl-title-podium-you: "<text>you're</text> <number> <text>the <fighter> · 5 lives</text>"
+  brawl-title-practice: "<text>practice: you're alone, no lives</text>"
+  brawl-title-count: "<glow><n></glow>"
+  brawl-title-fight: "<glow>fight!</glow>"
+  brawl-title-how: "<text>knock them off · last one standing wins</text>"
+  brawl-title-out: "<blood>you're out</blood>"
+  brawl-title-out-how: "<text>fly around and watch the rest</text>"
+  brawl-title-winner: "<player>"
+  brawl-title-winner-you: "<glow>you win!</glow>"
+  brawl-title-winner-how: "<glow>is the winner!</glow>"
+  brawl-title-draw: "<glow>a draw!</glow>"
+  brawl-title-draw-how: "<text>the last ones fell together</text>"
+  brawl-bar-fighter: "<ember>pick a fighter:</ember> <glow><n></glow> <iron>· or you get a random one</iron>"
+  brawl-bar-colour: "<ember>step on a colour to join in:</ember> <glow><n></glow>"
+  brawl-bar-start: "<text><arena> starts in</text> <glow><n></glow>"
+  brawl-bar-waiting: "<text>waiting for <player>:</text> <glow><n></glow>"
+  brawl-bar-waiting-many: "<text>waiting for <count> players:</text> <glow><n></glow>"
+  brawl-pick: "<ember>walk to a picture</ember> <iron>· or click the star in your hand</iron>"
+  brawl-pick-touch: "<ember>walk to a picture</ember> <iron>· or Use the star in your hand</iron>"
+  brawl-pick-pad: "<ember>walk to a picture</ember> <iron>· or LT with the star</iron>"
+  brawl-button: "<glow><arena></glow> <iron>· press to fight here</iron>"
+  brawl-button-random: "<glow>any arena</glow> <iron>· press for a random one</iron>"
+  brawl-side-lobby: "<glow>brawl</glow>"
+  brawl-side-colour: "<text>step on a colour to play</text>"
+  brawl-side-again: "<ember>again? click the clock</ember>"
+  brawl-side-again-touch: "<ember>again? Use the clock</ember>"
+  brawl-side-again-pad: "<ember>again? LT with the clock</ember>"
+  brawl-side-free: "<number> <iron>free</iron>"
+  brawl-side-has: "<number> <player>"
+  brawl-side-kept: "<number> <iron>kept for</iron> <player>"
+  brawl-side-fighter: "<glow><fighter></glow>"
+  brawl-side-pick: "<ember>step on its plate: it's you</ember>"
+  brawl-side-pick-menu: "<iron>or click the star in your hand</iron>"
+  brawl-side-pick-menu-touch: "<iron>or Use the star in your hand</iron>"
+  brawl-side-pick-menu-pad: "<iron>or LT with the star</iron>"
+  brawl-side-arena: "<ember>press an arena's button</ember>"
+  brawl-side-starting: "<ember><arena> is next</ember>"
+  brawl-side-change: "<iron>another fighter: the star</iron>"
+  brawl-side-round: "<glow><arena></glow>"
+  brawl-side-practice: "<text>practice, no lives</text>"
+  brawl-side-lives: "<player> <hearts>"
+  brawl-side-away: "<player> <iron>left, may be back</iron>"
+  brawl-side-watching: "<iron>you're watching</iron>"
+  brawl-side-in-line: "<glow>you play the next one</glow>"
+  brawl-tool-again: "<glow>again</glow>"
+  brawl-tool-fighters: "<glow>pick a fighter</glow> <iron>· click</iron>"
+  brawl-tool-fighters-touch: "<glow>pick a fighter</glow> <iron>· Use button</iron>"
+  brawl-tool-fighters-pad: "<glow>pick a fighter</glow> <iron>· LT</iron>"
+  brawl-tool-change: "<glow>another fighter</glow>"
+  brawl-tool-leave: "<glow>end the practice</glow> <iron>· back to the lobby</iron>"
+  brawl-menu-title: "<doom>pick a fighter</doom>"
+  brawl-ask-title: "<glow>a fight is on, you're watching</glow>"
+  brawl-ask-yes-how: "<text>four can play: you get the next free place</text>"
+  brawl-ask-yes: "<glow>play the next one</glow>"
+  brawl-ask-no: "<text>only watch</text>"
+  brawl-down: "<text>back in <n></text> <iron>· <lives> lives left</iron>"
+  brawl-down-one: "<text>back in <n></text> <blood>· your last life</blood>"
+  brawl-down-practice: "<text>back in <n></text>"
+  brawl-safe: "<glow>nobody can hurt you: <n></glow>"
+  brawl-safe-over: "<ember>careful, they can hurt you again</ember>"
+  brawl-knocked: "<player> <text>knocked off</text> <victim> <text>· <n> lives left</text>"
+  brawl-knocked-one: "<player> <text>knocked off</text> <victim> <blood>· last life</blood>"
+  brawl-knocked-last: "<player> <text>knocked off</text> <victim>"
+  brawl-fell: "<victim> <text>fell · <n> lives left</text>"
+  brawl-fell-one: "<victim> <text>fell</text> <blood>· last life</blood>"
+  hint-brawl-ball: "<glow>monster ball</glow> <text>· use it on the ground: a monster comes out</text>"
+  hint-brawl-golden-apple: "<glow>golden apple</glow> <text>· eat it: you heal for a few seconds</text>"
+  hint-brawl-enchanted-apple: "<glow>enchanted apple</glow> <text>· eat it: nearly nothing can kill you</text>"
+  hint-brawl-hammer: "<glow>hammer</glow> <text>· hit somebody: they fly off the map · 2 hits</text>"
+  hint-brawl-invisibility: "<glow>invisibility</glow> <text>· drink it: only your armour shows, 10 s</text>"
+  hint-brawl-speed: "<glow>speed</glow> <text>· drink it: 15 s faster</text>"
+  hint-brawl-healing: "<glow>healing</glow> <text>· drink it: 6 hearts back</text>"
+  hint-brawl-strength: "<glow>strength</glow> <text>· drink it: hits hurt much more, 20 s</text>"
+  hint-brawl-fire-resistance: "<glow>fire resistance</glow> <text>· drink it: 3 min without burning</text>"
+  hint-brawl-bomb: "<blood>bomb</blood> <text>· throw it FAR: it kills everybody near it, you too</text>"
   kitpvp-welcome: "<glow>▚</glow> <text>kitpvp arena.</text> <iron>right-click the compass for a kit, then walk out of spawn · click fast · /spawn starts over · <credit></iron>"
   kitpvp-welcome-short: "<glow>▚</glow> <text>kitpvp arena</text> <iron>· compass = kit · <credit></iron>"
   kitpvp-need-kit: "<ember>pick a kit first</ember> <iron>· right-click the compass</iron>"
@@ -2638,10 +2808,60 @@ messages:
   kitpvp-spawn-fight: "<ember>not mid-fight</ember> <iron>· /spawn works once nobody's hit you for a bit</iron>"
   kitpvp-not-here: "<iron>▚ that's an smp thing · here it's /kit and /spawn</iron>"
   kitpvp-menu-title: "<doom>pick a kit</doom>"
+  # duels on the arena (KitDuels)
+  duel-menu-title: "<doom>1v1 with <other>: same kit</doom>"
+  duel-menu-arena: "<glow>no duel</glow> <iron>· a kit for the arena</iron>"
+  duel-ask: "<glow><other></glow> <text>wants a 1v1 with you:</text> <iron><kit> kit for both, best of <n> · right-click them for yes, do nothing for no</iron>"
+  duel-ask-touch: "<glow><other></glow> <text>wants a 1v1 with you:</text> <iron><kit> kit for both, best of <n> · tap them for yes, do nothing for no</iron>"
+  duel-ask-pad: "<glow><other></glow> <text>wants a 1v1 with you:</text> <iron><kit> kit for both, best of <n> · LT on them for yes, do nothing for no</iron>"
+  duel-asked: "<glow>asked <other></glow> <text>· <kit> · <n> s to say yes</text>"
+  duel-waiting: "<text>you asked <other> already · waiting for their yes</text>"
+  duel-too-close: "<glow>one step back</glow> <text>· then right-click <other> for yes</text>"
+  duel-gone: "<ember>not now</ember> <text>· you both have to be in spawn</text>"
+  duel-busy: "<ember>the pit is taken</ember> <text>· you'll be told when it's free</text>"
+  duel-free: "<glow>the pit is free</glow> <text>· right-click <other></text>"
+  duel-free-touch: "<glow>the pit is free</glow> <text>· tap <other></text>"
+  duel-free-pad: "<glow>the pit is free</glow> <text>· LT on <other></text>"
+  duel-start: "<glow>▚</glow> <text>duel · <a> vs <b></text> <iron>· <kit> · in spawn: use the eye in your last slot to watch</iron>"
+  duel-watch-item: "<glow>watch the duel</glow> <text>· right-click</text>"
+  duel-back-item: "<glow>back to spawn</glow> <text>· right-click</text>"
+  duel-watching: "<glow>right-click: see through their eyes</glow> <text>· door = back to spawn</text>"
+  duel-watching-touch: "<glow>tap: see through their eyes</glow> <text>· door = back to spawn</text>"
+  duel-watching-pad: "<glow>LT: see through their eyes</glow> <text>· door = back to spawn</text>"
+  duel-watching-rim: "<glow>you're on the rim</glow> <text>· the door in your last slot leads back</text>"
+  duel-eyes-item: "<glow>through <other>'s eyes</glow>"
+  duel-eyes: "<glow>through <other>'s eyes</glow> <text>· sneak = back to the rim</text>"
+  duel-eyes-touch: "<glow>through <other>'s eyes</glow> <text>· sneak button = back to the rim</text>"
+  duel-eyes-pad: "<glow>through <other>'s eyes</glow> <text>· B = back to the rim</text>"
+  duel-round: "<iron>round <n></iron>"
+  duel-go: "<glow>fight</glow>"
+  duel-hurry: "<ember>10 seconds</ember> <text>· then whoever has more health takes the round</text>"
+  duel-round-won: "<glow>round won</glow>"
+  duel-round-lost: "<blood>round lost</blood>"
+  duel-round-draw: "<ember>draw</ember>"
+  duel-round-to: "<glow><other></glow>"
+  duel-score: "<text><a></text> <glow><x> : <y></glow> <text><b></text>"
+  duel-won: "<glow>you won</glow>"
+  duel-lost: "<blood>you lost</blood>"
+  duel-draw: "<ember>draw</ember>"
+  duel-winner: "<glow><other> won</glow>"
+  duel-result: "<glow>▚</glow> <text>duel · <winner> beat <loser></text> <iron>· <x> : <y> · <kit></iron>"
+  duel-result-left: "<glow>▚</glow> <text>duel · <winner> beat <loser></text> <iron>· <loser> gave up at <x> : <y></iron>"
+  duel-result-early: "<glow>▚</glow> <text>duel · <loser> left, so <winner> wins</text> <iron>· too early to count for the board</iron>"
+  duel-result-draw: "<glow>▚</glow> <text>duel · <a> vs <b></text> <iron>· a draw</iron>"
+  duel-result-off: "<glow>▚</glow> <text>duel · <a> vs <b></text> <iron>· called off before it began</iron>"
+  duel-again: "<glow>again?</glow> <text>right-click <other></text>"
+  duel-again-touch: "<glow>again?</glow> <text>tap <other></text>"
+  duel-again-pad: "<glow>again?</glow> <text>LT on <other></text>"
+  duel-give-up: "<ember>give up the duel?</ember> <text>· /spawn once more</text>"
+  duel-kit-locked: "<text>one kit for the whole duel · yours comes back after it</text>"
+  hint-kitpvp-duel: "<glow>▚</glow> <text>settle it:</text> <iron>right-click someone in spawn for a 1v1 · same kit, best of 3</iron>"
+  hint-kitpvp-duel-touch: "<glow>▚</glow> <text>settle it:</text> <iron>tap someone in spawn for a 1v1 · same kit, best of 3</iron>"
+  hint-kitpvp-duel-pad: "<glow>▚</glow> <text>settle it:</text> <iron>LT on someone in spawn for a 1v1 · same kit, best of 3</iron>"
   hint-kitpvp-streaks: "<glow>▚</glow> <text>kill streaks pay:</text> <iron>3 = golden apple · 5 = speed · 10 = strength + 2 apples · and at 5 everyone's hunting you</iron>"
   hint-kitpvp-bounty: "<glow>▚</glow> <text>2 more kills and there's a bounty on you</text> <iron>· you'll glow</iron>"
   hint-image: "<glow>▚</glow> <text>/image link hangs a picture</text> <iron>· look at a wall, 1 empty map + 1 frame per tile</iron>"
-  hint-schematics: "<glow>▚</glow> <text>building something big? add a .litematic in Options › SMP Settings › Schematics</text> <iron>· see it in 3D, place it as a guide, save it as a file</iron>"
+  hint-schematics: "<glow>▚</glow> <text>building something big? Options › SMP Settings › Schematics › Browse</text> <iron>· farms and friends' builds, with what they take; or add your own .litematic</iron>"
   hint-plots: "<glow>▚</glow> <text>a plot of your own, in creative:</text> <iron>pause menu, Server Links, plots</iron>"
   hint-test-plot: "<glow>▚</glow> <text>test plot: everything works here.</text> <iron>/gamemode survival for survival-only things, /gamemode creative to go back · /help testplot</iron>"
   test-plot-gamemode-self: "<iron>▚ test plot: /gamemode only changes your own mode (/gamemode survival or /gamemode creative)</iron>"
@@ -2872,7 +3092,7 @@ hints:
   later: [doors, refill, light-overlay, crops, herds, twerk, sit, slabs, ladders, frames, poser, warps, ping, trade,
     inv-buttons, mouse-tweaks, cars, gunsmith, image, item-chat, friends-how, map, vault, base-alarm]
   # no moment of their own: by playing time, or after something that happened once
-  tips: [base, mailbox, shops, gallery, schematics, plots, zoom, flair, skins, tv, arena, deathmatch, racing, typing, activity]
+  tips: [base, mailbox, shops, gallery, schematics, plots, zoom, flair, skins, tv, arena, deathmatch, racing, brawl, typing, activity]
 
 # Hints about things nothing in the world leads to (friends, the big map, zoom...): minutes of playing time, then their turn
 nudges:
@@ -2883,11 +3103,12 @@ nudges:
   flair-minutes: 60
   skins-minutes: 70
   tv-minutes: 40            # only while TVs can be crafted
+  brawl-minutes: 90         # once it is open (BRAWL_LIVE), with somebody else online
 
 # Dynamic view distance (owner 12-23, docs/VIEW-DISTANCE-PLAN.md): every player gets min(their render distance, cap);
 # the cap follows the server's health. Tick time = Paper's average ms per tick (50 = full speed). The client's Render
 # Distance slider shows "(actual: N)" when the server gives less than the setting.
-# auto = on for the smp, off on the side servers (racing, kitpvp, fps deathmatch, museum, plots: they keep server.properties' value).
+# auto = on for the smp, off on the side servers (racing, kitpvp, fps deathmatch, museum, plots, brawl: they keep server.properties' value).
 view-distance:
   enabled: auto
   sample-seconds: 5

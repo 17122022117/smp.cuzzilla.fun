@@ -54,6 +54,9 @@ services:
       VELOCITY_PORT: "25565"
       DB_PATH: /data/gateway.db
       PLOTS_WAKE: /wake/plots
+      PLOTS_STATE: /run-plots/state
+      BRAWL_WAKE: /wake-brawl/brawl
+      BRAWL_STATE: /run-brawl/state
       BACKUP_DIR: /backups               # self-backup of the name bindings + skins (smpgate/backup.py), every 6 h
     ports:
       - "127.0.0.1:${GATEWAY_PORT:-8765}:8080"
@@ -61,6 +64,9 @@ services:
       # on the data disk (review OPS-5): screenshots + schematics grow all season; "/" is small. Owned by uid 10001.
       - ${SMP_DATA_DIR:-./data}/gateway:/data
       - ${SMP_DATA_DIR:-./data}/plots-wake:/wake       # "somebody wants the plots" (smpgate/plots.py); the plot server reads it
+      - ${SMP_DATA_DIR:-./data}/brawl-wake:/wake-brawl  # the same for Brawl
+      - ${SMP_DATA_DIR:-./data}/plots-run:/run-plots:ro  # what they are doing, one word (run.sh): "full" = too little memory to start
+      - ${SMP_DATA_DIR:-./data}/brawl-run:/run-brawl:ro
       - ${SMP_BACKUP_DIR:-./backups}-gateway:/backups   # own dir: the world backups' 5-day prune must not eat it
     depends_on:
       - velocity
@@ -73,6 +79,7 @@ services:
       TYPE: VELOCITY
       RACE_LIVE: ${RACE_LIVE:-0}                    # smp-return calls the race server "racing" only once it is open
       PLOTS_LIVE: ${PLOTS_LIVE:-0}
+      BRAWL_LIVE: ${BRAWL_LIVE:-0}
       VELOCITY_VERSION: ${VELOCITY_VERSION:-4.3.2-SNAPSHOT}
       VELOCITY_BUILD_ID: ${VELOCITY_BUILD_ID:-53}
       MEMORY: 512m
@@ -100,6 +107,7 @@ services:
       EULA: "TRUE"
       RACE_LIVE: ${RACE_LIVE:-0}                    # racing open to players? (race/README.md): its Server Link + /help line
       PLOTS_LIVE: ${PLOTS_LIVE:-0}
+      BRAWL_LIVE: ${BRAWL_LIVE:-0}
       TYPE: PAPER
       VERSION: ${SMP_VERSION:-26.3}       # bump when Paper/webcraft move to a newer release
       PAPER_BUILD: ${PAPER_BUILD:-277}
@@ -188,6 +196,7 @@ services:
       EULA: "TRUE"
       RACE_LIVE: ${RACE_LIVE:-0}                    # racing open to players? (race/README.md): its Server Link + /help line
       PLOTS_LIVE: ${PLOTS_LIVE:-0}
+      BRAWL_LIVE: ${BRAWL_LIVE:-0}
       TYPE: PAPER
       VERSION: ${SMP_VERSION:-26.3}
       PAPER_BUILD: ${PAPER_BUILD:-277}
@@ -246,6 +255,7 @@ services:
       EULA: "TRUE"
       RACE_LIVE: ${RACE_LIVE:-0}                    # racing open to players? (race/README.md): its Server Link + /help line
       PLOTS_LIVE: ${PLOTS_LIVE:-0}
+      BRAWL_LIVE: ${BRAWL_LIVE:-0}
       TYPE: PAPER
       VERSION: ${SMP_VERSION:-26.3}
       PAPER_BUILD: ${PAPER_BUILD:-277}
@@ -305,6 +315,7 @@ services:
       EULA: "TRUE"
       RACE_LIVE: ${RACE_LIVE:-0}                    # racing open to players? (race/README.md): its Server Link + /help line
       PLOTS_LIVE: ${PLOTS_LIVE:-0}
+      BRAWL_LIVE: ${BRAWL_LIVE:-0}
       TYPE: PAPER
       VERSION: ${SMP_VERSION:-26.3}
       PAPER_BUILD: ${PAPER_BUILD:-277}
@@ -366,6 +377,7 @@ services:
       EULA: "TRUE"
       RACE_LIVE: ${RACE_LIVE:-0}                    # racing open to players? (race/README.md): its Server Link + /help line
       PLOTS_LIVE: ${PLOTS_LIVE:-0}
+      BRAWL_LIVE: ${BRAWL_LIVE:-0}
       TYPE: PAPER
       VERSION: ${SMP_VERSION:-26.3}
       PAPER_BUILD: ${PAPER_BUILD:-277}
@@ -428,6 +440,7 @@ services:
     image: itzg/minecraft-server:latest@sha256:d924139adbd5c112308600274584465e6f5f82e33c0f7029523047bb4ac7e0f4
     restart: unless-stopped
     logging: *logging
+    cpu_shares: 256                    # whoever is playing elsewhere comes first when the processor is full (a start is the heavy part)
     entrypoint: ["/bin/bash", "/plots/run.sh"]
     healthcheck:
       disable: true                     # the image's asks Minecraft, which sleeps; the watchdog reads run.sh's state file
@@ -435,6 +448,7 @@ services:
     environment:
       EULA: "TRUE"
       PLOTS_LIVE: ${PLOTS_LIVE:-0}
+      BRAWL_LIVE: ${BRAWL_LIVE:-0}
       TYPE: PAPER
       VERSION: ${SMP_VERSION:-26.3}
       PAPER_BUILD: ${PAPER_BUILD:-277}
@@ -493,6 +507,79 @@ services:
       - ./smp/plugins/smp-polish.jar:/plugins/smp-polish.jar:ro
       - ./smp/plugins/TAB:/plugins/TAB:ro                # the tab list: ONE config for every server (TabLines)
       - ./plots/polish.yml:/private/polish.yml:ro         # plots.server: true
+
+  # Brawl (docs/BRAWL-PLAN.md, brawl/README.md): SethBling's "Super Craft Bros: Brawl" of 2013 as a small server of its own, up to
+  # four players, everybody else watches. The container is always up but mostly asleep, like the plots (the same plots/run.sh).
+  # Players reach it from the site's /brawl/ page (Server Links); Velocity's forced host "brawl.arena". Never part of the SMP.
+  brawl:
+    image: itzg/minecraft-server:latest@sha256:d924139adbd5c112308600274584465e6f5f82e33c0f7029523047bb4ac7e0f4
+    restart: unless-stopped
+    logging: *logging
+    mem_limit: 2g                      # heap 1 GB + Java's own; more is a fault, and then only this server ends
+    memswap_limit: 2g                  # none of it as swap
+    cpu_shares: 256                    # as with the plots
+    entrypoint: ["/bin/bash", "/plots/run.sh"]
+    healthcheck:
+      disable: true                     # as with the plots: the watchdog reads run.sh's state file
+    stop_grace_period: 2m
+    environment:
+      EULA: "TRUE"
+      SLEEPER: brawl
+      RACE_LIVE: ${RACE_LIVE:-0}
+      PLOTS_LIVE: ${PLOTS_LIVE:-0}
+      BRAWL_LIVE: ${BRAWL_LIVE:-0}
+      TYPE: PAPER
+      VERSION: ${SMP_VERSION:-26.3}
+      PAPER_BUILD: ${PAPER_BUILD:-277}
+      MEMORY: ${BRAWL_MEMORY:-1G}
+      USE_AIKAR_FLAGS: "true"
+      ONLINE_MODE: "FALSE"
+      MOTD: "smp.cuzzilla.fun brawl"
+      LEVEL: brawl
+      SEED: "0"                         # nothing is ever generated; never the season's
+      LEVEL_TYPE: minecraft:flat
+      ENFORCE_SECURE_PROFILE: "FALSE"
+      MODE: adventure
+      FORCE_GAMEMODE: "true"
+      DIFFICULTY: normal
+      GENERATE_STRUCTURES: "false"
+      SPAWN_MONSTERS: "true"            # the ones players let out; nothing spawns by itself (Brawl.java)
+      SPAWN_ANIMALS: "false"
+      SPAWN_NPCS: "false"
+      ALLOW_NETHER: "false"
+      ALLOW_FLIGHT: "true"              # high jumps and watchers
+      PVP: "true"
+      MAX_PLAYERS: "20"                 # four fight, the others watch
+      VIEW_DISTANCE: "6"
+      SIMULATION_DISTANCE: "6"
+      SPAWN_PROTECTION: "0"
+      ENABLE_WHITELIST: "FALSE"         # the Discord gateway is the whitelist
+      OPS: ${SMP_OPS:-}
+      MODRINTH_PROJECTS: |
+        tab-was-taken:HlsRTW5F
+        placeholderapi:pIvQcXW8
+      RCON_PASSWORD: ${RCON_PASSWORD_BRAWL:-}   # its own (./ops.sh secrets), never the season's: unset = a random one
+      REPLACE_ENV_VARIABLES: "TRUE"
+      REPLACE_ENV_IN_PLACE: "FALSE"     # like the smp: only synced /config files are interpolated
+      REPLACE_ENV_DURING_SYNC: "TRUE"
+      COPY_CONFIG_DEST: /data
+      CFG_FORWARDING_SECRET_FILE: /run/secrets/forwarding
+      SMP_POLISH_PRIVATE: /private/polish.yml
+      SMP_BRAWL_IDLE_MINUTES: "10"      # nobody on for this long: it stops by itself
+      SMP_VOICE_URL: http://gateway:8080/internal/voice/positions
+      SMP_STATS_URL: http://gateway:8080/internal/stats              # wins on /stats
+      SMP_BOT_URL: http://bot:8090                   # its chat -> Discord, tagged "brawl" (chat + owner notes only)
+      SMP_BOT_SECRET: ${BRAWL_EVENT_SECRET:-}
+    secrets: [forwarding]
+    volumes:
+      - ${SMP_DATA_DIR:-./data}/brawl:/data
+      - ${SMP_DATA_DIR:-./data}/brawl-wake:/wake:ro       # the gateway's start signal: only this file's time is looked at
+      - ${SMP_DATA_DIR:-./data}/brawl-run:/run-state      # asleep / starting / running, for the watchdog
+      - ./plots/run.sh:/plots/run.sh:ro
+      - ./brawl/config:/config:ro                         # paper-global.yml (Velocity forwarding), bukkit.yml, help.yml
+      - ./smp/plugins/smp-polish.jar:/plugins/smp-polish.jar:ro
+      - ./smp/plugins/TAB:/plugins/TAB:ro                # the tab list: ONE config for every server (TabLines)
+      - ./brawl/polish.yml:/private/polish.yml:ro         # brawl.server: true
 
   # Discord bot: online status, transmission posts, #general <-> game chat, day recap. The only live Discord
   # connection (the gateway uses the same token for REST only). Talks to the smp over RCON; reads bound names

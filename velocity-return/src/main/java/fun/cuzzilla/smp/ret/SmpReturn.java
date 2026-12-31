@@ -74,6 +74,8 @@ public final class SmpReturn {
             System.getenv().getOrDefault("SMP_RETURN_RACE_HOST", "race.track"));
     private final String plotsHost = ReturnState.liveHost(System.getenv("PLOTS_LIVE"),
             System.getenv().getOrDefault("SMP_RETURN_PLOTS_HOST", "plots.build"));
+    private final String brawlHost = ReturnState.liveHost(System.getenv("BRAWL_LIVE"),
+            System.getenv().getOrDefault("SMP_RETURN_BRAWL_HOST", "brawl.arena"));
     static final long REPLACE_WAIT_MS = 3000, REPLACE_POLL_MS = 50;
     private final ReturnState state = new ReturnState(2);
     static final int HANG_PINGS = 3;                                  // x TICK_MS: about ten seconds of silence
@@ -132,7 +134,7 @@ public final class SmpReturn {
             return null;
         }
         String to = ReturnState.destination(
-                e.getConnection().getVirtualHost().map(a -> a.getHostString()).orElse(null), museumHost, kitpvpHost, fpsHost, raceHost, plotsHost);
+                e.getConnection().getVirtualHost().map(a -> a.getHostString()).orElse(null), museumHost, kitpvpHost, fpsHost, raceHost, plotsHost, brawlHost);
         if (ReturnState.tooSoon(joinedAt.get(name.toLowerCase(java.util.Locale.ROOT)), System.currentTimeMillis())) {
             e.setResult(PreLoginEvent.PreLoginComponentResult.denied(Component.text(
                     "▚ already joining in another tab: close one, or wait a few seconds", TEXT)));

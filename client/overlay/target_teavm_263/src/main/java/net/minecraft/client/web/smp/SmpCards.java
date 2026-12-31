@@ -293,7 +293,7 @@ public final class SmpCards extends SmpCardScreen {
 		double x = e.x(), y = e.y();
 		this.held = y >= this.top && y < this.top + this.cardH ? 1 : y >= this.rowY && y < this.rowY + ITEM_H ? 2 : 0;
 		if (this.held != 0) {
-			this.pressed(this.held == 1 ? this.cards : this.row);
+			this.pressed(this.held == 1 ? this.cards : this.row, x);
 			return true;                                        // what it was on is decided when it is let go: it may be a drag
 		}
 		for (int i = 0; i < this.tabs.size(); i++) {
@@ -314,7 +314,7 @@ public final class SmpCards extends SmpCardScreen {
 	@Override
 	public boolean mouseDragged(final MouseButtonEvent e, final double dx, final double dy) {
 		if (this.held != 0) {
-			this.dragged(this.held == 1 ? this.cards : this.row, dx);
+			this.moved(this.held == 1 ? this.cards : this.row, e.x());
 		}
 		return true;
 	}
@@ -323,6 +323,9 @@ public final class SmpCards extends SmpCardScreen {
 	public boolean mouseReleased(final MouseButtonEvent e) {
 		int was = this.held;
 		this.held = 0;
+		if (was != 0) {
+			this.moved(was == 1 ? this.cards : this.row, e.x());
+		}
 		if (was == 0 || !this.released(was == 1 ? this.cards : this.row)) {
 			return true;
 		}

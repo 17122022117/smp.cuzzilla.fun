@@ -356,9 +356,11 @@ cmd_season0_upgrade() {
 # Unzipped untouched into kitpvp-import/, upgraded on a copy: void generators FIRST (nothing outside the map can ever
 # generate), then the throwaway Paper force-loads the arena so every chunk is converted once and saved. The arena box
 # comes from the map's schematic offsets (KITPVP_BOX="x1 z1 x2 z2" overrides). --force replaces an installed world.
-arena_install() {   # arena_install <kitpvp|fps> [map.zip] [--force]
+arena_install() {   # arena_install <kitpvp|fps|brawl> [map.zip] [--force]
   local name="$1"; shift
   local zip="${1:-}" imp="$DATA/$name-import" work="$DATA/$name-upgrade" dst="$DATA/$name" box boxvar="${name^^}_BOX"
+  local world="$dst/$name"
+  [[ "$name" == brawl ]] && world="$dst/brawl-map"        # kept clean: plots/run.sh copies it to $dst/brawl for every start
   [[ "$zip" == --force ]] && zip=""
   if [[ -n "$zip" ]]; then
     [[ -f "$zip" ]] || die "no such zip: $zip"
@@ -372,26 +374,37 @@ arena_install() {   # arena_install <kitpvp|fps> [map.zip] [--force]
   fi
   [[ -n "$lvl" ]] || die "no world in $imp: ./ops.sh $name-install <map.zip>"
   # installed = our marker (or the arena box file from before markers), not just any generated "$name" world
-  if [[ -f "$dst/$name/level.dat" && ( -f "$dst/$name/.smp-arena" || -f "$dst/plugins/SmpPolish/$name-arena.txt" ) \
+  if [[ -f "$world/level.dat" && ( -f "$world/.smp-arena" || -f "$dst/plugins/SmpPolish/$name-arena.txt" ) \
         && " $* " != *" --force "* ]]; then
-    echo "arena installed ($dst/$name), kept (--force replaces it)"
+    echo "arena installed ($world), kept (--force replaces it)"
   else
-    box="${!boxvar:-$(python3 -I tools/kitpvp_box.py "$imp")}" || die "no arena box (set $boxvar=\"x1 z1 x2 z2\")"
+    if [[ "$name" == brawl ]]; then box="$BRAWL_AREAS"
+    else box="${!boxvar:-$(python3 -I tools/kitpvp_box.py "$imp")}" || die "no arena box (set $boxvar=\"x1 z1 x2 z2\")"; fi
     echo "arena box: $box"
     rm -rf "$work"; mkdir -p "$work"; cp -a "$lvl" "$work/$name"
     find "$work/$name" \( -name session.lock -o -name uid.dat \) -delete
+    if [[ "$name" == brawl ]]; then          # its command blocks and redstone go before anything can run them
+      rm -rf "$work/$name/players"           # (whoever once played in the file: not ours to keep)
+      python3 -I tools/brawl_world.py "$work/$name" && python3 -I tools/brawl_world.py --check "$work/$name" || die "machines left in the map"
+    fi
     throwaway_paper "$work" "$name"                       # migrate the folder layout (old worlds: legacy region/)
     python3 tools/season0_void.py "$work/$name" || die "could not set the void generators"
-    throwaway_paper "$work" "$name" "forceload add $box" "sleep 30" "save-all flush" "sleep 5" "forceload remove all"
+    local load=() part; local -a parts; IFS=';' read -ra parts <<< "$box"
+    for part in "${parts[@]}"; do load+=("forceload add $part"); done
+    throwaway_paper "$work" "$name" "${load[@]}" "sleep 30" "save-all flush" "sleep 5" "forceload remove all"
     grep -q "to be force loaded" "$work/upgrade.log" || die "the arena wasn't loaded (box: $box)"
     docker compose stop "$name" >/dev/null 2>&1 || true
-    mkdir -p "$dst"; rm -rf "$dst/$name"; cp -a "$work/$name" "$dst/$name"
-    find "$dst/$name" \( -name paper-world.yml -o -name session.lock -o -name uid.dat \) -delete
+    mkdir -p "$dst"; rm -rf "$world"; cp -a "$work/$name" "$world"
+    find "$world" \( -name paper-world.yml -o -name session.lock -o -name uid.dat \) -delete
     mkdir -p "$dst/plugins/SmpPolish"; echo "$box" > "$dst/plugins/SmpPolish/$name-arena.txt"   # the plugin's go-ahead
-    touch "$dst/$name/.smp-arena"
-    echo "arena installed: $(du -sh "$dst/$name" | cut -f1)"
+    touch "$world/.smp-arena"
+    echo "arena installed: $(du -sh "$world" | cut -f1)"
   fi
   docker compose up -d "$name"
+  if [[ "$name" == brawl ]]; then
+    echo "brawl is asleep until somebody opens /brawl/. Next: brawl/README.md (secrets, nginx, client build, then BRAWL_LIVE=1)"
+    return 0
+  fi
   local t=0
   until logs_have "$name" 10m "Done ("; do (( t++ > 120 )) && die "$name didn't start (./ops.sh logs $name)"; sleep 5; done
   echo "$name up. Velocity needs a restart once to learn the new server: docker compose up -d velocity"
@@ -400,6 +413,15 @@ cmd_kitpvp_install() { arena_install kitpvp "$@"; }
 # FPS deathmatch (docs/GUNS-PLAN.md): the same steps for the guns test range; without a map the plugin builds a
 # placeholder arena itself on first start (Deathmatch.java).
 cmd_fps_install() { arena_install fps "$@"; }
+# Brawl (docs/BRAWL-PLAN.md): six arenas 1000 blocks apart + the rooms around 0/0, every part that has blocks. The map zip is
+# SethBling's own download; it never comes into the repo.
+BRAWL_AREAS="-80 -64 64 64;970 -64 1080 48;1970 -48 2100 40;2970 -64 3075 48;3970 -48 4070 48;4970 -32 5085 32;5970 -48 6100 40"
+# Its container is always up and sleeps like the plots' (plots/run.sh): the start signal's folder belongs to the gateway.
+cmd_brawl_install() {
+  mkdir -p "$DATA/brawl" "$DATA/brawl-wake" "$DATA/brawl-run"
+  docker run --rm -v "$(realpath "$DATA/brawl-wake"):/d" eclipse-temurin:25-jre chown 10001:10001 /d
+  arena_install brawl "$@"
+}
 
 # Season 0: set up the museum server's data dir from the prepared copy (season0-upgrade): the world, the landmark
 # meta for smp-polish, the old spawn; then start it and render its web map once. --force replaces the world copy.
@@ -513,7 +535,7 @@ cmd_watchdog_cron() {
 # Server logs name every player's IP (Paper, Velocity): kept 14 days (owner default, audit 2026-12-06), then deleted.
 cmd_prune_logs() {
   local d
-  for d in smp museum kitpvp fps race plots velocity; do
+  for d in smp museum kitpvp fps race plots brawl velocity; do
     [[ -d "$DATA/$d/logs" ]] && find "$DATA/$d/logs" -maxdepth 1 -type f -name '*.log.gz' -mtime +14 -delete
   done
   return 0
@@ -571,7 +593,7 @@ cmd_players() {
   local out rc=0 name s; out="$(docker compose exec -T gateway python -m smpgate.cli "$@")" || rc=$?; echo "$out"
   name="${out%% banned*}"
   if [[ $rc -eq 0 && "$name" =~ ^[A-Za-z0-9_]{3,16}$ ]]; then
-    for s in smp museum kitpvp fps race plots; do docker compose exec -T "$s" rcon-cli kick "$name" "banned" >/dev/null 2>&1 || true; done
+    for s in smp museum kitpvp fps race plots brawl; do docker compose exec -T "$s" rcon-cli kick "$name" "banned" >/dev/null 2>&1 || true; done
     echo "kicked $name everywhere (voice and any leftover sockets close at the next gateway recheck)"
   fi
   return $rc
@@ -720,11 +742,11 @@ cmd_backup() { docker compose exec backup backup now; ls -lh "$BACKUPS" | tail -
 cmd_secrets() {
   local k n=0
   # a side server's RCON password is its own: a compromised arena can't RCON the season server (review REG-13)
-  for k in BOT_EVENT_SECRET MUSEUM_EVENT_SECRET KITPVP_EVENT_SECRET FPS_EVENT_SECRET RACE_EVENT_SECRET PLOTS_EVENT_SECRET RCON_PASSWORD_MUSEUM RCON_PASSWORD_KITPVP RCON_PASSWORD_FPS RCON_PASSWORD_RACE RCON_PASSWORD_PLOTS; do
+  for k in BOT_EVENT_SECRET MUSEUM_EVENT_SECRET KITPVP_EVENT_SECRET FPS_EVENT_SECRET RACE_EVENT_SECRET PLOTS_EVENT_SECRET BRAWL_EVENT_SECRET RCON_PASSWORD_MUSEUM RCON_PASSWORD_KITPVP RCON_PASSWORD_FPS RCON_PASSWORD_RACE RCON_PASSWORD_PLOTS RCON_PASSWORD_BRAWL; do
     [[ -n "$(envval "$k")" ]] || { setenv "$k" "$(rand)"; echo "created $k"; n=$((n+1)); }
   done
   chmod 600 .env
-  echo "internal secrets: $n created (recreate the gateway, smp, museum, kitpvp, fps, race, plots and bot to use new ones)"
+  echo "internal secrets: $n created (recreate the gateway, smp, museum, kitpvp, fps, race, plots, brawl and bot to use new ones)"
 }
 
 # Real restores (DEPLOY.md § 7). Both keep what they replace and ask first (or pass --yes).
@@ -823,6 +845,8 @@ cmd_wipe() {
 cmd_push_client() {
   local site="${1:?site dir}" target="${2:?user@host}" dest="${3:-/var/www/mc/game}"
   [[ -f "$site/index.html" ]] || die "$site has no index.html (did the build/stage step run?)"
+  # a fresh worktree has no client/cars.local.json: build.sh then leaves the cars out and still ends well (2026-12-31)
+  [[ -n "$(find "$site/smp-cars" -type f -print -quit 2>/dev/null)" || "${NO_CARS:-}" == 1 ]] || die "$site has no cars (smp-cars/ is empty; client/cars.local.json was missing at the build?). NO_CARS=1 pushes it anyway"
   [[ -f "$site/wasm-profiles.json" ]] || \
     echo '{"profiles":[{"id":"vanilla","name":"vanilla","clientWasm":"wasm-gc/classes263.wasm"}]}' > "$site/wasm-profiles.json"
   # nginx (another user) must read it, whatever the local build dir modes are
@@ -838,6 +862,7 @@ usage() {
 ./ops.sh season0-upgrade          prepare the imported old world on a copy (Season 0 museum)
 ./ops.sh season0-install [--force] set up + start the Season 0 museum server, render its map
 ./ops.sh kitpvp-install [map.zip] [--force]  upgrade the arena map (void outside it, nothing new generates) + start kitpvp
+./ops.sh brawl-install [map.zip] [--force]   the same for the Brawl map: takes its command blocks out first; the server sleeps until wanted
 ./ops.sh fps-install [map.zip] [--force]     same for the deathmatch map (no map yet: just start fps, it builds a placeholder)
 ./ops.sh plots-install            the plot server's folders + the pinned FastAsyncWorldEdit (checked by hash)
 ./ops.sh plots-restore <plots-*.tar.gz>  put a plots backup back (asks first; keeps the replaced dir aside)
@@ -895,6 +920,7 @@ case "${1:-}" in
   season0-upgrade) shift; cmd_season0_upgrade "$@" ;;
   season0-install) shift; cmd_season0_install "$@" ;;
   kitpvp-install) shift; cmd_kitpvp_install "$@" ;;
+  brawl-install) shift; cmd_brawl_install "$@" ;;
   fps-install) shift; cmd_fps_install "$@" ;;
   plots-install) shift; cmd_plots_install ;;
   plots-restore) shift; cmd_plots_restore "$@" ;;

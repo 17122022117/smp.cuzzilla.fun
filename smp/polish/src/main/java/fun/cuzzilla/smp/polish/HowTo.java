@@ -154,7 +154,7 @@ final class HowTo implements Listener {
 
     /** Where people fight all the time, or only look: nothing opens by itself there. */
     private boolean arena() {
-        return plugin.settings().on("fps.server") || plugin.settings().on("kitpvp.server") || plugin.settings().on("season0.server");
+        return plugin.settings().on("fps.server") || plugin.settings().on("kitpvp.server") || plugin.settings().on("brawl.server") || plugin.settings().on("season0.server");
     }
 
     private static String key(Card c) { return "card-" + c.id; }

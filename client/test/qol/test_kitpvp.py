@@ -239,6 +239,29 @@ def test_falling_after_a_hit_is_the_hitters_kill(arena, fighters):
     assert me(arena, RIVAL)["kills"] == kills + 1
 
 
+def test_standing_close_still_pushes_here(arena, fighters):
+    """Only Brawl turns it off (BrawlPushing), and TAB's config is shared: here the two part, each moved by their own client."""
+    tags = arena.test("tab", FIGHTER)["tags"]
+    assert {tags[n]["pushes"] for n in (FIGHTER, RIVAL)} == {"ALWAYS"}, tags
+    lent = []
+    for n in (FIGHTER, RIVAL):                           # (without one nobody gets out of the safe zone)
+        if not me(arena, n)["kit"]:
+            give_kit(arena, fighters[n])
+            lent.append(n)
+    x, y, z, ux, uz = clear_strip(arena)
+    for gap in (0.3, 0.5):
+        arena.run(f"tp {RIVAL} {x + ux * (1 + gap)} {y} {z + uz * (1 + gap)}")
+        arena.run(f"tp {FIGHTER} {x + ux} {y} {z + uz}")
+        time.sleep(2)
+        a, c = arena.player(FIGHTER), arena.player(RIVAL)
+        apart = abs(a["x"] - c["x"]) + abs(a["z"] - c["z"])
+        print(f"from {gap} to {apart:.2f} apart")
+        assert apart > 0.6, (gap, a, c)
+    for n in lent:                                       # as they were: the next tests give kits themselves
+        fighters[n].chat("/spawn")
+        wait_for(lambda: me(arena, n)["kit"] == "", f"{n}'s kit is gone again", 10)
+
+
 def test_smp_commands_are_gone_and_spawn_resets_the_kit(arena, fighters):
     d = fighters[RIVAL]
     since = arena.mark

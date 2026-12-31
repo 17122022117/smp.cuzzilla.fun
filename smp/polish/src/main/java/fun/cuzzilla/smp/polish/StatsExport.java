@@ -55,7 +55,7 @@ final class StatsExport {
             plugin.getLogger().info("stats export: off (SMP_STATS_URL / SMP_BOT_SECRET not set)");
             return;
         }
-        long minutes = Math.max(1, plugin.settings().merged().getLong(plugin.season0().active() ? "stats.museum-minutes" : plugin.kitpvp().active() || plugin.deathmatch().active() || plugin.racing().active() ? "stats.kitpvp-minutes" : "stats.minutes"));
+        long minutes = Math.max(1, plugin.settings().merged().getLong(plugin.season0().active() ? "stats.museum-minutes" : plugin.kitpvp().active() || plugin.deathmatch().active() || plugin.racing().active() || plugin.brawl().active() ? "stats.kitpvp-minutes" : "stats.minutes"));
         Bukkit.getScheduler().runTaskTimer(plugin, this::send, 20 * 30, 20 * 60 * minutes);
         plugin.getLogger().info("stats export: on -> " + endpoint + " (every " + minutes + " min)");
     }
@@ -87,6 +87,7 @@ final class StatsExport {
                 o.addProperty("deaths", r.deaths);
                 o.addProperty("bestStreak", r.best);
                 o.addProperty("bounties", r.bounties);
+                o.addProperty("duelWins", r.duelWins);
                 o.addProperty("kit", r.favouriteKit());
                 players.add(o);
             });
@@ -99,6 +100,17 @@ final class StatsExport {
                 o.addProperty("deaths", r.deaths);
                 o.addProperty("bestStreak", r.best);
                 o.addProperty("bounties", 0);
+                players.add(o);
+            });
+        } else if (plugin.brawl().active()) {                 // Brawl: wins, fights, who knocked off how many
+            plugin.brawl().book().all().forEach((id, l) -> {
+                if (l.name.isEmpty() || l.name.startsWith("loadbot")) return;
+                JsonObject o = new JsonObject();
+                o.addProperty("name", l.name);
+                o.addProperty("wins", l.wins);
+                o.addProperty("fights", l.fights);
+                o.addProperty("knockedOff", l.knockedOff);
+                o.addProperty("falls", l.falls);
                 players.add(o);
             });
         } else if (plugin.racing().active()) {               // racing: its own records (best laps, wins, km)

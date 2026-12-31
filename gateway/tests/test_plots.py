@@ -94,7 +94,7 @@ def test_a_member_wakes_it_and_gets_in_once_it_answers(tmp_path):
         assert (await client.get("/_auth", headers=area("111", "plots-page"))).status == 204
         assert d.usual == 194
         js = await client.get("/brand/plots.js")
-        assert js.status == 200 and "location.replace(\"/plots/\")" in await js.text()
+        assert js.status == 200 and 'location.replace("/" + place + "/")' in await js.text() and 'data-place="plots"' in t
         assert (await client.get("/brand/check.js")).status == 200
     run(tmp_path, fn)
 
@@ -164,3 +164,78 @@ def test_plots_live_comes_from_the_env_off_by_default(monkeypatch, value, live):
     if value is not None:
         monkeypatch.setenv("PLOTS_LIVE", value)
     assert Config.from_env().plots_live is live
+
+
+# ---------------------------------------------------------------- Brawl sleeps the same way, behind its own switch
+def brawl_door(client, tmp_path, port=1, live=True):
+    cfg = client.app["cfg"]
+    cfg.brawl_live, cfg.brawl_server, cfg.brawl_port, cfg.brawl_wake = live, "127.0.0.1", port, str(tmp_path / "brawl")
+    client.app["brawl"] = plots.Door(cfg, name="brawl")
+    return tmp_path / "brawl"
+
+
+def test_brawl_is_shut_until_brawl_live_even_with_the_plots_open(tmp_path):
+    async def fn(client, vel, discord, db, vport):
+        db.login("111", "steve")
+        door(client, tmp_path)
+        wake, me = brawl_door(client, tmp_path, live=False), session_header("111")
+        for a in ("brawl", "brawl-page"):
+            assert (await client.get("/_auth", headers=area("111", a))).status == 403
+        r = await client.get("/brawl-wait", headers=me)
+        assert r.status == 404 and "Brawl isn't open yet" in (await r.text()).replace("&#x27;", "'")
+        assert (await client.get("/brawl-status", headers=me)).status == 403
+        with pytest.raises(aiohttp.WSServerHandshakeError) as e:
+            await client.ws_connect("/connect/brawl", headers=me)
+        assert e.value.status == 403 and not wake.exists()
+    run(tmp_path, fn)
+
+
+def test_a_member_wakes_brawl_and_only_brawl(tmp_path):
+    async def fn(client, vel, discord, db, vport):
+        db.login("111", "steve")
+        mc = Mc(ready=False)
+        _, plots_wake = door(client, tmp_path)
+        wake, me = brawl_door(client, tmp_path, await mc.start()), session_header("111")
+        assert (await client.get("/_auth", headers=area("111", "brawl-page"))).status == 403
+        assert (await client.get("/_auth", headers=area("111", "brawl"))).status == 204
+        r = await client.get("/brawl-wait", headers=me)
+        t = await r.text()
+        assert r.status == 200 and "Waking up Brawl" in t and 'data-place="brawl"' in t and "pick a fighter" in t
+        assert wake.exists() and not plots_wake.exists()
+        assert (await (await client.get("/brawl-status", headers=me)).json())["up"] is False
+        with pytest.raises(aiohttp.WSServerHandshakeError) as e:
+            await client.ws_connect("/connect/brawl", headers=me)
+        assert e.value.status == 503
+        mc.ready = True
+        client.app["brawl"]._asked = -1e9
+        assert (await (await client.get("/brawl-status", headers=me)).json()) == {"up": True}
+        assert (await client.get("/_auth", headers=area("111", "brawl-page"))).status == 204
+        assert (await client.get("/_auth", headers=area("111", "plots-page"))).status == 403, "the plots still sleep"
+        db.login("999", "rando")
+        assert (await client.get("/brawl-status", headers=session_header("999"))).status == 403
+    run(tmp_path, fn)
+
+
+def test_a_full_computer_is_said_and_is_not_a_fault(tmp_path):
+    """run.sh doesn't start a sleeper with too little memory left: the page says why, never "isn't waking up", and keeps asking."""
+    async def fn(client, vel, discord, db, vport):
+        db.login("111", "steve")
+        said, me, now = tmp_path / "state", session_header("111"), [1000.0]
+        client.app["cfg"].brawl_state = str(said)
+        wake = brawl_door(client, tmp_path)
+        client.app["brawl"].now = lambda: now[0]
+        assert "The computer is full right now" in await (await client.get("/brawl-wait", headers=me)).text()
+
+        async def ask():
+            return await (await client.get("/brawl-status", headers=me)).json()
+        assert "full" not in await ask(), "no such file yet"
+        said.write_text("full 1 2100 MB free, a start needs 2500\n")
+        for _ in range(12):
+            now[0] += 20
+            os.utime(wake, (5, 5))
+            assert await ask() == {"up": False, "seconds": 0, "usual": None, "late": False, "full": True}
+            assert wake.stat().st_mtime > 5, "it keeps ringing"
+        said.write_text("starting 1 \n")
+        now[0] += 20
+        assert await ask() == {"up": False, "seconds": 20, "usual": None, "late": False}, "counted from when there was room"
+    run(tmp_path, fn)

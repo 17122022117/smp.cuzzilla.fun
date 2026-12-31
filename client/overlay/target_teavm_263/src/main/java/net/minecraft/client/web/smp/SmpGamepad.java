@@ -83,6 +83,7 @@ public final class SmpGamepad {
 	private static boolean xStack;                    // this X press already dropped the whole stack
 	private static int ctrlStage;                     // drop stack: 1 Ctrl is down (press drop next), 2 wait, release
 	private static boolean talking;
+	private static boolean soundRuns;                 // no need to ask for sound at a button any more
 	static final long HOLD_MS = 400, LIST_MS = 250;
 
 	private static final net.minecraft.client.gui.components.toasts.SystemToast.SystemToastId PAD_TOAST =
@@ -151,6 +152,9 @@ public final class SmpGamepad {
 		}
 		for (int i = 0; i < BUTTONS; i++) {
 			now[i] = pad.get(4 + i) > 0.5f;
+			if (now[i] && !soundRuns) {                      // a controller sends the page no event: client/smp-sound.js
+				soundRuns = sound(mc.options.getSoundSourceVolume(net.minecraft.sounds.SoundSource.MASTER) > 0);
+			}
 		}
 		// push-to-talk (client/smp-voice.js): the right stick click, in the world AND with the inventory or any menu open
 		// (as the V key; the page ignores it while a chat field has the keys). Read before the "held through a closing
@@ -489,6 +493,8 @@ public final class SmpGamepad {
 			int n = tabs.length / 2;                        // creative tabs: click the next / previous one
 			if (screen instanceof SmpCards cards) {
 				tabIdx = cards.tabNow();
+			} else if (screen instanceof SmpBrowseScreen browse) {
+				tabIdx = browse.tabNow();
 			}
 			tabIdx = ((tabIdx < 0 ? 0 : tabIdx) + (pressed(RB) ? 1 : n - 1)) % n;
 			org.lwjgl.sdl.SDLBrowser.smpInput(2, tabs[tabIdx * 2] / f, tabs[tabIdx * 2 + 1] / f);
@@ -859,6 +865,10 @@ public final class SmpGamepad {
 		+ "}"
 		+ "return null;")
 	private static native Float32Array read();
+
+	/** A button is down: sound may start (true once it runs). client/smp-sound.js */
+	@JSBody(params = {"wanted"}, script = "return !window.__smpSound || window.__smpSound.button(wanted);")
+	private static native boolean sound(boolean wanted);
 
 	@JSBody(script = "var c = document.getElementById('game_frame'); return c ? c.getBoundingClientRect().width : 1;")
 	private static native double canvasWidth();

@@ -7,11 +7,20 @@ index-topics:
     permission: bukkit.command.help   # required: left out, Bukkit reads "" and no player can see the index
     preamble: "the arena: pick a kit, fight, /spawn to start over. Commands you have:"
     commands:
+      - Arena
       - Combat
       - /kit
       - /spawn
       - /msg
 general-topics:
+  Arena:
+    shortText: how the arena works
+    permission: bukkit.command.help
+    fullText: |
+      right-click the compass for a kit, then walk out of spawn; it's yours until you die
+      no fighting in spawn, and no way back in with a kit: /spawn takes you there (stand still for 3 s)
+      kill streaks pay: 3 = golden apple, 5 = speed, 10 = strength; from 5 on there's a bounty on you
+      [[duels:1v1: right-click someone in spawn, pick a kit, they right-click back; the eye watches, /spawn twice gives up]]
   Combat:
     shortText: 1.8 combat (every server)
     permission: bukkit.command.help

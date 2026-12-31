@@ -30,6 +30,10 @@ public final class SmpSkinScreen extends Screen {
 	/** The selected skin on a turning player, beside the list (owner 2026-12-26). One for the whole visit. */
 	private SmpSkinView view;
 	private int listX, listW;
+	/** May friends take the skin this player wears from their Browse screen? Null: not known yet (the button waits). */
+	private Boolean copy;
+	private boolean askedCopy;
+	private Button share;
 
 	public SmpSkinScreen(final Screen parent) {
 		super(Component.literal("Skins"));
@@ -54,6 +58,10 @@ public final class SmpSkinScreen extends Screen {
 		List<SmpSkins.Entry> skins = SmpSkins.list();
 		if (this.selected != null && skins.stream().noneMatch(e -> e.file().equals(this.selected))) {
 			this.selected = null;
+		}
+		if (!this.askedCopy) {
+			this.askedCopy = true;
+			SmpBrowseScreen.ask("GET", "/browse/skins/copy", null, (code, j) -> this.copyIs(code, j, false));
 		}
 		// the list and the preview side by side between the title and the status line; as many rows as really fit (a phone
 		// has about four), with the page buttons in the last one
@@ -96,6 +104,19 @@ public final class SmpSkinScreen extends Screen {
 			}).bounds(x + this.listW - 20, TOP + rows * 22, 20, 20).build());
 		}
 
+		this.addRenderableWidget(Button.builder(Component.literal("Browse skins..."), b -> {
+			this.askedWorn = false;                    // (what you wear may be another one when you come back)
+			this.selected = null;
+			this.minecraft.gui.setScreen(new SmpBrowseSkins(this));
+		}).bounds(x + total - VIEW, 8, VIEW, 20).build());
+		this.share = this.addRenderableWidget(Button.builder(Component.empty(), b -> {
+			boolean want = !this.copy;
+			this.copy = null;
+			this.showCopy();
+			SmpBrowseScreen.ask("POST", "/browse/skins/copy", "{\"copy\":" + want + "}", (code, j) -> this.copyIs(code, j, true));
+		}).bounds(x, 8, 126, 20).build());
+		this.showCopy();
+
 		this.pageText = pages > 1 ? (this.page + 1) + " / " + pages : "";
 
 		int by = this.height - 52;
@@ -134,6 +155,27 @@ public final class SmpSkinScreen extends Screen {
 		this.addRenderableWidget(remove);
 		this.addRenderableWidget(reset);
 		this.addRenderableWidget(done);
+	}
+
+	private void copyIs(final int code, final com.google.gson.JsonObject j, final boolean pressed) {
+		if (code == 200) {
+			this.copy = SmpBrowseScreen.yes(j, "copy");
+			if (pressed) {
+				this.setStatus(this.copy ? "Friends can take the skin you wear from Browse." : "Off: your skin is gone from your friends' Browse.", false);
+			}
+		} else if (pressed) {
+			SmpBrowseScreen.ask("GET", "/browse/skins/copy", null, (c, now) -> this.copyIs(c, now, false));   // it is as it was: which was that?
+			this.setStatus(SmpBrowseScreen.why(code, j), true);
+		}
+		this.showCopy();
+	}
+
+	/** Only this button: the answer may come while a finger turns the player, and rebuilding the screen would drop that drag. */
+	private void showCopy() {
+		if (this.share != null) {
+			this.share.setMessage(Component.literal("Friends can copy: " + (this.copy == null ? "…" : this.copy ? "yes" : "no")));
+			this.share.active = this.copy != null;
+		}
 	}
 
 	private boolean empty;
@@ -231,10 +273,12 @@ public final class SmpSkinScreen extends Screen {
 
 	@Override
 	public void extractRenderState(final GuiGraphicsExtractor graphics, final int mouseX, final int mouseY, final float a) {
+		graphics.fill(0, 0, this.width, this.height, 0xB0050607);     // like the Schematics screen: chat and HUD stay behind the words
 		super.extractRenderState(graphics, mouseX, mouseY, a);
-		graphics.centeredText(this.font, this.title, this.width / 2, 14, -1);
+		int total = this.listW + 8 + VIEW, between = this.listX + (126 + total - VIEW) / 2;
+		graphics.centeredText(this.font, this.title, between, 14, -1);
 		if (this.empty) {                             // decided at rebuild: not a storage read every frame
-			graphics.centeredText(this.font, Component.literal("No skins yet. Add a 64x64 skin PNG."), this.width / 2, 60, GREY);
+			graphics.centeredText(this.font, Component.literal("No skins yet. Press Browse skins, or add a 64x64 PNG."), this.width / 2, 60, GREY);
 		}
 		if (!this.pageText.isEmpty()) {
 			graphics.centeredText(this.font, Component.literal(this.pageText), this.listX + this.listW / 2, TOP + this.rows * 22 + 6, GREY);

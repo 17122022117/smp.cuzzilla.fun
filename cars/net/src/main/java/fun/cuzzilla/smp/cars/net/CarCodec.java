@@ -422,6 +422,36 @@ public final class CarCodec {
         return new Wire.Out().u8(type).i32(stamp).bytes();
     }
 
+    /**
+     * S_CLOCKS: the server's clock ({@code stamp}, ms), the receiver's quickest round trip (ms) and, for each of {@code n}
+     * cars, the step its driver's client is running at this very instant (in 1/16 steps).
+     */
+    public static final class Clocks {
+        public int stamp, rtt, n;
+        public final int[] car = new int[Net.MAX_CLOCKS], step16 = new int[Net.MAX_CLOCKS];
+    }
+
+    public static byte[] clocks(Clocks m) {
+        Wire.Out o = new Wire.Out().u8(Net.S_CLOCKS).i32(m.stamp).i16(m.rtt).u8(m.n);
+        for (int i = 0; i < m.n; i++) {
+            o.varint(m.car[i]).i32(m.step16[i]);
+        }
+        return o.bytes();
+    }
+
+    public static void readClocks(Wire.In in, Clocks m) {
+        m.stamp = in.i32();
+        m.rtt = in.u16();
+        m.n = in.u8();
+        if (m.n > Net.MAX_CLOCKS) {
+            throw new Wire.Malformed("clocks " + m.n);
+        }
+        for (int i = 0; i < m.n; i++) {
+            m.car[i] = in.varint();
+            m.step16[i] = in.i32();
+        }
+    }
+
     public static byte[] serverHello() {
         return new Wire.Out().u8(Net.S_HELLO).i32(Net.VERSION).bytes();
     }

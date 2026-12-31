@@ -45,7 +45,7 @@ public final class Predictor {
     /** The server-owned records and the car step each holds from, in step order: taken at that step, in replays too. */
     private final java.util.ArrayList<int[]> modsAt = new java.util.ArrayList<>();
     private final java.util.ArrayList<byte[]> modsBlob = new java.util.ArrayList<>();
-    private double last = Double.NaN, acc;
+    private double last = Double.NaN, acc, frame;
     private List<RemoteCar> others;
 
     /** A driverless car this driver pushes: simulated here with our own car (see {@link Push}). */
@@ -55,6 +55,9 @@ public final class Predictor {
         CarSpec spec;
         final CarView cur = new CarView(), prev = new CarView();
         final Blend blend = new Blend();
+        {
+            blend.maxRot = 3.2;                          // (another car guessed to be spinning that wasn't: turned back, no leap)
+        }
         byte[] exact;                                    // (waiting to join: where it starts)
         CarView drawn;                                   // (waiting to join: where the picture had it)
         // in a joint simulation: per step the input we let it hold; its driver's inputs as the server told them,
@@ -69,6 +72,8 @@ public final class Predictor {
          * first real state, when its picture eases from there into the simulation.
          */
         boolean snapHeld, heldSeen;
+        /** Drawn from its picture ({@link RemoteCar}), in the present, because it is not about to touch anything (pictures). */
+        boolean pictured;
         final CarView heldShown = new CarView();
     }
 
@@ -357,7 +362,13 @@ public final class Predictor {
         leaving.clear();
         while (!joining.isEmpty() && nBodies < Net.MAX_PUSHED) {
             Body b = joining.remove(0);
-            join(b, b.exact, b.seq, cur.seq, b.drawn);
+            b.heldShown.set(b.drawn);
+            RemoteCar r = picture(b.car);
+            if (r != null) {
+                r.pose(b.heldShown);                     // (it was drawn on since the message came)
+            }
+            join(b, b.exact, b.seq, cur.seq, null);
+            easeIn(b, frame);
         }
     }
 
@@ -382,8 +393,10 @@ public final class Predictor {
             return;
         }
         Body b = bodies[i];
-        if (handoff != null) {
-            if (b.snapHeld && b.heldSeen) {
+        free(b);
+        RemoteCar r = b.pictured ? picture(b.car) : null;
+        if (handoff != null && (r == null || !r.inPresent())) {      // (else its picture just goes on)
+            if ((b.snapHeld || b.pictured) && b.heldSeen) {
                 ba.set(b.heldShown);
             } else {
                 bodyView(b, ba);
@@ -419,13 +432,112 @@ public final class Predictor {
     /** Is this car drawn from our simulation? (false while its picture is held on the snapshots: {@link #shownHeld}) */
     public boolean draws(int car) {
         int i = find(car);
-        return i >= 0 && !bodies[i].snapHeld;
+        return i >= 0 && !bodies[i].snapHeld && !bodies[i].pictured;
+    }
+
+    /** In a joint simulation the others are drawn as everywhere, in the present ({@link RemoteCar#known}), until they are this near (blocks between the hulls; and away again). */
+    static final double TOUCH = 0.5, PART = 1.5;
+    /** s: the ease from the picture into the simulation takes about this long. */
+    private static final double SOONER = 0.4;
+
+    private void free(Body o) {
+        RemoteCar r = picture(o.car);
+        if (r != null) {
+            r.held = false;
+        }
+    }
+
+    private RemoteCar picture(int car) {
+        for (int i = 0; others != null && i < others.size(); i++) {
+            if (others.get(i).id == car) {
+                return others.get(i);
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Once a frame: which of the others in a joint simulation are drawn from it (about to touch us or another of its
+     * cars, where only the simulation knows what a push does) and which from their picture. The simulation holds the
+     * other driver's last keys until it hears of new ones, 0.4 s later at a ping of 300, and every state puts it right
+     * with a jolt; the picture averages (RunOn). Both are of now, so going from one to the other is a small step.
+     */
+    private void pictures(double dt) {
+        for (int i = 0; i < nBodies; i++) {
+            Body o = bodies[i];
+            RemoteCar r = joint ? picture(o.car) : null;
+            boolean near = r == null || !r.known() || near(cur, spec, o, o.pictured ? TOUCH : PART);
+            for (int k = 0; k < nBodies && !near; k++) {
+                near = k != i && near(bodies[k].cur, bodies[k].spec, o, o.pictured ? TOUCH : PART);
+            }
+            if (near && o.pictured) {
+                o.pictured = false;
+                if (o.heldSeen) {
+                    easeIn(o, dt);
+                }
+            } else if (!near && !o.pictured && !o.snapHeld && o.blend.size() < 0.25) {
+                o.pictured = true;
+                bodyView(o, bb);
+                r.handedBack(bb, last);
+                o.heldSeen = false;
+            }
+            if (joint && !o.pictured && !o.snapHeld && o.blend.size() > 0.02) {
+                standOff(o);
+            }
+        }
+    }
+
+    /** On its way from the picture into the simulation it is not drawn through our own car (RemoteCar.standOff). */
+    private void standOff(Body o) {
+        view(ba);
+        bodyView(o, bb);
+        if (!Collide.overlap(ba, spec, bb, o.spec, contact)) {
+            return;
+        }
+        double h = Math.sqrt(contact.nx * contact.nx + contact.nz * contact.nz), ux = contact.nx / h, uz = contact.nz / h, by = Math.min(RemoteCar.OUT_MOST, contact.depth / h);
+        if (h < 0.3 || near(cur, spec, o, 0.3)) {
+            return;                                      // (one above the other, or they really touch, or are about to)
+        }
+        if ((o.cur.px - cur.px) * ux + (o.cur.pz - cur.pz) * uz < 0) {
+            return;                                      // (it is on our other side: the picture has to get past us, or hangs beside us)
+        }
+        a.set(bb);
+        double in = Math.max(0, (ba.vx - bb.vx) * ux + (ba.vz - bb.vz) * uz);
+        a.px += ux * by;
+        a.pz += uz * by;
+        a.vx += ux * in;
+        a.vz += uz * in;
+        o.blend.moved(a, bb);
+    }
+
+    /** From what the last frame drew of it (heldShown) into our simulation of it. */
+    private void easeIn(Body o, double dt) {
+        bodyView0(o, bb);
+        o.heldShown.px += o.heldShown.vx * dt;           // (that was the last frame's: a car doesn't stand still for one)
+        o.heldShown.py += o.heldShown.vy * dt;
+        o.heldShown.pz += o.heldShown.vz * dt;
+        o.blend.clear();
+        o.blend.expect(o.heldShown.speed() + 2);         // (as far as it goes in a second: an error, not a teleport)
+        o.blend.moved(o.heldShown, bb);
+        // (after a line that hung for a second it can be 14 blocks: caught up at 22 m/s at most, not in a leap)
+        o.blend.stretch(Math.max(M.clamp(Math.sqrt(o.blend.size() / 4), 0.3, 0.75), o.blend.size() * 1.5 / 22));
+    }
+
+    private boolean near(CarView a, CarSpec sa, Body o, double by) {
+        // (the faster they come together the sooner: the ease into the simulation should be over when they touch)
+        double dx = o.cur.px - a.px, dy = o.cur.py - a.py, dz = o.cur.pz - a.pz;
+        double closing = ((a.vx - o.cur.vx) * dx + (a.vy - o.cur.vy) * dy + (a.vz - o.cur.vz) * dz) / Math.max(1e-6, M.len(dx, dy, dz));
+        double was = sa.grow;
+        sa.grow = was + by + M.clamp(closing * SOONER, 0, 4);
+        boolean in = Collide.overlap(a, sa, o.cur, o.spec, contact);
+        sa.grow = was;
+        return in;
     }
 
     /** The car as the snapshots draw it, this frame: where a held picture eases from when it is let go. */
     public void shownHeld(int car, CarView shown) {
         int i = find(car);
-        if (i >= 0 && bodies[i].snapHeld) {
+        if (i >= 0 && (bodies[i].snapHeld || bodies[i].pictured)) {
             bodies[i].heldShown.set(shown);
             bodies[i].heldSeen = true;
         }
@@ -436,6 +548,7 @@ public final class Predictor {
             return;
         }
         o.snapHeld = false;
+        free(o);
         if (o.heldSeen) {
             bodyView0(o, bb);
             o.blend.clear();
@@ -653,7 +766,15 @@ public final class Predictor {
             if (at > n) {
                 o.joinAt = at + 1;
             }
-            if (at < n && (m.flags & Net.JOINT_FIRST) != 0 && !had) {
+            RemoteCar r = had ? null : picture(o.car);
+            if (r != null && r.inPresent() && r.known()) {
+                o.pictured = true;                       // (already where it is now: nothing to ease; see pictures)
+                o.heldShown.set(o.drawn);
+                o.heldSeen = true;
+            } else if (at < n && (m.flags & Net.JOINT_FIRST) != 0 && !had) {
+                if (r != null) {
+                    r.held = true;
+                }
                 o.snapHeld = true;                       // (its inputs from at to now are a guess: drawn from the snapshots)
                 o.heldSeen = false;
             }
@@ -844,6 +965,7 @@ public final class Predictor {
         double dt = M.clamp(now - last, 0, MAX_STEPS_PER_FRAME * Net.STEP);
         last = now;
         acc += dt;
+        frame = dt;
         if (anchor) {
             // back from a hang, restarted at the server's step: we belong as far ahead of its word as we always are
             // (its word is a trip old when it gets here, and our inputs take a trip back), not a hang ahead of it
@@ -895,6 +1017,7 @@ public final class Predictor {
             step(in);
             n++;
         }
+        pictures(dt);
         return n;
     }
 
@@ -926,6 +1049,9 @@ public final class Predictor {
     }
 
     /** Answer a touch with another car at once, on our car only; the server decides what it really did. */
+    /** m/s: driving at a car, rather than standing at it. */
+    private static final double CREEP = 0.5;
+
     private void bump() {
         boolean hit = false;
         for (int i = 0; i < others.size(); i++) {
@@ -936,9 +1062,16 @@ public final class Predictor {
             if (r.clearing()) {
                 continue;                                // (just handed back: the car is ahead of its picture)
             }
-            r.pose(other);
+            if (r.lost()) {
+                continue;                                // (no word of it for too long: nobody knows where it is)
+            }
+            boolean present = r.contactPose(last - acc, cur.speed(), other);
             if (!Collide.overlap(cur, spec, other, r.spec, contact)) {
                 continue;
+            }
+            double ox = other.px - cur.px, oy = other.py - cur.py, oz = other.pz - cur.pz;
+            if (present && cur.vx * ox + cur.vy * oy + cur.vz * oz <= CREEP * M.len(ox, oy, oz)) {
+                continue;                                // (it can stand in our way but does not push us: see contactPose)
             }
             double bvx = other.vx, bvy = other.vy, bvz = other.vz;
             Collide.resolve(cur, spec, other, r.spec, contact, true, true, 1);
@@ -1211,7 +1344,15 @@ public final class Predictor {
      */
     public boolean keepOff(RemoteCar r, CarView out) {
         if (!r.clearing()) {
-            return false;
+            if (!r.inPresent()) {
+                return false;
+            }
+            double dx = out.px - cur.px, dy = out.py - cur.py, dz = out.pz - cur.pz, far = spec.hz + r.spec.hz + 4;
+            if (dx * dx + dy * dy + dz * dz > far * far) {
+                return false;
+            }
+            view(a);
+            return r.standOff(a, spec, out, contact);
         }
         view(a);
         return r.keepOff(a, spec, out, contact);

@@ -321,6 +321,11 @@ final class Mailboxes implements Listener {
 
     boolean guarded(Block b) { return at(b) != null; }
 
+    boolean owns(Player p, Block b) {
+        Box x = at(b);
+        return x != null && x.owner().equals(p.getUniqueId());
+    }
+
     /** A registered mailbox (QoL batch 4 ContainerAccess). */
     boolean isMailbox(Block b) { return at(b) != null; }
     @EventHandler(priority = EventPriority.HIGHEST) void onExplode(EntityExplodeEvent e) { e.blockList().removeIf(this::guarded); }
@@ -596,7 +601,7 @@ final class Mailboxes implements Listener {
             plugin.messenger().send(owner, "mail-arrived", Messenger.Channel.CHAT, Placeholder.unparsed("who", s.getName()),
                     Placeholder.unparsed("what", what));
             owner.playSound(owner.getLocation(), Sound.BLOCK_NOTE_BLOCK_BELL, 0.6f, 1.6f);
-            owner.saveData();
+            plugin.savePlayer(owner);
         }
         plugin.testHooks().log("SMPMAIL", Map.of("event", "sent", "player", s.getName(), "to", b.ownerName(), "items", count,
                 "letter", letter != null, "online", owner != null));
@@ -765,7 +770,7 @@ final class Mailboxes implements Listener {
             Bukkit.getScheduler().runTaskLater(plugin, () -> {
                 saveQueued = false;
                 save();
-                for (UUID u : takeOwners) { Player p = Bukkit.getPlayer(u); if (p != null) p.saveData(); }
+                for (UUID u : takeOwners) { Player p = Bukkit.getPlayer(u); if (p != null) plugin.savePlayer(p); }
                 takeOwners.clear();
             }, 40);
         }

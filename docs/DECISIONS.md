@@ -258,9 +258,18 @@
   every change, immediately on close (covers quit + death), and on shutdown. A PvP hit (dealt or taken, projectiles
   too) closes an open vault and locks /vault for 15 s. Hint after the first death.
 - Trade implementation: per-player 6-row screen (own 4×4 offer left, partner's mirrored read-only right, ready
-  buttons, countdown). Shift-click fills only your own offer. Swap: both offers are taken out of the screens before
-  anything is handed over; leftovers drop at the receiver's feet. Cancel (close/quit/death/world change) returns each
+  buttons, countdown). Shift-click fills only your own offer. Cancel (close/quit/death/world change) returns each
   offer exactly once; a player dying mid-trade gets their offer added to the death drops (→ grave).
+- **A trade and a crash** (12-31; before, a kill -9 between the two players' saves left the items twice or nowhere): while the
+  window is open each offer is also noted in its owner's own data (the "tray", `smppolish:trade-tray`, refreshed the tick
+  after each click), so no save ever misses it. The swap (`core/TradeBook`): both windows close (the cursor's stack goes back), both
+  players are saved and read back, `trades.yml` gets one entry with what each side receives (fsync: from here on the trade counts),
+  things move, both are saved, the entry goes. A counter in each player's data says whether that side is through; the other one is
+  finished when they join. What doesn't fit waits in the tray and comes as soon as there is room (it no longer drops on the
+  ground). Any save of a player from elsewhere that may hit an open trade goes through `SmpPolish.savePlayer`. Known rest: a
+  `save-all` over RCON in the same tick as a click, plus a crash before the next save.
+  Cost (12-31, measured on a weak test PC, the biggest trade there is: 16 full shulker boxes from each side, 2 × 100
+  swaps): one swap 38 ms median, 118 ms at most, on the main thread, once per trade; a click in the window 3.4 ms, 7 ms at most.
 - Client implementation (package E): V-Sync is forced in two places: the frame pacer ignores the option (apply_smp.py
   edit in WebMain), and SmpLock.enforceOptions turns the option back on (and the frame limit back to ≥60) on every
   screen change, so the Video Settings toggle only "sticks" until the next screen. Sprint moves from Ctrl to R ONCE
@@ -688,6 +697,15 @@ saving from the world, pasting). Config `mods:` (each has `enabled`). Season wor
 - The gateway (`builds.py`) takes a save only with the plot server's own secret and only for a player whose game connection
   to that server runs through it right then. After that it is an upload like any other: parser, quota, attempts, one at a time.
 
+## Browse skins and schematics (2026-12-30, docs/BROWSE-PLAN.md)
+- Only the gateway asks other sites: fixed https hosts checked at every redirect, limits per player and in all, a site that failed three times rests a minute.
+  Nothing about the player goes out. The client's CSP did not change.
+- "Friends can copy: no" works on the next request: lists and files read the switch from the DB each time and the file is never cached by a browser. It can't
+  stop somebody who copies the picture another way: every client must have it to draw the player.
+- A schematic from MineMev is looked at before it is added; author and address stay with it. Zips and .schem files are not read (more to attack).
+- Famous skins are our copies of one day and stay out of the public repo.
+- All skins in sight are drawn in one picture: the game's own skin preview holds one texture per kind, so several in a frame overwrote each other.
+
 ## Schematics in the game, no website page (2026-12-27)
 - Owner: "schematic uploading the same as the skins page, no separate tab in the website. with 3d spinning preview of selected schematic etc".
 - The page is gone; `/schematics` sends a member into the game (a note instead when it is clicked inside a running game:
@@ -704,6 +722,17 @@ saving from the world, pasting). Config `mods:` (each has `enabled`). Season wor
   ordered per 16-block section as it turns. Everything is freed when the pick changes or the screen closes.
   Measured (desktop, 60 Hz): a full 128³ landscape builds in 1.2 s, 14 MB, no frame over 25 ms; everything given back.
 - No drag and drop: the client blocks dropped files on purpose (lockdown), the Skins screen has none either.
+
+
+## Browse schematics (2026-12-30, on branch `browse-schem`, not live yet)
+- Schematics screen, "Browse...": tabs MineMev and Friends (`SmpBrowseSchem`), then a look at the build before it is added (`SmpSchemDetail`):
+  3D, size, warnings, materials with what you carry. Gateway: `browse_schem.py` (sources, shares), on `browse.py` (limits, cache, the way out).
+- Every file and picture from outside is unpacked in its own process (`browse_work.py`: one job at a time, nice 10, 768 MB, 30 s), so a hostile
+  file can end that process and never the gateway. Players get our own re-encoded copy.
+- Only `.litematic`: zips and `.schem` are refused with a reason. Old block names become today's in browsed files only, not in uploads.
+- Sharing is off by default; only whoever added a build can share it (a taken copy can't be shared on). Friends see a random share id, never the
+  schematic's own. After "Stop sharing" the answer is the same 404 as for a build that never existed. Copies friends already took stay theirs.
+- The site's own link and author stand on every post. `BROWSE_OUTSIDE=0` switches everything outside off; friends' builds go on working.
 
 ## Member uploads: own worker, one at a time, files kept through restores (2026-12-13)
 - Screenshot and schematic decoding runs on one dedicated worker thread (`smpgate/uploads.py`), never asyncio's default
@@ -1708,8 +1737,10 @@ Rules and numbers: docs/DRIFT-PLAN.md § Points; values: `race.drift-points`.
   list of walls that come back after a raid that failed (it would be there twice). None goes up while a raid is on.
 - **A TV that reaches into a base is all inside it**: for breaking and raids every part counts to every base it touches, also one put there or grown
   later; a stranger who broke the half outside would open the wall inside. Putting one up or growing it needs the right in each of them.
-- **Only blocks of our own TVs are ever taken away**: `tvs.yml` remembers where a TV stood that is gone (`stood`), because a server that dies before the
-  world is saved brings its blocks back. Any other open, unpowered iron trapdoor is somebody's build. Nothing is looked for while TVs are off.
+- **Only blocks of our own TVs are ever taken away.** A server that dies before the world is saved brings back the blocks of a TV that is gone. So each block's position is written into its
+  chunk's own data, saved together with the block: marked and no TV there = it goes when the chunk comes. Any other open, unpowered iron trapdoor is somebody's build, also on an old
+  TV's place. Not a list in `tvs.yml`: that one knew them by place and looks only, and a full disk could lose it. The list (`stood`) stays for TVs from before the marks (12-31):
+  those get theirs when their chunk is looked at, and count as marked half an hour later. Nothing is looked for while TVs are off.
 - **Skip votes: the builder's choice** (owner 2026-12-30, "tv owner can decide whether to allow voting or not"): a switch on the TV's page, on as it comes,
   kept with the TV. Off: the builder skips anything, whoever put the video on that one, nobody votes; the others read who can; a running vote is dropped.
 - **Who may choose**: builder and friends; the builder can say "only me" or "anyone", and lock it. Anyone watching may vote to skip (0.66).
@@ -1796,10 +1827,11 @@ The owner chose the calmer acceleration, so the rules' yardstick moved, not the 
 - **Lap time and top speed are judged on a good lap** (the key search's, `race/tracks/<id>.keys.json`, written by `KeyLap -Dkeep`), no longer on
   the simple test driver's. That one is some 14 % slower and leaves corners so slowly that it made every straight look too short. It keeps
   its own tests: a clean lap, no wall, room on the grid.
-- **Top speed held: 97 % for 7 s in one go, no tow. The 7 is provisional.** Good laps of a line search (two per car) held it 8.1 s and more on The Cauldron,
-  Coldlight and Night Shift, and 6.6 s at most once a third of the longest straight was cut out. "5 s above 90 %" was tried and dropped: on a
-  good lap every cut track passed it too. Measure again on the final physics with the key search, three searches a car, cut tracks as well; the
-  limit goes midway, and the two groups must be 1 s apart.
+- **Top speed held: 97 % for 5.5 s in one go, no tow** (2026-12-30; until then a provisional 7 s, which The Cauldron missed). The rule was fixed before the
+  measurement: midway between the lowest full lap (Coldlight and Night Shift, 6.30 s) and the highest with a third of the longest straight cut out
+  (all three tracks, 4.85 s), to the nearest half second. The Cauldron was not in the full group; its laps hold it 6.70 and 6.95 s. Known
+  beforehand: a part of the full laps; only the cut side was unseen. "5 s above 90 %" was tried earlier and dropped: every cut track passed it too.
+  All searches: docs/RACE-MAPS-PLAN.md § How long at top speed.
 - **Loose ground beside The Cauldron's road**: cutting over the stone there won 0.17-0.26 s a lap. Rooted dirt, not red sand: on sand a small
   slip ended in the wall 14 times in 200, on dirt once.
 - **A late braker may back out once per corner** in the test and must then get away in 5 s: a car nose-first at a wall often stays there on the
@@ -1923,3 +1955,11 @@ Why: every animal costs a tick and every viewer's client a model; a farm is the 
   Server Links and wheel, velocity-return, gateway, /help and hints, friends, stats, bot, watchdog, backup, launch rehearsal, phone and controller. Racing went live
   without its Tab list and first without its drift maps, both because nobody compared.
 - **No finish place is announced before it is certain:** the time at once, the place when nobody can still come in ahead (`drift-together`).
+
+## Other cars are drawn where they are now (2026-12-30)
+- Owner, after a race with somebody at 250-300 ms: "he kept rubberbanding boosting in front of me and the same for me on his screen".
+- Drivers now see the others in the present (a guess from the newest news), not 0.45 s in the past. The price: a sudden brake is seen late and
+  the car eases back, instead of every close race jumping back and forth. A guess may block our car, never push it, and decides nothing on the server.
+- Measured and rejected: the joint simulation switched off, others steadily in the past (no jumps, but 12 to 17 blocks behind, and side by side the
+  two screens disagree nearly all the time about who is ahead); the full car physics on the last known input for the guess (0.8 to 1.0 blocks
+  off after 0.35 s against 0.6 to 0.8 for turn rate and acceleration: keys are up again 80 ms later, and it costs far more). docs/CARS-PLAN.md § Netcode, "The others in the present".

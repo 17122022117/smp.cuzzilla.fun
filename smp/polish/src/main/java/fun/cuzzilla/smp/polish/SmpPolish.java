@@ -40,6 +40,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private Museum museum;
     private Season0 season0;
     private KitPvp kitpvp;
+    private Brawl brawl;
     private TabLines tabLines;
     // --- QoL batch 4 (worker B)
     private Sorting sorting;
@@ -70,6 +71,9 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private Gunsmith gunsmith;
     private GunBench gunBench;
     private SurvivalCars cars;
+    private Counters counters;                             // the counter store + its gate (docs/COUNTERS.md)
+    private Fair fair;
+    private Airtime airtime;                               // whatever is said to more than one player (docs/AIRTIME.md)
     private CarWorkshop carWorkshop;
     private AttachMenu attachMenu;
     private Grenades grenades;
@@ -117,6 +121,10 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(relay, this);
         getServer().getPluginManager().registerEvents(quiet, this);
         getServer().getPluginManager().registerEvents(hints, this);
+        fair = new Fair(this);
+        counters = new Counters(this);
+        getServer().getPluginManager().registerEvents(counters, this);
+        airtime = new Airtime(this);
         howTo = new HowTo(this, quiet);                        // before the features: they add their cards
         getServer().getPluginManager().registerEvents(howTo, this);
         getServer().getPluginManager().registerEvents(chat, this);
@@ -254,6 +262,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         season0 = new Season0(this);
         kitpvp = new KitPvp(this);
         deathmatch = new Deathmatch(this);
+        brawl = new Brawl(this);                               // (docs/BRAWL-PLAN.md) only with brawl.server
+        if (brawl.active()) getServer().getPluginManager().registerEvents(brawl, this);
         new Nudges(this);                                      // what nothing in the world leads to (docs/EXPLAIN-AUDIT.md § 4.3)
         getServer().getPluginManager().registerEvents(deathmatch, this);
         racing = new Racing(this);                             // racing (docs/RACING-PLAN.md): only with race.server
@@ -275,6 +285,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
             new PolishExpansion(this).register();
             getLogger().info("PlaceholderAPI placeholders registered (%smppolish_*%)");
         }
+        new Warmup(this);                                      // the first hit and the first death after a start
         testHooks.startTabTap();                              // test mode only: what each client's tab list is sent
     }
 
@@ -322,6 +333,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         if (images != null) images.shutdown();
         if (season0 != null) season0.shutdown();
         if (kitpvp != null) kitpvp.shutdown();
+        if (brawl != null) brawl.shutdown();
+        if (counters != null) counters.shutdown();           // last: closing a feature may still count
         if (store != null) store.save();
     }
 
@@ -347,10 +360,10 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         }, 40);
     }
 
-    /** The deathmatch, the kitpvp arena, the racing server, the plots or the Season 0 museum: not the smp itself. */
+    /** The deathmatch, the kitpvp arena, the racing server, the plots, Brawl or the Season 0 museum: not the smp itself. */
     boolean sideServer() {
         return settings().on("fps.server") || settings().on("kitpvp.server") || settings().on("race.server") || settings().on("season0.server")
-                || settings().on("plots.server");
+                || settings().on("plots.server") || settings().on("brawl.server");
     }
 
     /** Racing is open to players (operator env RACE_LIVE, off by default): only then does anything point at it. */
@@ -363,12 +376,19 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         return fun.cuzzilla.smp.polish.core.race.Live.on(System.getenv("PLOTS_LIVE"));
     }
 
+    /** Brawl is open to players (operator env BRAWL_LIVE, off by default). */
+    boolean brawlLive() {
+        return fun.cuzzilla.smp.polish.core.race.Live.on(System.getenv("BRAWL_LIVE"));
+    }
+
     /** What is open to players of the side servers that opened one by one: {@code live:} and [[...]] marks in the config; and "medals" (race.medals). */
     java.util.Set<String> live() {
         java.util.Set<String> out = new java.util.HashSet<>();
         if (raceLive()) out.add("race");
         if (plotsLive()) out.add("plots");
+        if (brawlLive()) out.add("brawl");
         if (settings().merged().getBoolean("race.medals")) out.add("medals");
+        if (settings().on("kitpvp.duels.enabled")) out.add("duels");
         return out;
     }
 
@@ -497,6 +517,11 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         return shops != null && shops.guarded(b) || mailboxes != null && mailboxes.guarded(b) || graves != null && graves.guarded(b);
     }
 
+    /** ... and this is that owner: they dig it up at their own speed, also where a stranger's base came over it later. */
+    boolean ownThing(org.bukkit.entity.Player p, org.bukkit.block.Block b) {
+        return shops != null && shops.owns(p, b) || mailboxes != null && mailboxes.owns(p, b);
+    }
+
     Quiet quiet() { return quiet; }
     ActivityNet activity() { return activity; }
     /** The how-it-works card: {@code add} one per feature, {@code offer} or {@code first} it once, {@code open} it from a menu. */
@@ -512,6 +537,10 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     SurvivalCars cars() { return cars; }
     CarWorkshop carWorkshop() { return carWorkshop; }
     CarNet carNet() { return carNet; }
+    /** Named numbers per player; ask {@link #fair} first. */
+    Counters counters() { return counters; }
+    Fair fair() { return fair; }
+    Airtime airtime() { return airtime; }
     /** Survival guns are on here: the bench, its recipe, ammo recipes. */
     boolean gunsmithOn() { return guns != null && guns.survival(); }
     AttachMenu attachMenu() { return attachMenu; }
@@ -541,6 +570,12 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     LookNet lookNet() { return lookNet; }
     PlacedBlocks placed() { return placed; }
     Trade trade() { return trade; }
+
+    /** Saves a player who isn't doing anything right now that the caller knows of (mail arrives, a car is written): they may be trading. */
+    void savePlayer(Player p) {
+        if (trade != null) trade.fresh(p);
+        p.saveData();
+    }
     /** Who is friends with whom: {@code areFriends(a, b)}, {@code friendsOf(a)}, {@code onChange(...)}. */
     Friends friends() { return friends; }
     FriendNet friendNet() { return friendNet; }
@@ -549,6 +584,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     Museum museum() { return museum; }
     Season0 season0() { return season0; }
     KitPvp kitpvp() { return kitpvp; }
+    Brawl brawl() { return brawl; }
     TabLines tabLines() { return tabLines; }
     LookInfo lookInfo() { return lookInfo; }
     ItemChat itemChat() { return itemChat; }

@@ -2,7 +2,7 @@
 # The same file on every server: %smppolish_tab_suffix% is ☠ deaths ⏱ playtime on the smp, ⚔ kills ☠ deaths in the arenas, 🏆 wins on racing.
 _DEFAULT_:
   tabprefix: "%smppolish_input%"        # input badge icon (smp-polish InputBadges), or nothing
-  tagprefix: ""
+  tagprefix: "%smppolish_tag%"           # brawl: P1 to P4 in their colour, which colours the name too; nothing elsewhere
   customtabname: "&#e9ecef%player%"
   tabsuffix: "%smppolish_tab_suffix%%smppolish_afk%"
   tagsuffix: ""                          # the voice mic is drawn beside the tag by the client (SmpVoiceTags, 12-23)
