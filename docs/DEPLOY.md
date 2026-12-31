@@ -51,6 +51,8 @@ On the exact commit that gets released, with a clean tree, both runs:
    other cars, so a green run says nothing about the cars players drive. (The script stops when the private file is missing;
    a run by hand with gradle falls back to the stand-ins without a word.) Stopping the script here, or losing the connection,
    also stops the run on the other PC within half a minute; one that was still waiting for its turn never starts.
+   Private test data besides the shapes goes along only if its name stands in `smp/private/for-tests.txt` of that worktree
+   (gitignored; test data only, never a config or a secret). Tests whose private file isn't there are skipped.
 2. `SMP_REMOTE_SHAPES=builtin tools/remote-java.sh <host> check jar`: the same suite as GitHub runs it (`car shapes:` names the
    built-in ones). Red here means GitHub goes red after the push.
 
