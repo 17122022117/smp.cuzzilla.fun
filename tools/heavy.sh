@@ -18,11 +18,39 @@ mkdir -p "$locks/queue" || exit 1
 # waited a second time, behind all tests, while the other builds waited for it (12-30: seven builds, hours)
 came=$(date +%s%N)
 # the build lock first: a build waiting for another build must not sit on a slot
-if [[ $build == 1 ]]; then exec 8>"$locks/build"; flock 8; fi
+# Builds wait in their own line (buildq), so that the release's build (SMP_HEAVY_FIRST=1) goes before the others here too.
+btkt="$([[ -n ${SMP_HEAVY_FIRST:-} ]] && echo 0 || echo 1)-$came-$$"
+trap 'rm -f -- "$locks/buildq/$btkt" ${ticket:+"$locks/queue/$ticket"}' EXIT
+take_build() {
+  local t first
+  mkdir -p "$locks/buildq"
+  exec 8>"$locks/build"
+  while :; do
+    [[ -e $locks/buildq/$btkt ]] || : > "$locks/buildq/$btkt"
+    first=1
+    for t in "$locks"/buildq/[01]-*; do
+      t=${t##*/}
+      [[ $t == "$btkt" ]] && break
+      if grep -qaF heavy.sh "/proc/${t##*-}/cmdline" 2>/dev/null; then first=0; break; fi
+      rm -f -- "$locks/buildq/$t"
+    done
+    (( first )) && flock -n 8 && { rm -f -- "$locks/buildq/$btkt"; return; }
+    sleep 2
+  done
+}
+# true if the release's build waits for the lock that this ordinary build holds without having started yet
+release_waits() {
+  local t
+  [[ $build == 1 && -z ${SMP_HEAVY_FIRST:-} ]] || return 1
+  for t in "$locks"/buildq/0-*; do
+    [[ -e $t ]] && grep -qaF heavy.sh "/proc/${t##*-}/cmdline" 2>/dev/null && return 0
+  done
+  return 1
+}
+if [[ $build == 1 ]]; then take_build; fi
 # one ticket per waiting job, named so that it sorts by turn: <0 first, 1 normal>-<time>-<pid>
 ticket="$([[ -n ${SMP_HEAVY_FIRST:-} ]] && echo 0 || echo 1)-$came-$$"
 : > "$locks/queue/$ticket" || exit 1
-trap 'rm -f -- "$locks/queue/$ticket"' EXIT
 my_turn() {
   local t pid
   for t in "$locks"/queue/[01]-*; do
@@ -35,6 +63,8 @@ my_turn() {
   return 1
 }
 while :; do
+  # hands the lock over and lines up again with the old time, so it is next after the release
+  if release_waits; then rm -f -- "$locks/queue/$ticket"; exec 8>&-; take_build; : > "$locks/queue/$ticket"; fi
   my_turn || { sleep 2; continue; }
   # no new job while the swap is nearly full, whatever is free (12-27, 12-29: the kernel killed test browsers with 9 GB free)
   read -r free swap < <(awk '/^MemAvailable/ {m=$2} /^SwapTotal/ {t=$2} /^SwapFree/ {s=$2} END {print int(m / 1048576), (t > 0 && s < t / 4)}' /proc/meminfo)
