@@ -78,11 +78,11 @@ TeaVM compiler were done by Claude.
 
 | Claude usage so far (from the Claude Code session logs) | |
 |---|---|
-| Tokens written (code, tests, docs, commands) | 34.1 million+ |
-| Tokens read (the context is re-read every step) | 9.4 billion+, ~96% of it from cache |
-| …of which subagents (research, reviews, parallel builders and testers) | ~29.0M written, ~7.1B read |
-| Model responses | 41,000+ |
-| Lines in the repo | ~82.3k Python · ~143.4k Java · ~3.3k JavaScript · ~1.6k Bash · ~0.5k CSS |
+| Tokens written (code, tests, docs, commands) | 56.9 million+ |
+| Tokens read (the context is re-read every step) | 14.4 billion+, ~95% of it from cache |
+| …of which subagents (research, reviews, parallel builders and testers) | ~50.5M written, ~11.3B read |
+| Model responses | 63,300+ |
+| Lines in the repo | ~107.0k Python · ~187.0k Java · ~3.6k JavaScript · ~1.8k Bash · ~0.6k CSS |
 
 _Updated as the project goes. The "+" is honest: a few days of session logs weren't kept, so those sessions aren't counted._
 
@@ -94,7 +94,8 @@ client/    build pipeline + overlay patches on top of upstream webcraft, Playwri
 smp/       Paper config, plugins/ (TAB config), polish/ (our Paper plugin)
 bot/       Discord bot (Python)                            velocity-return/  our Velocity plugin
 velocity/  proxy config        limbo/  waiting room        nginx/  TLS site + CSP
-museum/, kitpvp/, fps/, race/  side servers' config               tools/  operations helpers
+museum/, kitpvp/, fps/, race/, brawl/, plots/  side servers' config
+tools/     operations helpers
 cars/      vehicle physics + netcode (shared by server and client)
 brand/     shared fonts, favicon, page CSS                  teaser/ smp.cuzzilla.fun (Cloudflare Worker)
 deploy/    one-time homelab root setup                      ops.sh  day-to-day operations
@@ -104,7 +105,8 @@ heartbeat/ outside uptime probe (Cloudflare Worker)         docs/   plan, decisi
 ## Credits & legal
 
 - Client engine: [chiikabu/webcraft](https://github.com/chiikabu/webcraft) (Apache-2.0). We pin a commit and patch on top of it.
-- Server plugins: [TAB](https://github.com/NEZNAMY/TAB) by NEZNAMY, [PlaceholderAPI](https://github.com/PlaceholderAPI/PlaceholderAPI) by HelpChat, [squaremap](https://github.com/jpenilla/squaremap) by jpenilla, [LuckPerms](https://github.com/LuckPerms/LuckPerms) by lucko, [Chunky](https://github.com/pop4959/Chunky) by pop4959.
+- Server plugins: [TAB](https://github.com/NEZNAMY/TAB) by NEZNAMY, [PlaceholderAPI](https://github.com/PlaceholderAPI/PlaceholderAPI) by HelpChat, [squaremap](https://github.com/jpenilla/squaremap) by jpenilla, [LuckPerms](https://github.com/LuckPerms/LuckPerms) by lucko, [Chunky](https://github.com/pop4959/Chunky) by pop4959,
+  [FastAsyncWorldEdit](https://github.com/IntellectualSites/FastAsyncWorldEdit) by IntellectualSites (on the plot server).
 - Optional packs, downloaded by each player's browser straight from Modrinth (never re-hosted here):
   [Complementary Reimagined](https://modrinth.com/shader/complementary-reimagined),
   [MakeUp Ultra Fast](https://modrinth.com/shader/makeup-ultra-fast-shaders),
@@ -114,6 +116,7 @@ heartbeat/ outside uptime probe (Cloudflare Worker)         docs/   plan, decisi
   [Default Dark Mode](https://modrinth.com/resourcepack/default-dark-mode),
   [Faithful 32x](https://modrinth.com/resourcepack/faithful-32x). All credit to their authors.
 - KitPvP map: "Simple KitPvP" by iHasTechno (map files not in this repo).
+- Brawl: a remake of "Super Craft Bros: Brawl" by SethBling (January 2013), on his original map (map files not in this repo).
 - Cars: Immersive Vehicles Official Content Pack by DonBruce64 and the Immersive Vehicles team, and Official Automobile
   Pack by Mr_Mulle and the Immersive Vehicles team. Used with the authors' permission on this private server only
   (none of their files are in this repo).

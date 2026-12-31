@@ -54,7 +54,7 @@ Layout: `kitpvp/README.md`. Why: DECISIONS.md § KitPvP arena.
       (moving higher is refused, "that's as high as the arena goes"). e2e 14/14 (one slow-boot run had a count off by
       one; two clean reruns).
 
-## Spawn edge (branch `pvp`, not live)
+## Spawn edge (live since 2026-12-31)
 Owner, 12-23: standing on the very edge of the spawn, you can get stuck between spawn and arena.
 - **Why:** the spawn platform is a 17 x 17 square, the line was a circle of radius 9 around its middle. In the corners, and on the rim away
   from the middle of each side, a player still stands on the platform but counts as "in the arena": with a kit every step back was cancelled.
@@ -64,7 +64,7 @@ Owner, 12-23: standing on the very edge of the spawn, you can get stuck between 
   with the ground has no edge and keeps the circle. The line stops you like a wall: along it and down you go on.
 - Switch `kitpvp.spawn-edge` (on; `false` = the old rules). Tests: `SpawnLineTest`, e2e `qol/test_kitpvp_edge.py`.
 
-## Duels (branch `pvp`, not live, off by default)
+## Duels (in the live version since 2026-12-31, but switched off)
 Switch `kitpvp.duels.enabled`: to open them, set it to true in `kitpvp/polish.yml` and restart the arena. It also brings the /help lines.
 - **Asking:** in the spawn, right-click a player, pick a kit (both get the same; owner, 12-30). They right-click back = yes; doing nothing = no, after 30 s.
 - **Pit** (`core/DuelPit`, `KitDuels.build`): built at each start under the arena's bedrock, straight below the spawn. Same chunks as the

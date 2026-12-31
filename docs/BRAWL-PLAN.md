@@ -5,7 +5,7 @@ own beside the others. The original ran on command blocks and redstone. Here a p
 original ones. The map itself is not in this repo: whoever runs the server downloads it from its author and installs it with
 `./ops.sh brawl-install <map.zip>`.
 
-Status: in the making, not open to players.
+Status: open to players since 2026-12-31 (how it runs: `brawl/README.md`). No round with several real people yet.
 
 ## The game
 

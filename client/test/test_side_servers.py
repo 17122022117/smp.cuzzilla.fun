@@ -33,7 +33,6 @@ FINE = [
     ("CLAUDE.md", "batch 3 `docs/QOL3-PLAN.md`", "which plan is which"),
     ("gateway/smpgate/app.py", "Visit season 0", "the page before a season opens: only what is open to everybody by then"),
     ("tools/watchdog.py", 'for s in ("smp", "museum", "kitpvp", "fps", "race"):', "RCON of the servers that are always up; a sleeper has check_sleeper"),
-    ("README.md", "museum/, kitpvp/, fps/, race/", "the public page names only what is open (brawl/README.md, going live, step 5)"),
 ]
 
 
@@ -47,9 +46,6 @@ def forgotten(name: str, text: str) -> list[str]:
     if any(re.fullmatch(p, name) for p in NOT_ABOUT_SERVERS) or not OLD.search(text):
         return []
     if not NEW.search(text):
-        if name == "README.md":
-            lines = [l for l in text.splitlines() if OLD.search(l)]      # the plots aren't in it either
-            return [] if len(lines) == 2 else [f"{name}: more about the servers than its two lines"]
         return [f"{name}: names kitpvp but never brawl"]
     lines, out = text.splitlines(), []
     for i, line in enumerate(lines):

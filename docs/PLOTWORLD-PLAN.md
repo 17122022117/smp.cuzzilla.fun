@@ -5,7 +5,7 @@ limit per edit, light (the homelab has 4 weak cores) so it starts on demand; a p
 plot into their Schematics list and as a file, never someone else's, never from the smp. Only blocks are saved, not chest
 contents or sign text.
 
-**Built**, on main and installed on the homelab since 2026-12-28, but closed until `PLOTS_LIVE=1`: everything here. How to run it: `plots/README.md`.
+**Built** and open to players since 2026-12-31 (`PLOTS_LIVE=1`): everything here. How to run it: `plots/README.md`.
 
 ## Decided
 | # | Question | Decision |
@@ -42,7 +42,7 @@ and dozens of commands to hide, and PlotSquared isn't ready for 26.3. The price:
 hard (§ 6). If you'd rather not, PlotMe is the fallback; the save feature would need a small adapter for it.
 
 ## 2. What players get
-- **Way in:** "plots" in Server Links on every server → `/plots/`, like racing. Hidden behind `PLOTS_LIVE` until you have tried it.
+- **Way in:** "plots" in Server Links on every server → `/plots/`, like racing. Open since 2026-12-31 (`PLOTS_LIVE`).
 - **First visit:** you get a plot straight away and stand on it. No claiming to learn.
 - **Commands**, only on this server: `/plot home [2]`, `/plot claim` (the second one), `/plot visit <name>`,
   `/plot add|remove <name>`, `/plot clear` (asks twice), and `/build` (§ 5). Everyone can walk and fly everywhere, and builds only where allowed.

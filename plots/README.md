@@ -23,10 +23,10 @@ FastAsyncWorldEdit is pinned by hash in docker-compose.yml. `./ops.sh plots-inst
 another file. A new version means: the hash and file name there, in `run.sh` and `ops.sh`, the version in
 smp/polish/build.gradle.kts, and `client/test/test_plots_live.py` green against it.
 
-## Going live: `PLOTS_LIVE` (.env, default 0)
-While it is 0 nobody sees or wakes anything: no Server Link, no /help words, no hint, `/plots/` says "not open yet".
+## Open since 2026-12-31: `PLOTS_LIVE=1` (.env, default 0)
+While it is 0 (that is also how to close it: set it, then recreate the services of step 4) nobody sees or wakes anything: no Server Link, no /help words, no hint, `/plots/` says "not open yet".
 
-Order:
+Order: how it was opened (steps 1-4 done 12-31, step 5 still waits for somebody with a login):
 1. A client build with the /plots/ page (smp-guard.js, smp-voice.js are inlined at build time), pushed.
 2. `./ops.sh build-polish && ./ops.sh build-return && ./ops.sh secrets && ./ops.sh plots-install`, nginx synced.
 3. `./ops.sh plots-measure` (start time, memory, edit speed here; throwaway).

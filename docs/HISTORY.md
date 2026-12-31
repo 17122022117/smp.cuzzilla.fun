@@ -3,7 +3,18 @@ Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated s
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 Titles and "not deployed" notes give the state on that day; most of it went live later.
 
-## 2026-12-31: first small TV update (on branches, not deployed)
+## 2026-12-31: the week release is live (22:51-22:57, main a348a367)
+- **New for players:** Brawl and the plot world are open (Server Links), Browse on the skins and schematics pages, other cars drawn where they are now (no more jumping ahead at a high ping),
+  trades that survive a crash, the counter store and shop menus on a phone, base fixes, the KitPvP spawn edge, a controller button starts the sound, a limiter for sudden loud noises, the
+  first small TV update below. Duels are in it but switched off.
+- **How:** nobody online on the five servers. Backup world-20261231-184506, plus the side servers, gateway and bot in `pre-release-20261231/` on the homelab (Season 0's world left out, it never changes).
+  The homelab's own build compared with the tested jar: 1077 entries, 0 different. smp first, then the rest with gateway and bot, nginx, then client `week-release-real` (wasm 9d40f67f, 718 car files).
+- **Checked afterwards:** all services healthy, the plugin the same on all five, no errors in the logs, every page answers, the watchdog is green. Brawl (42 s) and the plots (49 s) were woken together once: both came up
+  without errors, 2.8 GB of memory left, Brawl's processor share is 35.
+- **Not checked on the live server:** anything inside the game (it needs a player's login): the Tab list and names over heads, a Brawl round, a plot, the Browse pages with the real sites. The tests before the release covered them on test servers.
+- `./ops.sh push-client` refuses a client that was built without the cars (it nearly happened: a new worktree lacks `client/cars.local.json`).
+
+## 2026-12-31: first small TV update (live since that evening)
 - The TV page's buttons keep their places: the film's row has its room without a film too. A press in the first half second after a film or the list changed does nothing,
   and a skip or vote names its film, so one meant for the film before can't end the new one.
 - The full picture says "the TV is gone" or "the TV has no power" instead of always "that was the last one". With fingers a button's explanation goes after 4 seconds.

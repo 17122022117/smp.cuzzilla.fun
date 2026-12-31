@@ -1,4 +1,4 @@
-# Browse skins + browse schematics in the game (owner ideas 2026-12-27; approved the same day; in work since 2026-12-30)
+# Browse skins + browse schematics in the game (owner ideas 2026-12-27; approved the same day; live since 2026-12-31)
 
 Owner: finding your own PNG / .litematic is inconvenient. Keep "Add PNG..." and "Add file...", add a **Browse** button to both pages:
 cards with a 3D model, search, one click to take it. Schematics also show materials and description BEFORE adding.
@@ -53,12 +53,12 @@ One shared browse screen (search, tabs, cards, preview) for both; mouse, touch a
   `SmpBrowsePictures` (textures only while a card is in sight or one row away).
 - Tests: `gateway/tests/test_browse.py`, `test_browse_schem.py`; `client/test/qol/test_browse_skins.py`, `test_browse_schem.py`. They never ask the real sites.
 
-## Before it goes live (checklist)
-- [ ] Browser tests of both pages have run on the release build: mouse, controller, touch.
+## Checklist (live since 2026-12-31; what has no tick was NOT checked before)
+- [x] Browser tests of both pages have run on the release build: mouse, controller, touch.
 - [ ] One page of 24 MineMev cards, nothing cached, through the whole gateway in its container on the weak machine: a login and `/healthz` beside it
   answer within 200 ms; the gateway process takes at most 50 MB more while it fetches and is back within 5 minutes. (Measured so far: only the
   picture process, and `/healthz` of a small test server beside it.)
-- [ ] The famous skins (webcraft-sites/teams/browse/famous/: index.json + 27 PNGs) are copied to `<db dir>/browse/famous/` on the homelab, readable for the
+- [x] The famous skins (webcraft-sites/teams/browse/famous/: index.json + 27 PNGs) are copied to `<db dir>/browse/famous/` on the homelab, readable for the
   gateway's user. Without them the tab only says "Nothing here yet." They must never get into the public repo.
-- [ ] The gateway goes first, then the client: an old client doesn't notice the new routes, a new client without them shows an error on both pages.
+- [x] The gateway goes first, then the client: an old client doesn't notice the new routes, a new client without them shows an error on both pages.
 - [ ] "By name" tried once with a real name from the homelab's address (Mojang answers it, the skin arrives), and `BROWSE_OUTSIDE=0` is known as the way to switch it off.

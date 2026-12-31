@@ -21,10 +21,10 @@ stops it after 10 minutes without players. What it is doing: `cat data/brawl-run
 the season's; the 2.5 GB check is what keeps it from coming to that (plots/README.md). `docker compose exec brawl rcon-cli` only
 answers while it is awake.
 
-## Going live: `BRAWL_LIVE` (.env, default 0)
-While it is 0 nobody sees or wakes anything: no Server Link, no /help words, no stats tab, `/brawl/` says "not open yet".
+## Open since 2026-12-31: `BRAWL_LIVE=1` (.env, default 0)
+While it is 0 (that is also how to close it: set it, then recreate the services of step 3) nobody sees or wakes anything: no Server Link, no /help words, no stats tab, `/brawl/` says "not open yet".
 
-Order:
+Order: how it was opened (steps 1-3 and 5 done 12-31; step 4 and the pictures of step 3 still wait for somebody with a login):
 1. A client build with the /brawl/ page (smp-guard.js, smp-voice.js are inlined at build time), pushed.
    That build also has to hide the minimap on Brawl (`SmpHud.minimapShown`, the server's `F_NO_MAP`). Not working yet: that half passes javac,
    but was never in a client build. Check it by picture in a fight; until then the minimap shows where everybody is.
@@ -37,4 +37,4 @@ Order:
    `%smppolish_tag%`, and an older smp-polish leaves those words standing over everybody's head. Look at the Tab list and the names over the heads on the smp and
    on one arena, by picture: exactly as before (never checked that way until now).
 4. Open /brawl/ yourself: waiting page, a colour, a fighter, an arena alone (practice), the fall into the void.
-5. The public README gets its line about Brawl (it only names what is open; test_side_servers.py has that exception until then).
+5. The public README gets its line about Brawl (done 12-31, the exception in test_side_servers.py is gone).

@@ -150,7 +150,7 @@ doesn't work. The last column is the rating and what a player who doesn't read g
 | 64 | FPS deathmatch | long welcome once, then short (`Deathmatch.java:887`), a green DEPLOY row, a countdown line | "press any key for your loadout" (c:1586) | works (tested on a phone) | **fine** |
 | 65 | Racing | welcome once, then short (`Racing.java:545`), menu item in the hotbar, one line per seat (`RaceGame.java:1014-1018`) | "lap invalid · all four wheels off…", "wrong way" | the text says R and Shift; it's a button there | **weak** on phone and pad only |
 | 66 | Season 0 | title + "/go + a place name jumps there" (c:1580) **on every join** (`Season0.java:381`) | "no landmark called <name> · tab shows them" | typing a place name is the only way round | **weak**: flies about at random and leaves |
-| 67 | Plots (not open yet) | welcome once, then short (`Plots.java:227`) | over 30 lines that say why, the best set in the project (c:1141-1222) | WorldEdit needs typing | **fine** |
+| 67 | Plots | welcome once, then short (`Plots.java:227`) | over 30 lines that say why, the best set in the project (c:1141-1222) | WorldEdit needs typing | **fine** |
 | 68 | Login, error, stats and map pages | full sentences, what to do next | – | works | **fine** |
 | 69 | Controllers | chat greeting with all main buttons (`SmpGamepad.java:739`), a page of buttons | – | the page has **no car or gun buttons** (`SmpControlsScreen.java:17-44`) | **weak** |
 | 70 | Phones | buttons are icons; their names exist only for screen readers (`smp-touch.js:764-819`) | – | – | **weak**: pin, camera, aim and car icons have to be guessed |

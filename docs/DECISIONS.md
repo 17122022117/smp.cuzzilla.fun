@@ -724,7 +724,7 @@ saving from the world, pasting). Config `mods:` (each has `enabled`). Season wor
 - No drag and drop: the client blocks dropped files on purpose (lockdown), the Skins screen has none either.
 
 
-## Browse schematics (2026-12-30, on branch `browse-schem`, not live yet)
+## Browse schematics (2026-12-30, live since 2026-12-31)
 - Schematics screen, "Browse...": tabs MineMev and Friends (`SmpBrowseSchem`), then a look at the build before it is added (`SmpSchemDetail`):
   3D, size, warnings, materials with what you carry. Gateway: `browse_schem.py` (sources, shares), on `browse.py` (limits, cache, the way out).
 - Every file and picture from outside is unpacked in its own process (`browse_work.py`: one job at a time, nice 10, 768 MB, 30 s), so a hostile

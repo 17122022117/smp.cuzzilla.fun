@@ -5,9 +5,10 @@ why things are the way they are: docs/DECISIONS.md._
 ## NEXT SESSION
 Where the work stands on 2026-12-31. Older "live" notes and decisions that used to sit here: HISTORY, 2026-12-30 "the status page was cleaned up".
 
-**Live now: main 34eed880** (client `tv-release5-real`, wasm 8c723458; plugin 2d96f82a on the five Paper servers). The last releases, newest first:
+**Live now: main a348a367** (client `week-release-real`, wasm 9d40f67f; plugin e8fc9ae4 on the five Paper servers that are always up, and on Brawl and the plots). The last releases, newest first:
 | When | What | Rollback (homelab) |
 |---|---|---|
+| 12-31 22:57 | week release: Brawl and the plot world open, browse skins + schematics, cars in sync at a high ping, trades that survive a crash, shop and base fixes, KitPvP spawn edge, sound limiter, TV and menu fixes | HISTORY 12-31. One thing alone: `BRAWL_LIVE=0`, `PLOTS_LIVE=0`, `BROWSE_OUTSIDE=0`, `kitpvp.spawn-edge: false`. All of it: `rollback-2d96f82a.jar`, code from 4bd47cb8, client `tv-release5-real` |
 | 12-31 13:08 | TVs, switched on (YouTube on a screen you build, five sizes); a raider can't squeeze into the base next door any more | `tvs.enabled: false` in the private polish.yml + restart of smp, on the new jar. Last resort: `rollback-9fcf6521.jar` + client `menu-prod` (that jar takes TVs for plain trapdoors) |
 | 12-30 08:45 | racing server: Tab list, fixed view distance (the world vanished for a moment while driving), no server stop for drift cars | `rollback-1b3f3efc.jar` + compose and TAB config from 4d0b0e57, race recreated, no data involved |
 | 12-30 06:45 | controllers and phones keep their frame rate, held buttons at the wheel, our picture on the reconnect screen | client `race-release8real`, no data involved |
@@ -19,37 +20,29 @@ Where the work stands on 2026-12-31. Older "live" notes and decisions that used 
 Jars are in `smp/polish/build/` there. Before any older rollback read that release's HISTORY entry.
 
 **In work, in the order they go live. Every deploy needs the owner's own yes and nobody online:**
-1. Small server fixes: trading that can't lose or double items (`trade-journal`), then the ones already waiting (see "Known and open").
-2. `drift-together`: drifting with up to 8 on one map (cars pass through each other), race menu with gold = with others and green = solo (look approved by the owner),
-   a Practice tab, The Lot also with others without records, a time limit for drift runs, places at a photo finish only once they are certain.
-   Goes live together with 3, as one release.
-3. `drift-highway`: two long drift maps, a straight one and a coast road (Long Mile and Bayline, names final). Left out for easy points: Cagouille on both, Hippo and Diplomat Estate on Bayline.
-   Only Long Mile goes out for now. Bayline is closed by config (`race.tracks-off`): too few cars passed its test drives; the owner chooses between a wider road and fewer cars.
-4. `car-lag`: other cars are always drawn where they are now, instead of switching between past and present (seen as "boosting" at 250-300 ping).
-Also: the world vanishes for a moment on the smp too, at nearly every change of the view distance (19 times in 15 min in a test, never at a fixed distance): client fix on `client-view-keep`,
-proven standing still (0 of 1,973 frames without ground, before 197 of 1,967), but it holds far more graphics memory after
-travelling (PC 699 MB against 251, 12-30): not going out until that is solved. Today's client levels off at the racing server's fixed distance: no live problem there.
-Car sounds: `car-sound` (much less memory on phones; a car that ran for long no longer comes back silent), a small client release of its own after the TVs, not measured in the game yet.
+1. **Update 2** (`drift-week-next`; both clients built, last tests running 12-31 evening): drifting with up to 8 on one map, the race menu with gold = with others and green = solo, a Practice tab,
+   a time limit for drift runs, the long drift map Long Mile, gun scopes that no longer ask the graphics card in the middle of a frame, two fixes for what went out with the week release (see "Known and open").
+   Bayline, the second long map, stays closed by config (`race.tracks-off`): too few cars passed its test drives; the owner chooses between a wider road and fewer cars.
+2. **Some servers move to a second computer** (approved by the owner, after update 2): racing first, then shooter and KitPvP, then Brawl and the plots. Plan: on the owner's PC.
+3. The world vanishes for a moment on the smp at nearly every change of the view distance: client fix on `client-view-keep`, goes out only once its memory limit is met (peak 700 MB on a PC). The racing server's fixed distance has no such problem.
+4. Car sounds: `car-sound` (much less memory on phones), waits for the owner to listen.
 Branches of the race work before the squash (`race-release*`, `drift-lazy`, `action-bar`, `links-gallery` and what sits on them) must never be pushed.
 
 **After that:**
 
 Being built side by side since 12-30 (each goes live alone, with the owner's yes):
-| What | Branches | State 12-30, 18:08 |
+| What | Branches | State 12-31 |
 |---|---|---|
-| Brawl: remake of SethBling's 1.4.7 Super Craft Bros map as its own mode; the map files never go into this repo | `brawl`, `brawl-arenas`, `brawl-player` | arenas, items and fighters done; 200 rounds in a row, phone and controller tests and a test evening come next |
 | World boss (engagement wave D) | local branches, see the notes | fight, model and sounds work on test servers; cost being measured again |
-| Browse skins and schematics: docs/BROWSE-PLAN.md | `browse`, `browse-schem` | both screens work in the client on PC and phone size; five timing tests open |
 | Game console for the TV: docs/CONSOLE-PLAN.md, tank battle first; tried by the owner before anything is announced | `console`, `console-games`, `console-screen`, on top of the TVs | 42 of 44 server tests passed, both faults have a fix (not run); first client built |
-| PvP (wave E): KitPvP spawn-edge bug, duels and more; deathmatch killcam | `pvp`, `pvp-killcam` | `pvp` (spawn edge, duels) ready to merge after the TVs; killcam being built and measured |
-| Car culture (wave F): counter store, speed traps, km, deliveries; chase races, track of the week, night series | `culture`; `culture-races` on top of `drift-together` | counter store ready to merge after the TVs; traps and chase work, being measured |
+| PvP (wave E): duels (in the live version, off until they are within their cost limits), hill, deathmatch killcam | `pvp-next`, `pvp-killcam` | killcam: aim fix not run yet |
+| Car culture (wave F): speed traps, police chase, track of the week, night series; the counter store is live | `culture-races` on top of `drift-together` | traps and chase work, being measured |
 
 Notes, tasks, who does what, the owner's decisions and the reviewers' open concerns are on the owner's PC, not in this repo: `../webcraft-sites/`
 (`wave1-notes/approvals.md`, `wave1-notes/`, `teams/`, `skeptics/LOG.md`). Read those first when picking up any of this.
 
 Not started:
 - The rest of the engagement features, waves A-D: docs/ENGAGEMENT-PLAN.md, docs/ENGAGE-DESIGN.md on branch `engage-design`. The owner wants all of them, before the season where possible.
-- Plot server: installed, closed until `PLOTS_LIVE=1`; first `./ops.sh plots-measure` with the owner's yes (plots/README.md "Order:").
 
 **Owner decisions that hold until they say otherwise:**
 - Drift handling: the MIX stays, but "it'll probably have to be changed later", so keep its values in one config place. Acceleration: CALM on the smp and in racing.
@@ -57,13 +50,15 @@ Not started:
 - Medal times are a first guess and are changed on the running server (race/README.md).
 - TVs: YouTube only; Twitch refuses pages on our port.
 
-**To watch or check:** the first raids against turrets; `paper playermobcaps <name>` ends in /70 with somebody online; after the first real races: could people get past when
+**To watch or check:** Brawl, the plot world and the Browse pages on the live server with a real login (12-31 only their start, logs and tests were checked): the Tab list and names over heads, a round with several people, a skin "By name"; the first raids against turrets; `paper playermobcaps <name>` ends in /70 with somebody online; after the first real races: could people get past when
 close, did leading feel pointless; two players at 250+ ping.
 
 **Known and open:**
-- TVs: not tried on a real phone or between two PCs over the internet yet; the TV page's buttons move when a film starts or ends; nothing is said when YouTube is unreachable. A small TV update collects these.
-- Mailboxes under a base that was set up later, and gun scopes asking the graphics card in the middle of a frame (can stutter while aiming): both live, fixes come next.
-- KitPvP: somebody on the very edge of the spawn can get stuck between spawn and arena; fixed on `pvp`.
+- TVs: not tried on a real phone or between two PCs over the internet yet.
+- Gun scopes ask the graphics card in the middle of a frame (can stutter while aiming): fixed in update 2.
+- Card menus (races, Server Links): a very quick flick can throw the list to its end; fixed in update 2.
+- KitPvP at a high ping: falling right beside the spawn platform can still kick, as before the week release; fixed in update 2.
+- With Brawl and the plots both awake the homelab has about 2.8 GB of memory left (measured 12-31); below 2.5 GB a sleeping server doesn't start.
 - Phone: the pickup feed lies partly under the jump and use buttons. LOW AMMO, click-to-play and the schematic arrow share one spot.
 - The world map can lose its last change at an F5 within seconds of it (1 of 48 rounds on a busy PC); the game reads the spot again later.
 - A driver dropped out of a race once in a test, cause unknown; `drift-together` logs the reason from then on. A car one lap down can finish a lap early in a rare case.
@@ -142,6 +137,9 @@ All of this is live by now, whatever the old wording says; none of it is urgent.
 | Racing server: races, time trials, drift, picture menus | race, client | race/README.md, RACING-PLAN, DRIFT-PLAN | qol/test_race*.py, test_drift*.py |
 | Friends, bases with raids, alarm, Signal Jammer, turrets | smp, client, bot | FRIENDS-BASES-PLAN, BASE-PROTECTION, BASE-TURRETS | qol/test_friends*.py, test_bases*.py |
 | Chest shops, mailboxes, hand radios, animal stacking | smp, client | CHEST-SHOPS-PLAN, QOL4-PLAN | qol/test_shops*.py and neighbours |
+| Brawl (up to four) | brawl, client | brawl/README.md, BRAWL-PLAN | test_brawl_*.py |
+| Plot world: own plot, WorldEdit, saving builds | plots, client | plots/README.md, PLOTWORLD-PLAN | test_plots_*.py |
+| Browse skins and schematics | gateway, client | BROWSE-PLAN | gateway/tests/test_browse*.py, qol/test_browse*.py |
 | Lucky blocks with the reel | smp, client | LUCKY-PLAN | qol/test_lucky*.py, test_reel*.py |
 | What players are doing, shown live (typing, inventory, AFK) | smp, client | DECISIONS | qol/test_activity*.py |
 | Teaser site | Cloudflare Worker | teaser/README.md | `cd teaser && npm test` |

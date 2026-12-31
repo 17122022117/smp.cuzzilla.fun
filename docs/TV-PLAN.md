@@ -1,6 +1,6 @@
 # TV: a screen built from parts that plays YouTube and Twitch (owner design 2026-12-21; spike first)
 
-> **2026-12-30: built, in the release test, not deployed, OFF by default (`tvs.enabled`).** What changed against the plan below (owner):
+> **Live since 2026-12-31 13:08, switched on (`tvs.enabled` in the private polish.yml; the public default stays off).** What changed against the plan below (owner):
 > YouTube only (Twitch refuses to be embedded on a page with a port, see DECISIONS.md § TVs), TVs in five sizes that grow in place
 > instead of loose panels, a full-screen view, a queue with votes (the TV's builder can switch them off). The current rules are in DECISIONS.md § TVs.
 
