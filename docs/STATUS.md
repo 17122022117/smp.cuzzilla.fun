@@ -21,7 +21,7 @@ Where the work stands on 2026-12-31. Older "live" notes and decisions that used 
 Jars are in `smp/polish/build/` there. Before any older rollback read that release's HISTORY entry.
 
 **In work, in the order they go live. Every deploy needs the owner's own yes and nobody online:**
-1. **Some servers move to a second computer** (approved by the owner): racing, the shooter and KitPvP live there since 01-01; Brawl and the plots can too since `second-computer-3`, not moved yet. `race/SECOND-COMPUTER.md`.
+1. **Some servers move to a second computer** (approved by the owner): racing, the shooter, KitPvP, Brawl and the plots live there since 01-01. Brawl and the plots can stay awake (`PLOTS_AWAKE`, `BRAWL_AWAKE`; off, for after an evening with players). `race/SECOND-COMPUTER.md`.
 2. The world vanishes for a moment on the smp at nearly every change of the view distance: client fix on `client-view-keep`, goes out only once its memory limit is met (peak 700 MB on a PC). The racing server's fixed distance has no such problem.
 3. Bayline, the second long drift map, stays closed (`race.tracks-off`): the owner chooses between a wider road and fewer cars.
 4. Car sounds: `car-sound` (much less memory on phones), waits for the owner to listen.

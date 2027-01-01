@@ -660,7 +660,8 @@ def test_a_sleeper_moves_asleep_and_not_while_somebody_waits_for_it(pair):
     env, said = pair.root / "main/.env", pair.root / "main/data/plots-run/state"
     env.write_text(env.read_text() + "COMPOSE_FILE=docker-compose.yml:race/away.compose.yml\nRACE_SSH=racing\n")
     (pair.root / "second/data/plots-jars/FastAsyncWorldEdit.jar").unlink()
-    for line, stop in (("asleep 1 ", None), ("", None), ("running 1 ", None), ("starting 1 ", "waits for it"), ("full 1 2100 MB", "waits for it"), ("backup 1 ", "packing its backup")):
+    for line, stop in (("asleep 1 ", None), ("", None), ("running 1 ", None), ("starting 1 ", "waits for it"), ("full 1 2100 MB", "waits for it"), ("backup 1 ", "packing its backup"),
+                       ("starting 1 by itself", "starting by itself"), ("stopping 1 for the night", "stopping for its backup"), ("full 1 3000 MB free, staying awake needs 4000", None)):
         said.write_text(line)
         p, untouched = pair("there", "plots", "m", "s")
         assert p.returncode == 0 and untouched and ("nobody is online on plots" in p.stdout) is (stop is None), p.stdout + p.stderr
@@ -691,3 +692,30 @@ def test_without_the_second_computer_whatever_is_newer_counts(pair):
         assert p.returncode == 0 and untouched and word in p.stdout and "would: take the folder of plots that stayed" in p.stdout, p.stdout + p.stderr
     p, untouched = pair("back", "m", "s", "--second-is-dead", "--go")
     assert p.returncode == 1 and untouched and "answers" in p.stderr
+
+
+def test_staying_awake_is_one_line_and_waits_until_nobody_is_on(pair):
+    env, said = pair.root / "main/.env", pair.root / "second/data/plots-run/state"
+    env.write_text(env.read_text() + "COMPOSE_FILE=docker-compose.yml:race/away.compose.yml:plots/away.compose.yml\nRACE_SSH=racing\n")
+    p, untouched = pair("awake", "plots", "on", "m", "s")
+    assert p.returncode == 1 and untouched and "older release" in p.stderr
+    for side in ("main", "second"):
+        (pair.root / side / "plots/run.sh").write_text("SLEEPER_AWAKE")
+    said.write_text("running 1 ")
+    p, untouched = pair("awake", "plots", "on", "m", "s")
+    assert p.returncode == 0 and untouched and p.stdout.count("would: PLOTS_AWAKE=1") == 2 and "would: recreate plots" in p.stdout, p.stdout + p.stderr
+    p, untouched = pair("awake", "brawl", "off", "m", "s")
+    assert p.returncode == 0 and p.stdout.count("would: BRAWL_AWAKE=0") == 2
+    p, untouched = pair("awake", "plots", "on", "m", "s", "--go", BUSY="plots")
+    assert p.returncode == 1 and untouched and "somebody is online: plots" in p.stderr
+    for a in (("race", "on"), ("plots", "maybe")):
+        assert pair("awake", *a, "m", "s")[0].returncode == 2
+    for side in ("main", "second"):
+        (pair.root / side / "ops.sh").write_bytes((SMP / "ops.sh").read_bytes())
+        (pair.root / side / "ops.sh").chmod(0o755)
+    for onoff, value in (("on", 1), ("off", 0)):
+        p, _ = pair("awake", "plots", onoff, "m", "s", "--go")
+        ups = re.findall(r"^docker compose up .*", (pair.root / "log").read_text(), re.M)
+        assert p.returncode == 0 and ups == ["docker compose up -d --no-deps plots"], p.stdout + p.stderr
+        for side in ("main", "second"):
+            assert re.findall(r"_AWAKE=.*", (pair.root / side / ".env").read_text()) == [f"_AWAKE={value}"]

@@ -6,6 +6,7 @@
 #   tools/race-move.sh back  <main> <second> --second-is-dead             EVERY server that was there, without the second computer: each from
 #                                                                         the newest copy of its backup on the main one (later things are lost),
 #                                                                         or the folder that stayed, when that is newer
+#   tools/race-move.sh awake <plots|brawl> <on|off> <main> <second>       it stays awake (no waiting for players), or sleeps when nobody is on
 #   tools/race-move.sh sync  <main> <second> [--restart]                  after a release: the same commit, jar and private files there
 #
 # <server>: race, fps, kitpvp, plots or brawl; left away it is race. The last two are moved asleep or awake and are never woken for it. <main>, <second>: ssh names here. --key-name: the second computer's ssh name ON the
@@ -17,14 +18,15 @@
 set -euo pipefail
 die() { echo "STOP: $*" >&2; exit 1; }
 say() { echo "== $*"; }
-usage() { sed -n '4,9p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '4,10p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
 SERVERS=(race fps kitpvp plots brawl)
 sleeper() { [[ "$1" == plots || "$1" == brawl ]]; }                           # mostly asleep (plots/run.sh); packs its own backups
 parts() { if sleeper "$1"; then echo "$1"; else echo "$1 $1-backup"; fi; }    # its containers on the second computer
 [[ $# -ge 3 ]] || usage
-way="$1" s=race; shift
+way="$1" s=race onoff=""; shift
 if [[ " ${SERVERS[*]} " == *" $1 "* ]]; then s="$1"; shift; fi
+if [[ "$way" == awake ]]; then sleeper "$s" && [[ "$1" == on || "$1" == off ]] || usage; onoff="$1"; shift; fi
 [[ $# -ge 2 ]] || usage
 main="$1" second="$2"; shift 2
 go=0 key="" dead=0 restart=0
@@ -38,7 +40,7 @@ while (($#)); do
   esac
   shift
 done
-[[ "$way" =~ ^(there|back|sync)$ ]] || usage
+[[ "$way" =~ ^(there|back|sync|awake)$ ]] || usage
 [[ "$dead" == 0 || "$way" == back ]] || die "--second-is-dead belongs to back"
 mdir="${SMP_MAIN_DIR:-smp}" sdir="${SMP_SECOND_DIR:-smp}"
 opts=(-o BatchMode=yes -o ConnectTimeout=10)
@@ -65,8 +67,9 @@ STAMP="$(date +%Y%m%d-%H%M%S)"
 
 online() {   # online M|S service...: names of the servers somebody is on
   # a sleeper says itself whether anybody waits for it; only while it is up there is somebody to ask
-  "$1" "$SETTING"' for s in '"${*:2}"'; do case "$s" in plots|brawl) case "$(head -c 20 "$d/$s-run/state" 2>/dev/null)" in
-    "running "*) ;; "starting "*|"full "*) echo "$s: somebody waits for it to start"; continue ;; "backup "*) echo "$s: it is packing its backup, a minute please"; continue ;; *) echo "$s ?"; continue ;; esac ;; esac
+  "$1" "$SETTING"' for s in '"${*:2}"'; do case "$s" in plots|brawl) case "$(head -c 200 "$d/$s-run/state" 2>/dev/null)" in
+    "running "*) ;; "starting "*"by itself"*) echo "$s: it is starting by itself, a minute please"; continue ;; *"staying awake needs"*) echo "$s ?"; continue ;; "stopping "*) echo "$s: it is stopping for its backup, a minute please"; continue ;;
+    "starting "*|"full "*) echo "$s: somebody waits for it to start"; continue ;; "backup "*) echo "$s: it is packing its backup, a minute please"; continue ;; *) echo "$s ?"; continue ;; esac ;; esac
     '"l=\"\$(docker compose exec -T \$s rcon-cli list 2>/dev/null </dev/null || true)\"; case \"\$l\" in *'There are 0 of'*) ;; *'There are '*) echo \"\$s: \$l\" ;; *) echo \"\$s ?\" ;; esac; done"
 }
 nobody() {   # nobody <server>...: on none of these, each asked where it runs
@@ -148,6 +151,20 @@ worldedit() {   # the one jar of the plots that isn't in the image, the repo or 
   }
   [[ "$sum" == "$(S "cat '$sdata/$jar' 2>/dev/null | sha256sum")" ]] || act "copy the plots' WorldEdit jar" bring
 }
+
+# ------------------------------------------------------------------ awake
+if [[ "$way" == awake ]]; then
+  quiet=1 key="${s^^}_AWAKE" value=0; if [[ "$onoff" == on ]]; then value=1; fi
+  side=M; if has "$gone" "$s"; then side=S; fi
+  for x in M S; do "$x" "grep -q SLEEPER_AWAKE plots/run.sh" || die "an older release on one of the two: sync first"; done
+  nobody "$s"
+  # in both .env files: a server that moves later stays what it is, and the two are compared at every sync
+  act "$key=$value in .env on the main computer" M "./ops.sh setenv $key $value"
+  act "$key=$value in .env on the second computer" S "./ops.sh setenv $key $value"
+  act "recreate $s where it runs" "$side" "docker compose up -d --no-deps $s"
+  if [[ $go == 1 ]]; then healthy "$side" "$s" || die "$s didn't come up: docker compose logs $s"; "$side" "$SETTING"' cat "$d/'"$s"'-run/state"'; fi
+  exit 0
+fi
 
 # ------------------------------------------------------------------ sync
 if [[ "$way" == sync ]]; then

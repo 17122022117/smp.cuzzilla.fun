@@ -501,6 +501,7 @@ services:
       CFG_FORWARDING_SECRET_FILE: /run/secrets/forwarding
       SMP_POLISH_PRIVATE: /private/polish.yml
       SMP_PLOTS_IDLE_MINUTES: "10"      # nobody on for this long: it stops by itself
+      SLEEPER_AWAKE: ${PLOTS_AWAKE:-0}  # 1 = it never does (plots/README.md § Staying awake)
       SMP_VOICE_URL: http://gateway:8080/internal/voice/positions
       SMP_BUILDS_URL: http://gateway:8080/internal/schematics/save   # /build save (its secret below says who sends)
       SMP_BOT_URL: http://bot:8090                   # its chat -> Discord, tagged "plots" (chat + owner notes only)
@@ -580,6 +581,8 @@ services:
       CFG_FORWARDING_SECRET_FILE: /run/secrets/forwarding
       SMP_POLISH_PRIVATE: /private/polish.yml
       SMP_BRAWL_IDLE_MINUTES: "10"      # nobody on for this long: it stops by itself
+      SLEEPER_AWAKE: ${BRAWL_AWAKE:-0}  # 1 = it never does (plots/README.md § Staying awake)
+      PLOTS_AWAKE: ${PLOTS_AWAKE:-0}    # then those start before it
       SMP_VOICE_URL: http://gateway:8080/internal/voice/positions
       SMP_STATS_URL: http://gateway:8080/internal/stats              # wins on /stats
       SMP_BOT_URL: http://bot:8090                   # its chat -> Discord, tagged "brawl" (chat + owner notes only)

@@ -21,6 +21,9 @@ stops it after 10 minutes without players. What it is doing: `cat data/brawl-run
 the season's; the 2.5 GB check is what keeps it from coming to that (plots/README.md). `docker compose exec brawl rcon-cli` only
 answers while it is awake.
 
+`BRAWL_AWAKE=1` keeps it awake: plots/README.md § Staying awake. Its arenas are put right after every round, and unloaded parts come back from the
+clean copy, so days without a new start do no harm to the map; the start anew each night is there so that nothing else can pile up.
+
 After each stop it packs `backups-brawl/brawl-*.tar.gz` (the last 14): wins and settings, never the world, which is made new at every start
 anyway. It can run on a second computer: race/SECOND-COMPUTER.md.
 

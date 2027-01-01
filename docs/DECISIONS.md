@@ -1678,6 +1678,9 @@ page + map heads (smp:qol 9 in, 8 out, feature 2048); FriendFire = no damage. Ot
   rings a bell beside it (plots/bell.py, two fixed requests, one secret): no Docker, no RCON, no words passed on. Whoever takes over the
   gateway can wake the plots and nothing else. (Until 2027-01-01 the gateway touched the file itself, in a shared folder; that can't work
   from another computer, and two ways would have been two things to test. So it is the bell everywhere.)
+- **Staying awake is a switch, off by default** (PLOTS_AWAKE, BRAWL_AWAKE; 2027-01-01). Whoever starts because nobody asked needs more free memory than whoever starts
+  for a player (4 GB, 2.5 GB), and its own 1.5 GB alone never bring it back: otherwise it would go up and down when memory is short. A start anew each night instead
+  of hunting for leaks: nobody notices it, and the backup of a stopped server is the best one.
 - **Nothing of the season in it:** own flat world (seed 0), own RCON password without the usual fallback to the smp's, own event
   secret, none of the smp's folders. Velocity's forwarding secret is the one thing all servers behind the proxy share.
 - **FAWE pinned by sha512**, checked by the container before every start: another file and it doesn't start.

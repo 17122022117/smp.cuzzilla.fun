@@ -647,3 +647,227 @@ def test_it_never_sleeps_on_a_folder_that_moved_away(tmp_path, name):
     (tmp_path / "data/MOVED-AWAY").write_text("2027-01-01 to the second computer\n")
     r = subprocess.run(["bash", str(SMP / "plots/run.sh")], env=b.env, capture_output=True, text=True, timeout=10)
     assert r.returncode == 78 and "NOT STARTING" in r.stderr and not b.state() and b.starts() == 0
+
+
+# ---------------------------------------------------------------- staying awake (PLOTS_AWAKE / BRAWL_AWAKE in .env)
+def awake(d: Path, name="plots", players=0, **env) -> Box:
+    b = Box(d) if name == "plots" else brawl_box(d)
+    (d / "players").write_text(str(players))
+    b.tool("rcon-cli", '#!/bin/bash\necho "$@" >> "$BOX/rcon"\n[[ "$1" == "$(cat "$BOX/refuses" 2>/dev/null)" ]] && exit 1\n'
+                       'case "$1" in list) echo "There are $(cat "$BOX/players") of a max of 10 players online:";; stop) touch "$BOX/stop";; esac\n')
+    b.tool("getent", '#!/bin/bash\n[[ -e "$BOX/host-$2" ]]\n')
+    b.tool("mc-monitor", '#!/bin/bash\n[[ "$3" == localhost ]] && { [[ -e "$BOX/up" ]]; exit; }\necho "$3" >> "$BOX/asked-for"; [[ "$(cat "$BOX/host-$3")" == up ]]\n')
+    quick = dict(SLEEPER_AWAKE="1", SLEEPER_FIRST_SECONDS="0", SLEEPER_LOOK_SECONDS="0", SLEEPER_NIGHT_UP_SECONDS="999999")
+    b.env.update({**quick, **env})
+    return b
+
+
+@pytest.mark.parametrize("name", ["plots", "brawl"])
+def test_awake_it_starts_by_itself_and_comes_back_after_a_crash(tmp_path, name):
+    b = awake(tmp_path, name).run()
+    try:
+        assert b.until("starting").split(" ", 2)[2].strip() == "by itself"
+        b.until("running")
+        os.kill(int((b.d / "starts").read_text().split()[0]), signal.SIGKILL)
+        (b.d / "up").unlink()
+        b.until("starting"), b.until("running")
+        assert b.starts() == 2 and "ended unexpectedly" in (b.d / "state/crashed").read_text(), "nobody rang, and the watchdog still hears of it"
+        assert not (b.d / "rcon").exists(), "no reason to ask it anything"
+    finally:
+        b.kill()
+
+
+def test_off_is_todays_behaviour(tmp_path):
+    b = awake(tmp_path, SLEEPER_AWAKE="0").run()
+    try:
+        time.sleep(2.5)
+        assert b.starts() == 0 and b.state().split(" ", 2)[2].strip() == ""
+    finally:
+        b.kill()
+
+
+def test_awake_the_servers_that_never_sleep_come_first(tmp_path):
+    b = awake(tmp_path, "brawl", PLOTS_AWAKE="1")
+    for s in ("race", "fps", "plots"):
+        (tmp_path / f"host-{s}").write_text("starting")
+    b.run()
+    try:
+        time.sleep(1.5)
+        for s in ("race", "fps"):
+            (tmp_path / f"host-{s}").write_text("up")
+        time.sleep(1.5)
+        assert b.starts() == 0, "the plots are still starting, and they go before Brawl"
+        (tmp_path / "host-plots").write_text("up")
+        b.until("running")
+        assert "kitpvp" not in (tmp_path / "asked-for").read_text(), "not on this network: nobody to wait for"
+    finally:
+        b.kill()
+
+
+def test_awake_it_never_waits_for_ever_and_a_player_goes_before_the_others(tmp_path):
+    b = awake(tmp_path, SLEEPER_AFTER_SECONDS="3")
+    (tmp_path / "host-race").write_text("broken")
+    b.run()
+    try:
+        b.until("running")
+        assert time.time() - float((tmp_path / "starts").read_text().split()[1]) < 3
+        b.kill()
+        (tmp_path / "up").unlink(missing_ok=True)
+        b.env["SLEEPER_AFTER_SECONDS"] = "99"
+        b.run()
+        b.ring()
+        b.until("running", 5)
+    finally:
+        b.kill()
+
+
+def test_awake_it_makes_room_when_memory_gets_short_and_comes_back(tmp_path):
+    b = awake(tmp_path, players=2).run()
+    try:
+        b.until("running")
+        b.free(1000)
+        time.sleep(7)
+        assert b.state().startswith("running") and b.starts() == 1, "never while somebody is on"
+        (tmp_path / "players").write_text("0")
+        assert "making room" in b.until("stopping")
+        assert re.fullmatch(r"full \d+ 1000 MB free, staying awake needs 4000\n", b.until("full"))
+        b.free(3900)
+        time.sleep(4)
+        assert b.starts() == 1, "its own 1.5 GB came free: that alone must not bring it back, or it would go up and down"
+        b.ring()
+        b.until("running")
+        assert b.starts() == 2, "but whoever wants to play gets it, as ever"
+        (tmp_path / "stop").touch()
+        b.until("full")
+        b.free(4100)
+        b.until("running")
+    finally:
+        b.kill()
+
+
+@pytest.mark.parametrize("name", ["plots", "brawl"])
+def test_awake_it_starts_anew_at_night_when_nobody_is_on(tmp_path, name):
+    hour = (time.gmtime(time.time() - 1200).tm_hour) % 24
+    b = awake(tmp_path, name, players=1, SLEEPER_NIGHT_UP_SECONDS="0", SLEEPER_NIGHT_HOUR=str(hour), SLEEPER_NIGHT_LOOKS="2").run()
+    try:
+        b.until("running")
+        time.sleep(4)
+        assert b.starts() == 1, "somebody is on"
+        (tmp_path / "players").write_text("0")
+        b.until("stopping")
+        b.env["SLEEPER_NIGHT_UP_SECONDS"] = "999999"
+        b.until("starting")
+        f = b.backups()[0]
+        assert f.name.startswith(name + "-") and f.name.endswith(".gz"), "with the cleanest backup there is"
+        b.until("running")
+        assert not (tmp_path / "state/crashed").exists()
+    finally:
+        b.kill()
+
+
+@pytest.mark.parametrize("hour,up", [(3, 0), (20, 0), (0, 999999)])
+def test_awake_only_at_night_and_only_once(tmp_path, hour, up):
+    """(hour: this many hours after now the night begins; 20 = it began four hours ago and is over)"""
+    night = (time.gmtime().tm_hour + hour) % 24
+    b = awake(tmp_path, SLEEPER_NIGHT_UP_SECONDS=str(up), SLEEPER_NIGHT_HOUR=str(night), SLEEPER_NIGHT_LOOKS="1").run()
+    try:
+        b.until("running")
+        time.sleep(3)
+        assert b.starts() == 1 and b.state().startswith("running")
+    finally:
+        b.kill()
+
+
+@pytest.mark.parametrize("name", ["plots", "brawl"])
+def test_awake_it_packs_once_a_day_without_a_stop(tmp_path, name):
+    b = awake(tmp_path, name, players=1, SLEEPER_DAY_SECONDS="3", SLEEPER_DAY_LATE_SECONDS="999").run()
+    try:
+        b.until("running")
+        time.sleep(5)
+        assert not b.backups(), "somebody is on: perhaps in the middle of a big edit, it can wait"
+        (tmp_path / "players").write_text("0")
+        end = time.time() + 8
+        while time.time() < end and not [f for f in b.backups() if f.name.endswith(".gz")]:
+            time.sleep(0.1)
+        time.sleep(0.5)
+        f = b.backups()[0]
+        assert f.name.startswith(name + "-") and b.starts() == 1 and b.state().startswith("running")
+        asked = [l for l in (tmp_path / "rcon").read_text().splitlines() if l != "list"]
+        assert asked[:3] == (["save-off", "save-all flush", "save-on"] if name == "plots" else []), "Brawl's world is never saved"
+    finally:
+        b.kill()
+
+
+def test_awake_with_players_round_the_clock_it_is_packed_all_the_same(tmp_path):
+    b = awake(tmp_path, players=3, SLEEPER_DAY_SECONDS="1", SLEEPER_DAY_LATE_SECONDS="2").run()
+    try:
+        b.until("running")
+        time.sleep(6)
+        assert [f for f in b.backups() if f.name.endswith(".gz")] and b.starts() == 1
+    finally:
+        b.kill()
+
+
+@pytest.mark.parametrize("broken", ["tar", "save-all", "save-on"])
+def test_saving_goes_on_after_a_backup_that_fails(tmp_path, broken):
+    b = awake(tmp_path, SLEEPER_DAY_SECONDS="1")
+    if broken == "tar":
+        b.tool("tar", "#!/bin/bash\nexit 2\n")
+    else:
+        (tmp_path / "refuses").write_text(broken)
+    b.run()
+    try:
+        b.until("running")
+        end = time.time() + 15
+        while "backup" not in b.state() and time.time() < end:
+            time.sleep(0.1)
+        assert b.state().startswith("running") and ("saving is still off" if broken == "save-on" else "the last backup failed") in b.state()
+        asked = (tmp_path / "rcon").read_text().splitlines()
+        assert asked.count("save-on") == (5 if broken == "save-on" else 1) and asked.count("save-off") == 1, "the next try is an hour away"
+    finally:
+        b.kill()
+
+
+def test_a_stop_in_the_middle_of_a_live_backup_switches_saving_on_again(tmp_path):
+    b = awake(tmp_path, SLEEPER_DAY_SECONDS="1")
+    b.tool("tar", '#!/bin/bash\ntouch "$BOX/packing"; exec sleep 30\n')
+    b.run()
+    try:
+        b.until("running")
+        end = time.time() + 10
+        while not (tmp_path / "packing").exists() and time.time() < end:
+            time.sleep(0.05)
+        b.p.terminate()
+        assert b.p.wait(15) == 0 and not b.backups() and "save-on" in (tmp_path / "rcon").read_text()
+        assert (tmp_path / "data/plots/saved").exists()
+    finally:
+        b.kill()
+
+
+def test_awake_it_rests_after_three_quick_crashes_unless_somebody_asks(tmp_path):
+    b = awake(tmp_path, PLOTS_REST_SECONDS="999").run()
+    try:
+        for n in range(1, 4):
+            end = time.time() + 10
+            while not (b.starts() == n and b.state().startswith("running")) and time.time() < end:
+                time.sleep(0.05)
+            (tmp_path / "up").unlink()
+            os.kill(int((tmp_path / "starts").read_text().splitlines()[-1].split()[0]), signal.SIGKILL)
+        assert "crashed three times" in b.until("broken")
+        time.sleep(2)
+        assert b.starts() == 3
+        b.ring()
+        b.until("running")
+    finally:
+        b.kill()
+
+
+def test_awake_smp_polish_is_told_not_to_stop_it(tmp_path):
+    b = awake(tmp_path)
+    b.tool("server", FAKE_SERVER.replace('cd "$BOX";', 'cd "$BOX"; echo "$SMP_PLOTS_IDLE_MINUTES" > idle;'))
+    b.run(SMP_PLOTS_IDLE_MINUTES="10")
+    try:
+        b.until("running")
+        assert (tmp_path / "idle").read_text() == "0\n"
+    finally:
+        b.kill()

@@ -1289,7 +1289,7 @@ def test_the_plot_server_is_wired_and_shares_nothing_with_the_season():
     for word in ("SMP_SEED", "CFG_SEED", "TEST_SEED", "BOT_EVENT_SECRET", "smp/private", "docker.sock", "privileged"):
         assert word not in text, word
     refs = set(re.findall(r"\$\{(\w+)", text))
-    assert refs <= {"PLOTS_LIVE", "BRAWL_LIVE", "SMP_VERSION", "PAPER_BUILD", "PLOTS_MEMORY", "SMP_OPS", "RCON_PASSWORD_PLOTS", "PLOTS_EVENT_SECRET",
+    assert refs <= {"PLOTS_LIVE", "BRAWL_LIVE", "SMP_VERSION", "PAPER_BUILD", "PLOTS_MEMORY", "PLOTS_AWAKE", "SMP_OPS", "RCON_PASSWORD_PLOTS", "PLOTS_EVENT_SECRET",
                     "SMP_DATA_DIR", "SMP_BACKUP_DIR"}, refs
     assert env["RCON_PASSWORD"] == "${RCON_PASSWORD_PLOTS:-}", "never the season server's, not even as a fallback"
     assert env["SEED"] == "0" and env["LEVEL"] == "plots" and env["MODE"] == "creative" and env["FORCE_GAMEMODE"] == "true"
@@ -1346,7 +1346,7 @@ def test_the_brawl_server_is_wired_and_shares_nothing_with_the_season():
     for word in ("SMP_SEED", "CFG_SEED", "TEST_SEED", "BOT_EVENT_SECRET", "smp/private", "docker.sock", "privileged"):
         assert word not in text, word
     refs = set(re.findall(r"\$\{(\w+)", text))
-    assert refs == {"RACE_LIVE", "PLOTS_LIVE", "BRAWL_LIVE", "SMP_VERSION", "PAPER_BUILD", "BRAWL_MEMORY", "SMP_OPS", "RCON_PASSWORD_BRAWL",
+    assert refs == {"RACE_LIVE", "PLOTS_LIVE", "BRAWL_LIVE", "SMP_VERSION", "PAPER_BUILD", "BRAWL_MEMORY", "PLOTS_AWAKE", "BRAWL_AWAKE", "SMP_OPS", "RCON_PASSWORD_BRAWL",
                     "BRAWL_EVENT_SECRET", "SMP_DATA_DIR", "SMP_BACKUP_DIR"}, refs
     assert env["RCON_PASSWORD"] == "${RCON_PASSWORD_BRAWL:-}", "never the season server's, not even as a fallback"
     assert env["LEVEL"] == "brawl" and env["MODE"] == "adventure" and env["SEED"] == "0" and env["GENERATE_STRUCTURES"] == "false"

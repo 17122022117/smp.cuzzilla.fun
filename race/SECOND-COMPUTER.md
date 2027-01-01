@@ -78,6 +78,7 @@ server as soon as its computer is back. `/race/`, `/fps/` and `/kitpvp/` show ".
 server is back and really ready; somebody who was playing there gets that line after about 25 seconds. The watchdog sends one message, about the computer.
 
 ## Everyday
+`tools/race-move.sh awake plots|brawl on|off <main> <second>`: no waiting for their start, for 1.5 GB each (plots/README.md § Staying awake).
 `./ops.sh race|fps|kitpvp|plots|brawl status|list|logs|restart|backup|fetch` and `race-laps` work wherever the server runs, `players ban` kicks there
 too. Any other console command of a server that is away: on the second computer, `docker compose exec <server> rcon-cli <command>`. A new map
 (`fps-install`, `kitpvp-install`, `brawl-install`; also `plots-install` and `plots-restore`): bring the server back first; ops.sh refuses otherwise.

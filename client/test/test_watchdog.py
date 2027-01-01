@@ -373,8 +373,18 @@ def test_the_plots_are_never_checked_until_plots_live_and_sleeping_is_fine(box):
     assert "RCON" in reasons()["plots:rcon"]
     box.rcon_down.clear()
     assert reasons() == {}
-    says("asleep the last backup failed (docker compose logs plots)")
-    assert "the last backup failed" in reasons()["plots:backup"]
+    for word in ("asleep", "running"):
+        says(word + " the last backup failed (docker compose logs plots)")
+        assert "the last backup failed" in reasons()["plots:backup"]
+    # PLOTS_AWAKE: empty and up for weeks is as fine as asleep, and a start that waits for memory says what it is
+    says("running", 30 * 86400)
+    assert reasons() == {}
+    says("full 3000 MB free, staying awake needs 4000")
+    assert reasons() == {"plots:start": "the plot server should be awake, but the computer has too little memory: 3000 MB free, staying awake needs 4000"}
+    says("stopping nobody is on: starting anew for the night", 60)
+    assert reasons() == {}
+    says("stopping nobody is on: starting anew for the night", 400)
+    assert "stopping for 6 min" in reasons()["plots:start"]
     # it ran, and no backup came of it for days
     says("asleep")
     ran = box.data / "plots" / "logs" / "latest.log"

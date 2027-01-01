@@ -331,11 +331,13 @@ def judge_sleeper(c: Ctx, out: dict, name: str, called: str, state: str, crashed
     if word == "broken":
         out[f"{name}:start"] = f"{called} can't start: {why.strip()[:160]}"
     elif word == "full":
-        out[f"{name}:start"] = f"somebody wants {called}, but the computer has too little memory: {why.strip()[:160]}"
-    elif word == "starting" and age > PLOTS_START:
-        out[f"{name}:start"] = f"{called} has been starting for {int(age // 60)} min"
+        whose = f"{called} should be awake" if "staying awake" in why else f"somebody wants {called}"      # (PLOTS_AWAKE / BRAWL_AWAKE)
+        out[f"{name}:start"] = f"{whose}, but the computer has too little memory: {why.strip()[:160]}"
+    elif word in ("starting", "stopping") and age > PLOTS_START:
+        out[f"{name}:start"] = f"{called} has been {word} for {int(age // 60)} min"
     elif word == "running":
         out[f"{name}:rcon"] = None if rcon() else silent
+    out[f"{name}:backup"] = f"{called}: {why.strip()[:160]}" if word in ("asleep", "running") and "backup" in why else None
     return word, why
 
 
@@ -361,12 +363,9 @@ def check_plots(c: Ctx, out: dict) -> None:
 
 
 def judge_plots_backup(c: Ctx, out: dict, said: tuple[str, str] | None, ran: float, newest: float) -> None:
-    out["plots:backup"] = None
     if said is None:
-        return
-    word, why = said
-    if word == "asleep" and "backup" in why:
-        out["plots:backup"] = f"the plots: {why.strip()[:160]}"
+        out["plots:backup"] = None
+    if said is None or out["plots:backup"]:
         return
     if ran > newest and c.now() - (newest or ran) > PLOTS_BACKUP_DAYS * 86400:
         out["plots:backup"] = f"no backup of the plots for {int((c.now() - (newest or ran)) // 86400)} days"

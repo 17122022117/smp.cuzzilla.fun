@@ -10,6 +10,10 @@
 # (from this computer or another one, race/SECOND-COMPUTER.md). Nothing is ever read from that file or passed on, so whoever controls the
 # gateway can start this server and do nothing else to it.
 #
+# With SLEEPER_AWAKE=1 (.env: PLOTS_AWAKE, BRAWL_AWAKE) it doesn't sleep: it starts by itself, after the servers that never sleep, and
+# comes back after a crash. When nobody is on it starts anew once a night (the cleanest backup, and nothing can pile up), and it
+# stops when the computer runs short of memory. See "awake" below.
+#
 # $STATE says what goes on, for tools/watchdog.py and (through bell.py) the gateway's waiting page:
 # "<asleep|starting|running|stopping|backup|broken|full> <since, unix time> <why>".
 # A server that was killed or crashed also leaves "<when, unix time> <why>" in the file `crashed` beside it.
@@ -41,6 +45,22 @@ fi
 # If memory does run out, Linux ends the one with the most points: the Java started here, never the season's server. Only Java
 # gets them: this waiting shell with 500 points would be ended first and free nothing.
 OOM_POINTS="${SLEEPER_OOM_POINTS:-500}"
+
+# ---- staying awake
+case "${SLEEPER_AWAKE:-0}" in 1|true|yes) AWAKE=1 ;; *) AWAKE=0 ;; esac
+AFTER="${SLEEPER_AFTER-smp race fps kitpvp}"            # after a start of the computer these come first; who isn't on this network doesn't count
+if [[ "$NAME" == brawl ]]; then case "${PLOTS_AWAKE:-0}" in 1|true|yes) AFTER+=" plots" ;; esac; fi
+FIRST_SECONDS="${SLEEPER_FIRST_SECONDS:-20}" AFTER_SECONDS="${SLEEPER_AFTER_SECONDS:-300}"     # never earlier, never waiting longer for them
+AWAKE_ROOM_MB="${SLEEPER_AWAKE_ROOM_MB:-4000}"          # starting because nobody asked needs more room than starting for somebody
+LOW_MB="${SLEEPER_LOW_MB:-1500}"                        # less than this left and nobody on: it stops, the others need it more
+[[ "$NAME" == brawl ]] && LOW_LOOKS=2 || LOW_LOOKS=4    # ... at the so manieth look in a row: Brawl first, perhaps that is enough
+LOOK_SECONDS="${SLEEPER_LOOK_SECONDS:-60}"
+NIGHT_HOUR="${SLEEPER_NIGHT_HOUR:-0}"                   # UTC; for three hours from then on, Brawl twenty minutes later than the plots
+NIGHT_LOOKS="${SLEEPER_NIGHT_LOOKS:-10}"                # empty for so many looks in a row
+NIGHT_UP_SECONDS="${SLEEPER_NIGHT_UP_SECONDS:-21600}"   # up for less: not again
+DAY_SECONDS="${SLEEPER_DAY_SECONDS:-86400}"             # the newest backup is older: one while it runs, as soon as nobody is on ...
+DAY_LATE_SECONDS="${SLEEPER_DAY_LATE_SECONDS:-10800}"   # ... or anyway, this much later
+QUICK_SECONDS=600                                       # crashed this soon three times in a row: it rests, unless somebody asks
 
 child="" packing="" bell="" leaving=0 failed=0 trouble="" crash=0
 now() { date +%s; }
@@ -98,11 +118,13 @@ ops_here() {
   jq -e --arg want "$OPS" '[.[] | .name, .uuid | ascii_downcase] as $have | [$want | splits("[,\\s]+") | select(. != "") | ascii_downcase] - $have == []' "$DATA/ops.json" >/dev/null 2>&1
 }
 
-# Is there memory for a start? Says how much is missing. A computer that doesn't say counts as yes.
+# Is there memory for a start (room), or to stay awake (room awake)? Says how much is missing. A computer that doesn't say counts as yes.
+left() { awk '$1 == "MemAvailable:" { print int($2 / 1024) }' "$MEMINFO" 2>/dev/null; }
 room() {
-  local left
-  left="$(awk '$1 == "MemAvailable:" { print int($2 / 1024) }' "$MEMINFO" 2>/dev/null)"
-  [[ -z "$left" ]] || (( left >= ROOM_MB )) || { echo "$left MB free, a start needs $ROOM_MB"; return 1; }
+  local left need="$ROOM_MB" what="a start needs"
+  [[ "${1:-}" == awake ]] && need="$AWAKE_ROOM_MB" what="staying awake needs"
+  left="$(left)"
+  [[ -z "$left" ]] || (( left >= need )) || { echo "$left MB free, $what $need"; return 1; }
 }
 
 # pack <live|stopped|crashed>: the world and the plugins' data, never binaries or logs. Given up when somebody wants to play.
@@ -138,35 +160,87 @@ pack() {
   fi
 }
 
+# While it runs. Brawl has nothing to save first: its world is thrown away, and its files are always whole. If this script dies in
+# between, its container and the server end with it, and a server always starts with saving on.
 live_backup() {
-  rcon-cli save-off >/dev/null 2>&1 && rcon-cli save-all flush >/dev/null 2>&1 && pack live
-  rcon-cli save-on >/dev/null 2>&1 || say "could not switch saving back on"
+  if [[ "$NAME" == brawl ]]; then pack live; return; fi
+  if rcon-cli save-off >/dev/null 2>&1 && rcon-cli save-all flush >/dev/null 2>&1; then pack live
+  else trouble="the last backup failed: the server didn't answer"; fi
+  for _ in {1..5}; do rcon-cli save-on >/dev/null 2>&1 && return; nap; done
+  say "could not switch saving back on"; trouble="saving is still off after the last backup (restart it)"
 }
 
-# One run of the server, from start to stop. 0 = it was up (and has stopped by itself or crashed), 1 = it never got there.
+# ---- awake
+empty() { rcon-cli list 2>/dev/null | grep -q "There are 0 of"; }
+# The servers that never sleep come first after a start of the computer.
+others_up() {
+  local h up=$(( $(now) - born ))
+  (( up >= FIRST_SECONDS )) || return 1
+  (( up < AFTER_SECONDS )) || return 0
+  for h in $AFTER; do
+    getent hosts "$h" >/dev/null 2>&1 || continue
+    mc-monitor status --host "$h" --port 25565 --timeout 2s >/dev/null 2>&1 || return 1
+  done
+}
+night() {
+  local late=0; [[ "$NAME" == brawl ]] && late=1200
+  (( $(now) - began >= NIGHT_UP_SECONDS && ($(now) + 86400 - NIGHT_HOUR * 3600 - late) % 86400 < 10800 ))
+}
+# Once a minute while it is up: is there a reason to stop or to pack? Only then the server is asked whether it is empty.
+look() {
+  local left night=0 due=0 s
+  (( $(now) - looked >= LOOK_SECONDS )) || return 0
+  looked="$(now)"
+  left="$(left)"
+  if [[ -n "$left" ]] && (( left < LOW_MB )); then (( ++low )); else low=0; fi
+  night && night=1
+  (( $(now) - packed > DAY_SECONDS )) && due=1
+  (( low || night || due )) || { quiet=0; return 0; }
+  s="$(signal)"                                         # somebody on the waiting page counts as well
+  if [[ "$s" == "$rung" ]] && empty; then (( ++quiet )); else quiet=0; fi
+  rung="$s"
+  if (( low >= LOW_LOOKS && quiet )); then goodbye "$left MB free: making room for the others"
+  elif (( night && quiet >= NIGHT_LOOKS )); then goodbye "nobody is on: starting anew for the night"
+  elif (( due )) && (( quiet || $(now) - packed > DAY_SECONDS + DAY_LATE_SECONDS )); then
+    packed="$(now)"; live_backup; state running "$trouble"
+    [[ -z "$trouble" ]] || packed=$(( $(now) - DAY_SECONDS + 3600 ))     # again in an hour
+  fi
+}
+goodbye() {
+  say "$1"; state stopping "$1"; stopping="$(now)"
+  rcon-cli stop >/dev/null 2>&1 || kill -TERM "$child" 2>/dev/null
+}
+
+# One run of the server, from start to stop; run "by itself" when nobody asked. 0 = it was up (and has stopped by itself or crashed), 1 = it never got there.
 run() {
-  local why began up=0 packed code here=0 known=0
+  local why up=0 packed code here=0 known=0 looked=0 low=0 quiet=0 rung stopping=0
   if ! why="$(ready)"; then say "$why"; state broken "$why"; failed=3; return 1; fi
   [[ "$NAME" == plots ]] && rm -f "$DATA"/plugins/FastAsyncWorldEdit*.jar         # the image copies the pinned one in again
   began="$(now)"; packed="$began"
-  state starting
+  rung="$(signal)"
+  state starting "${1:-}"
   say "starting"
   fresh || return 1
   plugins_here && here=1
   ops_here && known=1
   ( (( here )) && unset MODRINTH_PROJECTS
     (( known )) && unset OPS
+    (( AWAKE )) && export SMP_PLOTS_IDLE_MINUTES=0 SMP_BRAWL_IDLE_MINUTES=0     # (smp-polish: never stop because it is empty)
     { echo "$OOM_POINTS" > "/proc/$BASHPID/oom_score_adj"; } 2>/dev/null; exec "$START" ) & child=$!
   while kill -0 "$child" 2>/dev/null; do
     seen="$(signal)"                                    # whoever rings while it is up needs no other start afterwards
     if (( ! up )); then
       if mc-monitor status --host localhost --port 25565 --timeout 2s >/dev/null 2>&1; then
-        up=1; failed=0; state running; say "up after $(( $(now) - began )) s"
+        up=1; failed=0; state running "$trouble"; say "up after $(( $(now) - began )) s"
       elif (( $(now) - began > START_SECONDS )); then
         say "not up after $START_SECONDS s: stopping it"
         kill -TERM "$child"; for _ in {1..60}; do kill -0 "$child" 2>/dev/null || break; nap; done
         kill -KILL "$child" 2>/dev/null
       fi
+    elif (( stopping )); then
+      (( $(now) - stopping < 120 )) || { stopping="$(now)"; kill -TERM "$child" 2>/dev/null; }
+    elif (( AWAKE )); then
+      (( leaving )) || look
     elif [[ "$NAME" == plots ]] && (( ! leaving && $(now) - packed > LIVE_BACKUP_SECONDS )); then
       packed="$(now)"; live_backup
     fi
@@ -187,26 +261,37 @@ mkdir -p "$BACKUPS"; rm -f "$BACKUPS"/*.part
 ( set -C; : > "$WAKE" ) 2>/dev/null                      # new and empty, or it is there already; never through a link
 [[ -n "${SMP_BOT_SECRET:-}" ]] || say "no secret, so no bell: nobody can wake this server (./ops.sh secrets)"
 seen="$(signal)" full=0                                 # full = when a start was last put off for lack of memory
-say "asleep"; state asleep
+born="$(now)" began=0 next=0 first="$AWAKE" quick=0      # awake: when to start by itself, and whether it waits for the others first
+say "asleep"; state asleep "$( (( AWAKE )) && echo "starts by itself after the others")"
 while (( ! leaving )); do
   nap
-  s="$(signal)"
-  if [[ "$s" == "$seen" ]]; then
+  s="$(signal)" by="" need=""
+  if (( AWAKE )) && [[ "$s" == "$seen" ]]; then
+    (( $(now) >= next )) || continue
+    if (( first )); then others_up || continue; fi
+    by="by itself" need=awake next=$(( $(now) + FULL_SECONDS ))     # no room now: it looks again then
+  elif [[ "$s" == "$seen" ]]; then
     (( full && $(now) - full > FULL_SECONDS )) && { full=0; state asleep; }
     continue
   fi
   seen="$s"
-  if ! why="$(room)"; then                              # not a failed start: the page keeps ringing, each ring looks again
+  if ! why="$(room $need)"; then                              # not a failed start: the page keeps ringing, each ring looks again
     (( full )) || say "not starting: $why"
     full="$(now)"; state full "$why"
     continue
   fi
-  full=0
-  if run; then
+  full=0 first=0
+  if run "$by"; then
     state backup
     # leaving (compose stop, a reboot): no time for it, the next stop packs one
     (( leaving )) || pack "$( (( crash )) && echo crashed || echo stopped)"
     state asleep "$trouble"
+    next=0
+    if (( crash && $(now) - began < QUICK_SECONDS )); then (( ++quick )); else quick=0; fi
+    if (( AWAKE && quick >= 3 )); then
+      quick=0 next=$(( $(now) + REST_SECONDS ))
+      say "resting for $REST_SECONDS s, unless somebody asks"; state broken "it crashed three times in a row soon after its start (docker compose logs $NAME)"
+    fi
   elif (( ! leaving )); then
     (( ++failed ))
     if (( failed >= 3 )); then

@@ -26,6 +26,25 @@ FastAsyncWorldEdit is pinned by hash in docker-compose.yml. `./ops.sh plots-inst
 another file. A new version means: the hash and file name there, in `run.sh` and `ops.sh`, the version in
 smp/polish/build.gradle.kts, and `client/test/test_plots_live.py` green against it.
 
+### Staying awake (`PLOTS_AWAKE=1`, `BRAWL_AWAKE=1` in .env, default 0)
+Then nobody waits for a start. It costs about 1.5 GB for each, all the time. On and off, from the third computer when there is a second one (writes both
+`.env` files and recreates that server where it runs; only when nobody is on it):
+
+    tools/race-move.sh awake plots on  <main> <second> --go          tools/race-move.sh awake plots off <main> <second> --go
+
+Both wanted: the plots first (Brawl's container has to know that the plots start before it, and learns it when it is recreated).
+With one computer: `./ops.sh setenv PLOTS_AWAKE 1 && docker compose up -d plots` (0 = back to sleeping). What `run.sh` does then:
+- It starts by itself 20 s after its container at the earliest, once the smp, racing, the shooter and KitPvP answer (those that are on its network; five minutes at most), Brawl
+  after the plots. Somebody who opens the page goes before that. After a crash it is back at once; after three in the first ten minutes of a start
+  it rests ten minutes and the watchdog tells. The rules for a start that fails stay the same.
+- **Memory:** it only starts by itself with 4 GB free (for a player 2.5 GB are enough, as ever). With less than 1.5 GB left it stops as soon as nobody is on,
+  Brawl after two minutes, the plots after four, and the watchdog says so; it comes back by itself at 4 GB. Nobody is ever thrown out. If Linux has to end something all the same,
+  it takes one of these two before the others, as before.
+- **Once a night** (00-03 UTC, Brawl 20 minutes later; `SLEEPER_NIGHT_HOUR`), when nobody was on for ten minutes, it stops, packs its backup and starts anew: under a minute or so. Somebody is on all
+  night: not that night.
+- **Backup:** that one, and if none came about for a day, one while it runs (`save-off`, `save-all flush`, pack, `save-on`), as soon as nobody is on, or after three
+  more hours anyway. Same names, same 14, fetched and checked like the others. A failed one is tried again after an hour and the watchdog tells.
+
 It can run on a second computer, asleep or awake: race/SECOND-COMPUTER.md. Then `data/plots-run` and the newest backups are there, and the
 main computer has copies of the backups.
 
