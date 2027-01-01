@@ -1,0 +1,19 @@
+# Racing runs on a second computer (race/SECOND-COMPUTER.md). This file is for the main one, on top of docker-compose.yml:
+# .env there has COMPOSE_FILE=docker-compose.yml:race/away.compose.yml and RACE_SSH=<ssh name> (tools/race-move.sh sets both).
+# Without them nothing here counts, and racing runs beside everything else.
+services:
+  race:
+    deploy:
+      replicas: 0                # not even `docker compose up -d race` starts one here
+  # These three talk to racing, and it to them, by the same names as ever ("race", "gateway", "bot", "velocity").
+  velocity:
+    networks: [default, smp-link]
+  gateway:
+    networks: [default, smp-link]
+  bot:
+    networks: [default, smp-link]
+
+networks:
+  smp-link:                      # Docker's own network between the two computers (overlay, attachable); made by hand, once
+    external: true
+    name: ${SMP_LINK:-smp-link}

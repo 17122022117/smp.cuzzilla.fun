@@ -4,6 +4,9 @@
 /plots/ is the game page like /race/, but only once the server answers: until then nginx shows /plots-wait, which wakes it
 and lets the player in by itself. /brawl/ is the same with /brawl-wait and /brawl-status.
 
+/race/ has the last step only: the server is always up, so its page is shown while it doesn't answer (app.race_closed), and
+nothing is woken.
+
 GET /plots-wait    the waiting page (or "not open yet" while PLOTS_LIVE / BRAWL_LIVE is off)
 GET /plots-status  its script asks every two seconds: {"up", "seconds", "usual", "late"}, and "full" while
                    the computer has too little memory for a start (run.sh says so)
@@ -29,6 +32,9 @@ log = logging.getLogger("smpgate.plots")
 
 UP_FOR = 2.0             # seconds an answer to "is it up?" counts
 FORGET = 30.0            # nobody asked for this long: the next one starts a new wait
+QUIET = 10.0             # racing posts its voice positions several times a second, from its main thread: silent for longer = not ready
+MUTE = 60.0              # ... unless it answers pings for this long and never said a word: voice is switched off there
+MUTED = 300.0            # ... or stopped talking this long ago (longer than any start takes): switched off since
 LATE = 180.0             # after this the page says that something is wrong
 
 
@@ -57,7 +63,13 @@ BRAWL = Place("brawl", "Brawl isn't open yet", "It will show up in the pause men
               "Brawl isn't waking up. The owner gets a message; try again later.",
               "The computer is full right now because of the other servers, so Brawl can't start yet. "
               "Stay here: it starts by itself as soon as there is room.")
-PLACES = (PLOTS, BRAWL)
+# Racing never sleeps, but it may run on a second computer (race/SECOND-COMPUTER.md), and that one can be off.
+RACE = Place("race", "Racing isn't open yet", "It will show up in the pause menu's <b>Server Links</b> when it is.",
+             "Racing isn't answering",
+             "The racing server is restarting, or its computer is off. Your records are safe. Stay here and you get in by yourself "
+             "as soon as it is back; the smp and the other servers run as always.",
+             "Racing is still away. The owner gets a message; try again later.", "")
+PLACES = (PLOTS, BRAWL, RACE)
 
 
 def live(cfg, name: str) -> bool:
@@ -73,6 +85,7 @@ class Door:
         self.state = getattr(cfg, f"{name}_state", "")
         self.now = now
         self._up, self._asked = False, -1e9
+        self._heard, self._pings = None, None    # racing only: its last word, and since when it answers pings
         self._lock = asyncio.Lock()
         self.since = self.last = None            # this wait's start, and when somebody last asked
         self.usual: float | None = None          # how long the last start took
@@ -82,7 +95,20 @@ class Door:
             if self.now() - self._asked >= UP_FOR:
                 self._up = await answers(self.host, self.port)
                 self._asked = self.now()
+                if self.name == "race":
+                    self._pings = (self._pings or self._asked) if self._up else None
+                    self._up = self._up and self._ready()
             return self._up
+
+    def hear(self) -> None:
+        self._heard = self.now()
+
+    def _ready(self) -> bool:
+        """It answers pings, but those come from the first seconds of its start on; the tracks are read after that."""
+        if self._heard is None:
+            return self.now() - self._pings >= MUTE
+        quiet = self.now() - self._heard
+        return quiet < QUIET or quiet >= MUTED
 
     def want(self) -> float:
         """Somebody waits: ring the bell. How long this wait has lasted."""

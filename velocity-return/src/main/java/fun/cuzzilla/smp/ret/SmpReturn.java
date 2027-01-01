@@ -78,6 +78,9 @@ public final class SmpReturn {
             System.getenv().getOrDefault("SMP_RETURN_BRAWL_HOST", "brawl.arena"));
     static final long REPLACE_WAIT_MS = 3000, REPLACE_POLL_MS = 50;
     private final ReturnState state = new ReturnState(2);
+    /** A side server has no waiting room to save anyone into, so it gets nearly Velocity's whole read timeout (30 s) to come back. */
+    static final int SIDE_HANG_PINGS = 8;
+    private final Map<String, ReturnState.Outage> sideOutages = new ConcurrentHashMap<>();
     static final int HANG_PINGS = 3;                                  // x TICK_MS: about ten seconds of silence
     private final ReturnState.Outage outage = new ReturnState.Outage(HANG_PINGS);
     private final ReturnState.SeenConnections seenLogins = new ReturnState.SeenConnections();
@@ -184,10 +187,18 @@ public final class SmpReturn {
      */
     @Subscribe
     public void onKicked(KickedFromServerEvent e) {
-        if (!e.getServer().getServerInfo().getName().equals(smpName)) return;
+        String server = e.getServer().getServerInfo().getName();
         Optional<Component> reason = e.getServerKickReason();
         String text = reason.map(c -> c instanceof TranslatableComponent t ? t.key()
                 : PlainTextComponentSerializer.plainText().serialize(c)).orElse(null);
+        if (!server.equals(smpName)) {
+            String[] lost = ReturnState.lostLines(server, text);
+            if (lost != null && e.getResult() instanceof KickedFromServerEvent.DisconnectPlayer) {
+                log.info("smp-return: {} lost {} (not answering)", e.getPlayer().getUsername(), server);
+                e.setResult(KickedFromServerEvent.DisconnectPlayer.create(lostText(lost)));
+            }
+            return;
+        }
         if (ReturnState.keepsLimboRedirect(text)) {
             e.setResult(quietRedirect(e.getResult()));
             return;
@@ -278,7 +289,36 @@ public final class SmpReturn {
         });
     }
 
+    private static Component lostText(String[] lines) {
+        return Component.text("▚ ", GLOW).append(Component.text(lines[0], TEXT))
+                .append(Component.newline()).append(Component.text(lines[1], IRON));
+    }
+
+    /**
+     * A side server that went silent (its computer lost power, the network between two computers is cut): no socket closes, so Velocity
+     * would drop its players at the read timeout without an event. A moment before that they get our own line.
+     */
+    private void tickSides() {
+        for (RegisteredServer s : proxy.getAllServers()) {
+            String name = s.getServerInfo().getName();
+            if (ReturnState.calledBy(name) == null) continue;
+            ReturnState.Outage out = sideOutages.computeIfAbsent(name, n -> new ReturnState.Outage(SIDE_HANG_PINGS));
+            if (s.getPlayersConnected().isEmpty()) {
+                out.reset();
+                continue;
+            }
+            s.ping().orTimeout(PING_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS).whenComplete((ping, err) -> {
+                if (!out.ping(err == null && ping != null)) return;
+                for (Player p : List.copyOf(s.getPlayersConnected())) {
+                    log.info("smp-return: {} isn't answering, {} disconnected", name, p.getUsername());
+                    p.disconnect(lostText(ReturnState.lostLines(name, null)));
+                }
+            });
+        }
+    }
+
     private void tick() {
+        tickSides();
         RegisteredServer limbo = proxy.getServer(limboName).orElseThrow();
         RegisteredServer smp = proxy.getServer(smpName).orElseThrow();
         List<Player> waiting = List.copyOf(limbo.getPlayersConnected());

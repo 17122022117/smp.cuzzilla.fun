@@ -335,6 +335,9 @@ async def auth_check(request: web.Request) -> web.Response:
         return web.Response(status=403)          # nginx shows /race-closed (racing isn't open yet: RACE_LIVE)
     area = request.headers.get("X-SMP-Area")
     from . import plots
+    if area == "race" and request.headers.get("X-SMP-Uri", "").split("?")[0] in ("/race/", "/race/index.html") \
+            and not await request.app["race"].up():
+        return web.Response(status=403)          # the page only, never the game's files: nginx shows /race-closed ("isn't answering")
     if area in ("plots", "plots-page", "brawl", "brawl-page"):   # the page itself only once the server is awake (nginx: /plots-wait)
         name = area.removesuffix("-page")
         if not plots.live(request.app["cfg"], name) or area.endswith("-page") and not await request.app[name].up():
@@ -347,7 +350,10 @@ def cfg_race_live(cfg) -> bool:
 
 
 async def race_closed(request: web.Request) -> web.Response:
-    """nginx's page for /race/ while racing isn't open (RACE_LIVE off): never a dead link or a broken game page."""
+    """nginx's page for /race/ while racing isn't open (RACE_LIVE off) or doesn't answer: never a dead link or a broken game page."""
+    if cfg_race_live(request.app["cfg"]):
+        from . import plots
+        return await plots.pages(plots.RACE)[0](request)
     return message("Racing isn't open yet", "The track isn't open yet. It will show up in the pause menu's "
                    "<b>Server Links</b> when it does.", '<a class="alt" href="/">Back to smp.cuzzilla.fun</a>', 404,
                    "Not open yet")

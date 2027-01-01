@@ -139,4 +139,21 @@ class ReturnStateTest {
         org.junit.jupiter.api.Assertions.assertEquals("kitpvp", ReturnState.serverFor("kitpvp"));
         org.junit.jupiter.api.Assertions.assertNull(ReturnState.serverFor(null));
     }
+
+    @Test
+    void aSideServerThatIsGoneIsNamedAndOnlyThen() {
+        for (String why : new String[] {null, "", "velocity.error.internal-server-connection-error", "velocity.error.connected-server-error",
+                "An internal server connection error occurred.", "Your connection to race encountered a problem."}) {
+            String[] l = ReturnState.lostLines("race", why);
+            assertEquals("racing isn't answering right now", l[0], String.valueOf(why));
+            assertTrue(l[1].contains("the smp runs as always"));
+        }
+        for (String why : new String[] {"banned", "Server closed", "multiplayer.disconnect.server_shutdown", "Kicked by an operator"}) {
+            assertNull(ReturnState.lostLines("race", why), why + ": the server said it itself");
+        }
+        assertNull(ReturnState.lostLines("smp", null), "the smp has its waiting room");
+        assertNull(ReturnState.lostLines("limbo", null));
+        assertEquals("deathmatch isn't answering right now", ReturnState.lostLines("fps", null)[0]);
+        assertEquals("brawl isn't answering right now", ReturnState.lostLines("brawl", null)[0]);
+    }
 }

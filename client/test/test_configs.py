@@ -967,7 +967,8 @@ def test_every_setting_the_code_reads_is_in_env_example():
                     "BRAWL_HOST", "BRAWL_SERVER", "BRAWL_PORT", "BRAWL_WAKE", "BRAWL_STATE",
                 "DISCORD_API_BASE", "BOT_PORT", "BOT_STATE_PATH", "RCON_HOST", "RCON_PORT", "GATEWAY_DB", "BOT_URL",
                 "VELOCITY_HOST", "VELOCITY_PORT", "PROXY_PROTOCOL", "SMP_OPENS_AT", "SMP_LEVEL", "SMP_OPS",
-                "SMP_DATA_DIR", "SMP_BACKUP_DIR"}
+                "SMP_DATA_DIR", "SMP_BACKUP_DIR", "RACE_SERVER", "RACE_PORT",
+                "SSH_ORIGINAL_COMMAND"}                            # (sshd sets it: what the other side asked for, tools/race_gate.py)
     missing = sorted(read - example - internal)
     assert not missing, f"read by the code but not in .env.example (or the internal list): {missing}"
 

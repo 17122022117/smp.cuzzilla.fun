@@ -53,6 +53,9 @@ class Config:
     fps_secret: str = ""       # the deathmatch server's smp-polish (FPS_EVENT_SECRET): same, for fps
     race_secret: str = ""      # the racing server's smp-polish (RACE_EVENT_SECRET): same, for race
     plots_secret: str = ""     # the plot server's smp-polish (PLOTS_EVENT_SECRET): only it may save builds (builds.py)
+    race_server: str = "race"             # where the racing server answers pings, on this computer or a second one (plots.py)
+    race_port: int = 25565
+    race_wake: str = ""                   # always empty: it never sleeps, it can only be away
     race_live: bool = False    # RACE_LIVE=1: racing is open (race/README.md); until then /race/, /connect/race and the stats tab are shut
     backup_dir: str = ""       # gateway self-backup (backup.py); empty = off
     opens_at: float = 0.0      # SMP_OPENS_AT (tools/launch.py): while set, the SMP is shut (Season 0 stays open)
@@ -139,6 +142,8 @@ class Config:
             brawl_port=int(env("BRAWL_PORT", "25565")),
             brawl_wake=env("BRAWL_WAKE", ""),
             brawl_state=env("BRAWL_STATE", ""),
+            race_server=env("RACE_SERVER", "race"),
+            race_port=int(env("RACE_PORT", "25565")),
             race_live=env("RACE_LIVE", "0").strip().lower() in ("1", "true", "yes"),
             backup_dir=env("BACKUP_DIR", ""),
             opens_at=float(env("SMP_OPENS_AT", "") or 0),

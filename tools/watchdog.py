@@ -5,6 +5,8 @@ crashed bot container can still be reported.
 
 Checks: every compose service running; the site (login page, /season0/, /kitpvp/, /fps/, /race/, /plots/, /brawl/ and /map/ gated); the smp answering RCON;
 every container that needs the internet can look up a name there;
+racing on a second computer (RACE_SSH, race/SECOND-COMPUTER.md): that computer answers, racing runs there and only there, the
+containers here reach it by name, its disk, and a fresh copy of its backup here;
 TLS certificate days left; newest world backup fresh, passing `gzip -t` (once per file) and not much smaller than
 the one before; gateway backups; the weekly restore drill's result (ops.sh restore-drill-cron); `check` also keeps a
 weekly copy of a verified world backup in $SMP_BACKUP_DIR-weekly (the backup container prunes after 5 days); free disk space (data disk and /); the data disk mounted
@@ -22,6 +24,7 @@ State: $SMP_DATA_DIR/watchdog/state.json.
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import json
 import os
 import re
@@ -77,6 +80,11 @@ def race_live(c: Ctx) -> bool:
     return c.env.get("RACE_LIVE", "0").strip().lower() in ("1", "true", "yes")
 
 
+def race_away(c: Ctx) -> str:
+    """The ssh name of the second computer racing runs on, "" when it runs here (race/SECOND-COMPUTER.md)."""
+    return c.env.get("RACE_SSH", "").strip()
+
+
 def plots_live(c: Ctx) -> bool:
     """The same for the plot server (PLOTS_LIVE=1, plots/README.md)."""
     return c.env.get("PLOTS_LIVE", "0").strip().lower() in ("1", "true", "yes")
@@ -119,6 +127,10 @@ def check_services(c: Ctx, out: dict) -> None:
         if shut(c, s):
             out[f"service:{s}"] = None
             continue
+        if s == "race" and race_away(c):         # it must NOT run here: check_second looks after it
+            out["race:twice"] = None if s not in states else (
+                "a racing server runs here although racing lives on the second computer: docker compose rm -sf race")
+            continue
         st = states.get(s, "missing")
         reason = None if st.startswith("running") else f"{s} is {st}"
         crashed = False
@@ -152,6 +164,8 @@ def check_rcon(c: Ctx, out: dict) -> None:
     """RCON on every game server, and smp-polish loaded on the smp (review OPS-8: a plugin that failed to enable left
     RCON answering and every check green, while combat, drops, the season end and museum mode all live in it)."""
     for s in ("smp", "museum", "kitpvp", "fps", "race"):
+        if s == "race" and race_away(c) and not shut(c, s):
+            continue                                # check_second
         if s in c.booting or shut(c, s):
             out[f"{s}:rcon"] = None
             continue
@@ -169,13 +183,81 @@ def check_names(c: Ctx, out: dict) -> None:
     DNS server nobody could reach: no Discord, no logins, no start of the plots, until they were restarted."""
     def fails(argv: list) -> bool:
         return all(c.run([*argv, "timeout", "4", "getent", "hosts", name])[0] in (2, 124) for name in OUTSIDE)   # (1 = it isn't running)
-    bad = [s for s in ONLINE if s not in c.booting and not shut(c, s) and fails(["docker", "compose", "exec", "-T", s])]
+    bad = [s for s in ONLINE if s not in c.booting and not shut(c, s) and not (s == "race" and race_away(c)) and fails(["docker", "compose", "exec", "-T", s])]
     if not bad:
         out["net:names"] = None
     elif fails([]):
         out["net:names"] = "the homelab itself can't look up names: its network or internet is down"
     else:
         out["net:names"] = f"can't look up names (Discord, logins, downloads): {', '.join(bad)}. Cure: restart the containers (docker compose restart)"
+
+
+RACE_COPY_AGE = 50 * 3600      # racing is packed once a day over there and fetched once a day: older than this, two were missed
+ASK_RACE = ("import asyncio, sys; from smpgate.plots import answers; "
+            "sys.exit(0 if asyncio.run(answers('race', 25565, 5)) else 3)")
+
+
+def check_second(c: Ctx, out: dict) -> None:
+    """Racing on a second computer. When that computer is away there is one message, about the computer: what can't be known is
+    left out (not "fine": that would send a false "recovered")."""
+    host = race_away(c)
+    layered = "race/away.compose.yml" in c.env.get("COMPOSE_FILE", "")
+    out["race:settings"] = None if bool(host) == layered else (
+        "RACE_SSH and COMPOSE_FILE in .env disagree about where racing runs: tools/race-move.sh sets both")
+    if not host or shut(c, "race"):
+        return
+    rc, text = c.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", host, "status"])
+    try:
+        far = json.loads(text.strip().splitlines()[-1]) if rc == 0 else None
+    except (ValueError, IndexError):
+        far = None
+    booting = {"gateway", "velocity"} & c.booting
+    linked = None if booting else c.run(["docker", "compose", "exec", "-T", "gateway", "python", "-c", ASK_RACE])[0] == 0
+    if not isinstance(far, dict):
+        out["second:reach"] = (
+            "the second computer doesn't answer: racing is down (off, or its network is gone). The smp and the other servers run on"
+            if not linked else f"the second computer runs racing, but can't be asked how it is (ssh: {text.strip()[-120:] or rc})")
+        return
+    out["second:reach"] = f"the second computer's Docker doesn't answer: {far['error']}" if far.get("error") else None
+    if far.get("error"):
+        return
+    race_boots = False
+    for name, called in (("race", "racing"), ("race-backup", "racing's backup")):
+        key = "service:race" if name == "race" else "second:race-backup"
+        s = far.get("services", {}).get(name)
+        if s is None or s["state"] != "running":
+            why = " (its records are marked as moved away)" if name == "race" and far.get("moved_away") else ""
+            out[key] = f"{called} is {s['state'] if s else 'missing'} on the second computer{why}"
+            continue
+        before = c.restarts.get("second:" + name)
+        crashed = before is not None and s["restarts"] > before
+        c.restarts["second:" + name] = s["restarts"]
+        try:
+            young = c.now() - dt.datetime.fromisoformat(s["started"][:19] + "+00:00").timestamp() < STARTUP_GRACE
+        except ValueError:
+            young = False
+        if name == "race":
+            race_boots = young and not crashed
+        out[key] = (f"{called} restarted by itself on the second computer ({s['restarts'] - before}x since the last check: crash?)" if crashed
+                    else f"{called} is unhealthy on the second computer" if s["health"] == "unhealthy" and not young else None)
+    up = out["service:race"] is None and not race_boots
+    out["race:rcon"] = "the race doesn't answer RCON (second computer)" if up and not far.get("rcon") else None
+    out["second:names"] = ("racing can't look up names on the second computer: restart it (./ops.sh race restart)"
+                           if up and not far.get("names") else None)
+    out["race:link"] = ("racing runs on the second computer, but the gateway here can't reach it: the network between the two is broken"
+                        if up and linked is False else None)
+    out["disk:second"] = None if far.get("free", 0) >= 10 * 2**30 else f"only {far.get('free', 0) // 2**30} GB free on the second computer"
+    jar = REPO / "smp/plugins/smp-polish.jar"
+    out["second:version"] = ("the second computer runs another smp-polish than this one: tools/race-move.sh sync"
+                             if jar.is_file() and far.get("jar") != hashlib.sha256(jar.read_bytes()).hexdigest() else None)
+    times = [p.stat().st_mtime for p in Path(str(c.backups).rstrip("/") + "-race").glob("race-*.t*gz")]
+    try:
+        times.append((c.data / "race" / "MOVED-AWAY").stat().st_mtime)      # just moved: the old folder here is that fresh
+    except OSError:
+        pass
+    age = c.now() - max(times, default=0)
+    out["backup:race"] = None if age <= RACE_COPY_AGE else (
+        f"the newest copy of racing's backup here is {age / 3600:.0f} h old (./ops.sh race fetch)" if times else "no copy of racing's backup here")
 
 
 PLOTS_START = 180        # the plot server should be up by then (docs/PLOTWORLD-PLAN.md § 4)
@@ -354,7 +436,7 @@ def info(c: Ctx) -> list[str]:
     return ["smp " + l.strip().removeprefix("[SMP]").strip() for l in clean.splitlines()
             if "view distance" in l or "ms/tick" in l]
 
-CHECKS = [check_mount, check_services, check_site, check_rcon, check_names, check_plots, check_brawl, check_cert, check_backups, check_drill, check_disk]
+CHECKS = [check_mount, check_services, check_site, check_rcon, check_names, check_second, check_plots, check_brawl, check_cert, check_backups, check_drill, check_disk]
 
 
 def checks(c: Ctx) -> dict[str, str | None]:

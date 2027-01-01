@@ -380,6 +380,7 @@ services:
   race:
     image: itzg/minecraft-server:latest@sha256:d924139adbd5c112308600274584465e6f5f82e33c0f7029523047bb4ac7e0f4
     restart: unless-stopped
+    entrypoint: ["/bin/bash", "/race-run.sh"]        # refuses to start on records that moved to another computer, then itzg's own start
     logging: *logging
     dns: *dns
     stop_grace_period: 1m
@@ -420,7 +421,7 @@ services:
       MODRINTH_PROJECTS: |
         tab-was-taken:HlsRTW5F
         placeholderapi:pIvQcXW8
-      RCON_PASSWORD: ${RCON_PASSWORD_RACE:-${RCON_PASSWORD}}   # its own (review REG-13; ./ops.sh secrets)
+      RCON_PASSWORD: ${RCON_PASSWORD_RACE:-${RCON_PASSWORD:-}}   # its own (review REG-13; ./ops.sh secrets)
       REPLACE_ENV_VARIABLES: "TRUE"
       REPLACE_ENV_IN_PLACE: "FALSE"     # like the smp: only synced /config files are interpolated
       REPLACE_ENV_DURING_SYNC: "TRUE"
@@ -441,6 +442,7 @@ services:
       - ./smp/plugins/smp-polish.jar:/plugins/smp-polish.jar:ro
       - ./smp/plugins/TAB:/plugins/TAB:ro                # the tab list: ONE config for every server (TabLines)
       - ./race/polish.yml:/private/polish.yml:ro          # race.server: true (racing mode), cars on
+      - ./race/run.sh:/race-run.sh:ro
       - ./race/tracks:/tracks:ro                          # the track files (tracked: our own designs)
       - ./smp/private/cars-geometry.json:/cars/cars-geometry.json:ro
       - ./smp/private/polish.yml:/smp-private/polish.yml:ro

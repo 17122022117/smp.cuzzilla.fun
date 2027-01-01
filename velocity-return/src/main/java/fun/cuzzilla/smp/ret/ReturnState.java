@@ -166,6 +166,25 @@ final class ReturnState {
         void reset() { misses = 0; }
     }
 
+    /** What players call a side server, by its Velocity name; null = not a side server (the smp, the waiting room). */
+    static String calledBy(String server) {
+        for (String label : new String[] {"season 0", "kitpvp", "deathmatch", "racing", "plots", "brawl"}) {
+            if (server.equals(serverFor(label))) return label;
+        }
+        return null;
+    }
+
+    /**
+     * A side server that didn't say goodbye (crashed, no power, its computer or the way to it gone): the lines the player reads
+     * instead of Velocity's "internal server connection error". Null = it did say something (a kick, a restart): keep that.
+     */
+    static String[] lostLines(String server, String reason) {
+        String label = calledBy(server);
+        boolean said = reason != null && !reason.isBlank() && !velocityConnectionError(reason.toLowerCase(java.util.Locale.ROOT));
+        if (label == null || said) return null;
+        return new String[] {label + " isn't answering right now", "the smp runs as always · reload this page to wait or go back"};
+    }
+
     /** Velocity's own commands (/server, /velocity, /glist, /send) are console-only on this proxy. */
     static boolean deniedToPlayers(String perm) {
         return perm.startsWith("velocity.command.");

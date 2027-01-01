@@ -63,6 +63,9 @@ Order:
 4. Set `RACE_LIVE=1` in .env, then recreate what reads it: `docker compose up -d gateway bot velocity smp museum
    kitpvp fps race` (the watchdog reads .env on its next run).
 
+## On a second computer
+It can run on another computer in the same house (`SECOND-COMPUTER.md`, `tools/race-move.sh`). Without the two lines in `.env` it runs here.
+
 ## Ops notes: moving a seated player
 A race car's driver can't simply be moved during a running race. The racing server's car rules refuse the first sneak
 out of a race car ("sneak again to retire", CarNet.Rules.mayLeave). That refusal cancels the EntityDismountEvent, and

@@ -12,6 +12,10 @@ envval() { [[ -f .env ]] || return 0; local v; v="$(sed -n "s/^$1=//p" .env | ta
   if [[ "$v" =~ ^\"(.*)\"$ || "$v" =~ ^\'(.*)\'$ ]]; then v="${BASH_REMATCH[1]}"; fi; printf '%s\n' "$v"; }
 paths() { DATA="$(envval SMP_DATA_DIR)"; DATA="${DATA:-./data}"; BACKUPS="$(envval SMP_BACKUP_DIR)"; BACKUPS="${BACKUPS:-./backups}"; }
 paths
+# Racing may run on a second computer (race/SECOND-COMPUTER.md): .env RACE_SSH = its ssh name here, empty = it runs here. That key
+# may do exactly what tools/race_gate.py lists, nothing else.
+race_away() { [[ -n "$(envval RACE_SSH)" ]]; }
+second() { ssh -o BatchMode=yes -o ConnectTimeout=8 "$(envval RACE_SSH)" "$@" </dev/null; }
 
 cmd_init() {
   mkdir -p secrets
@@ -548,9 +552,11 @@ cmd_watchdog_schedule() {
   python3 tools/watchdog.py show
   local here; here="$(pwd)"; [[ "$here" != *[%\']* ]] || die "the repo path has a % or ' in it: cron can't use it"
   local line="*/5 * * * * cd '$here' && ./ops.sh watchdog-cron $WD_TAG"
+  # a copy of racing's backup from the second computer, daily (does nothing while racing runs here)
+  local race="40 5 * * * cd '$here' && ./ops.sh race-backup-cron $WD_TAG (racing's backup)"
   local drill="30 4 * * 1 cd '$here' && ./ops.sh restore-drill-cron $WD_TAG (restore drill)"
   mkdir -p "$DATA/watchdog"
-  local cur; cur="$(cron_without "$WD_TAG")" || exit 1; cron_set "$cur"$'\n'"$line"$'\n'"$drill"
+  local cur; cur="$(cron_without "$WD_TAG")" || exit 1; cron_set "$cur"$'\n'"$line"$'\n'"$drill"$'\n'"$race"
   echo "watchdog scheduled (every 5 minutes; restore drill Mondays 04:30; ./ops.sh watchdog-unschedule to stop)"
 }
 cmd_watchdog_unschedule() { local cur; cur="$(cron_without "$WD_TAG")" || exit 1; cron_set "$cur"; echo "watchdog unscheduled"; }
@@ -563,6 +569,7 @@ cmd_build_polish() {
   cp smp/polish/build/libs/smp-polish.jar smp/plugins/smp-polish.jar
   [[ -f smp/private/polish.yml ]] || echo "note: smp/private/polish.yml missing (copy it from the build PC; public defaults are used meanwhile)"
   echo "built smp/plugins/smp-polish.jar. Restart the smp to load it: docker compose restart smp"
+  if race_away; then echo "racing runs on the second computer and still has the old one: tools/race-move.sh sync (from the build PC)"; fi
 }
 
 # smp-return (Velocity plugin: players in the limbo go back to the smp by themselves once it's up again)
@@ -594,6 +601,9 @@ cmd_players() {
   name="${out%% banned*}"
   if [[ $rc -eq 0 && "$name" =~ ^[A-Za-z0-9_]{3,16}$ ]]; then
     for s in smp museum kitpvp fps race plots brawl; do docker compose exec -T "$s" rcon-cli kick "$name" "banned" >/dev/null 2>&1 || true; done
+    if race_away; then
+      second kick "$name" >/dev/null 2>&1 || echo "racing's computer didn't answer: if $name is racing, the gateway closes it at its next recheck"
+    fi
     echo "kicked $name everywhere (voice and any leftover sockets close at the next gateway recheck)"
   fi
   return $rc
@@ -664,6 +674,8 @@ PY
   fi
   gw="$(ls -t "${BACKUPS%/}-plots"/plots-*.tar.gz 2>/dev/null | head -1 || true)"
   if [[ -n "$gw" ]]; then python3 tools/plots_backup.py check "$gw" || die "plots backup damaged: $gw"; fi
+  gw="$(ls -t "${BACKUPS%/}-race"/race-*.t*gz 2>/dev/null | head -1 || true)"
+  if [[ -n "$gw" ]]; then python3 tools/race_backup.py check "$gw" || die "racing's backup is damaged: $gw"; fi
   echo "restore drill: $(basename "$file") boots ($lvl), plugin data intact, $errors error/exception line(s) in the log"
   echo "(scratch copy left in $work for a look; delete it when done)"
 }
@@ -732,7 +744,44 @@ cmd_plots_restore() {
 cmd_plots_measure() { bash tools/plots-measure.sh "$@"; }
 
 # Read-only: the laps really driven on the racing server beside the medal times (race/README.md)
-cmd_race_laps() { python3 tools/race_laps.py "$DATA/race"; }
+cmd_race_laps() { if race_away; then second laps; else python3 tools/race_laps.py "$DATA/race"; fi; }
+
+# The racing server, wherever it runs
+cmd_race() {
+  case "${1:-status}" in
+    status) if race_away; then echo "racing runs on the second computer"; second status; else docker compose ps race; fi ;;
+    list) if race_away; then second list; else docker compose exec -T race rcon-cli list; fi ;;
+    logs) cmd_logs race ;;
+    restart) if race_away; then second restart; else docker compose restart race; fi ;;
+    backup) race_away || die "racing runs here: it has no backup container of its own"; second backup-now ;;
+    fetch) cmd_race_fetch ;;
+    *) die "usage: ./ops.sh race status|list|logs|restart|backup|fetch" ;;
+  esac
+}
+RACE_COPIES=14
+# The newest backup of racing, from the second computer into $SMP_BACKUP_DIR-race: whole (size, hash, readable) or not at all.
+cmd_race_fetch() {
+  race_away || { echo "racing runs here: nothing to fetch"; return 0; }
+  local dir="${BACKUPS%/}-race" all name size sum old
+  all="$(second backups)" || die "the second computer doesn't answer"
+  [[ -n "$all" ]] || die "the second computer has no finished backup of racing yet (a new one counts after two minutes)"
+  read -r name size sum <<<"$(tail -1 <<<"$all")"
+  [[ "$name" =~ ^race-[0-9A-Za-z_-]+\.(tgz|tar\.gz)$ && "$size" =~ ^[0-9]+$ && "$sum" =~ ^[0-9a-f]{64}$ ]] || die "unexpected answer from the second computer"
+  mkdir -p "$dir"
+  if [[ -f "$dir/$name" ]]; then echo "already here: $name"; return 0; fi
+  rm -f "$dir"/.part-*
+  second backup-get "$name" > "$dir/.part-$name" || die "the copy broke off"
+  [[ "$(stat -c %s "$dir/.part-$name")" == "$size" && "$(sha256sum < "$dir/.part-$name" | cut -d' ' -f1)" == "$sum" ]] || die "the copy of $name isn't the same as the original"
+  python3 tools/race_backup.py check "$dir/.part-$name" || die "racing's backup $name is damaged"
+  mv "$dir/.part-$name" "$dir/$name"
+  ls -t "$dir"/race-*.t*gz | tail -n +$((RACE_COPIES + 1)) | while read -r old; do rm -f -- "$old"; done
+  echo "fetched $name ($((size / 1048576)) MB)"
+}
+cmd_race_backup_cron() {
+  race_away || return 0
+  mkdir -p "$DATA/watchdog"
+  { date '+%F %T'; second prune-logs || true; cmd_race_fetch; } >> "$DATA/watchdog/race-backup.log" 2>&1
+}
 
 cmd_backup() { docker compose exec backup backup now; ls -lh "$BACKUPS" | tail -5; }
 
@@ -792,7 +841,7 @@ cmd_restore_gateway() {
   echo "skins, screenshots and schematics missing from the volume were copied back from the mirrors, none overwritten)"
 }
 
-cmd_logs() { if (($#)); then docker compose logs -f --tail=100 "$@"; else docker compose logs -f --tail=100 gateway velocity smp limbo; fi; }
+cmd_logs() { if [[ "$*" == race ]] && race_away; then second logs; elif (($#)); then docker compose logs -f --tail=100 "$@"; else docker compose logs -f --tail=100 gateway velocity smp limbo; fi; }
 
 cmd_console() { docker compose exec smp rcon-cli; }
 
@@ -867,6 +916,7 @@ usage() {
 ./ops.sh plots-install            the plot server's folders + the pinned FastAsyncWorldEdit (checked by hash)
 ./ops.sh plots-restore <plots-*.tar.gz>  put a plots backup back (asks first; keeps the replaced dir aside)
 ./ops.sh plots-measure            start time, RAM and edit speed of the plot server here (throwaway, touches nothing)
+./ops.sh race status|list|logs|restart|backup|fetch   the racing server, wherever it runs (race/SECOND-COMPUTER.md)
 ./ops.sh race-laps                the laps driven per track and car beside the medal times (read-only, no names)
 ./ops.sh seeds                    generate the secret world seed + structure salts into .env (before the season world)
 ./ops.sh discord                  (re)enter all Discord values, check them with Discord, restart the gateway
@@ -925,7 +975,9 @@ case "${1:-}" in
   plots-install) shift; cmd_plots_install ;;
   plots-restore) shift; cmd_plots_restore "$@" ;;
   plots-measure) shift; cmd_plots_measure "$@" ;;
+  race) shift; cmd_race "$@" ;;
   race-laps) shift; cmd_race_laps ;;
+  race-backup-cron) shift; cmd_race_backup_cron ;;
   build-polish) shift; cmd_build_polish "$@" ;;
   build-return) shift; cmd_build_return "$@" ;;
   discord|secrets) shift; cmd_discord "$@" ;;

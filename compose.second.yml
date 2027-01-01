@@ -1,0 +1,41 @@
+# The second computer: only the racing server and its backups (race/SECOND-COMPUTER.md).
+# .env there has COMPOSE_FILE=compose.second.yml, so a plain `docker compose up -d` starts this and never the whole stack.
+# The server itself is docker-compose.yml's: one description, wherever it runs. No port is published.
+name: smp-second
+
+secrets:
+  forwarding:
+    file: ./secrets/forwarding.secret
+
+services:
+  race:
+    extends:
+      file: docker-compose.yml
+      service: race
+    networks: [smp-link]         # known there as "race", and it finds "gateway" and "bot"
+
+  race-backup:
+    image: itzg/mc-backup:latest@sha256:a5a96293373e8b45de0279fee3e1c64faa01f07fc6963d2dd9ce27168da62ce2
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    environment:
+      RCON_HOST: race
+      RCON_PASSWORD: ${RCON_PASSWORD_RACE:-${RCON_PASSWORD:-}}
+      BACKUP_NAME: race
+      BACKUP_INTERVAL: ${RACE_BACKUP_INTERVAL:-24h}
+      PRUNE_BACKUPS_DAYS: "5"
+      INITIAL_DELAY: 10m
+      EXCLUDES: "*.jar,cache,logs,*.tmp,libraries,versions"
+    volumes:
+      - ${SMP_DATA_DIR:-./data}/race:/data:ro
+      - ${SMP_BACKUP_DIR:-./backups}-race:/backups   # the main computer fetches a copy every day (./ops.sh race-backup-cron)
+    networks: [smp-link]
+
+networks:
+  smp-link:
+    external: true
+    name: ${SMP_LINK:-smp-link}
