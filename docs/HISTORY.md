@@ -3,6 +3,14 @@ Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated s
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 Titles and "not deployed" notes give the state on that day; most of it went live later.
 
+## 2027-01-01: switching servers in fullscreen (branch hop-fullscreen, not deployed)
+- Owner: "can you make it so switching servers doesnt exit fullscreen". The browser ends fullscreen with every page and gives it to the next one only for a press. The old page leaves a note in the tab,
+  the next game page takes it: its first click, key or controller button brings fullscreen back, already while it loads, and the loading screen says so in one line (`smp-guard.js` section 14 c). Client only.
+- Every direction, and the waiting pages in between. Not for a page opened by hand, not after leaving fullscreen on purpose, not on touch screens.
+- Tests with presses the browser itself believes: `client/test/x11/screen.py` (Playwright lends the page a click with every question it asks), `test_hop_fullscreen.py`, `qol/test_hop_fullscreen_game.py`
+  (docker; one such container at a time, they share the screen's name). The controller test needs `/dev/uinput`.
+- Fullscreen without any break was tried and not built: DECISIONS.md § Fullscreen across servers.
+
 ## 2027-01-01: update 2 is live (02:51-02:57, main 370025a1)
 - What is in it: the entry below. Nobody online; backup world-20261231-224857 + `pre-release-20270101/` on the homelab (side servers with the race and drift records, gateway, bot volume, compose file).
 - The homelab's own build compared with the tested jar: 1087 entries, 0 different. Client `drift-week-c-real` (wasm 067f6474, 718 car files). `dns:` recreated the ten containers.

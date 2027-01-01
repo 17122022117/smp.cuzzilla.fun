@@ -27,6 +27,8 @@ html, body, #game_frame { background: #050607; }
 #fill { background: var(--smp-glow); box-shadow: 0 0 12px rgba(143, 209, 158, .6); }
 #stage, #joining { font-family: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace; letter-spacing: .3em; text-transform: uppercase; font-size: 11px; color: var(--smp-iron); }
 #joining { color: var(--smp-glow); font-size: 12px; }
+/* after a server switch in fullscreen (smp-guard.js section 14) */
+#smp-full { position: absolute; left: 0; right: 0; top: calc(50% + 112px); text-align: center; font: 13px "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace; color: #e9ecef; }
 #boot.failed #stage { color: #e9ecef; letter-spacing: .08em; text-transform: none; font-size: 14px; }
 @media (prefers-reduced-motion: reduce) { #logo.smp-wordmark { animation: none; } }
 /* phones/tablets: the game is the whole page, so no browser zoom. iOS ignores user-scalable=no, but it honours

@@ -1983,3 +1983,13 @@ Why: every animal costs a tick and every viewer's client a model; a farm is the 
 - Measured and rejected: the joint simulation switched off, others steadily in the past (no jumps, but 12 to 17 blocks behind, and side by side the
   two screens disagree nearly all the time about who is ahead); the full car physics on the last known input for the guess (0.8 to 1.0 blocks
   off after 0.35 s against 0.6 to 0.8 for turn rate and acceleration: keys are up again 80 ms later, and it costs far more). docs/CARS-PLAN.md § Netcode, "The others in the present".
+
+## Fullscreen across servers (2027-01-01)
+- A server switch stays a new page (§ Phones switch game pages cleanly), so fullscreen does end; the first press brings it back. The press does its own work first: in the running game it is taken
+  0.3 s later, and a button still held waits for its release unless the mouse is caught, because the page changes its size under it. Escape and F11 keep their meaning.
+- The note says nothing about where it may be used except "a page that one of ours led to" (the referrer) and 15 minutes: the waiting pages pass it on without knowing about it, a typed address doesn't count.
+- **Not built: an outer page that keeps fullscreen, with the game in a frame.** Tried roughly in Chromium (GTX 1080, 1280x720, flat test world, 6 switches smp <-> racing, memory of the page's process after a forced
+  clean-up): new page each time 544 -> 508 MB, peak 703; frame 560 -> 623 MB, peak 787; a new frame each time 548 -> 608 MB, peak 956. So the old game is mostly let go, but it creeps up by about 10 MB a switch.
+  Fullscreen did stay on over a switch. Against it: a click is still needed to catch the mouse; the keyboard lock works only from the outer page (else Ctrl+W closes the game); fullscreen asked for inside the
+  frame, as the game and section 14 do today, was gone at the next switch, and the keys with it; `frame-ancestors 'none'` would have to go from the game pages and the waiting pages, and Discord's login
+  has to break out of the frame. All of that to save one click the player makes anyway.

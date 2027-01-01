@@ -169,6 +169,8 @@
 		}
 	} catch (e) {}
 
+	var noteFull = function () {};              // section 14
+
 	// 9. Opening links (Server Links, chat links). The game opens them from its loop, a moment after the tap: desktop
 	//    browsers allow that, iOS Safari blocks it silently (the game then only copies the URL). The game's own pages
 	//    (the smp at / or /game/, kitpvp, the deathmatch, racing, brawl, season 0) switch in THIS tab on every device: a second game tab
@@ -203,6 +205,7 @@
 		// in one page process is over its memory limit, and location.assign also kept the old page for "back". So:
 		// the game disconnects (SmpHop: the world is freed, the server logs us out at once), voice and the GPU let go,
 		// then location.replace (no history entry, nothing cached).
+		// Fullscreen ends with every page: section 14 leaves the next one a note and brings it back there.
 		var hopping = false, hopGone = false;
 		var hopGo = function () {
 			if (hopGone) { return; }
@@ -214,6 +217,7 @@
 				var lose = gl && gl.getExtension("WEBGL_lose_context");
 				if (lose) { lose.loseContext(); }
 			} catch (e) {}
+			noteFull();
 			location.replace(window.__smpHopTo);
 		};
 		var hop = function (href) {
@@ -355,6 +359,12 @@
 	//        page's own fullscreen, once each time the browser went there. It waits a moment first: a click may want its right to
 	//        open something (a file dialog, a link, the mouse) for itself, and then the next one is taken.
 	//     Leaving after b) needs F11 twice, the browser goes back to where it was. Not on touch devices.
+	//     c) Switching servers in fullscreen (owner, 2027-01-01). The browser ends fullscreen with the page and gives it to the next one
+	//        only for a click, a key or a controller's button (Chromium counts that one too, while somebody asks for the controllers). The old page leaves a note in this tab (noteFull, from hopGo), the next game page takes it, and
+	//        its first press brings fullscreen back. The note counts once, for 15 minutes, and only on a page that one of ours led to
+	//        (the referrer): the waiting pages in between pass it on that way, a typed address or a bookmark doesn't.
+	//        While the game loads the press is taken as soon as its click is done; later the game goes first, as in b), and a button
+	//        still held waits for its release, unless the mouse is in the game: the page changes its size under it.
 	try {
 		var root = document.documentElement;
 		var ownFull = function () {
@@ -376,13 +386,14 @@
 			var a = document.activeElement;
 			return !!a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "IFRAME" || a.isContentEditable);
 		};
+		var still = function () { return document.hasFocus() && !typing() && navigator.userActivation.isActive; };
 		var take = function (e) {
 			if (!e.isTrusted || e.repeat || taken || waits || !browserFull() || !root.requestFullscreen || !navigator.userActivation) { return; }
 			if (matchMedia("(pointer: coarse)").matches || e.key === "Escape" || e.code === "F11") { return; }
 			waits = true;
 			setTimeout(function () {
 				waits = false;
-				if (taken || !browserFull() || !document.hasFocus() || typing() || !navigator.userActivation.isActive) { return; }
+				if (taken || wish || !browserFull() || !still()) { return; }
 				ownFull();
 			}, 300);
 		};
@@ -390,6 +401,60 @@
 		window.addEventListener("keydown", take, true);
 		document.addEventListener("fullscreenchange", function () { if (document.fullscreenElement) { taken = true; } });
 		wide.addEventListener("change", function () { if (!wide.matches) { taken = false; } });
+
+		var NOTE = "smp.hop-full", wish = false, timer = 0, down = false, line = null;
+		noteFull = function () {
+			try {
+				if (document.fullscreenElement || wish) { sessionStorage.setItem(NOTE, String(Date.now())); } else { sessionStorage.removeItem(NOTE); }
+			} catch (e) {}
+		};
+		try {
+			var age = Date.now() - (sessionStorage.getItem(NOTE) || 0);
+			sessionStorage.removeItem(NOTE);
+			wish = age >= 0 && age < 900000 && !!document.referrer && new URL(document.referrer).origin === location.origin
+				&& !!root.requestFullscreen && !!navigator.userActivation && !matchMedia("(pointer: coarse)").matches;
+		} catch (e) {}
+		if (wish) {
+			var back = function () {
+				timer = 0;
+				if (!wish || document.fullscreenElement || down && !document.pointerLockElement || !still()) { return; }
+				ownFull();                                   // refused: the note stays for the next press
+			};
+			var soon = function () { if (!timer) { timer = setTimeout(back, window.__smpF11 ? 300 : 0); } };
+			var stop = function () { clearTimeout(timer); timer = 0; };
+			window.addEventListener("mousedown", function (e) { if (wish && e.isTrusted) { down = true; soon(); } }, true);
+			window.addEventListener("mouseup", function (e) { if (wish && e.isTrusted) { down = e.buttons > 0; soon(); } }, true);
+			window.addEventListener("keydown", function (e) {
+				if (!wish || !e.isTrusted || e.repeat) { return; }
+				if (e.key === "Escape" || e.code === "F11") { stop(); return; }       // they mean something else
+				if (e.ctrlKey || e.altKey || e.metaKey) { return; }                                 // the browser's or the system's (Alt+Tab)
+				soon();
+			}, true);
+			var held = true, pads = setInterval(function () {
+				var on = false, all = [];
+				try { all = navigator.getGamepads(); } catch (e) {}
+				for (var i = 0; i < all.length; i++) {
+					for (var b = 0; all[i] && b < all[i].buttons.length; b++) { on = on || all[i].buttons[b].pressed; }
+				}
+				if (on && !held) { soon(); }
+				held = on;
+			}, 50);
+			document.addEventListener("fullscreenchange", function () {
+				if (!document.fullscreenElement) { return; }
+				wish = false;                                // however they got there: the note is used up
+				stop();
+				clearInterval(pads);
+				if (line) { line.remove(); line = null; }
+			});
+			document.addEventListener("DOMContentLoaded", function () {
+				var boot = document.getElementById("boot");
+				if (!boot || !wish) { return; }
+				line = document.createElement("div");
+				line.id = "smp-full";
+				line.textContent = "Click or press any button to go back to fullscreen";
+				boot.appendChild(line);
+			});
+		}
 	} catch (e) {}
 
 	// Pointer lock released by the page itself (the game opening a screen, SmpLock, touch controls) is stamped, so the
