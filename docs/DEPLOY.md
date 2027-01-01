@@ -84,7 +84,7 @@ On the exact commit that gets released, with a clean tree, both runs:
   First time on a box: `./ops.sh gateway-backup-dir`.
 - The restore drill runs from cron every Monday 04:30 (`watchdog-schedule` installs it); the watchdog alerts when it
   failed or is over 8 days old. Last result: `$SMP_DATA_DIR/watchdog/restore-drill.{json,log}`.
-- Racing on a second computer: packed there daily, a checked copy lands in `$SMP_BACKUP_DIR-race/` (05:40, `./ops.sh race fetch` by hand;
+- Servers on a second computer (racing, the shooter, KitPvP): packed there daily, a checked copy lands in `$SMP_BACKUP_DIR-<server>/` (05:40, `./ops.sh race|fps|kitpvp fetch` by hand;
   newest 14), the drill reads the newest one. All of it, moving and the way back: `race/SECOND-COMPUTER.md`.
 - Season 0 isn't backed up on purpose: rebuild it from the import with `./ops.sh season0-upgrade` + `season0-install`.
 - Drill (touches nothing live): `./ops.sh restore-test [file]` boots the newest (or given) world backup in a

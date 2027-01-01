@@ -76,7 +76,7 @@ velocity/            velocity.toml            velocity-return/  our Velocity plu
 smp/                 config/ (Paper yml, help.yml), plugins/, polish/ (our Paper plugin smp-polish)
 museum/, kitpvp/     Season 0 and the arena (config + install helpers)
 brawl/               the Brawl server (config, README; sleeps with plots/run.sh)
-fps/, race/          gun deathmatch; racing + drifting (race/tracks/*.yml); racing may live on a second computer (race/SECOND-COMPUTER.md)
+fps/, race/          gun deathmatch; racing + drifting (race/tracks/*.yml); these two and kitpvp may live on a second computer (race/SECOND-COMPUTER.md)
 cars/                vehicle physics + netcode, shared by the server plugin and the client (docs/CARS-PLAN.md)
 plots/               the plot server: run.sh (sleeps until the gateway touches a file), config, README
 limbo/               NanoLimbo settings.yml + Dockerfile (jar pinned by sha256)

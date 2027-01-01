@@ -14,3 +14,6 @@ handshake and Velocity's forced host sends it here. smp-polish runs in arena mod
   `/kitpvp setspawn`, `/kitpvp radius <blocks>`, or a box: stand on one corner block `/kitpvp zone pos1`, on the
   opposite one `/kitpvp zone pos2`; `/kitpvp zone clear` = the circle again).
 - Kits, streak rewards, bounty and timings: `kitpvp:` in smp/polish/src/main/resources/config.yml.
+
+## On a second computer
+It can run on another computer in the same house: `race/SECOND-COMPUTER.md`, `tools/race-move.sh there kitpvp ...`.

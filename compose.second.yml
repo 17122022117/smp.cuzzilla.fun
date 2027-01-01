@@ -1,39 +1,83 @@
-# The second computer: only the racing server and its backups (race/SECOND-COMPUTER.md).
-# .env there has COMPOSE_FILE=compose.second.yml, so a plain `docker compose up -d` starts this and never the whole stack.
-# The server itself is docker-compose.yml's: one description, wherever it runs. No port is published.
+# The second computer: servers that moved there, and their backups (race/SECOND-COMPUTER.md).
+# .env there has COMPOSE_FILE=compose.second.yml and COMPOSE_PROFILES=<the servers that live there, e.g. race,fps>, so a plain
+# `docker compose up -d` starts those and nothing else. tools/race-move.sh writes it.
+# Each server itself is docker-compose.yml's: one description, wherever it runs. No port is published.
 name: smp-second
 
 secrets:
   forwarding:
     file: ./secrets/forwarding.secret
 
+x-backup: &backup
+  image: itzg/mc-backup:latest@sha256:a5a96293373e8b45de0279fee3e1c64faa01f07fc6963d2dd9ce27168da62ce2
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+  networks: [smp-link]
+
+x-backup-settings: &backup-settings
+  BACKUP_INTERVAL: ${RACE_BACKUP_INTERVAL:-24h}
+  PRUNE_BACKUPS_DAYS: "5"
+  INITIAL_DELAY: 10m
+  EXCLUDES: "*.jar,cache,logs,*.tmp,libraries,versions"
+
 services:
   race:
+    profiles: [race]
     extends:
       file: docker-compose.yml
       service: race
     networks: [smp-link]         # known there as "race", and it finds "gateway" and "bot"
-
   race-backup:
-    image: itzg/mc-backup:latest@sha256:a5a96293373e8b45de0279fee3e1c64faa01f07fc6963d2dd9ce27168da62ce2
-    restart: unless-stopped
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
+    <<: *backup
+    profiles: [race]
     environment:
+      <<: *backup-settings
       RCON_HOST: race
       RCON_PASSWORD: ${RCON_PASSWORD_RACE:-${RCON_PASSWORD:-}}
       BACKUP_NAME: race
-      BACKUP_INTERVAL: ${RACE_BACKUP_INTERVAL:-24h}
-      PRUNE_BACKUPS_DAYS: "5"
-      INITIAL_DELAY: 10m
-      EXCLUDES: "*.jar,cache,logs,*.tmp,libraries,versions"
     volumes:
       - ${SMP_DATA_DIR:-./data}/race:/data:ro
       - ${SMP_BACKUP_DIR:-./backups}-race:/backups   # the main computer fetches a copy every day (./ops.sh race-backup-cron)
-    networks: [smp-link]
+
+  fps:
+    profiles: [fps]
+    extends:
+      file: docker-compose.yml
+      service: fps
+    networks: [smp-link]         # known there as "fps", and it finds "gateway" and "bot"
+  fps-backup:
+    <<: *backup
+    profiles: [fps]
+    environment:
+      <<: *backup-settings
+      RCON_HOST: fps
+      RCON_PASSWORD: ${RCON_PASSWORD_FPS:-${RCON_PASSWORD:-}}
+      BACKUP_NAME: fps
+    volumes:
+      - ${SMP_DATA_DIR:-./data}/fps:/data:ro
+      - ${SMP_BACKUP_DIR:-./backups}-fps:/backups   # the main computer fetches a copy every day (./ops.sh race-backup-cron)
+
+  kitpvp:
+    profiles: [kitpvp]
+    extends:
+      file: docker-compose.yml
+      service: kitpvp
+    networks: [smp-link]         # known there as "kitpvp", and it finds "gateway" and "bot"
+  kitpvp-backup:
+    <<: *backup
+    profiles: [kitpvp]
+    environment:
+      <<: *backup-settings
+      RCON_HOST: kitpvp
+      RCON_PASSWORD: ${RCON_PASSWORD_KITPVP:-${RCON_PASSWORD:-}}
+      BACKUP_NAME: kitpvp
+    volumes:
+      - ${SMP_DATA_DIR:-./data}/kitpvp:/data:ro
+      - ${SMP_BACKUP_DIR:-./backups}-kitpvp:/backups   # the main computer fetches a copy every day (./ops.sh race-backup-cron)
 
 networks:
   smp-link:

@@ -521,8 +521,8 @@ async def handle_positions(request: web.Request) -> web.Response:
             return web.Response(status=400)
     except (ValueError, KeyError, TypeError):
         return web.Response(status=400)
-    if source == "race" and "race" in request.app:
-        request.app["race"].hear()                  # its main thread runs: /race/ may let people in (plots.Door)
+    if source in ("race", "fps", "kitpvp") and source in request.app:
+        request.app[source].hear()                  # its main thread runs: its page may let people in (plots.Door; the plots and Brawl sleep instead)
     # a server only speaks for players whose game connection goes to it; worlds are per server ("world" exists on all)
     here = {c.name for cs in request.app["conns"].values() for c in cs if getattr(c, "server", "smp") == source}
     mine = []

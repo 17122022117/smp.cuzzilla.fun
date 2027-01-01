@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import html
 import logging
+import re
 import secrets
 import time
 from pathlib import Path
@@ -335,9 +336,9 @@ async def auth_check(request: web.Request) -> web.Response:
         return web.Response(status=403)          # nginx shows /race-closed (racing isn't open yet: RACE_LIVE)
     area = request.headers.get("X-SMP-Area")
     from . import plots
-    if area == "race" and request.headers.get("X-SMP-Uri", "").split("?")[0] in ("/race/", "/race/index.html") \
-            and not await request.app["race"].up():
-        return web.Response(status=403)          # the page only, never the game's files: nginx shows /race-closed ("isn't answering")
+    page = side_page(request)
+    if area in ("race", "side") and page and not await request.app[page].up():
+        return web.Response(status=403)          # the page only, never the game's files: nginx shows /race-closed or /side-closed ("isn't answering")
     if area in ("plots", "plots-page", "brawl", "brawl-page"):   # the page itself only once the server is awake (nginx: /plots-wait)
         name = area.removesuffix("-page")
         if not plots.live(request.app["cfg"], name) or area.endswith("-page") and not await request.app[name].up():
@@ -347,6 +348,21 @@ async def auth_check(request: web.Request) -> web.Response:
 
 def cfg_race_live(cfg) -> bool:
     return bool(getattr(cfg, "race_live", False))
+
+
+def side_page(request: web.Request) -> str:
+    """Whose game page nginx asks about ("race", "fps", "kitpvp"), "" for a file of the game or any other address."""
+    m = re.fullmatch(r"/(race|fps|kitpvp)/(index\.html)?", request.headers.get("X-SMP-Uri", "").split("?")[0])
+    return m[1] if m else ""
+
+
+async def side_closed(request: web.Request) -> web.Response:
+    """nginx's page for /fps/ and /kitpvp/ while that server doesn't answer."""
+    from . import plots
+    name = side_page(request)
+    if name not in ("fps", "kitpvp"):
+        raise web.HTTPNotFound()
+    return await plots.pages(next(p for p in plots.PLACES if p.name == name))[0](request)
 
 
 async def race_closed(request: web.Request) -> web.Response:
@@ -511,6 +527,7 @@ def create_app(cfg: Config, discord: Discord | None = None, db: DB | None = None
     app.router.add_post("/logout", logout)
     app.router.add_get("/_auth", auth_check)
     app.router.add_get("/race-closed", race_closed)
+    app.router.add_get("/side-closed", side_closed)
     app.router.add_get("/connect-status", connect_status)
     app.router.add_get("/connect", handle_connect)
     app.router.add_get("/connect/season0", handle_connect)   # Season 0 museum server (bridge picks the host)

@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
 """The one thing the main computer may run on the second one (race/SECOND-COMPUTER.md): this script, and nothing else.
 
-Its key stands in the second computer's ~/.ssh/authorized_keys with a forced command, so whatever the other side asks for,
+"racing" in the names is from when only racing could move. Its key stands in the second computer's ~/.ssh/authorized_keys with a forced command, so whatever the other side asks for,
 sshd starts this and passes the request along in SSH_ORIGINAL_COMMAND:
 
     command="python3 smp/tools/race_gate.py",restrict ssh-ed25519 AAAA... racing
 
-It can look, restart racing, kick one name, and read backups. It can't open a shell, write a file, stop the server for good or read
+It can look, restart a server that moved, kick one name, and read backups. It can't open a shell, write a file, stop the server for good or read
 anything else: whoever takes over the main computer gets no further than that.
 
-  status            JSON for tools/watchdog.py      logs              follow racing's log
-  restart           restart the racing server       list              who is racing
-  kick <name>       (a ban: ./ops.sh players ban)   laps              tools/race_laps.py
-  backup-now        pack one now                    backups           "<name> <bytes> <sha256>", oldest first
-  backup-get <name> that archive on stdout          prune-logs        logs older than 14 days (they name IPs)
+<server> is race, fps or kitpvp; left away it is race.
+
+  status            JSON for tools/watchdog.py      logs <server>        follow its log
+  restart <server>  restart it                      list <server>        who is on it
+  kick <name>       from all of them (a ban)        laps                 tools/race_laps.py
+  backup-now <s.>   pack one now                    backups <server>     "<name> <bytes> <sha256>", oldest first
+  backup-get <name> that archive on stdout          prune-logs           logs older than 14 days (they name IPs)
 """
 from __future__ import annotations
 
@@ -30,7 +32,8 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 NAME = re.compile(r"[A-Za-z0-9_]{3,16}")
-ARCHIVE = re.compile(r"race-[0-9A-Za-z_-]+\.(tgz|tar\.gz)")
+SERVERS = ("race", "fps", "kitpvp")
+ARCHIVE = r"-[0-9A-Za-z_-]+\.(tgz|tar\.gz)"
 SETTLED = 120            # seconds: a younger archive may still be being written
 OUTSIDE = ("discord.com", "api.modrinth.com")
 INSPECT = ('{{index .Config.Labels "com.docker.compose.service"}} {{.State.Status}} {{.RestartCount}} '
@@ -49,8 +52,16 @@ def folder(key: str, default: str, tail: str) -> Path:
     return REPO / (setting(key, default).rstrip("/") + tail)          # an absolute setting wins over REPO
 
 
-DATA = folder("SMP_DATA_DIR", "./data", "/race")
-BACKUPS = folder("SMP_BACKUP_DIR", "./backups", "-race")
+def data(server: str) -> Path:
+    return folder("SMP_DATA_DIR", "./data", "/" + server)
+
+
+def backups(server: str) -> Path:
+    return folder("SMP_BACKUP_DIR", "./backups", "-" + server)
+
+
+def lives_here(server: str) -> bool:
+    return data(server).is_dir() and not (data(server) / "MOVED-AWAY").exists()
 
 
 def run(*argv: str, timeout: float = 40) -> tuple[int, str]:
@@ -70,14 +81,14 @@ def sha(path: Path) -> str:
     return h.hexdigest()
 
 
-def archives() -> list[Path]:
+def archives(server: str) -> list[Path]:
     old = time.time() - SETTLED
-    return sorted((p for p in BACKUPS.glob("race-*") if ARCHIVE.fullmatch(p.name) and p.is_file() and not p.is_symlink()
+    return sorted((p for p in backups(server).glob(server + "-*") if re.fullmatch(server + ARCHIVE, p.name) and p.is_file() and not p.is_symlink()
                    and p.stat().st_mtime < old), key=lambda p: p.stat().st_mtime)
 
 
 def status() -> dict:
-    out: dict = {"services": {}}
+    out: dict = {"services": {}, "servers": {}}
     rc, ids = run("docker", "compose", "ps", "-aq")
     if rc != 0:
         out["error"] = f"docker compose ps failed: {ids.strip()[:120]}"
@@ -86,15 +97,17 @@ def status() -> dict:
             w = line.split()
             if len(w) == 5 and w[2].isdigit():
                 out["services"][w[0]] = {"state": w[1], "restarts": int(w[2]), "health": w[3], "started": w[4]}
-    rc, text = run("docker", "compose", "exec", "-T", "race", "rcon-cli", "list")
-    out["rcon"] = rc == 0 and "players online" in text
-    out["names"] = any(run("docker", "compose", "exec", "-T", "race", "timeout", "4", "getent", "hosts", n)[0] not in (2, 124) for n in OUTSIDE)
-    out["free"] = min(shutil.disk_usage(p).free for p in (DATA if DATA.is_dir() else REPO, "/"))
-    out["moved_away"] = (DATA / "MOVED-AWAY").exists()
+    for s in SERVERS:
+        one = out["servers"][s] = {"moved_away": (data(s) / "MOVED-AWAY").exists()}
+        if s in out["services"]:
+            inside = ("docker", "compose", "exec", "-T", s)
+            rc, text = run(*inside, "rcon-cli", "list")
+            one["rcon"] = rc == 0 and "players online" in text
+            one["names"] = any(run(*inside, "timeout", "4", "getent", "hosts", n)[0] not in (2, 124) for n in OUTSIDE)
+    out.update(out["servers"]["race"])           # where the watchdog looked when only racing could move
+    out["free"] = min(shutil.disk_usage(p).free for p in (data("race").parent if data("race").parent.is_dir() else REPO, "/"))
     jar = REPO / "smp/plugins/smp-polish.jar"
     out["jar"] = sha(jar) if jar.is_file() else ""
-    done = archives()
-    out["backup"] = done[-1].stat().st_mtime if done else 0
     return out
 
 
@@ -105,30 +118,34 @@ def main(asked: str) -> int:
         words = []
     verb, args = (words[0], words[1:]) if words else ("", [])
     compose = ["docker", "compose"]
+    server = "race" if not args else args[0] if len(args) == 1 and args[0] in SERVERS else ""
     plain = {
-        "logs": [*compose, "logs", "-f", "--tail=100", "race"],
-        "restart": [*compose, "restart", "race"],
-        "list": [*compose, "exec", "-T", "race", "rcon-cli", "list"],
-        "laps": [sys.executable, "tools/race_laps.py", str(DATA)],
-        "backup-now": [*compose, "exec", "-T", "race-backup", "backup", "now"],
+        "logs": [*compose, "logs", "-f", "--tail=100", server],
+        "restart": [*compose, "restart", server],
+        "list": [*compose, "exec", "-T", server, "rcon-cli", "list"],
+        "backup-now": [*compose, "exec", "-T", server + "-backup", "backup", "now"],
     }
-    if verb in plain and not args:
+    if verb in plain and server:
         return subprocess.run(plain[verb], cwd=REPO, stdin=subprocess.DEVNULL).returncode
+    if verb == "laps" and not args:
+        return subprocess.run([sys.executable, "tools/race_laps.py", str(data("race"))], cwd=REPO, stdin=subprocess.DEVNULL).returncode
     if verb == "status" and not args:
         print(json.dumps(status()))
         return 0
     if verb == "kick" and len(args) == 1 and NAME.fullmatch(args[0]):
-        return subprocess.run([*compose, "exec", "-T", "race", "rcon-cli", "kick", args[0], "banned"], cwd=REPO, stdin=subprocess.DEVNULL).returncode
-    if verb == "backups" and not args:
-        for p in archives():
+        return max((subprocess.run([*compose, "exec", "-T", s, "rcon-cli", "kick", args[0], "banned"], cwd=REPO, stdin=subprocess.DEVNULL).returncode
+                    for s in SERVERS if lives_here(s)), default=0)
+    if verb == "backups" and server:
+        for p in archives(server):
             print(p.name, p.stat().st_size, sha(p))
         return 0
-    if verb == "backup-get" and len(args) == 1 and args[0] in {p.name for p in archives()}:
-        with open(BACKUPS / args[0], "rb") as f:
-            shutil.copyfileobj(f, sys.stdout.buffer, 1 << 20)
-        return 0
+    if verb == "backup-get" and len(args) == 1:
+        for p in (p for s in SERVERS for p in archives(s) if p.name == args[0]):
+            with open(p, "rb") as f:
+                shutil.copyfileobj(f, sys.stdout.buffer, 1 << 20)
+            return 0
     if verb == "prune-logs" and not args:
-        for p in (DATA / "logs").glob("*.log.gz"):
+        for p in (p for s in SERVERS for p in (data(s) / "logs").glob("*.log.gz")):
             if p.stat().st_mtime < time.time() - 14 * 86400:
                 p.unlink()
         return 0

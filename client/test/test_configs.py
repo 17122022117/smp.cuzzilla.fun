@@ -343,7 +343,7 @@ def test_kitpvp_server_is_wired_like_season0_and_never_generates():
     for loc in ("location /kitpvp/ {", "location = /connect/kitpvp {"):
         assert loc in nginx, loc
     page = nginx[nginx.index("location /kitpvp/ {"):]
-    assert page.index("auth_request /_auth;") < page.index("}"), "the arena page is behind the login like /game/"
+    assert page.index("auth_request /_auth_side;") < page.index("}"), "the arena page is behind the login like /game/"
     ops = (SMP / "ops.sh").read_text()
     assert "cmd_kitpvp_install() { arena_install kitpvp" in ops and 'season0_void.py "$work/$name"' in ops
     assert ops.index('season0_void.py "$work/$name"') < ops.index('"forceload add $part"'), \
@@ -371,7 +371,7 @@ def test_fps_server_is_wired_like_kitpvp():
     for loc in ("location /fps/ {", "location = /connect/fps {"):
         assert loc in nginx, loc
     page = nginx[nginx.index("location /fps/ {"):]
-    assert page.index("auth_request /_auth;") < page.index("}"), "the deathmatch page is behind the login like /game/"
+    assert page.index("auth_request /_auth_side;") < page.index("}"), "the deathmatch page is behind the login like /game/"
     ops = (SMP / "ops.sh").read_text()
     assert "cmd_fps_install() { arena_install fps" in ops and "fps-install) shift; cmd_fps_install" in ops
     assert "FPS_EVENT_SECRET" in ops and "RCON_PASSWORD_FPS" in ops, "./ops.sh secrets makes its own"
@@ -1161,7 +1161,7 @@ def test_every_static_file_is_behind_the_login_the_gun_pack_too():
     for name, body in static:
         head = body.split("location ", 1)[0]
         # /_auth_race is the same login check, asked as "race" (test_racing_stays_hidden_until_race_live)
-        asked = {"/race/": "/_auth_race", "/plots/": "/_auth_plots", "= /plots/": "/_auth_plots_page",
+        asked = {"/race/": "/_auth_race", "/kitpvp/": "/_auth_side", "/fps/": "/_auth_side", "/plots/": "/_auth_plots", "= /plots/": "/_auth_plots_page",
                  "/brawl/": "/_auth_brawl", "= /brawl/": "/_auth_brawl_page"}.get(name, "/_auth")
         assert f"auth_request {asked};" in head, \
             f"location {name} serves files without the login"

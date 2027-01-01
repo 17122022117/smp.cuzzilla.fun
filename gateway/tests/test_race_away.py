@@ -92,3 +92,34 @@ def test_shut_stays_shut_and_strangers_learn_nothing(tmp_path):
         r = await client.get("/race-closed", allow_redirects=False)
         assert r.status == 302 and r.headers["Location"] == "/"
     run(tmp_path, fn)
+
+
+def test_the_shooter_and_kitpvp_do_the_same(tmp_path):
+    async def fn(client, vel, discord, db, vport):
+        db.login("111", "steve")
+        mc = Mc()
+        port = await mc.start()
+        for name, title in (("fps", "The deathmatch isn't answering"), ("kitpvp", "The KitPvP arena isn't answering")):
+            def ask(uri):
+                return {**session_header("111"), "X-SMP-Area": "side", "X-SMP-Uri": uri}
+            cfg = client.app["cfg"]
+            setattr(cfg, name + "_secret", name * 12)
+            setattr(cfg, name + "_server", "127.0.0.1"), setattr(cfg, name + "_port", 1)
+            client.app[name] = plots.Door(cfg, name=name)
+            for uri in (f"/{name}/", f"/{name}/?x=1", f"/{name}/index.html"):
+                assert (await client.get("/_auth", headers=ask(uri))).status == 403, uri
+            for uri in (f"/{name}/classes.js", f"/{name}/objects/x", "/game/", ""):
+                assert (await client.get("/_auth", headers=ask(uri))).status == 204, uri
+            r = await client.get("/side-closed", headers=ask(f"/{name}/?x=1"))
+            t = (await r.text()).replace("&#x27;", "'")
+            assert r.status == 200 and title in t and f'data-place="{name}"' in t and "isn't open" not in t
+            assert (await (await client.get(f"/{name}-status", headers=session_header("111"))).json())["up"] is False
+            setattr(cfg, name + "_port", port)
+            client.app[name] = plots.Door(cfg, name=name)
+            assert (await client.get("/_auth", headers=ask(f"/{name}/"))).status == 403, "it only answers pings: still starting"
+            client.app[name] = plots.Door(cfg, name=name)
+            post = await client.post("/internal/voice/positions", json={"players": []}, headers={"X-SMP-Secret": name * 12})
+            assert post.status == 200 and (await client.get("/_auth", headers=ask(f"/{name}/"))).status == 204
+            assert (await client.get(f"/{name}-status", headers=session_header("999"))).status == 403, "strangers learn nothing"
+        assert (await client.get("/side-closed", headers=session_header("111"))).status == 404
+    run(tmp_path, fn)

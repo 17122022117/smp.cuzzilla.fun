@@ -1,11 +1,11 @@
-# Racing runs on a second computer (race/SECOND-COMPUTER.md). This file is for the main one, on top of docker-compose.yml:
-# .env there has COMPOSE_FILE=docker-compose.yml:race/away.compose.yml and RACE_SSH=<ssh name> (tools/race-move.sh sets both).
-# Without them nothing here counts, and racing runs beside everything else.
+# Racing on a second computer (race/SECOND-COMPUTER.md). For the main one, on top of docker-compose.yml: each server that is away has its
+# file in .env's COMPOSE_FILE (docker-compose.yml:race/away.compose.yml:fps/away.compose.yml ...), and that line is the only place that
+# says where a server runs. tools/race-move.sh writes it. Without it nothing here counts.
 services:
   race:
     deploy:
       replicas: 0                # not even `docker compose up -d race` starts one here
-  # These three talk to racing, and it to them, by the same names as ever ("race", "gateway", "bot", "velocity").
+  # These three talk to it, and it to them, by the same names as ever. (The same lines for every server: together they are still one network.)
   velocity:
     networks: [default, smp-link]
   gateway:

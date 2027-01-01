@@ -1,4 +1,4 @@
-"""Racing on a second computer (race/SECOND-COMPUTER.md): off unless .env says so, never two servers on the records, the one key may
+"""Racing, the shooter and KitPvP on a second computer (race/SECOND-COMPUTER.md): off unless .env says so, never two servers on the records, the one key may
 only do what tools/race_gate.py lists, and ops.sh + the watchdog follow racing wherever it runs."""
 import hashlib
 import io
@@ -22,38 +22,51 @@ from test_configs import _ops_env  # noqa: E402
 from test_watchdog import Box  # noqa: E402
 
 COMPOSE = yaml.safe_load((SMP / "docker-compose.yml").read_text())
-AWAY = yaml.safe_load((SMP / "race/away.compose.yml").read_text())
+MOVABLE = ("race", "fps", "kitpvp")
+AWAY = {s: yaml.safe_load((SMP / s / "away.compose.yml").read_text()) for s in MOVABLE}
 SECOND = yaml.safe_load((SMP / "compose.second.yml").read_text())
 
 
 # ------------------------------------------------------------------ compose
 def test_by_default_everything_runs_here_and_no_shared_network_is_needed():
     assert "networks" not in COMPOSE and "smp-link" not in (SMP / "docker-compose.yml").read_text()
-    assert "deploy" not in COMPOSE["services"]["race"]
+    assert not any("deploy" in COMPOSE["services"][s] for s in MOVABLE)
     example = (SMP / ".env.example").read_text()
-    assert not re.search(r"(?m)^(COMPOSE_FILE|RACE_SSH|SMP_LINK)=", example), "commented out: nobody without a second computer notices"
+    assert not re.search(r"(?m)^(COMPOSE_FILE|COMPOSE_PROFILES|RACE_SSH|SMP_LINK)=", example), "commented out: nobody without a second computer notices"
 
 
-def test_the_main_computer_joins_the_link_and_starts_no_race():
-    assert AWAY["services"]["race"] == {"deploy": {"replicas": 0}}
-    for s in ("velocity", "gateway", "bot"):
-        assert AWAY["services"][s] == {"networks": ["default", "smp-link"]}, s
-    assert set(AWAY["services"]) == {"race", "velocity", "gateway", "bot"}, "nobody else is on it"
-    assert AWAY["networks"] == SECOND["networks"] and AWAY["networks"]["smp-link"]["external"] is True
+@pytest.mark.parametrize("s", MOVABLE)
+def test_the_main_computer_joins_the_link_and_starts_none_that_is_away(s):
+    away = AWAY[s]
+    assert away["services"][s] == {"deploy": {"replicas": 0}}
+    for t in ("velocity", "gateway", "bot"):
+        assert away["services"][t] == {"networks": ["default", "smp-link"]}, t
+    assert set(away["services"]) == {s, "velocity", "gateway", "bot"}, "nobody else is on it"
+    assert away["networks"] == SECOND["networks"] and away["networks"]["smp-link"]["external"] is True
 
 
-def test_the_second_computer_runs_the_same_race_and_publishes_nothing():
-    race = SECOND["services"]["race"]
-    assert race == {"extends": {"file": "docker-compose.yml", "service": "race"}, "networks": ["smp-link"]}
-    b = SECOND["services"]["race-backup"]
-    assert b["image"] == COMPOSE["services"]["backup"]["image"] and b["environment"]["BACKUP_NAME"] == "race"
-    assert any(v.endswith("/race:/data:ro") for v in b["volumes"])
+def test_every_list_of_movable_servers_is_the_same():
+    import race_gate
+    assert race_gate.SERVERS == MOVABLE == tuple(watchdog.CAN_MOVE) == tuple(race_backup.NAMES)
+    assert f"CAN_MOVE=({' '.join(MOVABLE)})" in (SMP / "ops.sh").read_text() and f"SERVERS=({' '.join(MOVABLE)})" in (SMP / "tools/race-move.sh").read_text()
+    assert {p.parent.name for p in SMP.glob("*/away.compose.yml")} == set(MOVABLE)
+
+
+@pytest.mark.parametrize("s", MOVABLE)
+def test_the_second_computer_runs_the_same_server_and_publishes_nothing(s):
+    assert SECOND["services"][s] == {"profiles": [s], "extends": {"file": "docker-compose.yml", "service": s}, "networks": ["smp-link"]}
+    b = SECOND["services"][s + "-backup"]
+    assert b["image"] == COMPOSE["services"]["backup"]["image"] and b["environment"]["BACKUP_NAME"] == s == b["environment"]["RCON_HOST"]
+    assert b["profiles"] == [s] and b["environment"]["RCON_PASSWORD"].startswith("${RCON_PASSWORD_" + s.upper() + ":-")
+    assert len(b["volumes"]) == 2 and b["volumes"][0].endswith(f"/{s}:/data:ro") and b["volumes"][1].endswith(f"-{s}:/backups")
     assert b["logging"]["options"]["max-size"] and b["logging"]["options"]["max-file"]
-    assert set(SECOND["services"]) == {"race", "race-backup"} and "ports:" not in (SMP / "compose.second.yml").read_text()
+    assert set(SECOND["services"]) == {x + y for x in MOVABLE for y in ("", "-backup")} and "ports:" not in (SMP / "compose.second.yml").read_text()
 
 
-def test_no_server_starts_on_records_that_moved_away(tmp_path):
-    assert COMPOSE["services"]["race"]["entrypoint"] == ["/bin/bash", "/race-run.sh"]
+def test_no_server_starts_on_a_folder_that_moved_away(tmp_path):
+    for s in MOVABLE:
+        c = COMPOSE["services"][s]
+        assert c["entrypoint"] == ["/bin/bash", "/race-run.sh"] and "./race/run.sh:/race-run.sh:ro" in c["volumes"], s
     start = tmp_path / "start"
     start.write_text("#!/bin/sh\necho started \"$@\"\n")
     start.chmod(0o755)
@@ -67,7 +80,7 @@ def test_no_server_starts_on_records_that_moved_away(tmp_path):
 
 def test_nothing_private_is_named():
     """The repo is public: no address, no machine's or person's name."""
-    for f in ("race/away.compose.yml", "compose.second.yml", "race/run.sh", "race/SECOND-COMPUTER.md", "tools/race_gate.py", "tools/race_backup.py",
+    for f in ("race/away.compose.yml", "fps/away.compose.yml", "kitpvp/away.compose.yml", "compose.second.yml", "race/run.sh", "race/SECOND-COMPUTER.md", "tools/race_gate.py", "tools/race_backup.py",
               "tools/race-move.sh", "client/test/test_second_computer.py"):
         t = (SMP / f).read_text()
         assert not re.search(r"\b(?:10|172|192)\.\d+\.\d+\.\d+|\bpc[2-9]\b", t.replace("pc[2-9]", "")), f
@@ -80,13 +93,14 @@ def gate(tmp_path):
     (root / "tools").mkdir(parents=True)
     for f in ("race_gate.py", "race_laps.py"):
         (root / "tools" / f).write_text((SMP / "tools" / f).read_text())
-    (root / "data/race/logs").mkdir(parents=True)
-    (root / "backups-race").mkdir()
+    for s in ("race", "fps"):
+        (root / "data" / s / "logs").mkdir(parents=True)
+        (root / f"backups-{s}").mkdir()
     (root / ".env").write_text("RCON_PASSWORD_RACE=verysecret\n")
     b = tmp_path / "bin"
     b.mkdir()
     (b / "docker").write_text('#!/bin/sh\nprintf "%s|" "$@" >> "$DOCKER_LOG"; echo >> "$DOCKER_LOG"\necho "level=warning a variable is not set" >&2\n'
-                              'case "$*" in "compose ps -aq") echo id1;; "inspect --format "*" id1") echo "race running 2 healthy 2027-01-01T08:00:00.123Z";;\n'
+                              'case "$*" in "compose ps -aq") echo id1;; "inspect --format "*" id1") printf "race running 2 healthy 2027-01-01T08:00:00.123Z\\nfps running 0 healthy 2027-01-01T08:00:00.123Z\\n";;\n'
                               '*list) echo "There are 0 of a max of 20 players online:";; esac\n')
     (b / "docker").chmod(0o755)
     log = tmp_path / "docker.log"
@@ -102,7 +116,7 @@ def gate(tmp_path):
 
 @pytest.mark.parametrize("request_", ["", "bash", "status; id", "status && id", "sh -c id", "stop", "down", "logs smp", "kick", "kick a;id", "kick 'x y'",
                                       "kick $(id)", "kick -h", "backup-get ../../.env", "backup-get .env", "backup-get race-../x.tgz", "restart smp",
-                                      "list extra", "'", "rcon-cli op me", "scp -t /", "internal-sftp"])
+                                      "list extra", "list race fps", "restart race smp", "restart museum", "backup-now velocity", "backups smp", "laps fps", "status fps", "logs race-backup", "'", "rcon-cli op me", "scp -t /", "internal-sftp"])
 def test_the_key_can_do_nothing_else(gate, request_):
     rc, out, err = gate(request_)
     assert rc == 2 and not out and "not something" in err
@@ -111,11 +125,21 @@ def test_the_key_can_do_nothing_else(gate, request_):
 
 def test_what_the_key_is_for(gate):
     assert gate("restart")[0] == 0 and gate("kick bob_1")[0] == 0
-    assert gate.log.read_text().splitlines() == ["compose|restart|race|", "compose|exec|-T|race|rcon-cli|kick|bob_1|banned|"]
+    assert gate.log.read_text().splitlines() == ["compose|restart|race|", "compose|exec|-T|race|rcon-cli|kick|bob_1|banned|",
+                                                  "compose|exec|-T|fps|rcon-cli|kick|bob_1|banned|"], "without a name it is racing; a ban is for every server that lives there"
     rc, out, _ = gate("status")
     s = json.loads(out)
     assert rc == 0 and s["services"]["race"] == {"state": "running", "restarts": 2, "health": "healthy", "started": "2027-01-01T08:00:00.123Z"}
-    assert s["rcon"] is True and s["names"] is True and s["free"] > 0 and s["moved_away"] is False and b"verysecret" not in out
+    assert s["servers"]["race"] == s["servers"]["fps"] == {"rcon": True, "names": True, "moved_away": False} and s["free"] > 0 and b"verysecret" not in out
+    assert s["servers"]["kitpvp"] == {"moved_away": False} and s["rcon"] is True, "not there; racing's own also where an older watchdog looks"
+    gate.log.write_text("")
+    for verb, call in (("restart", "restart|fps"), ("list", "exec|-T|fps|rcon-cli|list"), ("logs", "logs|-f|--tail=100|fps"), ("backup-now", "exec|-T|fps-backup|backup|now")):
+        assert gate(f"{verb} fps")[0] == 0 and gate.log.read_text().splitlines()[-1] == f"compose|{call}|", verb
+
+
+def test_a_ban_skips_a_server_that_left(gate):
+    (gate.root / "data/race/MOVED-AWAY").write_text("x")
+    assert gate("kick bob_1")[0] == 0 and gate.log.read_text().splitlines() == ["compose|exec|-T|fps|rcon-cli|kick|bob_1|banned|"]
 
 
 def test_only_finished_archives_are_handed_out(gate):
@@ -128,6 +152,9 @@ def test_only_finished_archives_are_handed_out(gate):
     assert [r[0] for r in rows] == ["race-20270101-1.tgz", "race-20270102-1.tgz"]
     assert rows[1][2] == hashlib.sha256(b"race-20270102-1.tgz").hexdigest()
     assert gate("backup-get race-20270102-1.tgz")[1] == b"race-20270102-1.tgz"
+    (gate.root / "backups-fps/fps-1.tgz").write_bytes(b"f")
+    os.utime(gate.root / "backups-fps/fps-1.tgz", (time.time() - 900,) * 2)
+    assert gate("backups fps")[1].decode().startswith("fps-1.tgz 1 ") and gate("backup-get fps-1.tgz")[1] == b"f"
     for no in ("race-20270103-1.tgz", "race-link.tgz", "other.tgz"):
         assert gate(f"backup-get {no}")[0] == 2, no
 
@@ -142,10 +169,10 @@ def test_old_logs_go_after_two_weeks_there_too(gate):
 
 
 # ------------------------------------------------------------------ backups
-def archive(path, records=b'{"best": {"foundry": {}}}', level=True, cut=0):
+def archive(path, records=b'{"best": {"foundry": {}}}', level=True, cut=0, server="race", stats=race_backup.RECORDS):
     import gzip
     with tarfile.open(path, "w:gz") as t:
-        for name, data in ((race_backup.RECORDS, records), ("race/level.dat", gzip.compress(os.urandom(300)) if level else None)):
+        for name, data in ((stats, records), (server + "/level.dat", gzip.compress(os.urandom(300)) if level else None)):
             if data is not None:
                 i = tarfile.TarInfo("./" + name)
                 i.size = len(data)
@@ -162,18 +189,31 @@ def test_a_damaged_backup_is_noticed(tmp_path):
         archive(f, **bad)
         with pytest.raises(ValueError):
             race_backup.check(str(f))
+    k = tmp_path / "kitpvp-1.tgz"
+    mine = dict(server="kitpvp", stats=race_backup.HOME + "kitpvp-stats.json")
+    archive(k, **mine)
+    assert "KitPvP" in race_backup.check(str(k))
+    archive(k, records=None, **mine)
+    race_backup.check(str(k))                       # nobody fought yet: no stats file
+    for bad in ({"cut": 60}, {"records": b'{"kills"'}, {"level": False}, {"server": "race"}):
+        archive(k, **{**mine, **bad})
+        with pytest.raises(ValueError):
+            race_backup.check(str(k))
+    archive(tmp_path / "smp-1.tgz")
+    with pytest.raises(ValueError):
+        race_backup.check(str(tmp_path / "smp-1.tgz"))
 
 
-def _ops_away(tmp_path, away=True):
+def _ops_away(tmp_path, away=("race",)):
     env = _ops_env(tmp_path)
     (tmp_path / "tools").mkdir(exist_ok=True)
     for f in ("race_backup.py", "race_laps.py"):
         (tmp_path / "tools" / f).write_text((SMP / "tools" / f).read_text())
     if away:
         with open(tmp_path / ".env", "a") as f:
-            f.write("RACE_SSH=racing\n")
+            f.write("RACE_SSH=racing\nCOMPOSE_FILE=" + ":".join(["docker-compose.yml", *(f"{s}/away.compose.yml" for s in away)]) + "\n")
     (tmp_path / "bin/ssh").write_text('#!/bin/bash\nwhile [[ "$1" == -o ]]; do shift 2; done\nshift\necho "$*" >> "$SSH_LOG"\n'
-                                      '[[ -n "$SSH_DEAD" ]] && exit 255\ncase "$1" in backups) cat "$FAR/list";; backup-get) cat "$FAR/$2";; esac\n')
+                                      '[[ -n "$SSH_DEAD" ]] && exit 255\ncase "$1" in backups) cat "$FAR/list-$2";; backup-get) cat "$FAR/$2";; esac\n')
     (tmp_path / "bin/ssh").chmod(0o755)
     (tmp_path / "far").mkdir()
     (tmp_path / "ssh.log").write_text("")
@@ -184,7 +224,7 @@ def _ops_away(tmp_path, away=True):
 def _offer(tmp_path, name, lie=False, **kw):
     f = tmp_path / "far" / name
     archive(f, **kw)
-    (tmp_path / "far/list").write_text(f"{name} {f.stat().st_size} {'0' * 64 if lie else hashlib.sha256(f.read_bytes()).hexdigest()}\n")
+    (tmp_path / f"far/list-{name.split('-')[0]}").write_text(f"{name} {f.stat().st_size} {'0' * 64 if lie else hashlib.sha256(f.read_bytes()).hexdigest()}\n")
 
 
 def test_the_daily_copy_is_whole_or_not_there(tmp_path):
@@ -211,7 +251,7 @@ def test_the_daily_copy_is_whole_or_not_there(tmp_path):
 
 def test_ops_follows_racing_wherever_it_runs(tmp_path):
     env, ops = _ops_away(tmp_path)
-    for a, want in ((("race", "restart"), "restart"), (("logs", "race"), "logs"), (("race-laps",), "laps"), (("race", "list"), "list")):
+    for a, want in ((("race", "restart"), "restart race"), (("logs", "race"), "logs race"), (("race-laps",), "laps"), (("race", "list"), "list race")):
         assert ops(*a).returncode == 0, a
         assert (tmp_path / "ssh.log").read_text().splitlines()[-1] == want
     assert "race" not in (tmp_path / "docker.log").read_text() if (tmp_path / "docker.log").exists() else True
@@ -223,12 +263,28 @@ def test_ops_follows_racing_wherever_it_runs(tmp_path):
 
 
 def test_ops_asks_nobody_else_while_racing_runs_here(tmp_path):
-    env, ops = _ops_away(tmp_path, away=False)
+    env, ops = _ops_away(tmp_path, away=())
     for a in (("race", "restart"), ("logs", "race"), ("race", "list"), ("race", "fetch"), ("race-backup-cron",), ("race-laps",)):
         ops(*a)
     assert (tmp_path / "ssh.log").read_text() == ""
     calls = (tmp_path / "docker.log").read_text()
     assert "compose restart race" in calls and "compose logs -f --tail=100 race" in calls
+
+
+def test_any_mix_of_servers_can_be_away(tmp_path):
+    env, ops = _ops_away(tmp_path, away=("race", "kitpvp"))
+    log = tmp_path / "ssh.log"
+    assert ops("kitpvp", "restart").returncode == 0 and log.read_text().splitlines() == ["restart kitpvp"]
+    assert ops("fps", "restart").returncode == 0 and ops("logs", "fps").returncode == 0 and len(log.read_text().splitlines()) == 1, "that one runs here"
+    assert "compose restart fps" in (tmp_path / "docker.log").read_text()
+    r = ops("kitpvp-install", "--force")
+    assert r.returncode != 0 and "second computer" in r.stdout + r.stderr, "never a map into the folder that stayed"
+    _offer(tmp_path, "race-a.tgz", lie=True)
+    _offer(tmp_path, "kitpvp-a.tgz", server="kitpvp", stats=race_backup.HOME + "kitpvp-stats.json")
+    assert ops("race-backup-cron").returncode != 0, "one of them failed"
+    assert (tmp_path / "backups-kitpvp/kitpvp-a.tgz").is_file() and not (tmp_path / "backups-race/race-a.tgz").exists(), "and the other one is here anyway"
+    _offer(tmp_path, "race-a.tgz")
+    assert ops("race-backup-cron").returncode == 0 and (tmp_path / "backups-race/race-a.tgz").is_file() and not (tmp_path / "backups-fps").exists()
 
 
 def test_the_daily_copy_is_scheduled_with_the_watchdog(tmp_path):
@@ -249,16 +305,29 @@ class Far(Box):
     def __init__(self, tmp):
         super().__init__(tmp)
         self.env.update(RACE_LIVE="1", RACE_SSH="racing", COMPOSE_FILE="docker-compose.yml:race/away.compose.yml")
-        self.local_race, self.ssh, self.linked = False, "", True
+        self.local_race, self.ssh, self.linked, self.left = False, "", True, ["race"]
         jar = SMP / "smp/plugins/smp-polish.jar"
         self.far = {"services": {n: {"state": "running", "restarts": 0, "health": "healthy", "started": "2026-12-31T08:00:00.5Z"} for n in ("race", "race-backup")},
-                    "rcon": True, "names": True, "free": 400 * 2**30, "moved_away": False, "backup": 0,
+                    "servers": {"race": {"rcon": True, "names": True, "moved_away": False}}, "free": 400 * 2**30,
                     "jar": hashlib.sha256(jar.read_bytes()).hexdigest() if jar.is_file() else ""}
         Path(str(self.backups) + "-race").mkdir()
         self.copy()
 
+    def move(self, s):
+        """This one lives over there too."""
+        self.left.append(s)
+        self.env["COMPOSE_FILE"] = ":".join(["docker-compose.yml", *(f"{x}/away.compose.yml" for x in self.left)])
+        Path(f"{self.backups}-{s}").mkdir()
+        self.far["services"].update({n: dict(self.far["services"]["race"]) for n in (s, s + "-backup")})
+        self.far["servers"][s] = {"rcon": True, "names": True, "moved_away": False}
+        self.copy()
+
     def copy(self, age=3600):
-        f = Path(str(self.backups) + "-race") / "race-1.tgz"
+        for s in self.left:
+            self._copy(s, age)
+
+    def _copy(self, s, age):
+        f = Path(f"{self.backups}-{s}") / f"{s}-1.tgz"
         f.write_bytes(b"x")
         os.utime(f, (self.clock - age,) * 2)
 
@@ -272,13 +341,13 @@ class Far(Box):
                 return (255, self.ssh) if self.ssh else (0, json.dumps(self.far))
             if argv[:5] == ["docker", "compose", "exec", "-T", "gateway"] and "-c" in argv:
                 return (0 if self.linked else 3), ""
-            if argv[:5] == ["docker", "compose", "exec", "-T", "race"] and not self.local_race:
+            if argv[:4] == ["docker", "compose", "exec", "-T"] and argv[4] in self.left and not self.local_race:
                 return 1, 'service "race" is not running'
             rc, out = before(argv)
             if argv[:3] == ["docker", "compose", "ps"] and not self.local_race:
-                out = "\n".join(l for l in out.splitlines() if l.split()[0] not in ("race", "id-race"))
+                out = "\n".join(l for l in out.splitlines() if l.split()[0].removeprefix("id-") not in self.left)
             if argv[:2] == ["docker", "inspect"] and not self.local_race:
-                out = "\n".join(l for l in out.splitlines() if not l.startswith("race "))
+                out = "\n".join(l for l in out.splitlines() if l.split()[0] not in self.left)
             return rc, out
         c.run = run
         return c
@@ -338,15 +407,40 @@ def test_each_trouble_over_there_has_its_name(far):
     s = far.far["services"]
     one("service:race", "exited", lambda: s["race"].update(state="exited"), lambda: s["race"].update(state="running"))
     one("second:race-backup", "backup", lambda: s["race-backup"].update(state="exited"), lambda: s["race-backup"].update(state="running"))
-    for key, word, name, value in (("race:rcon", "RCON", "rcon", False), ("second:names", "look up names", "names", False),
-                                   ("disk:second", "GB free", "free", 2**30), ("second:reach", "Docker", "error", "no daemon")):
+    mine = far.far["servers"]["race"]
+    one("race:rcon", "RCON", lambda: mine.update(rcon=False), lambda: mine.update(rcon=True))
+    one("second:names", "look up names", lambda: mine.update(names=False), lambda: mine.update(names=True))
+    for key, word, name, value in (("disk:second", "GB free", "free", 2**30), ("second:reach", "Docker", "error", "no daemon")):
         was = far.far.get(name)
         one(key, word, lambda: far.far.update({name: value}), lambda: far.far.pop(name) if was is None else far.far.update({name: was}))
     one("race:link", "network between", lambda: setattr(far, "linked", False), lambda: setattr(far, "linked", True))
     one("race:twice", "docker compose rm -sf race", lambda: setattr(far, "local_race", True), lambda: setattr(far, "local_race", False))
-    one("race:settings", "disagree", lambda: far.env.update(COMPOSE_FILE="docker-compose.yml"),
-        lambda: far.env.update(COMPOSE_FILE="docker-compose.yml:race/away.compose.yml"))
+    one("race:settings", "disagree", lambda: far.env.update(RACE_SSH=""), lambda: far.env.update(RACE_SSH="racing"))
+    far.env.update(COMPOSE_FILE="docker-compose.yml")
+    assert "disagree" in far.bad()["race:settings"] and "service:race" in far.bad(), "then racing should run here, and it doesn't"
+    far.env.update(COMPOSE_FILE="docker-compose.yml:race/away.compose.yml")
     one("backup:race", "51 h old", lambda: far.copy(51 * 3600), far.copy)
+
+
+def test_racing_and_kitpvp_over_there_the_shooter_here(far):
+    far.move("kitpvp")
+    far.minute(5)
+    assert far.dms == [] and far.bad() == {}
+    far.far["services"]["kitpvp"]["state"] = "exited"
+    assert list(far.bad()) == ["service:kitpvp"] and "KitPvP is exited on the second" in far.bad()["service:kitpvp"]
+    far.far["services"]["kitpvp"]["state"] = "running"
+    far.far["services"]["fps"] = dict(far.far["services"]["race"])
+    assert list(far.bad()) == ["fps:twice"], "one that should only run here"
+    del far.far["services"]["fps"]
+    far.ssh, far.linked = "No route to host", False
+    bad = far.bad()
+    assert list(bad) == ["second:reach"] and "racing + KitPvP down" in bad["second:reach"], "still one message"
+
+
+def test_between_two_releases_the_older_answer_still_counts(far):
+    """The main computer gets a release first: for some minutes the other one answers as it did when only racing could move."""
+    far.far.update(far.far.pop("servers")["race"])
+    assert far.bad() == {}
 
 
 def test_a_crash_over_there_counts_like_one_here(far):
@@ -359,7 +453,7 @@ def test_a_crash_over_there_counts_like_one_here(far):
 
 def test_just_moved_has_a_day_for_its_first_copy(far):
     next(Path(str(far.backups) + "-race").iterdir()).unlink()
-    assert far.bad() == {"backup:race": "no copy of racing's backup here"}
+    assert far.bad() == {"backup:race": "no copy of the backup of racing here"}
     (far.data / "race").mkdir()
     m = far.data / "race/MOVED-AWAY"
     m.write_text("x")
@@ -383,19 +477,19 @@ def pair(tmp_path):
     """Two folders as the two computers: a fake ssh runs the commands here, a fake docker writes down what it is asked for."""
     for side in ("main", "second"):
         d = tmp_path / side
-        for f in ("race/tracks", "smp/plugins/TAB", "smp/private", "secrets", "data/race/plugins/SmpPolish"):
+        for f in ("race/tracks", "fps", "kitpvp", "smp/plugins/TAB", "smp/private", "secrets", *(f"data/{x}/plugins/SmpPolish" for x in MOVABLE)):
             (d / f).mkdir(parents=True)
-        for f in ("docker-compose.yml", "compose.second.yml", "race/away.compose.yml", "race/run.sh", "smp/plugins/smp-polish.jar", "smp/private/polish.yml",
+        for f in ("docker-compose.yml", "compose.second.yml", *(f"{x}/away.compose.yml" for x in MOVABLE), "race/run.sh", "smp/plugins/smp-polish.jar", "smp/private/polish.yml",
                   "smp/private/cars-geometry.json", "secrets/forwarding.secret", "data/race/plugins/SmpPolish/race-records.json"):
             (d / f).write_text(f)
         (d / ".env").write_text(f"SMP_DATA_DIR={d}/data\n" + ("COMPOSE_FILE=compose.second.yml\n" if side == "second" else "RCON_PASSWORD_RACE=verysecret\n"))
     b = tmp_path / "bin"
     b.mkdir()
     (b / "ssh").write_text('#!/bin/bash\nwhile [[ "$1" == -o ]]; do shift 2; done\n'
-                           'if [[ "$1" == racing ]]; then echo \'{"services": {}}\'; exit; fi\nshift\necho "$*" >> "$LOG"\ncd "$ROOT" && exec bash -c "$*"\n')
+                           'if [[ "$1" == racing ]]; then echo \'{"services": {}, "servers": {}}\'; exit; fi\nshift\necho "$*" >> "$LOG"\ncd "$ROOT" && exec bash -c "$*"\n')
     (b / "docker").write_text('#!/bin/bash\necho "docker $*" >> "$LOG"\ncase "$*" in\n'
-                              '  *"config --format json race"*) echo \'{"services":{"race":{"image":"i","environment":{"RCON_PASSWORD":"\'"$PW"\'"}}}}\';;\n'
-                              '  *"exec -T race rcon-cli list") echo "There are ${RACING:-0} of a max of 20 players online:";;\n'
+                              '  *"config --format json "*) echo \'{"services":{"\'"${@: -1}"\'":{"image":"i","environment":{"RCON_PASSWORD":"\'"$PW"\'"}}}}\';;\n'
+                              '  *"exec -T ${BUSY:-nobody} rcon-cli list") echo "There are 1 of a max of 20 players online:";;\n'
                               '  *"rcon-cli list") echo "There are 0 of a max of 20 players online:";; esac\n')
     for f in b.iterdir():
         f.chmod(0o755)
@@ -426,7 +520,7 @@ def test_the_move_only_looks_unless_told(pair):
 
 def test_the_move_stops_before_it_changes_anything(pair):
     there = ("there", "m", "s", "--key-name", "racing", "--go")
-    p, untouched = pair(*there, RACING="1")
+    p, untouched = pair(*there, BUSY="race")
     assert p.returncode == 1 and untouched and "somebody is online" in p.stderr
     p, untouched = pair("there", "m", "s", "--go")
     assert p.returncode == 1 and untouched and "--key-name" in p.stderr
@@ -442,3 +536,21 @@ def test_settings_that_differ_are_named_never_shown(pair):
     f.write_text(f.read_text().replace('"$PW"', '"$PW$PWD"'))             # another value in each folder
     p, untouched = pair("there", "m", "s", "--key-name", "racing", "--go")
     assert p.returncode == 1 and untouched and "RCON_PASSWORD" in p.stdout
+
+
+def test_the_second_server_to_go_asks_only_its_own_players(pair):
+    """Racing is away already: velocity, the gateway and the bot stay as they are, so nobody else notices."""
+    env = pair.root / "main/.env"
+    env.write_text(env.read_text() + "COMPOSE_FILE=docker-compose.yml:race/away.compose.yml\nRACE_SSH=racing\n")
+    p, untouched = pair("there", "fps", "m", "s", BUSY="smp")
+    assert p.returncode == 0 and untouched and "nobody is online on fps" in p.stdout and "recreate" not in p.stdout, p.stdout + p.stderr
+    p, untouched = pair("there", "fps", "m", "s", "--go", BUSY="fps")
+    assert p.returncode == 1 and untouched and "somebody is online: fps" in p.stderr
+    for a, word in ((("there", "race"), "on the second computer already"), (("back", "kitpvp"), "on the main computer already")):
+        p, untouched = pair(*a, "m", "s", "--go")
+        assert p.returncode == 1 and untouched and word in p.stderr
+    p, _ = pair("back", "m", "s", BUSY="smp")
+    assert p.returncode == 0 and "--go would stop here: smp" in p.stdout and "recreate velocity" in p.stdout, "the last one to come back"
+    env.write_text(env.read_text().replace("race/away", "my/own"))
+    p, untouched = pair("there", "fps", "m", "s", "--go")
+    assert p.returncode == 1 and untouched and "doesn't know" in p.stderr, "somebody's own compose files are never overwritten"

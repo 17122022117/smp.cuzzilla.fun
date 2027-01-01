@@ -4,8 +4,8 @@
 /plots/ is the game page like /race/, but only once the server answers: until then nginx shows /plots-wait, which wakes it
 and lets the player in by itself. /brawl/ is the same with /brawl-wait and /brawl-status.
 
-/race/ has the last step only: the server is always up, so its page is shown while it doesn't answer (app.race_closed), and
-nothing is woken.
+/race/, /fps/ and /kitpvp/ have the last step only: those servers are always up, so the page is shown while one doesn't answer
+(app.race_closed, app.side_closed), and nothing is woken.
 
 GET /plots-wait    the waiting page (or "not open yet" while PLOTS_LIVE / BRAWL_LIVE is off)
 GET /plots-status  its script asks every two seconds: {"up", "seconds", "usual", "late"}, and "full" while
@@ -32,7 +32,7 @@ log = logging.getLogger("smpgate.plots")
 
 UP_FOR = 2.0             # seconds an answer to "is it up?" counts
 FORGET = 30.0            # nobody asked for this long: the next one starts a new wait
-QUIET = 10.0             # racing posts its voice positions several times a second, from its main thread: silent for longer = not ready
+QUIET = 10.0             # these servers post their voice positions several times a second, from its main thread: silent for longer = not ready
 MUTE = 60.0              # ... unless it answers pings for this long and never said a word: voice is switched off there
 MUTED = 300.0            # ... or stopped talking this long ago (longer than any start takes): switched off since
 LATE = 180.0             # after this the page says that something is wrong
@@ -69,11 +69,20 @@ RACE = Place("race", "Racing isn't open yet", "It will show up in the pause menu
              "The racing server is restarting, or its computer is off. Your records are safe. Stay here and you get in by yourself "
              "as soon as it is back; the smp and the other servers run as always.",
              "Racing is still away. The owner gets a message; try again later.", "")
-PLACES = (PLOTS, BRAWL, RACE)
+FPS = Place("fps", "", "", "The deathmatch isn't answering",
+            "Its server is restarting, or its computer is off. Stay here and you get in by yourself as soon as it is back; "
+            "the smp and the other servers run as always.",
+            "The deathmatch is still away. The owner gets a message; try again later.", "")
+KITPVP = Place("kitpvp", "", "", "The KitPvP arena isn't answering",
+               "Its server is restarting, or its computer is off. Your kills are safe. Stay here and you get in by yourself as soon as "
+               "it is back; the smp and the other servers run as always.",
+               "The arena is still away. The owner gets a message; try again later.", "")
+ALWAYS_UP = (RACE, FPS, KITPVP)          # nobody wakes these (Brawl and the plots sleep); the last two are open to everyone, no switch
+PLACES = (PLOTS, BRAWL, *ALWAYS_UP)
 
 
 def live(cfg, name: str) -> bool:
-    return bool(getattr(cfg, name + "_live", False))
+    return name in ("fps", "kitpvp") or bool(getattr(cfg, name + "_live", False))
 
 
 class Door:
@@ -81,11 +90,11 @@ class Door:
 
     def __init__(self, cfg, now=time.monotonic, name: str = "plots"):
         self.name = name
-        self.host, self.port, self.wake = (getattr(cfg, f"{name}_{k}") for k in ("server", "port", "wake"))
+        self.host, self.port, self.wake = (getattr(cfg, f"{name}_{k}", d) for k, d in (("server", name), ("port", 25565), ("wake", "")))
         self.state = getattr(cfg, f"{name}_state", "")
         self.now = now
         self._up, self._asked = False, -1e9
-        self._heard, self._pings = None, None    # racing only: its last word, and since when it answers pings
+        self._heard, self._pings = None, None    # the ones that are always up: its last word, and since when it answers pings
         self._lock = asyncio.Lock()
         self.since = self.last = None            # this wait's start, and when somebody last asked
         self.usual: float | None = None          # how long the last start took
@@ -95,7 +104,7 @@ class Door:
             if self.now() - self._asked >= UP_FOR:
                 self._up = await answers(self.host, self.port)
                 self._asked = self.now()
-                if self.name == "race":
+                if any(p.name == self.name for p in ALWAYS_UP):
                     self._pings = (self._pings or self._asked) if self._up else None
                     self._up = self._up and self._ready()
             return self._up
@@ -104,7 +113,7 @@ class Door:
         self._heard = self.now()
 
     def _ready(self) -> bool:
-        """It answers pings, but those come from the first seconds of its start on; the tracks are read after that."""
+        """It answers pings, but those come from the first seconds of its start on; the world is read after that."""
         if self._heard is None:
             return self.now() - self._pings >= MUTE
         quiet = self.now() - self._heard

@@ -10,3 +10,6 @@ saved: a restart gives a clean map.
 - Map: `./ops.sh fps-install <map.zip>` (same steps as kitpvp-install: arena box, upgrade, void generator). The
   live map is the owner's own.
 - Tuning (ops): `/gun set <id> <key> <value>`, `/gun dump`, `/gun reload` (live; clients get the new table).
+
+## On a second computer
+It can run on another computer in the same house: `race/SECOND-COMPUTER.md`, `tools/race-move.sh there fps ...`.

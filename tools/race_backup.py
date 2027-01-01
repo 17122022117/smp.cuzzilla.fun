@@ -1,22 +1,29 @@
 #!/usr/bin/env python3
-"""Is a backup of the racing server whole? Used by ./ops.sh race-backup-cron (each copy) and restore-test (weekly drill).
+"""Is a backup of a server that runs on the second computer whole? Used by ./ops.sh race-backup-cron (each copy) and restore-test (weekly drill).
 
-    python3 tools/race_backup.py check <race-*.tgz>
+    python3 tools/race_backup.py check <race-*.tgz | fps-*.tgz | kitpvp-*.tgz>
 
-Reads the whole archive (a cut-off one fails): the records must be there and readable, and the world's level.dat. Nothing is unpacked to disk.
+Reads the whole archive (a cut-off one fails): the world's level.dat must be there, every
+records and stats file readable, and racing's records not empty. Nothing is unpacked to disk.
 """
 import gzip
 import json
+import re
 import sys
 import tarfile
+from pathlib import Path
 
 HOME = "plugins/SmpPolish/"
-RECORDS, DRIFT = HOME + "race-records.json", HOME + "drift-records.json"
+RECORDS = HOME + "race-records.json"
+NAMES = {"race": "racing", "fps": "the shooter", "kitpvp": "KitPvP"}
 
 
 def check(path: str) -> str:
     """A line about it; raises ValueError when it can't be used."""
     seen, level = {}, False
+    server = re.match(r"(?:\.part-)?([a-z]+)-", Path(path).name)
+    if not server or (server := server[1]) not in NAMES:
+        raise ValueError("whose backup is it? (race-*, fps-*, kitpvp-*)")
     try:
         with gzip.open(path) as z, tarfile.open(fileobj=z, mode="r|") as t:
             for m in t:
@@ -25,19 +32,19 @@ def check(path: str) -> str:
                     raise ValueError(f"unexpected entry {m.name!r}")
                 if not m.isfile():
                     continue
-                if name in (RECORDS, DRIFT):
+                if name.startswith(HOME) and name.endswith(".json") and "/" not in name[len(HOME):]:
                     seen[name] = json.loads(t.extractfile(m).read())
-                elif name == "race/level.dat":
+                elif name == server + "/level.dat":
                     level = len(gzip.decompress(t.extractfile(m).read())) > 100
             while z.read(1 << 20):               # to the very end: gzip's own checksum stands there
                 pass
     except (tarfile.TarError, EOFError, OSError, ValueError) as e:
         raise ValueError(f"{type(e).__name__}: {e}") from e
-    if not seen.get(RECORDS):
+    if server == "race" and not seen.get(RECORDS):
         raise ValueError("no race records in it")
     if not level:
         raise ValueError("no world in it")
-    return f"  ok  racing backup: {len(seen)} records file(s) readable, world there"
+    return f"  ok  backup of {NAMES[server]}: {len(seen)} records file(s) readable, world there"
 
 
 if __name__ == "__main__":

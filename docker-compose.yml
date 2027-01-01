@@ -256,6 +256,7 @@ services:
   kitpvp:
     image: itzg/minecraft-server:latest@sha256:d924139adbd5c112308600274584465e6f5f82e33c0f7029523047bb4ac7e0f4
     restart: unless-stopped
+    entrypoint: ["/bin/bash", "/race-run.sh"]        # as racing's: refuses to start on a folder that moved to another computer
     logging: *logging
     dns: *dns
     stop_grace_period: 1m
@@ -310,6 +311,7 @@ services:
       - ./smp/plugins/smp-polish.jar:/plugins/smp-polish.jar:ro
       - ./smp/plugins/TAB:/plugins/TAB:ro                # the tab list: ONE config for every server (TabLines)
       - ./kitpvp/polish.yml:/private/polish.yml:ro       # kitpvp.server: true (arena mode)
+      - ./race/run.sh:/race-run.sh:ro
 
   # FPS deathmatch: the guns test range (docs/GUNS-PLAN.md, fps/README.md), its own small server, adventure mode,
   # nothing saved. Players reach it from the site's /fps/ page (Server Links); Velocity's forced host "fps.arena" routes
@@ -317,6 +319,7 @@ services:
   fps:
     image: itzg/minecraft-server:latest@sha256:d924139adbd5c112308600274584465e6f5f82e33c0f7029523047bb4ac7e0f4
     restart: unless-stopped
+    entrypoint: ["/bin/bash", "/race-run.sh"]        # as racing's: refuses to start on a folder that moved to another computer
     logging: *logging
     dns: *dns
     stop_grace_period: 1m
@@ -372,6 +375,7 @@ services:
       - ./smp/plugins/smp-polish.jar:/plugins/smp-polish.jar:ro
       - ./smp/plugins/TAB:/plugins/TAB:ro                # the tab list: ONE config for every server (TabLines)
       - ./fps/polish.yml:/private/polish.yml:ro          # fps.server: true (deathmatch mode), guns on
+      - ./race/run.sh:/race-run.sh:ro
 
   # Racing: the cars' side server (docs/RACING-PLAN.md, race/README.md), its own small server, adventure mode, a flat
   # void world the plugin builds the tracks into (from race/tracks/*.yml). Players reach it from the site's /race/ page
