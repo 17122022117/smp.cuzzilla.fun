@@ -3,9 +3,9 @@ _Short current state, overwritten each session (not appended). The dated history
 why things are the way they are: docs/DECISIONS.md._
 
 ## NEXT SESSION
-Where the work stands on 2026-12-31. Older "live" notes and decisions that used to sit here: HISTORY, 2026-12-30 "the status page was cleaned up".
+Where the work stands on 2027-01-01. Older "live" notes and decisions that used to sit here: HISTORY, 2026-12-30 "the status page was cleaned up".
 
-**Live now: main 370025a1** (client `drift-week-c-real`, wasm 067f6474; plugin 30eed9cc on the five Paper servers that are always up, and on Brawl and the plots). The last releases, newest first:
+**Live now: main b8bf539e** (client `hop-full-real`, wasm 067f6474, unchanged; plugin 30eed9cc on the five Paper servers that are always up, and on Brawl and the plots). The last releases, newest first:
 | When | What | Rollback (homelab) |
 |---|---|---|
 | 01-01 02:57 | update 2: drifting with up to 8 on one map, race menu gold/green, Practice tab, time limit for drift runs, Long Mile, scope fix, F11, controller cursor, KitPvP edge at a high ping, name servers for the containers + watchdog check, plots and Brawl start without the internet | the WHOLE repo to 1f3d16ed, not the jar alone (`rollback-e8fc9ae4.jar` doesn't know `race.tracks-off` and would open both long maps), client `week-release-real`; docker-compose.yml may stay. Drift run times get lost (never tried) |
@@ -21,7 +21,7 @@ Where the work stands on 2026-12-31. Older "live" notes and decisions that used 
 Jars are in `smp/polish/build/` there. Before any older rollback read that release's HISTORY entry.
 
 **In work, in the order they go live. Every deploy needs the owner's own yes and nobody online:**
-1. **Some servers move to a second computer** (approved by the owner): racing, the shooter, KitPvP, Brawl and the plots live there since 01-01. Brawl and the plots can stay awake (`PLOTS_AWAKE`, `BRAWL_AWAKE`; off, for after an evening with players). `race/SECOND-COMPUTER.md`.
+1. **Racing, the shooter, KitPvP, Brawl and the plots all run on the second computer** since 01-01 (done). Brawl and the plots can stay awake: the switch exists (`PLOTS_AWAKE`, `BRAWL_AWAKE`) and is off; it is turned on after an evening with players, with the owner's yes. `race/SECOND-COMPUTER.md`.
 2. The world vanishes for a moment on the smp at nearly every change of the view distance: client fix on `client-view-keep`, goes out only once its memory limit is met (peak 700 MB on a PC). The racing server's fixed distance has no such problem.
 3. Bayline, the second long drift map, stays closed (`race.tracks-off`): the owner chooses between a wider road and fewer cars.
 4. Car sounds: `car-sound` (much less memory on phones), waits for the owner to listen.
