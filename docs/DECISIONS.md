@@ -1674,9 +1674,10 @@ page + map heads (smp:qol 9 in, 8 out, feature 2048); FriendFire = no damage. Ot
   they start in, otherwise a friend could carry a build home with them.
 - **Two rules guard the borders** (PlotGuard): a player needs the plot they touch; whatever moves by itself stays in the plot it
   started in. Everything that isn't a player has a home plot and is removed the tick it is anywhere else. No bypass, not for ops.
-- **Asleep by default.** The container's script (plots/run.sh) starts Minecraft when the time of one file changes, in a folder it
-  sees read-only. The gateway only touches that file: no Docker, no RCON, no words passed on. Whoever takes over the gateway can
-  wake the plots and nothing else.
+- **Asleep by default.** The container's script (plots/run.sh) starts Minecraft when the time of one file changes. The gateway
+  rings a bell beside it (plots/bell.py, two fixed requests, one secret): no Docker, no RCON, no words passed on. Whoever takes over the
+  gateway can wake the plots and nothing else. (Until 2027-01-01 the gateway touched the file itself, in a shared folder; that can't work
+  from another computer, and two ways would have been two things to test. So it is the bell everywhere.)
 - **Nothing of the season in it:** own flat world (seed 0), own RCON password without the usual fallback to the smp's, own event
   secret, none of the smp's folders. Velocity's forwarding secret is the one thing all servers behind the proxy share.
 - **FAWE pinned by sha512**, checked by the container before every start: another file and it doesn't start.

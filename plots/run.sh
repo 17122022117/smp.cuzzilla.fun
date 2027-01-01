@@ -1,21 +1,22 @@
 #!/bin/bash
 # The plot server's container (docker-compose.yml, service plots; docs/PLOTWORLD-PLAN.md § 4): mostly asleep. It starts
 # Minecraft when somebody wants it, and packs a backup when it has stopped again (smp-polish stops it after 10 min empty).
-# Brawl's container (docs/BRAWL-PLAN.md) runs the same script with SLEEPER=brawl: no FastAsyncWorldEdit, no backups, and no
-# start without its map, $DATA/brawl-map. Every start plays on a new copy of that. smp-polish already drops
+# Brawl's container (docs/BRAWL-PLAN.md) runs the same script with SLEEPER=brawl: no FastAsyncWorldEdit, a backup without the
+# world (the wins and settings are all that lasts), and no start without its map, $DATA/brawl-map. Every start plays on a new copy of that. smp-polish already drops
 # everything unsaved at a stop (measured: no chunk of the arenas is written), but Paper itself would save, so one stop without
 # the plugin in the middle of a fight would leave its damage there for good, and the arenas' repair would take it for the map.
 #
-# The start signal is the TIME of one file, $WAKE, in a folder mounted read-only: the gateway touches it. Nothing is ever read
-# from that file or passed on, so whoever controls the gateway can start this server and do nothing else to it.
+# The start signal is the TIME of one file, $WAKE, here in the container: bell.py touches it when the gateway rings over Docker's network
+# (from this computer or another one, race/SECOND-COMPUTER.md). Nothing is ever read from that file or passed on, so whoever controls the
+# gateway can start this server and do nothing else to it.
 #
-# $STATE says what goes on, for tools/watchdog.py and the gateway's waiting page:
+# $STATE says what goes on, for tools/watchdog.py and (through bell.py) the gateway's waiting page:
 # "<asleep|starting|running|stopping|backup|broken|full> <since, unix time> <why>".
 # A server that was killed or crashed also leaves "<when, unix time> <why>" in the file `crashed` beside it.
 set -uo pipefail
 
 NAME="${SLEEPER:-plots}"
-WAKE="${PLOTS_WAKE:-/wake/$NAME}" STATE="${PLOTS_STATE:-/run-state/state}" DATA="${PLOTS_DATA:-/data}" BACKUPS="${PLOTS_BACKUPS:-/backups}"
+WAKE="${PLOTS_WAKE:-/tmp/wake-$NAME}" STATE="${PLOTS_STATE:-/run-state/state}" DATA="${PLOTS_DATA:-/data}" BACKUPS="${PLOTS_BACKUPS:-/backups}"
 START="${PLOTS_START:-/start}"                          # itzg's own entrypoint
 FAWE="${PLOTS_FAWE:-/plugins/FastAsyncWorldEdit-Paper-2.16.3.jar}"
 KEEP=14                                                 # backups
@@ -28,17 +29,32 @@ MEMINFO="${PLOTS_MEMINFO:-/proc/meminfo}"               # the whole computer's, 
 FULL_SECONDS="${PLOTS_FULL_SECONDS:-30}"                # nobody asked for this long: "full" is forgotten
 REST_SECONDS="${PLOTS_REST_SECONDS:-600}"               # after three failed starts in a row
 OWNER="${UID_GID:-1000:1000}"
+BELL_PORT="${PLOTS_BELL_PORT:-8099}"                    # the gateway's PLOTS_BELL / BRAWL_BELL say the same
+
+# The folder a server was moved away from (tools/race-move.sh, the same rule as race/run.sh): never a second server on it. It ends instead
+# of sleeping: a container that stayed up would answer to the same name beside the real one.
+if [[ -e "$DATA/MOVED-AWAY" ]]; then
+  echo "[$NAME] NOT STARTING: this server moved to another computer ($(head -c 200 "$DATA/MOVED-AWAY" | tr -d '\n')). The way back: tools/race-move.sh back" >&2
+  exit 78
+fi
 
 # If memory does run out, Linux ends the one with the most points: the Java started here, never the season's server. Only Java
 # gets them: this waiting shell with 500 points would be ended first and free nothing.
 OOM_POINTS="${SLEEPER_OOM_POINTS:-500}"
 
-child="" packing="" leaving=0 failed=0 trouble="" crash=0
+child="" packing="" bell="" leaving=0 failed=0 trouble="" crash=0
 now() { date +%s; }
 say() { echo "[$NAME] $*"; }
 state() { printf '%s %s %s\n' "$1" "$(now)" "${2:-}" > "$STATE.tmp" && chmod 644 "$STATE.tmp" && mv "$STATE.tmp" "$STATE"; }
 signal() { stat -c %.9Y -- "$WAKE" 2>/dev/null || echo 0; }
-nap() { sleep "${1:-1}" & wait $! 2>/dev/null; }       # (a wait, so that a signal gets through at once)
+nap() { bell; sleep "${1:-1}" & wait $! 2>/dev/null; }       # (a wait, so that a signal gets through at once)
+# The bell rings as long as this script waits for anything; if it ends, the next nap hangs up a new one.
+bell() {
+  [[ -n "${SMP_BOT_SECRET:-}" ]] || return 0
+  [[ -n "$bell" ]] && kill -0 "$bell" 2>/dev/null && return 0
+  [[ -n "$bell" ]] && say "the bell stopped: a new one"
+  python3 -I "${BASH_SOURCE[0]%/*}/bell.py" serve "$BELL_PORT" "$WAKE" "$STATE" & bell=$!
+}
 
 leave() {
   leaving=1
@@ -90,14 +106,16 @@ room() {
 }
 
 # pack <live|stopped|crashed>: the world and the plugins' data, never binaries or logs. Given up when somebody wants to play.
+# Of Brawl no world: every start takes a clean one from its map, and nothing ever changes that.
 # A world whose server was killed may be cut off in the middle: "crashed-plots-...", counted apart, so it pushes no good one out.
 pack() {
-  local out before rc given_up=0 name=plots keep="$KEEP"
-  [[ "$1" == crashed ]] && name=crashed-plots keep=3
+  local out before rc given_up=0 name="$NAME" keep="$KEEP" worlds=()
+  [[ "$1" == crashed ]] && name="crashed-$NAME" keep=3
+  [[ "$NAME" == plots ]] || worlds=(--exclude="./$NAME" --exclude="./$NAME-map")
   out="$BACKUPS/$name-$(date +%Y%m%d-%H%M%S).tar.gz"
   before="$(signal)"
   nice -n 19 tar -C "$DATA" -czf "$out.part" --exclude='*.jar' --exclude='./cache' --exclude='./logs' --exclude='./libraries' \
-    --exclude='./versions' --exclude='*.tmp' --exclude='./plugins/FastAsyncWorldEdit/history' --exclude='./plugins/FastAsyncWorldEdit/clipboard' . &
+    --exclude='./versions' --exclude='*.tmp' --exclude='./plugins/FastAsyncWorldEdit/history' --exclude='./plugins/FastAsyncWorldEdit/clipboard' "${worlds[@]}" . &
   packing=$!
   while kill -0 "$packing" 2>/dev/null; do
     if [[ "$1" != live && "$(signal)" != "$before" ]]; then
@@ -165,7 +183,9 @@ run() {
   return 0
 }
 
-[[ "$NAME" == plots ]] && { mkdir -p "$BACKUPS"; rm -f "$BACKUPS"/*.part; }
+mkdir -p "$BACKUPS"; rm -f "$BACKUPS"/*.part
+( set -C; : > "$WAKE" ) 2>/dev/null                      # new and empty, or it is there already; never through a link
+[[ -n "${SMP_BOT_SECRET:-}" ]] || say "no secret, so no bell: nobody can wake this server (./ops.sh secrets)"
 seen="$(signal)" full=0                                 # full = when a start was last put off for lack of memory
 say "asleep"; state asleep
 while (( ! leaving )); do
@@ -183,11 +203,9 @@ while (( ! leaving )); do
   fi
   full=0
   if run; then
-    if [[ "$NAME" == plots ]]; then
-      state backup
-      # leaving (compose stop, a reboot): no time for it, the next stop packs one
-      (( leaving )) || pack "$( (( crash )) && echo crashed || echo stopped)"
-    fi
+    state backup
+    # leaving (compose stop, a reboot): no time for it, the next stop packs one
+    (( leaving )) || pack "$( (( crash )) && echo crashed || echo stopped)"
     state asleep "$trouble"
   elif (( ! leaving )); then
     (( ++failed ))
@@ -201,4 +219,6 @@ while (( ! leaving )); do
     (( leaving )) || state asleep
   fi
 done
+[[ -n "$bell" ]] && kill "$bell" 2>/dev/null
+state asleep "$trouble"                                  # (the file outlives the container: never "running" about nothing)
 say "bye"

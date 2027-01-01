@@ -12,11 +12,12 @@ envval() { [[ -f .env ]] || return 0; local v; v="$(sed -n "s/^$1=//p" .env | ta
   if [[ "$v" =~ ^\"(.*)\"$ || "$v" =~ ^\'(.*)\'$ ]]; then v="${BASH_REMATCH[1]}"; fi; printf '%s\n' "$v"; }
 paths() { DATA="$(envval SMP_DATA_DIR)"; DATA="${DATA:-./data}"; BACKUPS="$(envval SMP_BACKUP_DIR)"; BACKUPS="${BACKUPS:-./backups}"; }
 paths
-# Racing, the shooter and KitPvP can each run on a second computer (race/SECOND-COMPUTER.md): a server is away while its
+# Racing, the shooter, KitPvP, the plots and Brawl can each run on a second computer (race/SECOND-COMPUTER.md): a server is away while its
 # <server>/away.compose.yml is in .env's COMPOSE_FILE. RACE_SSH = that computer's ssh name here (the name is from when only racing could
 # move). That key may do exactly what tools/race_gate.py lists, nothing else.
-CAN_MOVE=(race fps kitpvp)
+CAN_MOVE=(race fps kitpvp plots brawl)
 away() { [[ ":$(envval COMPOSE_FILE):" == *":$1/away.compose.yml:"* ]]; }
+at_home() { if away "$1"; then die "$1 runs on the second computer: bring it back first (tools/race-move.sh back $1 ...), then this, then move it again"; fi; }
 all_away() { local s; for s in "${CAN_MOVE[@]}"; do if away "$s"; then echo "$s"; fi; done; }
 second() { ssh -o BatchMode=yes -o ConnectTimeout=8 "$(envval RACE_SSH)" "$@" </dev/null; }
 
@@ -365,7 +366,7 @@ cmd_season0_upgrade() {
 # comes from the map's schematic offsets (KITPVP_BOX="x1 z1 x2 z2" overrides). --force replaces an installed world.
 arena_install() {   # arena_install <kitpvp|fps|brawl> [map.zip] [--force]
   local name="$1"; shift
-  if away "$name"; then die "$name runs on the second computer: bring it back first (tools/race-move.sh back $name ...), install, move it again"; fi
+  at_home "$name"
   local zip="${1:-}" imp="$DATA/$name-import" work="$DATA/$name-upgrade" dst="$DATA/$name" box boxvar="${name^^}_BOX"
   local world="$dst/$name"
   [[ "$name" == brawl ]] && world="$dst/brawl-map"        # kept clean: plots/run.sh copies it to $dst/brawl for every start
@@ -424,10 +425,10 @@ cmd_fps_install() { arena_install fps "$@"; }
 # Brawl (docs/BRAWL-PLAN.md): six arenas 1000 blocks apart + the rooms around 0/0, every part that has blocks. The map zip is
 # SethBling's own download; it never comes into the repo.
 BRAWL_AREAS="-80 -64 64 64;970 -64 1080 48;1970 -48 2100 40;2970 -64 3075 48;3970 -48 4070 48;4970 -32 5085 32;5970 -48 6100 40"
-# Its container is always up and sleeps like the plots' (plots/run.sh): the start signal's folder belongs to the gateway.
+# Its container is always up and sleeps like the plots' (plots/run.sh).
 cmd_brawl_install() {
-  mkdir -p "$DATA/brawl" "$DATA/brawl-wake" "$DATA/brawl-run"
-  docker run --rm -v "$(realpath "$DATA/brawl-wake"):/d" eclipse-temurin:25-jre chown 10001:10001 /d
+  at_home brawl
+  mkdir -p "$DATA/brawl" "$DATA/brawl-run" "${BACKUPS%/}-brawl"
   arena_install brawl "$@"
 }
 
@@ -676,8 +677,6 @@ PY
   else
     echo "  !!  no gateway backup yet (name bindings + skins): ./ops.sh gateway-backup-dir, rebuild the gateway"
   fi
-  gw="$(ls -t "${BACKUPS%/}-plots"/plots-*.tar.gz 2>/dev/null | head -1 || true)"
-  if [[ -n "$gw" ]]; then python3 tools/plots_backup.py check "$gw" || die "plots backup damaged: $gw"; fi
   local side; for side in "${CAN_MOVE[@]}"; do
     gw="$(ls -t "${BACKUPS%/}-$side/$side"-*.t*gz 2>/dev/null | head -1 || true)"
     if [[ -n "$gw" ]]; then python3 tools/race_backup.py check "$gw" || die "the backup of $side is damaged: $gw"; fi
@@ -718,9 +717,10 @@ cmd_gateway_backup_dir() {
 # The plot server (docs/PLOTWORLD-PLAN.md, plots/README.md): its folders and the pinned FastAsyncWorldEdit (url and hash from
 # docker-compose.yml's FAWE_SHA512; plots/run.sh checks the hash again before every start). Safe to run again.
 cmd_plots_install() {
+  at_home plots
   local want jar got name=FastAsyncWorldEdit-Paper-2.16.3.jar
   want="$(sed -n 's/^ *FAWE_SHA512: *\([0-9a-f]\{128\}\) *$/\1/p' docker-compose.yml)"; [[ -n "$want" ]] || die "no FAWE_SHA512 in docker-compose.yml"
-  mkdir -p "$DATA/plots" "$DATA/plots-wake" "$DATA/plots-run" "$DATA/plots-jars" "${BACKUPS%/}-plots"
+  mkdir -p "$DATA/plots" "$DATA/plots-run" "$DATA/plots-jars" "${BACKUPS%/}-plots"
   jar="$DATA/plots-jars/$name"
   if [[ ! -f "$jar" || "$(sha512sum < "$jar")" != "$want  -" ]]; then
     curl -fsSL -o "$jar.part" "https://cdn.modrinth.com/data/z4HZZnLr/versions/lmHhJ4ZF/$name" || die "download failed"
@@ -729,14 +729,13 @@ cmd_plots_install() {
     mv "$jar.part" "$jar"
   fi
   chmod 644 "$jar"
-  # the gateway (uid 10001) touches the start signal in here; the plot server sees this folder read-only
-  docker run --rm -v "$(realpath "$DATA/plots-wake"):/d" eclipse-temurin:25-jre chown 10001:10001 /d
   echo "plots: $name ok, folders ready. Next: plots/README.md (secrets, nginx, client build, then PLOTS_LIVE=1)"
 }
 # One plots backup back in place (keeps what it replaces; asks first).
 cmd_plots_restore() {
   local file="${1:?usage: ./ops.sh plots-restore <plots-*.tar.gz> [--yes]}" aside
   [[ "${2:-}" == --yes ]] && YES=1
+  at_home plots
   python3 tools/plots_backup.py check "$file" || die "$file is damaged"
   confirm "This stops the plot server and replaces $DATA/plots with $(basename "$file") (the current one is kept aside)."
   docker compose stop plots
@@ -753,16 +752,17 @@ cmd_plots_measure() { bash tools/plots-measure.sh "$@"; }
 cmd_race_laps() { if away race; then second laps; else python3 tools/race_laps.py "$DATA/race"; fi; }
 
 # A server that can move, wherever it runs
-cmd_side() {   # cmd_side <race|fps|kitpvp> <what>
+cmd_side() {   # cmd_side <race|fps|kitpvp|plots|brawl> <what>
   local s="$1"
   case "${2:-status}" in
     status) if away "$s"; then echo "$s runs on the second computer"; second status; else docker compose ps "$s"; fi ;;
     list) if away "$s"; then second list "$s"; else docker compose exec -T "$s" rcon-cli list; fi ;;
     logs) cmd_logs "$s" ;;
     restart) if away "$s"; then second restart "$s"; else docker compose restart "$s"; fi ;;
-    backup) away "$s" || die "$s runs here: it has no backup container of its own"; second backup-now "$s" ;;
+    backup) case "$s" in plots|brawl) die "$s packs its own backup each time it falls asleep" ;; esac
+      away "$s" || die "$s runs here: it has no backup container of its own"; second backup-now "$s" ;;
     fetch) cmd_side_fetch "$s" ;;
-    *) die "usage: ./ops.sh race|fps|kitpvp status|list|logs|restart|backup|fetch" ;;
+    *) die "usage: ./ops.sh race|fps|kitpvp|plots|brawl status|list|logs|restart|backup|fetch" ;;
   esac
 }
 SIDE_COPIES=14
@@ -772,6 +772,7 @@ cmd_side_fetch() {
   away "$s" || { echo "$s runs here: nothing to fetch"; return 0; }
   local dir="${BACKUPS%/}-$s" all name size sum old
   all="$(second backups "$s")" || die "the second computer doesn't answer"
+  case "$s" in plots|brawl) [[ -n "$all" ]] || { echo "$s: nobody was on it since it moved, so no backup yet"; return 0; } ;; esac     # packed when it falls asleep
   [[ -n "$all" ]] || die "the second computer has no finished backup of $s yet (a new one counts after two minutes)"
   read -r name size sum <<<"$(tail -1 <<<"$all")"
   [[ "$name" =~ ^$s-[0-9A-Za-z_-]+\.(tgz|tar\.gz)$ && "$size" =~ ^[0-9]+$ && "$sum" =~ ^[0-9a-f]{64}$ ]] || die "unexpected answer from the second computer"
@@ -925,7 +926,7 @@ usage() {
 ./ops.sh plots-install            the plot server's folders + the pinned FastAsyncWorldEdit (checked by hash)
 ./ops.sh plots-restore <plots-*.tar.gz>  put a plots backup back (asks first; keeps the replaced dir aside)
 ./ops.sh plots-measure            start time, RAM and edit speed of the plot server here (throwaway, touches nothing)
-./ops.sh race|fps|kitpvp status|list|logs|restart|backup|fetch   that server, wherever it runs (race/SECOND-COMPUTER.md)
+./ops.sh race|fps|kitpvp|plots|brawl status|list|logs|restart|backup|fetch   that server, wherever it runs (race/SECOND-COMPUTER.md)
 ./ops.sh race-laps                the laps driven per track and car beside the medal times (read-only, no names)
 ./ops.sh seeds                    generate the secret world seed + structure salts into .env (before the season world)
 ./ops.sh discord                  (re)enter all Discord values, check them with Discord, restart the gateway
@@ -984,7 +985,7 @@ case "${1:-}" in
   plots-install) shift; cmd_plots_install ;;
   plots-restore) shift; cmd_plots_restore "$@" ;;
   plots-measure) shift; cmd_plots_measure "$@" ;;
-  race|fps|kitpvp) cmd_side "$@" ;;
+  race|fps|kitpvp|plots|brawl) cmd_side "$@" ;;
   race-laps) shift; cmd_race_laps ;;
   race-backup-cron) shift; cmd_race_backup_cron ;;
   build-polish) shift; cmd_build_polish "$@" ;;

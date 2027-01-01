@@ -78,7 +78,7 @@ it. An edit happens completely or not at all. FAWE's own commands don't exist fo
 
 ## 4. Running it
 - **Start on demand.** The `plots` container is always up but only holds a tiny waiting script. Opening `/plots/` makes the
-  gateway touch one file in a folder the container sees read-only; the script looks at that file's time, never at what is in it,
+  gateway ring a bell in that container (plots/bell.py; until 2027-01-01 it touched a file in a shared folder); the script looks at a file's time, never at what is in it,
   and starts Minecraft. The gateway gets no control over Docker. Only logged-in members can start it, and opening the page
   again while it starts does nothing. Three failed starts in a row: it rests ten minutes and the owner gets a message.
 - **What the player sees:** "waking up the plots" with the seconds counting, then they join by themselves. After 3 minutes:

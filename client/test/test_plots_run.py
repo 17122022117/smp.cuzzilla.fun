@@ -9,10 +9,14 @@ import json
 import os
 import re
 import signal
+import socket
 import subprocess
 import sys
 import tarfile
+import threading
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -239,7 +243,10 @@ def test_the_signal_is_a_time_and_nothing_else(box):
     assert not marker.exists()
     text = (SMP / "plots" / "run.sh").read_text()
     uses = [l for l in text.splitlines() if "$WAKE" in l and not l.lstrip().startswith("#")]
-    assert uses == ['signal() { stat -c %.9Y -- "$WAKE" 2>/dev/null || echo 0; }']
+    assert [u.split("  #")[0].strip() for u in uses] == [
+        'signal() { stat -c %.9Y -- "$WAKE" 2>/dev/null || echo 0; }',
+        'python3 -I "${BASH_SOURCE[0]%/*}/bell.py" serve "$BELL_PORT" "$WAKE" "$STATE" & bell=$!',     # test_plots.py: what the bell does with it
+        '( set -C; : > "$WAKE" ) 2>/dev/null'], "its time is read, its content never"
     assert "eval" not in text and "source " not in text and "docker " not in re.sub(r"#.*|\"[^\"]*\"|\([^)]*\)", "", text)
     (box.d / "stop").touch()
     box.until("asleep")
@@ -353,7 +360,7 @@ def brawl_box(d: Path, map_there=True) -> Box:
     return b
 
 
-def test_brawl_starts_when_wanted_and_packs_nothing(tmp_path):
+def test_brawl_starts_when_wanted_and_packs_no_world(tmp_path):
     b = brawl_box(tmp_path).run()
     try:
         time.sleep(1.5)
@@ -362,7 +369,10 @@ def test_brawl_starts_when_wanted_and_packs_nothing(tmp_path):
         b.until("running")
         (tmp_path / "stop").touch()
         b.until("asleep")
-        assert b.starts() == 1 and not list((tmp_path / "backups").iterdir()), "every start takes a clean map: nothing to pack"
+        pack, = (tmp_path / "backups").iterdir()
+        names = tarfile.open(pack).getnames()
+        assert b.starts() == 1 and pack.name.startswith("brawl-") and "./plugins/SmpPolish/plots.json" in names, "wins and settings"
+        assert not [n for n in names if n.startswith("./brawl")], "every start takes a clean map: no world to pack"
         assert (tmp_path / "data/plugins/FastAsyncWorldEdit-old.jar").exists(), "the plots' business"
         b.ring()
         b.until("running")
@@ -556,3 +566,84 @@ def test_operators_already_on_the_list_are_not_looked_up_again(box, known, asked
     box.ring()
     box.until("running")
     assert (box.d / "ops").read_text().strip() == asked
+
+
+# ---------------------------------------------------------------- the bell (plots/bell.py): how the gateway reaches it, from any computer
+SECRET = "s" * 40
+
+
+def port() -> int:
+    with socket.socket() as k:
+        k.bind(("127.0.0.1", 0))
+        return k.getsockname()[1]
+
+
+def call(n, method="POST", path="/wake", secret=SECRET):
+    q = urllib.request.Request(f"http://127.0.0.1:{n}{path}", method=method, headers={"X-SMP-Secret": secret})
+    end = time.time() + 5
+    while True:
+        try:
+            with urllib.request.urlopen(q, timeout=3) as a:
+                return a.read().decode().split(" ")[0]
+        except urllib.error.HTTPError as e:
+            return e.code
+        except OSError:                                      # not hung up yet
+            assert time.time() < end
+            time.sleep(0.05)
+
+
+def test_the_bell_wakes_it_and_tells_what_it_is_doing(box):
+    n = port()
+    box.run(SMP_BOT_SECRET=SECRET, PLOTS_BELL_PORT=str(n))
+    assert call(n, "GET", "/state") == "asleep" and call(n, secret="wrong") == 403
+    time.sleep(1.5)
+    assert box.starts() == 0, "asked and refused: nobody woke it"
+    both = [threading.Thread(target=call, args=(n,)) for _ in range(2)]
+    [t.start() for t in both], [t.join() for t in both]
+    box.until("running")
+    assert call(n) == "running" and call(n, "GET", "/state") == "running"
+    time.sleep(1.5)                                          # (who rings in the very last second of a stop does want another start)
+    (box.d / "stop").touch()
+    box.until("asleep")
+    time.sleep(1.5)
+    assert box.starts() == 1 and len(box.backups()) == 1, "two at once are one start, and who rang while it was up wants no second one"
+    call(n)
+    box.until("running")
+    assert box.starts() == 2
+    asked = subprocess.run([sys.executable, str(SMP / "plots/bell.py"), "state", str(n)], env=dict(os.environ, SMP_BOT_SECRET=SECRET), capture_output=True, text=True)
+    assert asked.stdout.startswith("running ")
+
+
+def test_a_bell_that_falls_down_is_hung_up_again_and_goes_with_its_server(box):
+    n = port()
+    box.run(SMP_BOT_SECRET=SECRET, PLOTS_BELL_PORT=str(n))
+    call(n, "GET", "/state")
+    mine = lambda: [int(p) for p in subprocess.run(["pgrep", "-f", f"bell.py serve {n} "], capture_output=True, text=True).stdout.split()]
+    first, = mine()
+    os.kill(first, signal.SIGKILL)
+    time.sleep(1.5)
+    assert call(n, "GET", "/state") == "asleep" and mine() != [first]
+    call(n)
+    box.until("running")
+    os.kill(mine()[0], signal.SIGKILL)
+    time.sleep(1.5)
+    assert call(n, "GET", "/state") == "running", "also while it plays"
+    box.p.terminate()
+    assert box.p.wait(15) == 0 and not mine() and box.state().startswith("asleep"), "the file outlives the container: it never says running about nothing"
+
+
+def test_without_a_secret_there_is_no_bell(box):
+    n = port()
+    box.run(SMP_BOT_SECRET="", PLOTS_BELL_PORT=str(n))
+    time.sleep(1.2)
+    with pytest.raises(OSError):
+        socket.create_connection(("127.0.0.1", n), 1)
+    assert "nobody can wake this server" in (box.d / "log").read_text()
+
+
+@pytest.mark.parametrize("name", ["plots", "brawl"])
+def test_it_never_sleeps_on_a_folder_that_moved_away(tmp_path, name):
+    b = Box(tmp_path) if name == "plots" else brawl_box(tmp_path)
+    (tmp_path / "data/MOVED-AWAY").write_text("2027-01-01 to the second computer\n")
+    r = subprocess.run(["bash", str(SMP / "plots/run.sh")], env=b.env, capture_output=True, text=True, timeout=10)
+    assert r.returncode == 78 and "NOT STARTING" in r.stderr and not b.state() and b.starts() == 0

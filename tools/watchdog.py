@@ -80,7 +80,8 @@ def race_live(c: Ctx) -> bool:
     return c.env.get("RACE_LIVE", "0").strip().lower() in ("1", "true", "yes")
 
 
-CAN_MOVE = {"race": "racing", "fps": "the shooter", "kitpvp": "KitPvP"}
+CAN_MOVE = {"race": "racing", "fps": "the shooter", "kitpvp": "KitPvP", "plots": "the plot server", "brawl": "the Brawl server"}
+SLEEPERS = ("plots", "brawl")     # asleep until somebody wants them (plots/run.sh); they pack their own backups
 
 
 def away(c: Ctx) -> list[str]:
@@ -197,8 +198,7 @@ def check_names(c: Ctx, out: dict) -> None:
 
 
 COPY_AGE = 50 * 3600           # packed once a day over there and fetched once a day: older than this, two were missed
-ASK = ("import asyncio, sys; from smpgate.plots import answers; "
-       "sys.exit(0 if asyncio.run(answers('{}', 25565, 5)) else 3)")
+ASK = "import sys; from smpgate.plots import reaches; sys.exit(0 if reaches('{}') else 3)"      # (a sleeper is asked by its bell, and sleeps on)
 
 
 def check_second(c: Ctx, out: dict) -> None:
@@ -216,7 +216,8 @@ def check_second(c: Ctx, out: dict) -> None:
     except (ValueError, IndexError):
         far = None
     booting = {"gateway", "velocity"} & c.booting
-    linked = {s: None if booting else c.run(["docker", "compose", "exec", "-T", "gateway", "python", "-c", ASK.format(s)])[0] == 0 for s in gone}
+    # 0 = yes, 3 = no, anything else = it couldn't be asked (no gateway, or one from before this release)
+    linked = {s: None if booting else {0: True, 3: False}.get(c.run(["docker", "compose", "exec", "-T", "gateway", "python", "-c", ASK.format(s)])[0]) for s in gone}
     if not isinstance(far, dict):
         names = " + ".join(CAN_MOVE[s] for s in gone)
         out["second:reach"] = (
@@ -243,8 +244,8 @@ def check_second(c: Ctx, out: dict) -> None:
 
 def _check_far(c: Ctx, out: dict, server: str, services: dict, one: dict, linked: bool | None) -> bool:
     """One server over there, its backup container and the copy of its backup here. True = it is up and not just starting."""
-    called, boots = CAN_MOVE[server], False
-    for name, title in ((server, called), (f"{server}-backup", f"the backup of {called}")):
+    called, boots, sleeper = CAN_MOVE[server], False, server in SLEEPERS
+    for name, title in ((server, called), *(() if sleeper else ((f"{server}-backup", f"the backup of {called}"),))):
         key = f"service:{server}" if name == server else f"second:{name}"
         s = services.get(name)
         if s is None or s["state"] != "running":
@@ -263,10 +264,21 @@ def _check_far(c: Ctx, out: dict, server: str, services: dict, one: dict, linked
         out[key] = (f"{title} restarted by itself on the second computer ({s['restarts'] - before}x since the last check: crash?)" if crashed
                     else f"{title} is unhealthy on the second computer" if s["health"] == "unhealthy" and not young else None)
     up = out[f"service:{server}"] is None and not boots
-    out[f"{server}:rcon"] = f"the {server} doesn't answer RCON (second computer)" if up and not one.get("rcon") else None
+    if sleeper:
+        silent = f"{called} doesn't answer RCON (second computer)"
+        said = judge_sleeper(c, out, server, called, one.get("state", ""), one.get("crashed", ""), lambda: bool(one.get("rcon")), silent) if up else None
+    else:
+        out[f"{server}:rcon"] = f"the {server} doesn't answer RCON (second computer)" if up and not one.get("rcon") else None
     out[f"{server}:link"] = (f"{called} runs on the second computer, but the gateway here can't reach it: the network between the two is broken"
                              if up and linked is False else None)
     times = [p.stat().st_mtime for p in Path(str(c.backups).rstrip("/") + "-" + server).glob(server + "-*.t*gz")]
+    if sleeper:                  # it packs when it falls asleep, maybe once in weeks: the newest one from there has to be here a day later
+        packed, here = one.get("packed", 0), max(times, default=0)
+        out[f"backup:{server}"] = None if here >= packed or c.now() - packed <= COPY_AGE else (
+            f"the newest backup of {called} is {(c.now() - packed) / 3600:.0f} h old and its copy isn't here (./ops.sh {server} fetch)")
+        if server == "plots":
+            judge_plots_backup(c, out, said, one.get("ran", 0), max(packed, here))      # (from before the move: here)
+        return up
     try:
         times.append((c.data / server / "MOVED-AWAY").stat().st_mtime)      # just moved: the old folder here is that fresh
     except OSError:
@@ -284,21 +296,37 @@ PLOTS_BACKUP_DAYS = 3
 
 
 def check_sleeper(c: Ctx, out: dict, name: str, live: bool, called: str, silent: str) -> tuple[str, str] | None:
-    """A server that is mostly asleep on purpose (plots/run.sh): what it says it is doing, a start that hangs, RCON while it is up."""
+    """A server that is mostly asleep on purpose (plots/run.sh), on this computer."""
     out[f"{name}:start"] = out[f"{name}:rcon"] = out[f"{name}:crash"] = None
     if not live or name in c.booting:
         return None
+
+    def read(what: str) -> str:
+        try:
+            return (c.data / f"{name}-run" / what).read_text()
+        except OSError:
+            return ""
+
+    def rcon() -> bool:
+        rc, lst = c.run(["docker", "compose", "exec", "-T", name, "rcon-cli", "list"])
+        return rc == 0 and "players online" in lst
+    return judge_sleeper(c, out, name, called, read("state"), read("crashed"), rcon, silent)
+
+
+def judge_sleeper(c: Ctx, out: dict, name: str, called: str, state: str, crashed: str, rcon, silent: str) -> tuple[str, str] | None:
+    """What it says it is doing, a start that hangs, RCON while it is up. The same wherever it runs."""
+    out[f"{name}:start"] = out[f"{name}:rcon"] = out[f"{name}:crash"] = None
     try:
-        word, since, why = ((c.data / f"{name}-run" / "state").read_text().strip() + "  ").split(" ", 2)
+        word, since, why = (state.strip() + "  ").split(" ", 2)
         age = c.now() - int(since)
-    except (OSError, ValueError):
+    except ValueError:
         out[f"{name}:start"] = f"{called} doesn't say what it is doing ({name}-run/state)"
         return None
     try:                                                    # whatever it is doing by now: the players wake it again at once
-        when, what = (c.data / f"{name}-run" / "crashed").read_text().split(" ", 1)
+        when, what = crashed.split(" ", 1)
         if c.now() - int(when) < CRASH_NEWS:
             out[f"{name}:crash"] = f"{called}: {what.strip()[:160]}"
-    except (OSError, ValueError):
+    except ValueError:
         pass
     if word == "broken":
         out[f"{name}:start"] = f"{called} can't start: {why.strip()[:160]}"
@@ -307,32 +335,39 @@ def check_sleeper(c: Ctx, out: dict, name: str, live: bool, called: str, silent:
     elif word == "starting" and age > PLOTS_START:
         out[f"{name}:start"] = f"{called} has been starting for {int(age // 60)} min"
     elif word == "running":
-        rc, lst = c.run(["docker", "compose", "exec", "-T", name, "rcon-cli", "list"])
-        out[f"{name}:rcon"] = None if rc == 0 and "players online" in lst else silent
+        out[f"{name}:rcon"] = None if rcon() else silent
     return word, why
 
 
 def check_brawl(c: Ctx, out: dict) -> None:
-    """Brawl sleeps like the plots. Its map is never written, so there is no backup to look for."""
+    """Brawl sleeps like the plots. Its map is never written and its wins are on the gateway too: no backup to worry about."""
+    if "brawl" in away(c):
+        return                                   # check_second
     check_sleeper(c, out, "brawl", brawl_live(c), "the Brawl server", "Brawl doesn't answer RCON")
 
 
 def check_plots(c: Ctx, out: dict) -> None:
     """The plot server is mostly asleep on purpose: its container runs plots/run.sh, which says in plots-run/state what goes
     on. A start that hangs or was given up, RCON while it says it is running, and a fresh enough backup."""
+    if "plots" in away(c):
+        return                                   # check_second
     out["plots:start"] = out["plots:rcon"] = out["plots:backup"] = None
     said = check_sleeper(c, out, "plots", plots_live(c), "the plot server", "the plots don't answer RCON")
+    try:
+        ran = (c.data / "plots" / "logs" / "latest.log").stat().st_mtime
+    except OSError:
+        ran = 0                                  # never started yet
+    judge_plots_backup(c, out, said, ran, max((p.stat().st_mtime for p in Path(str(c.backups).rstrip("/") + "-plots").glob("plots-*.tar.gz")), default=0))
+
+
+def judge_plots_backup(c: Ctx, out: dict, said: tuple[str, str] | None, ran: float, newest: float) -> None:
+    out["plots:backup"] = None
     if said is None:
         return
     word, why = said
     if word == "asleep" and "backup" in why:
         out["plots:backup"] = f"the plots: {why.strip()[:160]}"
         return
-    try:
-        ran = (c.data / "plots" / "logs" / "latest.log").stat().st_mtime
-    except OSError:
-        return                                   # never started yet
-    newest = max((p.stat().st_mtime for p in Path(str(c.backups).rstrip("/") + "-plots").glob("plots-*.tar.gz")), default=0)
     if ran > newest and c.now() - (newest or ran) > PLOTS_BACKUP_DAYS * 86400:
         out["plots:backup"] = f"no backup of the plots for {int((c.now() - (newest or ran)) // 86400)} days"
 

@@ -88,7 +88,6 @@ class BrawlStack(stack_mod.Stack):
         super().__init__(site, manual)
         self.ports["brawl"] = stack_mod.free_port()
         self.folder = stack_mod.STACK / "brawl"
-        self.wake = stack_mod.STACK / "brawl-wake" / "brawl"
         self.private_extra: dict = {}
 
     def write_configs(self):
@@ -131,9 +130,8 @@ class BrawlStack(stack_mod.Stack):
         self.console = Console(self.procs["brawl"])
 
     def start(self):
-        self.wake.parent.mkdir(parents=True, exist_ok=True)
         # Stack.start hands its own environment to the gateway
-        os.environ.update(BRAWL_LIVE="1", BRAWL_SERVER="127.0.0.1", BRAWL_PORT=str(self.ports["brawl"]), BRAWL_WAKE=str(self.wake),
+        os.environ.update(BRAWL_LIVE="1", BRAWL_SERVER="127.0.0.1", BRAWL_PORT=str(self.ports["brawl"]),
                           BRAWL_EVENT_SECRET=self.bot_secret + "-brawl")
         super().start()
         from smpgate.db import DB

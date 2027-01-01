@@ -963,8 +963,8 @@ def test_every_setting_the_code_reads_is_in_env_example():
             read |= set(re.findall(r'(?:environ\.get|getenv|env\.get|environ\[|env\()\(?\s*"([A-Z][A-Z0-9_]+)"', f.read_text()))
     example = set(re.findall(r"(?m)^#? ?([A-Z][A-Z0-9_]+)=", (SMP / ".env.example").read_text()))
     internal = {"BACKUP_DIR", "DB_PATH", "BIND_HOST", "BIND_PORT", "GAME_PATH", "FORWARD_HOST", "MUSEUM_HOST", "KITPVP_HOST", "FPS_HOST", "RACE_HOST",
-                    "PLOTS_HOST", "PLOTS_SERVER", "PLOTS_PORT", "PLOTS_WAKE", "PLOTS_STATE",
-                    "BRAWL_HOST", "BRAWL_SERVER", "BRAWL_PORT", "BRAWL_WAKE", "BRAWL_STATE",
+                    "PLOTS_HOST", "PLOTS_SERVER", "PLOTS_PORT", "PLOTS_BELL",
+                    "BRAWL_HOST", "BRAWL_SERVER", "BRAWL_PORT", "BRAWL_BELL",
                 "DISCORD_API_BASE", "BOT_PORT", "BOT_STATE_PATH", "RCON_HOST", "RCON_PORT", "GATEWAY_DB", "BOT_URL",
                 "VELOCITY_HOST", "VELOCITY_PORT", "PROXY_PROTOCOL", "SMP_OPENS_AT", "SMP_LEVEL", "SMP_OPS",
                 "SMP_DATA_DIR", "SMP_BACKUP_DIR", "RACE_SERVER", "RACE_PORT",
@@ -1300,7 +1300,7 @@ def test_the_plot_server_is_wired_and_shares_nothing_with_the_season():
         host = v.split(":/", 1)[0]
         own = "/plots" in host and "SMP_DATA_DIR" in host or host.endswith("-plots")
         assert own or v.endswith(":ro"), v
-    assert [v for v in vols if ":/wake" in v] == ["${SMP_DATA_DIR:-./data}/plots-wake:/wake:ro"], "the signal: read-only"
+    _the_bell(d, "plots")
     # the ground is what PlotGrid says
     layers = json.loads(env["GENERATOR_SETTINGS"])["layers"]
     assert sum(l["height"] for l in layers) == 128 and layers[-1] == {"block": "minecraft:grass_block", "height": 1}
@@ -1315,17 +1315,25 @@ def test_the_plot_server_is_wired_and_shares_nothing_with_the_season():
     for name, svc in d.items():
         assert "docker.sock" not in yaml.safe_dump(svc), name
     gw = d["gateway"]
-    assert gw["environment"]["PLOTS_WAKE"] == "/wake/plots"
-    assert "${SMP_DATA_DIR:-./data}/plots-wake:/wake" in gw["volumes"]
-    assert [v for v in gw["volumes"] if "plots" in v and "plots-wake" not in v] == ["${SMP_DATA_DIR:-./data}/plots-run:/run-plots:ro"], \
-        "of its files the gateway sees only run.sh's one word (asleep, full ...), and can't write it"
-    assert gw["environment"]["PLOTS_STATE"] == "/run-plots/state"
+    assert not [v for v in gw["volumes"] if "plots" in v], "of its files the gateway sees none: it has to work from another computer too"
     priv = yaml.safe_load((SMP / "plots" / "polish.yml").read_text())
     assert priv == {"plots": {"server": True}, "qol": {"worlds": []}, "test-guard": {"worlds": []}, "voice": {"server": "plots"},
                     "guns": {"enabled": False}, "shops": {"enabled": False}}
     assert (SMP / "plots" / "config" / "config" / "paper-global.yml").read_text().count("${CFG_FORWARDING_SECRET}") == 1
     toml = (SMP / "velocity" / "velocity.toml").read_text()
     assert 'plots = "plots:25565"' in toml and '"plots.build" = ["plots"]' in toml
+
+
+def _the_bell(d, name):
+    """The start signal goes over Docker's network to plots/bell.py: the same port on both ends, a secret of its own, nothing published."""
+    import re
+    port, = re.findall(r'BELL_PORT="\$\{PLOTS_BELL_PORT:-(\d+)\}"', (SMP / "plots/run.sh").read_text())
+    k, gw = d[name], d["gateway"]
+    assert gw["environment"][f"{name.upper()}_BELL"] == f"http://{name}:{port}" and gw["env_file"] == ".env"
+    assert "./plots/bell.py:/plots/bell.py:ro" in k["volumes"] and "ports" not in k
+    assert k["environment"]["SMP_BOT_SECRET"] == "${%s_EVENT_SECRET:-}" % name.upper(), "the gateway's own name for it, and the bell's"
+    assert not [s for s, v in d.items() if s not in (name, "gateway", "bot") and f"{name.upper()}_EVENT_SECRET:-" in yaml.safe_dump(v)], "no other server knows it"
+    assert not [v for v in k["volumes"] if "wake" in v]
 
 
 def test_the_brawl_server_is_wired_and_shares_nothing_with_the_season():
@@ -1339,19 +1347,16 @@ def test_the_brawl_server_is_wired_and_shares_nothing_with_the_season():
         assert word not in text, word
     refs = set(re.findall(r"\$\{(\w+)", text))
     assert refs == {"RACE_LIVE", "PLOTS_LIVE", "BRAWL_LIVE", "SMP_VERSION", "PAPER_BUILD", "BRAWL_MEMORY", "SMP_OPS", "RCON_PASSWORD_BRAWL",
-                    "BRAWL_EVENT_SECRET", "SMP_DATA_DIR"}, refs
+                    "BRAWL_EVENT_SECRET", "SMP_DATA_DIR", "SMP_BACKUP_DIR"}, refs
     assert env["RCON_PASSWORD"] == "${RCON_PASSWORD_BRAWL:-}", "never the season server's, not even as a fallback"
     assert env["LEVEL"] == "brawl" and env["MODE"] == "adventure" and env["SEED"] == "0" and env["GENERATE_STRUCTURES"] == "false"
     for v in vols:
         host = v.split(":/", 1)[0]
-        assert "/brawl" in host and "SMP_DATA_DIR" in host or v.endswith(":ro"), v
-    assert [v for v in vols if ":/wake" in v] == ["${SMP_DATA_DIR:-./data}/brawl-wake:/wake:ro"], "the signal: read-only"
+        assert "/brawl" in host and "SMP_DATA_DIR" in host or host.endswith("-brawl") or v.endswith(":ro"), v
+    _the_bell(d, "brawl")
     assert k["entrypoint"] == ["/bin/bash", "/plots/run.sh"] and "./plots/run.sh:/plots/run.sh:ro" in vols and env["SLEEPER"] == "brawl"
     gw = d["gateway"]
-    assert gw["environment"]["BRAWL_WAKE"] == "/wake-brawl/brawl" and "${SMP_DATA_DIR:-./data}/brawl-wake:/wake-brawl" in gw["volumes"]
-    assert [v for v in gw["volumes"] if "brawl" in v and "brawl-wake" not in v] == ["${SMP_DATA_DIR:-./data}/brawl-run:/run-brawl:ro"], \
-        "of its files the gateway sees only run.sh's one word (asleep, full ...), and can't write it"
-    assert gw["environment"]["BRAWL_STATE"] == "/run-brawl/state"
+    assert not [v for v in gw["volumes"] if "brawl" in v], "of its files the gateway sees none: it has to work from another computer too"
     assert "brawl" not in d["velocity"].get("depends_on", [])
     priv = yaml.safe_load((SMP / "brawl" / "polish.yml").read_text())
     assert priv == {"brawl": {"server": True}, "qol": {"worlds": []}, "voice": {"server": "brawl"}, "guns": {"enabled": False}}

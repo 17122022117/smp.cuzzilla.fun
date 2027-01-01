@@ -9,9 +9,9 @@ mode here (`plots.server: true` in `polish.yml`; Plots, PlotGuard, PlotWorldEdit
 - It shares nothing with the season: no seed, no password, no folder. Its RCON password and event secret are its own.
 
 ## Asleep and awake
-The container is always up, but Minecraft in it only runs while somebody is there. `run.sh` waits until the gateway touches
-`data/plots-wake/plots` (it looks at that file's time and at nothing else; the gateway has no access to Docker), starts the
-server, and packs `backups-plots/plots-*.tar.gz` (the last 14) once it has stopped again: smp-polish stops it after 10 minutes
+The container is always up, but Minecraft in it only runs while somebody is there. `run.sh` waits until the gateway rings `bell.py`
+beside it (over Docker's network, port 8099, not published; with `PLOTS_EVENT_SECRET`, without which nobody can wake it; the gateway has no
+access to Docker), starts the server, and packs `backups-plots/plots-*.tar.gz` (the last 14) once it has stopped again: smp-polish stops it after 10 minutes
 without players. `docker compose exec plots rcon-cli` therefore only answers while it is awake.
 What it is doing: `cat data/plots-run/state` (asleep, starting, running, backup, full, broken + why). `full` = less than 2.5 GB of memory left on the computer, so nothing starts; the waiting page says so and it starts by itself once there is room (`ROOM_MB` in run.sh).
 That check is the real protection: short of memory, the computer swaps first, so every server gets slow long before Linux ends
@@ -25,6 +25,9 @@ A start needs no internet when the files are there (since 2026-12-31): `run.sh` 
 FastAsyncWorldEdit is pinned by hash in docker-compose.yml. `./ops.sh plots-install` downloads it; `run.sh` never starts with
 another file. A new version means: the hash and file name there, in `run.sh` and `ops.sh`, the version in
 smp/polish/build.gradle.kts, and `client/test/test_plots_live.py` green against it.
+
+It can run on a second computer, asleep or awake: race/SECOND-COMPUTER.md. Then `data/plots-run` and the newest backups are there, and the
+main computer has copies of the backups.
 
 ## Open since 2026-12-31: `PLOTS_LIVE=1` (.env, default 0)
 While it is 0 (that is also how to close it: set it, then recreate the services of step 4) nobody sees or wakes anything: no Server Link, no /help words, no hint, `/plots/` says "not open yet".

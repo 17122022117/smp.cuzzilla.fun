@@ -92,7 +92,7 @@ async def handle_connect(request: web.Request) -> web.StreamResponse:
 
     sleeper = server_of(request.path)
     if sleeper in ("plots", "brawl") and not await app[sleeper].up():
-        app[sleeper].want()                      # a tab from before it went to sleep: it starts, the page asks again
+        await app[sleeper].want()                      # a tab from before it went to sleep: it starts, the page asks again
         return web.Response(status=503, text="the plots are waking up" if sleeper == "plots" else "Brawl is waking up")
 
     conns: dict[str, set[Conn]] = app["conns"]

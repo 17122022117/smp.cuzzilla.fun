@@ -1,0 +1,19 @@
+# The plots on a second computer (race/SECOND-COMPUTER.md). For the main one, on top of docker-compose.yml: each server that is away has its
+# file in .env's COMPOSE_FILE (docker-compose.yml:race/away.compose.yml:fps/away.compose.yml ...), and that line is the only place that
+# says where a server runs. tools/race-move.sh writes it. Without it nothing here counts.
+services:
+  plots:
+    deploy:
+      replicas: 0                # not even `docker compose up -d plots` starts one here
+  # These three talk to it, and it to them, by the same names as ever. (The same lines for every server: together they are still one network.)
+  velocity:
+    networks: [default, smp-link]
+  gateway:
+    networks: [default, smp-link]
+  bot:
+    networks: [default, smp-link]
+
+networks:
+  smp-link:                      # Docker's own network between the two computers (overlay, attachable); made by hand, once
+    external: true
+    name: ${SMP_LINK:-smp-link}

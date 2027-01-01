@@ -38,14 +38,12 @@ class Config:
     plots_live: bool = False   # PLOTS_LIVE=1: the plots are open (plots/README.md); until then /plots/ and /connect/plots are shut
     plots_server: str = "plots"           # where the plot server answers pings (plots.py: is it awake?)
     plots_port: int = 25565
-    plots_wake: str = ""                  # PLOTS_WAKE: the file whose time wakes it; empty = nothing to wake
-    plots_state: str = ""                 # PLOTS_STATE: run.sh's one word about what it is doing (read only)
+    plots_bell: str = ""                  # PLOTS_BELL: where its bell rings (plots/bell.py), http://plots:8099; empty = nothing to wake
     brawl_host: str = "brawl.arena"       # the same for Brawl (docs/BRAWL-PLAN.md): /connect/brawl
     brawl_live: bool = False              # BRAWL_LIVE=1: open to players (brawl/README.md)
     brawl_server: str = "brawl"           # sleeps like the plots (plots.py)
     brawl_port: int = 25565
-    brawl_wake: str = ""                  # BRAWL_WAKE
-    brawl_state: str = ""                 # BRAWL_STATE
+    brawl_bell: str = ""                  # BRAWL_BELL
     brawl_secret: str = ""                # its smp-polish (BRAWL_EVENT_SECRET): voice positions for its own players
     voice_secret: str = ""     # the smp's smp-polish -> /internal/* (BOT_EVENT_SECRET); empty = voice positions off
     museum_secret: str = ""    # Season 0's smp-polish (MUSEUM_EVENT_SECRET): its own players' positions + its stats only
@@ -55,7 +53,6 @@ class Config:
     plots_secret: str = ""     # the plot server's smp-polish (PLOTS_EVENT_SECRET): only it may save builds (builds.py)
     race_server: str = "race"             # where the racing server answers pings, on this computer or a second one (plots.py)
     race_port: int = 25565
-    race_wake: str = ""                   # always empty: it never sleeps, it can only be away
     race_live: bool = False    # RACE_LIVE=1: racing is open (race/README.md); until then /race/, /connect/race and the stats tab are shut
     backup_dir: str = ""       # gateway self-backup (backup.py); empty = off
     opens_at: float = 0.0      # SMP_OPENS_AT (tools/launch.py): while set, the SMP is shut (Season 0 stays open)
@@ -133,15 +130,13 @@ class Config:
             plots_live=env("PLOTS_LIVE", "0").strip().lower() in ("1", "true", "yes"),
             plots_server=env("PLOTS_SERVER", "plots"),
             plots_port=int(env("PLOTS_PORT", "25565")),
-            plots_wake=env("PLOTS_WAKE", ""),
-            plots_state=env("PLOTS_STATE", ""),
+            plots_bell=env("PLOTS_BELL", "").rstrip("/"),
             brawl_secret=env("BRAWL_EVENT_SECRET", ""),
             brawl_host=env("BRAWL_HOST", "brawl.arena"),
             brawl_live=env("BRAWL_LIVE", "0").strip().lower() in ("1", "true", "yes"),
             brawl_server=env("BRAWL_SERVER", "brawl"),
             brawl_port=int(env("BRAWL_PORT", "25565")),
-            brawl_wake=env("BRAWL_WAKE", ""),
-            brawl_state=env("BRAWL_STATE", ""),
+            brawl_bell=env("BRAWL_BELL", "").rstrip("/"),
             race_server=env("RACE_SERVER", "race"),
             race_port=int(env("RACE_PORT", "25565")),
             race_live=env("RACE_LIVE", "0").strip().lower() in ("1", "true", "yes"),

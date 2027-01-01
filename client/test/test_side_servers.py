@@ -25,7 +25,6 @@ NOT_ABOUT_SERVERS = {
     r"tools/kitpvp_box\.py": "reads the arena's map",
     r"smp/polish/.*/(KitPvp|KitDuels|Combat|RaceHud|PolishCommands)\.java": "the arena's game and duels, its 1.8 combat and its commands",
     r"smp/polish/.*/core/(KitSpec|Streaks|Duel|DuelPit|SpawnLine|CommandNames)\.java": "the arena's kits, streaks, duels and spawn edge, a comment",
-    r"compose\.second\.yml|race/run\.sh|race/SECOND-COMPUTER\.md|tools/race(-move\.sh|_gate\.py|_backup\.py)": "Brawl and the plots can't move: they are woken through a folder on the main computer's disk",
     r"smp/polish/.*/WorldRules\.java": "a comment; the rules hold on every server",
 }
 # Single passages: file, a piece of the line, why
@@ -39,11 +38,6 @@ FINE = [
     ("gateway/smpgate/app.py", 'if name not in ("fps", "kitpvp")', "the same"),
     ("gateway/smpgate/plots.py", 'return name in ("fps", "kitpvp") or', "the two without a switch; Brawl has BRAWL_LIVE"),
     ("nginx/mc.conf", "# /fps/ and /kitpvp/: like /game/", "the same pages; Brawl has @brawl_wait"),
-    ("ops.sh", "can each run on a second computer", "Brawl and the plots can't move: they are woken through a folder on the main computer's disk"),
-    ("ops.sh", "CAN_MOVE=(race fps kitpvp)", "the same"),
-    ("ops.sh", "cmd_side", "the same"),
-    ("ops.sh", "race|fps|kitpvp status|list", "the same"),
-    ("tools/watchdog.py", "CAN_MOVE = ", "the same"),
     ("tools/watchdog.py", 'for s in ("smp", "museum", "kitpvp", "fps", "race"):', "RCON of the servers that are always up; a sleeper has check_sleeper"),
 ]
 

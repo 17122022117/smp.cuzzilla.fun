@@ -1,5 +1,5 @@
 #!/bin/bash
-# The start of a server that can move (racing, the shooter, KitPvP). Its records may live on ONE computer only (race/SECOND-COMPUTER.md): tools/race-move.sh leaves
+# The start of a server that can move (racing, the shooter, KitPvP; the plots and Brawl have the same rule in plots/run.sh). Its records may live on ONE computer only (race/SECOND-COMPUTER.md): tools/race-move.sh leaves
 # the file MOVED-AWAY in the folder it copied from, and no server starts on a folder with that file, however it is started.
 # It ends instead of waiting: a container that stayed up would answer to the same name beside the real one.
 marker="${RACE_DATA:-/data}/MOVED-AWAY"

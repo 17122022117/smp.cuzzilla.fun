@@ -77,7 +77,21 @@ services:
       BACKUP_NAME: kitpvp
     volumes:
       - ${SMP_DATA_DIR:-./data}/kitpvp:/data:ro
-      - ${SMP_BACKUP_DIR:-./backups}-kitpvp:/backups   # the main computer fetches a copy every day (./ops.sh race-backup-cron)
+      - ${SMP_BACKUP_DIR:-./backups}-kitpvp:/backups   # fetched too; the plots and brawl below pack their own
+
+  plots:                         # asleep until the gateway rings its bell; packs its own backups (plots/run.sh), which the main computer fetches too
+    profiles: [plots]
+    extends:
+      file: docker-compose.yml
+      service: plots
+    networks: [smp-link]
+
+  brawl:                         # asleep until the gateway rings its bell; packs its own backups (plots/run.sh), which the main computer fetches too
+    profiles: [brawl]
+    extends:
+      file: docker-compose.yml
+      service: brawl
+    networks: [smp-link]
 
 networks:
   smp-link:

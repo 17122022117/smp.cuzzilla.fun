@@ -15,11 +15,14 @@ the pure logic in core/brawl/).
 
 ## Asleep and awake
 Like the plots (plots/README.md § Asleep and awake), with the same script: the container is always up, Minecraft in it only runs
-while somebody is there. The gateway touches `data/brawl-wake/brawl`, `plots/run.sh` (SLEEPER=brawl) starts the server, smp-polish
+while somebody is there. The gateway rings `plots/bell.py` in its container (with `BRAWL_EVENT_SECRET`), `plots/run.sh` (SLEEPER=brawl) starts the server, smp-polish
 stops it after 10 minutes without players. What it is doing: `cat data/brawl-run/state` (`full` = less than
 2.5 GB of memory left on the computer: it waits, and the waiting page says so). It may use 2 GB at most, and if Linux ever has to end a server it takes this one before
 the season's; the 2.5 GB check is what keeps it from coming to that (plots/README.md). `docker compose exec brawl rcon-cli` only
 answers while it is awake.
+
+After each stop it packs `backups-brawl/brawl-*.tar.gz` (the last 14): wins and settings, never the world, which is made new at every start
+anyway. It can run on a second computer: race/SECOND-COMPUTER.md.
 
 ## Open since 2026-12-31: `BRAWL_LIVE=1` (.env, default 0)
 While it is 0 (that is also how to close it: set it, then recreate the services of step 3) nobody sees or wakes anything: no Server Link, no /help words, no stats tab, `/brawl/` says "not open yet".

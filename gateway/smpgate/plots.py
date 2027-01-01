@@ -11,25 +11,26 @@ GET /plots-wait    the waiting page (or "not open yet" while PLOTS_LIVE / BRAWL_
 GET /plots-status  its script asks every two seconds: {"up", "seconds", "usual", "late"}, and "full" while
                    the computer has too little memory for a start (run.sh says so)
 
-Waking it = touching one file in a folder that server's container sees read-only (plots/run.sh looks at the file's time
-and at nothing else). The gateway has no say over Docker, and no other way to that container.
+Waking it = ringing its bell (plots/bell.py), a small thing in its container that listens on Docker's network, on this computer or a
+second one: POST /wake, answered with the one line that says what the server is doing. It knows the gateway by the secret the two share
+and can do nothing else. The gateway has no say over Docker.
 """
 from __future__ import annotations
 
 import asyncio
 import json
 import logging
-import os
 import time
 from dataclasses import dataclass
-from pathlib import Path
 
+import aiohttp
 from aiohttp import web
 
 from .discord import DiscordError
 
 log = logging.getLogger("smpgate.plots")
 
+RING_EVERY = 1.0         # however many wait and ask: the bell rings at most this often
 UP_FOR = 2.0             # seconds an answer to "is it up?" counts
 FORGET = 30.0            # nobody asked for this long: the next one starts a new wait
 QUIET = 10.0             # these servers post their voice positions several times a second, from its main thread: silent for longer = not ready
@@ -40,7 +41,7 @@ LATE = 180.0             # after this the page says that something is wrong
 
 @dataclass(frozen=True)
 class Place:
-    """One sleeping server: its name (page, settings, file) and what its waiting page says."""
+    """One sleeping server: its name (page, settings, bell) and what its waiting page says."""
     name: str
     closed: str
     soon: str
@@ -90,12 +91,13 @@ class Door:
 
     def __init__(self, cfg, now=time.monotonic, name: str = "plots"):
         self.name = name
-        self.host, self.port, self.wake = (getattr(cfg, f"{name}_{k}", d) for k, d in (("server", name), ("port", 25565), ("wake", "")))
-        self.state = getattr(cfg, f"{name}_state", "")
+        self.host, self.port, self.bell = (getattr(cfg, f"{name}_{k}", d) for k, d in (("server", name), ("port", 25565), ("bell", "")))
+        self.secret = getattr(cfg, f"{name}_secret", "")
         self.now = now
         self._up, self._asked = False, -1e9
         self._heard, self._pings = None, None    # the ones that are always up: its last word, and since when it answers pings
-        self._lock = asyncio.Lock()
+        self._lock, self._ringing = asyncio.Lock(), asyncio.Lock()
+        self._rung, self.said = -1e9, ""         # when the bell rang last, and the sleeper's line about what it is doing
         self.since = self.last = None            # this wait's start, and when somebody last asked
         self.usual: float | None = None          # how long the last start took
 
@@ -119,21 +121,18 @@ class Door:
         quiet = self.now() - self._heard
         return quiet < QUIET or quiet >= MUTED
 
-    def want(self) -> float:
+    async def want(self) -> float:
         """Somebody waits: ring the bell. How long this wait has lasted."""
         now = self.now()
         if self.last is None or now - self.last > FORGET:
             self.since = now
         self.last = now
-        self.ring()
+        await self.ring()
         return now - self.since
 
     def full(self) -> bool:
         """Is the start put off because the computer has no memory left? The wait then counts from when there is some."""
-        try:
-            is_full = bool(self.state) and Path(self.state).read_text(errors="replace").startswith("full ")
-        except OSError:
-            return False
+        is_full = self.said.startswith("full ")
         if is_full:
             self.since = self.now()
         return is_full
@@ -144,14 +143,36 @@ class Door:
                 self.usual = self.now() - self.since
             self.since = self.last = None
 
-    def ring(self) -> None:
-        if not self.wake:
+    async def ring(self) -> None:
+        """A ring that gets lost is no harm: the waiting page asks every two seconds, and each time it rings again."""
+        if not self.bell:
             return
-        try:
-            Path(self.wake).touch()
-            os.utime(self.wake)
-        except OSError as e:
-            log.error("can't wake the %s server: %s", self.name, e)
+        async with self._ringing:
+            if self.now() - self._rung >= RING_EVERY:
+                self.said = await ask_bell(self.bell, self.secret, wake=True)
+                self._rung = self.now()
+                if not self.said:
+                    log.warning("the %s server's bell doesn't answer", self.name)
+
+
+async def ask_bell(url: str, secret: str, wake: bool = False, timeout: float = 2.0) -> str:
+    """What the sleeper is doing (plots/run.sh's line), and with `wake` it is woken. "" = no answer."""
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=timeout)) as s, \
+                s.request("POST" if wake else "GET", url + ("/wake" if wake else "/state"), headers={"X-SMP-Secret": secret},
+                          allow_redirects=False) as r:
+            return (await r.content.read(300)).decode(errors="replace").strip() if r.status == 200 else ""
+    except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError):
+        return ""
+
+
+def reaches(name: str) -> bool:
+    """Does this container reach that server? For tools/watchdog.py and tools/race-move.sh. A sleeper is asked by its bell, and isn't woken."""
+    from .config import Config
+    door = Door(Config.from_env(), name=name)
+    if door.bell:
+        return bool(asyncio.run(ask_bell(door.bell, door.secret, timeout=5)))
+    return asyncio.run(answers(door.host, door.port, 5))
 
 
 async def answers(host: str, port: int, timeout: float = 2.0) -> bool:
@@ -201,7 +222,7 @@ def pages(place: Place):
                            '<a class="alt" href="/">Back to smp.cuzzilla.fun</a>', 404, "Not open yet")
         if not await _member(request):
             raise web.HTTPFound("/")
-        request.app[name].want()
+        await request.app[name].want()
         r = message(place.waking, f'{place.wait}<br><span id="plots-wait" data-place="{name}" data-late="{place.late}" data-full="{place.full}"></span>',
                     '<a class="alt" href="/">Back to smp.cuzzilla.fun</a><script src="/brand/plots.js" defer></script>',
                     200, "One moment", "")
@@ -216,7 +237,7 @@ def pages(place: Place):
             door.arrived()
             out = {"up": True}
         else:
-            waited = door.want()
+            waited = await door.want()
             out = {"up": False, "seconds": int(waited), "usual": int(door.usual) if door.usual else None, "late": waited > LATE}
             if door.full():
                 out |= {"seconds": 0, "late": False, "full": True}

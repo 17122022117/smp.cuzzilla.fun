@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Moves racing, the shooter or KitPvP to the second computer, or back (race/SECOND-COMPUTER.md). Runs on a third computer that can ssh to both.
+# Moves racing, the shooter, KitPvP, the plots or Brawl to the second computer, or back (race/SECOND-COMPUTER.md). Runs on a third computer that can ssh to both.
 #
 #   tools/race-move.sh there <server> <main> <second> --key-name <name>   that server runs on the second computer from now on
 #   tools/race-move.sh back  <server> <main> <second>                     it runs on the main one again, with what happened since
 #   tools/race-move.sh back  <main> <second> --second-is-dead             EVERY server that was there, without the second computer: each from
-#                                                                         the newest copy of its backup on the main one (later things are lost)
+#                                                                         the newest copy of its backup on the main one (later things are lost),
+#                                                                         or the folder that stayed, when that is newer
 #   tools/race-move.sh sync  <main> <second> [--restart]                  after a release: the same commit, jar and private files there
 #
-# <server>: race, fps or kitpvp; left away it is race. <main>, <second>: ssh names here. --key-name: the second computer's ssh name ON the
+# <server>: race, fps, kitpvp, plots or brawl; left away it is race. The last two are moved asleep or awake and are never woken for it. <main>, <second>: ssh names here. --key-name: the second computer's ssh name ON the
 # main one (the key that may only run tools/race_gate.py). It only LOOKS and says what it would do. --go does it.
 # The first server to go and the last one to come back: nobody may be online (velocity, gateway and bot are recreated, which throws everybody
 # out). In between only that server itself must be empty, and nothing else is touched. Nothing is deleted: the folder that was copied from
@@ -16,9 +17,11 @@
 set -euo pipefail
 die() { echo "STOP: $*" >&2; exit 1; }
 say() { echo "== $*"; }
-usage() { sed -n '4,8p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '4,9p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
-SERVERS=(race fps kitpvp)
+SERVERS=(race fps kitpvp plots brawl)
+sleeper() { [[ "$1" == plots || "$1" == brawl ]]; }                           # mostly asleep (plots/run.sh); packs its own backups
+parts() { if sleeper "$1"; then echo "$1"; else echo "$1 $1-backup"; fi; }    # its containers on the second computer
 [[ $# -ge 3 ]] || usage
 way="$1" s=race; shift
 if [[ " ${SERVERS[*]} " == *" $1 "* ]]; then s="$1"; shift; fi
@@ -51,7 +54,7 @@ with() { local o="" x; for x in "${SERVERS[@]}"; do if has "$1" "$x" || [[ "$x" 
 without() { local o="" x; for x in $1; do [[ "$x" == "$2" ]] || o+=" $x"; done; echo "${o# }"; }
 SETTING='v() { sed -n "s/^$1=//p" .env | tail -1 | sed "s/^[\"'"'"']//; s/[\"'"'"']\$//"; }; d="$(v SMP_DATA_DIR)"; d="${d:-./data}"; b="$(v SMP_BACKUP_DIR)"; b="${b:-./backups}";'
 # what these servers are made of and must be equal on both: one line "<hash> <file>" each, sorted
-FILES='find docker-compose.yml compose.second.yml race fps kitpvp smp/plugins/TAB smp/plugins/smp-polish.jar smp/private/polish.yml smp/private/cars-geometry.json secrets/forwarding.secret -type f ! -name "*.md" -print0 | LC_ALL=C sort -z | xargs -0 sha256sum'
+FILES='find docker-compose.yml compose.second.yml race fps kitpvp plots brawl smp/plugins/TAB smp/plugins/smp-polish.jar smp/private/polish.yml smp/private/cars-geometry.json secrets/forwarding.secret -type f ! -name "*.md" ! -name "*.pyc" -print0 | LC_ALL=C sort -z | xargs -0 sha256sum'
 # its settings, each value as a hash: "<setting> <hash>"
 envs() { echo "docker compose config --format json $1 | python3 -c 'import hashlib,json,sys
 s=json.load(sys.stdin)[\"services\"][\"$1\"]
@@ -61,7 +64,10 @@ RECORDS='cd plugins/SmpPolish && find . -maxdepth 1 -name "*.json" -printf "%f\n
 STAMP="$(date +%Y%m%d-%H%M%S)"
 
 online() {   # online M|S service...: names of the servers somebody is on
-  "$1" "for s in ${*:2}; do l=\"\$(docker compose exec -T \$s rcon-cli list 2>/dev/null </dev/null || true)\"; case \"\$l\" in *'There are 0 of'*) ;; *'There are '*) echo \"\$s: \$l\" ;; *) echo \"\$s ?\" ;; esac; done"
+  # a sleeper says itself whether anybody waits for it; only while it is up there is somebody to ask
+  "$1" "$SETTING"' for s in '"${*:2}"'; do case "$s" in plots|brawl) case "$(head -c 20 "$d/$s-run/state" 2>/dev/null)" in
+    "running "*) ;; "starting "*|"full "*) echo "$s: somebody waits for it to start"; continue ;; "backup "*) echo "$s: it is packing its backup, a minute please"; continue ;; *) echo "$s ?"; continue ;; esac ;; esac
+    '"l=\"\$(docker compose exec -T \$s rcon-cli list 2>/dev/null </dev/null || true)\"; case \"\$l\" in *'There are 0 of'*) ;; *'There are '*) echo \"\$s: \$l\" ;; *) echo \"\$s ?\" ;; esac; done"
 }
 nobody() {   # nobody <server>...: on none of these, each asked where it runs
   local who="" x
@@ -82,22 +88,25 @@ same() {   # same <label> <list from main> <list from second>: both lists equal,
   echo "   $1: NOT equal:"; diff <(echo "$2") <(echo "$3") | sed -n 's/^[<>] //p' | sed -E 's/\b[0-9a-f]{64}\b *//' | sort -u | sed 's/^/      /'
   return 1
 }
-healthy() {   # healthy M|S <server>: it is up there and answers
+healthy() {   # healthy M|S <server>: it is up there and answers (a sleeper: its bell does, and nobody woke it)
   local t=$SECONDS
   while (( SECONDS - t < 600 )); do
-    if "$1" 'id="$(docker compose ps -q '"$2"')"; [ -n "$id" ] && [ "$(docker inspect -f "{{.State.Health.Status}}" "$id")" = healthy ] && docker compose exec -T '"$2"' rcon-cli list | grep -q "players online"' 2>/dev/null; then
+    if sleeper "$2"; then
+      if "$1" "docker compose exec -T $2 python3 -I /plots/bell.py state $BELL_PORT" 2>/dev/null; then echo "   $2 is there (after $((SECONDS - t)) s)"; return 0; fi
+    elif "$1" 'id="$(docker compose ps -q '"$2"')"; [ -n "$id" ] && [ "$(docker inspect -f "{{.State.Health.Status}}" "$id")" = healthy ] && docker compose exec -T '"$2"' rcon-cli list | grep -q "players online"' 2>/dev/null; then
       echo "   $2 is up (after $((SECONDS - t)) s)"; return 0
     fi
     sleep 3
   done
   return 1
 }
+BELL_PORT=8099               # plots/run.sh
 STOP='docker compose stop X && [ "$(docker inspect -f "{{.State.ExitCode}}" "$(docker compose ps -aq X)")" = 0 ]'
 THREE='docker compose up -d --no-deps velocity gateway bot'      # they talk to these servers: they get (or lose) the shared network
 recreate() { M "$THREE"; }
 reached() {   # reached M|S <server>: every pair of names that matters, asked from inside the containers
   local i x="$2" ask
-  ask='docker compose exec -T gateway python -c "import asyncio,sys; from smpgate.plots import answers; sys.exit(0 if all(asyncio.run(answers(h, 25565, 5)) for h in (\"'"$x"'\", \"smp\")) else 3)"'
+  ask='docker compose exec -T gateway python -c "import asyncio,sys; from smpgate.plots import answers, reaches; sys.exit(0 if reaches(\"'"$x"'\") and asyncio.run(answers(\"smp\", 25565, 5)) else 3)"'
   for ((i = 0; i < 60; i++)); do M "$ask" 2>/dev/null && break; sleep 2; done      # (they may just have been recreated)
   M "$ask" || die "the gateway doesn't reach $x and smp"
   M 'for n in '"$x"' smp limbo museum; do docker compose exec -T velocity getent hosts $n >/dev/null || { echo "velocity does not know $n"; exit 1; }; done' || die "velocity doesn't know a name"
@@ -114,7 +123,7 @@ trap 'rc=$?; if [[ $rc != 0 && $go == 1 && -n "$undo" ]]; then printf "\nIT STOP
 
 [[ $go == 1 ]] && say "$way, for real" || say "$way: only looking (--go does it)"
 say "looking"
-M 'test -f fps/away.compose.yml -a -f race/run.sh && docker compose version >/dev/null' || die "the main computer doesn't answer or has no release with fps/away.compose.yml"
+M 'test -f plots/away.compose.yml -a -f race/run.sh && docker compose version >/dev/null' || die "the main computer doesn't answer or has no release with plots/away.compose.yml"
 here="$(M "$SETTING"' v RACE_SSH')" cf="$(M "$SETTING"' v COMPOSE_FILE')" gone=""
 for x in "${SERVERS[@]}"; do if [[ ":$cf:" == *":$x/away.compose.yml:"* ]]; then gone+=" $x"; fi; done
 gone="${gone# }"
@@ -125,10 +134,20 @@ if [[ $dead == 0 ]]; then
   S 'test -f compose.second.yml -a -f race/run.sh && docker compose version >/dev/null' || die "the second computer doesn't answer or has no release with compose.second.yml"
   [[ "$(S "$SETTING"' v COMPOSE_FILE')" == compose.second.yml ]] || die "the second computer's .env needs COMPOSE_FILE=compose.second.yml"
   sdata="$(S "$SETTING"' cd "$d" && pwd')" || die "the second computer has no data folder yet (SMP_DATA_DIR)"
-  [[ "$way" == sync ]] || S 'test -f fps/away.compose.yml' || die "the second computer has an older release: tools/race-move.sh sync first"
+  [[ "$way" == sync ]] || S 'test -f plots/away.compose.yml' || die "the second computer has an older release: tools/race-move.sh sync first"
 fi
 mdata="$(M "$SETTING"' cd "$d" && pwd')"
 ALL=(smp museum kitpvp fps race plots brawl)
+
+worldedit() {   # the one jar of the plots that isn't in the image, the repo or their folder; run.sh checks it against its pinned hash
+  local jar sum
+  jar="$(M "cd '$mdata' && ls plots-jars/*.jar | tail -1")"; sum="$(M "sha256sum < '$mdata/$jar'")"
+  bring() {
+    # shellcheck disable=SC2029
+    ssh "${opts[@]}" "$main" "cat '$mdata/$jar'" </dev/null | ssh "${opts[@]}" "$second" "mkdir -p '$sdata/plots-jars' && cat > '$sdata/$jar.new' && [ \"\$(sha256sum < '$sdata/$jar.new')\" = '$sum' ] && mv '$sdata/$jar.new' '$sdata/$jar'"
+  }
+  [[ "$sum" == "$(S "cat '$sdata/$jar' 2>/dev/null | sha256sum")" ]] || act "copy the plots' WorldEdit jar" bring
+}
 
 # ------------------------------------------------------------------ sync
 if [[ "$way" == sync ]]; then
@@ -146,6 +165,7 @@ if [[ "$way" == sync ]]; then
     }
     act "copy $f" put
   done
+  if has "$gone" plots; then worldedit; fi
   if [[ $go == 1 ]]; then same "files" "$(M "$FILES")" "$(S "$FILES")" || die "still different"; fi
   for x in $gone; do
     same "settings of $x" "$(M "COMPOSE_FILE=docker-compose.yml $(envs "$x")")" "$(S "$(envs "$x")")" || die "the .env on the second computer needs the same values (by hand)"
@@ -180,7 +200,7 @@ if [[ "$way" == there ]]; then
   [[ "$key" =~ ^[A-Za-z0-9_.@-]+$ ]] || die "--key-name <the second computer's ssh name on the main one> is missing"
   quiet="${gone:+1}" three=""; [[ -n "$quiet" ]] || three=" && $THREE"
   then_gone="$(with "$gone" "$s")"
-  M "ssh -o BatchMode=yes -o ConnectTimeout=8 '$key' status </dev/null" | grep -q '"servers"' || die "the main computer can't ask the second one how it is (ssh $key status): the key, race/SECOND-COMPUTER.md"
+  M "ssh -o BatchMode=yes -o ConnectTimeout=8 '$key' status </dev/null" | grep -q "\"$s\": {\"moved_away" || die "the main computer can't ask the second one how it is (ssh $key status): the key, race/SECOND-COMPUTER.md"
   echo "   the main computer's key works"
   link="$(M "$SETTING"' v SMP_LINK')"; link="${link:-smp-link}"
   M "docker network inspect '$link' >/dev/null" || die "the main computer has no network $link"
@@ -198,7 +218,8 @@ if [[ "$way" == there ]]; then
   echo "   $need MB to copy, $free MB free there"
   [[ $ok == 1 ]] || { [[ $go == 0 ]] || die "see above"; echo "   --go would stop here"; }
   if [[ -n "$quiet" ]]; then nobody "$s"; else nobody "${ALL[@]}"; fi
-  act "get the images on the second computer" S "docker compose pull -q $s $s-backup"
+  act "get the images on the second computer" S "docker compose pull -q $(parts "$s")"
+  if [[ "$s" == plots ]]; then worldedit; fi
 
   undo="  ssh $main: cd $mdir && rm -f '$mdata/$s/MOVED-AWAY' && docker compose up -d $s"
   t0=$SECONDS
@@ -206,12 +227,12 @@ if [[ "$way" == there ]]; then
   act "copy its folder and compare every file" copy "$main" "$mdata" "$second" "$sdata"
   act "mark the old folder: no server starts on it" mark "$main" "$mdata" "to the second computer"
   if [[ $go == 1 ]]; then before="$(records "$main" "$mdata")"; fi
-  undo="  ssh $second: cd $sdir && docker compose rm -sf $s $s-backup && ./ops.sh setenv COMPOSE_PROFILES '${gone// /,}'
+  undo="  ssh $second: cd $sdir && docker compose rm -sf $(parts "$s") && ./ops.sh setenv COMPOSE_PROFILES '${gone// /,}'
 $undo"
-  act "start $s on the second computer" S "$SETTING"' mkdir -p "$b-'"$s"'" && '"$(profiles "$then_gone") && docker compose up -d $s $s-backup"
+  act "start $s on the second computer" S "$SETTING"' mkdir -p "$b-'"$s"'" "$d/'"$s"'-run" && '"$(profiles "$then_gone") && docker compose up -d $(parts "$s")"
   if [[ $go == 1 ]]; then healthy S "$s" || die "$s didn't come up there"; fi
   undo="  tools/race-move.sh back $s $main $second --go     (or by hand, without what happened there since:)
-  ssh $second: cd $sdir && docker compose rm -sf $s $s-backup && ./ops.sh setenv COMPOSE_PROFILES '${gone// /,}'
+  ssh $second: cd $sdir && docker compose rm -sf $(parts "$s") && ./ops.sh setenv COMPOSE_PROFILES '${gone// /,}'
   ssh $main: cd $mdir && $(settle "$gone" "$here") && rm -f '$mdata/$s/MOVED-AWAY' && docker compose up -d $s$three"
   act "take the old container away, tell .env" M "docker compose rm -sf $s && $(settle "$then_gone" "$key")"
   if [[ -z "$quiet" ]]; then act "recreate velocity, gateway and bot (the smp keeps running)" recreate; fi
@@ -238,36 +259,48 @@ if [[ $dead == 1 ]]; then
   if ssh "${opts[@]}" "$second" true 2>/dev/null </dev/null; then die "the second computer answers: leave --second-is-dead away"; fi
   for s in $list; do
     copyfile[$s]="$(M "$SETTING"' ls -t "$b"-'"$s/$s"'-*.t*gz 2>/dev/null | head -1')"
+    if M "[ -f '$mdata/$s/MOVED-AWAY' ] && { [ -z '${copyfile[$s]}' ] || [ '$mdata/$s/MOVED-AWAY' -nt '${copyfile[$s]}' ]; }"; then
+      copyfile[$s]=""; echo "   $s: no backup came over since it moved, so its folder from that day counts"; continue
+    fi
     [[ -n "${copyfile[$s]}" ]] || die "no copy of the backup of $s on the main computer; its folder from before the move is $mdata/$s (remove MOVED-AWAY, see race/SECOND-COMPUTER.md)"
     M "python3 tools/race_backup.py check '${copyfile[$s]}' && ls -l '${copyfile[$s]}'" || die "that backup is damaged"
   done
 fi
 if [[ -n "$quiet" ]]; then nobody "$s"; else nobody "${ALL[@]}"; fi
 undo=""
-if [[ $dead == 0 ]]; then undo="  ssh $second: cd $sdir && rm -f '$sdata/$s/MOVED-AWAY' && ./ops.sh setenv COMPOSE_PROFILES '${gone// /,}' && docker compose up -d $s $s-backup     ($s stays there)"; fi
+if [[ $dead == 0 ]]; then undo="  ssh $second: cd $sdir && rm -f '$sdata/$s/MOVED-AWAY' && ./ops.sh setenv COMPOSE_PROFILES '${gone// /,}' && docker compose up -d $(parts "$s")     ($s stays there)"; fi
 t0=$SECONDS
 unpack() {   # backups leave out the jars and libraries: from the folder that stayed here
   M "set -e; mkdir '$mdata/$s.incoming'; tar -C '$mdata/$s.incoming' -xzf '${copyfile[$s]}'
-     cd '$mdata/$s'; for d in cache libraries versions; do [ ! -d \$d ] || cp -a \$d '$mdata/$s.incoming/'; done; find . -name '*.jar' -exec cp -n --parents {} '$mdata/$s.incoming/' \;
+     cd '$mdata/$s'; for d in cache libraries versions brawl-map; do [ ! -d \$d ] || cp -a \$d '$mdata/$s.incoming/'; done; find . -name '*.jar' -exec cp -n --parents {} '$mdata/$s.incoming/' \;
      cd '$mdata' && mv $s $s.before-$STAMP && mv $s.incoming $s"
 }
+last_backup() {      # packed when it fell asleep, perhaps not fetched yet; what is here already stays
+  local sb mb f; sb="$(S "$SETTING"' cd "$b-'"$s"'" && pwd')"; mb="$(M "$SETTING"' mkdir -p "$b-'"$s"'" && cd "$b-'"$s"'" && pwd')"
+  f="$(S "cd '$sb' && ls -t | grep '^$s-.*gz\$' | head -1")"
+  [[ -n "$f" ]] || { echo "   none was packed there"; return 0; }
+  # shellcheck disable=SC2029
+  ssh "${opts[@]}" "$second" "tar -C '$sb' -cf - '$f'" </dev/null | ssh "${opts[@]}" "$main" "tar -C '$mb' -xpf - --skip-old-files"
+}
 for s in $list; do
+  if [[ $dead == 1 && -z "${copyfile[$s]}" ]]; then act "take the folder of $s that stayed" M "rm '$mdata/$s/MOVED-AWAY'"; continue; fi
   if [[ $dead == 1 ]]; then act "unpack ${copyfile[$s]}, keep the folder that is there" unpack; continue; fi
   act "stop $s on the second computer" S "${STOP//X/$s}"
   act "copy its folder and compare every file" copy "$second" "$sdata" "$main" "$mdata"
   act "mark the folder there: no server starts on it" mark "$second" "$sdata" "to the main computer"
-  act "take its containers there away" S "docker compose rm -sf $s $s-backup && $(profiles "$still")"
+  if sleeper "$s"; then act "bring its newest backup along" last_backup; fi
+  act "take its containers there away" S "docker compose rm -sf $(parts "$s") && $(profiles "$still")"
 done
 undo="  ssh $main: cd $mdir && docker compose stop $list; then, for the second computer as before:
   ssh $main: cd $mdir && docker compose rm -sf $list; $(settle "$gone" "$here")$three
 $undo"
-act "tell .env, start $list here" M "$(settle "$still" "${still:+$here}") && docker compose up -d $list"
+act "tell .env, start $list here" M "$SETTING"' mkdir -p "$d/plots-run" "$d/brawl-run" "$b-brawl"; '"$(settle "$still" "${still:+$here}") && docker compose up -d $list"
 if [[ $go == 1 ]]; then for s in $list; do healthy M "$s" || die "$s didn't come up here"; done; fi
 if [[ -z "$quiet" ]]; then act "recreate velocity, gateway and bot" recreate; fi
 if [[ $go == 1 ]]; then
   say "checking"; for s in $list; do reached M "$s"; done
   say "done: $list away for $((SECONDS - t0)) s. Now on the main computer."
-  for s in $list; do echo "   what lay in its place: $mdata/$s.before-$STAMP"; done
+  for s in $list; do if [[ $dead == 0 || -n "${copyfile[$s]}" ]]; then echo "   what lay in its place: $mdata/$s.before-$STAMP"; fi; done
   if [[ $dead == 1 ]]; then
     echo "   the second computer, when it is back: 'docker compose --profile \"*\" down' there. Until then its servers may start, but nothing here talks to them any more."
   else echo "   the other copy: $sdata/$s on the second computer (marked MOVED-AWAY)"; fi

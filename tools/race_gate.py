@@ -9,7 +9,8 @@ sshd starts this and passes the request along in SSH_ORIGINAL_COMMAND:
 It can look, restart a server that moved, kick one name, and read backups. It can't open a shell, write a file, stop the server for good or read
 anything else: whoever takes over the main computer gets no further than that.
 
-<server> is race, fps or kitpvp; left away it is race.
+<server> is race, fps, kitpvp, plots or brawl; left away it is race. The last two sleep until somebody wants them (plots/run.sh): nothing here
+wakes them, and they pack their backups themselves.
 
   status            JSON for tools/watchdog.py      logs <server>        follow its log
   restart <server>  restart it                      list <server>        who is on it
@@ -32,7 +33,8 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 NAME = re.compile(r"[A-Za-z0-9_]{3,16}")
-SERVERS = ("race", "fps", "kitpvp")
+SERVERS = ("race", "fps", "kitpvp", "plots", "brawl")
+SLEEPERS = ("plots", "brawl")
 ARCHIVE = r"-[0-9A-Za-z_-]+\.(tgz|tar\.gz)"
 SETTLED = 120            # seconds: a younger archive may still be being written
 OUTSIDE = ("discord.com", "api.modrinth.com")
@@ -62,6 +64,18 @@ def backups(server: str) -> Path:
 
 def lives_here(server: str) -> bool:
     return data(server).is_dir() and not (data(server) / "MOVED-AWAY").exists()
+
+
+def says(server: str, what: str = "state") -> str:
+    """What a sleeper's run.sh wrote down: `state`, or `crashed`."""
+    try:
+        return folder("SMP_DATA_DIR", "./data", f"/{server}-run/{what}").read_text(errors="replace")[:300]
+    except OSError:
+        return ""
+
+
+def sleeps(server: str) -> bool:
+    return server in SLEEPERS and not says(server).startswith("running ")
 
 
 def run(*argv: str, timeout: float = 40) -> tuple[int, str]:
@@ -101,9 +115,16 @@ def status() -> dict:
         one = out["servers"][s] = {"moved_away": (data(s) / "MOVED-AWAY").exists()}
         if s in out["services"]:
             inside = ("docker", "compose", "exec", "-T", s)
-            rc, text = run(*inside, "rcon-cli", "list")
-            one["rcon"] = rc == 0 and "players online" in text
+            if not sleeps(s):
+                rc, text = run(*inside, "rcon-cli", "list")
+                one["rcon"] = rc == 0 and "players online" in text
             one["names"] = any(run(*inside, "timeout", "4", "getent", "hosts", n)[0] not in (2, 124) for n in OUTSIDE)
+        if s in SLEEPERS:
+            one.update(state=says(s), crashed=says(s, "crashed"), packed=max((p.stat().st_mtime for p in archives(s)), default=0))
+            try:
+                one["ran"] = (data(s) / "logs" / "latest.log").stat().st_mtime
+            except OSError:
+                one["ran"] = 0
     out.update(out["servers"]["race"])           # where the watchdog looked when only racing could move
     out["free"] = min(shutil.disk_usage(p).free for p in (data("race").parent if data("race").parent.is_dir() else REPO, "/"))
     jar = REPO / "smp/plugins/smp-polish.jar"
@@ -125,6 +146,12 @@ def main(asked: str) -> int:
         "list": [*compose, "exec", "-T", server, "rcon-cli", "list"],
         "backup-now": [*compose, "exec", "-T", server + "-backup", "backup", "now"],
     }
+    if verb == "list" and server and sleeps(server):
+        print(f"nobody is on {server}: {says(server).strip() or 'it does not say what it is doing'}")
+        return 0
+    if verb == "backup-now" and server in SLEEPERS:
+        print(f"{server} packs its own backup each time it falls asleep", file=sys.stderr)
+        return 1
     if verb in plain and server:
         return subprocess.run(plain[verb], cwd=REPO, stdin=subprocess.DEVNULL).returncode
     if verb == "laps" and not args:
@@ -134,7 +161,7 @@ def main(asked: str) -> int:
         return 0
     if verb == "kick" and len(args) == 1 and NAME.fullmatch(args[0]):
         return max((subprocess.run([*compose, "exec", "-T", s, "rcon-cli", "kick", args[0], "banned"], cwd=REPO, stdin=subprocess.DEVNULL).returncode
-                    for s in SERVERS if lives_here(s)), default=0)
+                    for s in SERVERS if lives_here(s) and not sleeps(s)), default=0)
     if verb == "backups" and server:
         for p in archives(server):
             print(p.name, p.stat().st_size, sha(p))

@@ -26,6 +26,7 @@ SMP = Path(__file__).resolve().parents[2]
 pytestmark = pytest.mark.skipif(os.environ.get("SMP_SKIP_SERVER") == "1", reason="SMP_SKIP_SERVER=1")
 NAME = stack_mod.PLAYER_NAME
 SECRET = "p" * 40
+BELL = 18599                      # plots/bell.py's port in this test
 
 PING = """#!{py}
 # mc-monitor's part: does Minecraft answer?
@@ -70,7 +71,7 @@ class PageStack(stack_mod.Stack):
             (self.box / "bin" / name).write_text(text)
             (self.box / "bin" / name).chmod(0o755)
         env = plotstack.java_env(self.ports, SMP_BOT_SECRET=SECRET, SMP_PLOTS_IDLE_MINUTES="10")
-        env.update(PATH=f"{self.box / 'bin'}:{env['PATH']}", PLOTS_WAKE=str(self.box / "wake/plots"), PLOTS_STATE=str(self.box / "state/state"),
+        env.update(PATH=f"{self.box / 'bin'}:{env['PATH']}", PLOTS_WAKE=str(self.box / "wake/plots"), PLOTS_BELL_PORT=str(BELL), PLOTS_STATE=str(self.box / "state/state"),
                    PLOTS_DATA=str(self.folder), PLOTS_BACKUPS=str(self.box / "backups"), PLOTS_START=str(self.box / "bin/start"),
                    PLOTS_FAWE=str(fawe), FAWE_SHA512=hashlib.sha512(fawe.read_bytes()).hexdigest(), UID_GID=f"{os.getuid()}:{os.getgid()}",
                    SLEEPER_ROOM_MB="0")                  # this PC's free memory is not what is tested
@@ -96,7 +97,7 @@ class PageStack(stack_mod.Stack):
 def s():
     st = PageStack(SITE)
     env = {"PLOTS_LIVE": "1", "PLOTS_SERVER": "127.0.0.1", "PLOTS_PORT": str(st.ports["plots"]),
-           "PLOTS_WAKE": str(st.box / "wake/plots"), "PLOTS_EVENT_SECRET": SECRET}
+           "PLOTS_BELL": f"http://127.0.0.1:{BELL}", "PLOTS_EVENT_SECRET": SECRET}
     old = {k: os.environ.get(k) for k in env}
     os.environ.update(env)
     try:
