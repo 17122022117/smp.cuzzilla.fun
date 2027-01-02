@@ -3,6 +3,11 @@ Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated s
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 Titles and "not deployed" notes give the state on that day; most of it went live later.
 
+## 2027-01-02: the hidden channels are live, on another server than first planned (09:30 UTC)
+- The owner moved the community to an older server of theirs, the hidden channels with it: new webhooks in the homelab .env, bot restarted, nobody online.
+- Checked: three webhooks post, that server's bot gave the role to the 10 people who are in both servers, and only they and that bot see the channels.
+- A voice channel for the friends came along; leaving the friends' server ends the call too (not tried with a real call). Not tried: a real chat line to the game.
+
 ## 2027-01-02: hidden channels on a second Discord server, our half live (08:27 UTC, main 09ed2f72)
 - Bot rebuilt, nobody online, nothing else touched. Checked live: the three webhooks post into the hidden channels, the gallery link keeps its preview,
   `/hub/members` answers 37 people and refuses without the secret. Why it is built like this: DECISIONS.md § A second Discord server.

@@ -21,8 +21,8 @@ Where the work stands on 2027-01-01. Older "live" notes and decisions that used 
 | 12-28 13:35 | bases that protect + raids, lucky reel, animal stacking, plot server installed but closed | not a plain jar swap, see HISTORY 12-28 |
 Jars are in `smp/polish/build/` there. Before any older rollback read that release's HISTORY entry.
 
-**Second Discord server** (01-02, DECISIONS.md § A second Discord server): our half is live. Open: that server's own bot goes live, then test roles and chat
-both ways, then `DISCORD_HOME_CHAT=0` + `docker compose up -d bot` once the owner says so.
+**Second Discord server** (01-02, DECISIONS.md § A second Discord server): live, both halves; roles checked. Open: a real chat line in both directions, then
+`DISCORD_HOME_CHAT=0` + `docker compose up -d bot` once the owner says so.
 
 **In work, in the order they go live. Every deploy needs the owner's own yes and nobody online:**
 1. **Racing, the shooter, KitPvP, Brawl and the plots all run on the second computer** since 01-01 (done). Brawl and the plots can stay awake: the switch exists (`PLOTS_AWAKE`, `BRAWL_AWAKE`) and is off; it is turned on after an evening with players, with the owner's yes. `race/SECOND-COMPUTER.md`.
