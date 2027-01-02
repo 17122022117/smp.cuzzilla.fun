@@ -980,9 +980,9 @@ def _relay_bot(tmp_path, rcons):
     c.execute("INSERT INTO players VALUES ('1', 'u1', 'Smptester', 0)")
     c.commit()
     c.close()
-    bot = SimpleNamespace(cfg=SimpleNamespace(gateway_db=str(db), channel_id=7, hub_chat_id=None, home_chat=True), inbox=asyncio.Queue(maxsize=200),
+    bot = SimpleNamespace(cfg=SimpleNamespace(gateway_db=str(db), channel_id=7, home_chat=True), inbox=asyncio.Queue(maxsize=200),
                           relaying=set(), **rcons)
-    for name in ("on_message", "inbox_loop", "to_game", "mentions_as_players", "relay", "mirror", "servers"):
+    for name in ("on_message", "take_line", "inbox_loop", "to_game", "mentions_as_players", "relay", "mirror", "servers"):
         setattr(bot, name, getattr(SmpBot, name).__get__(bot))
     return bot
 

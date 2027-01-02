@@ -56,6 +56,10 @@ services:
     environment:
       <<: *no-world-secrets
       RCON_PASSWORD: ""
+      HUB_SECRET: ""
+      HUB_CHAT_WEBHOOK: ""
+      HUB_NEWS_WEBHOOK: ""
+      HUB_GALLERY_WEBHOOK: ""
       VELOCITY_HOST: velocity
       VELOCITY_PORT: "25565"
       DB_PATH: /data/gateway.db
@@ -614,6 +618,8 @@ services:
       DISCORD_CLIENT_SECRET: ""
       RCON_HOST: smp
       GATEWAY_DB: /gateway/gateway.db
+    ports:
+      - "127.0.0.1:${HUB_PORT:-8129}:8090"   # the second Discord server's own bot, on this machine (bot/smpbot/hub.py)
     volumes:
       - bot-data:/data
       - ${SMP_DATA_DIR:-./data}/gateway:/gateway

@@ -1,109 +1,87 @@
-"""The second Discord server (HUB_*): a bigger community with a private smp.cuzzilla.fun corner.
+"""The second Discord server: a bigger community with a hidden smp.cuzzilla.fun corner, for the friends' server's members only.
 
-Who may see that corner is decided in one place, here: whoever is in the friends' server (GUILD_ID, the same rule as the
-gateway's login) has the access role (HUB_ROLE_ID) on the second server, nobody else. Every change is checked against
-Discord itself (REST, not the cache), and a check that fails changes nothing: neither hands out access nor takes it."""
+This bot is not a member there: nobody outside the friends' server may even see that it exists (owner 2027-01-02), and a
+member can always be found. It posts through webhooks that live in the hidden channels. That server's own bot does the
+rest and asks here, over the loopback port: who may have the access role, and what people wrote, for the game."""
 from __future__ import annotations
 
-import asyncio
+import hmac
 import logging
+from types import SimpleNamespace
 from typing import Awaitable, Callable
 
+import aiohttp
 import discord
+from aiohttp import web
 
 log = logging.getLogger("smpbot.hub")
-FULL_CHECK = 600.0          # seconds between full checks (events missed while the bot was away)
-WHY = "smp.cuzzilla.fun: follows membership in the friends' server"
 
 
 def belongs(member, required_role: int | None) -> bool:
     """The gateway's rule (discord.py _fetch_member): past the membership screening, with the required role if one is set."""
-    if member is None or member.bot or member.pending:
+    if member.bot or member.pending:
         return False
     return required_role is None or any(r.id == required_role for r in member.roles)
 
 
-class Access:
-    def __init__(self, client: discord.Client, home: int, hub: int, role: int, required_role: int | None = None,
-                 notify: Callable[[str], Awaitable[object]] | None = None):
-        self.client, self.home, self.hub, self.role, self.required_role = client, home, hub, role, required_role
-        self.notify = notify
-        self.turn = asyncio.Lock()               # one check at a time: a join and a leave can't overtake each other
-        self.failing = False
+async def friends(guild, me: int, required_role: int | None) -> list[int]:
+    """Everyone who may see the channels, asked of Discord itself (not the cache). Raises rather than give half a list."""
+    found, whole = [], False
+    async for m in guild.fetch_members(limit=None):
+        whole = whole or m.id == me              # the bot is always on that list: without it something is missing
+        if belongs(m, required_role):
+            found.append(m.id)
+    if not whole or not found:
+        raise RuntimeError("the member list came back incomplete")
+    return found
 
-    def _guild(self, gid: int) -> discord.Guild:
-        g = self.client.get_guild(gid)
-        if g is None:
-            raise RuntimeError(f"the bot isn't in server {gid}")
-        return g
+
+class Line(SimpleNamespace):
+    """A message from there, with the parts of a discord.Message that SmpBot.to_game reads."""
+
+    @classmethod
+    def read(cls, d: dict) -> "Line":
+        def person(p) -> SimpleNamespace:
+            return SimpleNamespace(id=int(p["id"]), display_name=str(p["name"])[:64])
+        return cls(author=person({"id": d["author"], "name": d["name"]}), clean_content=str(d.get("content") or "")[:4000],
+                   mentions=[person(p) for p in (d.get("mentions") or [])[:10]],
+                   attachments=[SimpleNamespace(content_type=str(t)[:100]) for t in (d.get("attachments") or [])[:10]],
+                   stickers=[None] * max(0, min(3, int(d.get("stickers") or 0))), reference=None,
+                   flags=SimpleNamespace(voice=d.get("voice") is True), answered=person(d["reply"]) if d.get("reply") else None)
+
+
+def add_routes(app: web.Application, secret: str, members: Callable[[], Awaitable[list[int]]], take: Callable[[Line], bool]) -> None:
+    def known(req: web.Request) -> bool:
+        return hmac.compare_digest(req.headers.get("X-Hub-Secret", "").encode(), secret.encode())
+
+    async def get_members(req: web.Request) -> web.Response:
+        if not known(req):
+            return web.Response(status=403)
+        try:
+            return web.json_response({"members": [str(i) for i in await members()]})
+        except Exception as e:  # noqa: BLE001 - not known right now: the other side then changes nothing
+            log.warning("member list unavailable: %r", e)
+            return web.Response(status=503)
+
+    async def chat(req: web.Request) -> web.Response:
+        if not known(req):
+            return web.Response(status=403)
+        try:
+            line = Line.read(await req.json())
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return web.Response(status=400)
+        return web.Response(status=204 if take(line) else 503)
+
+    app.router.add_get("/hub/members", get_members)
+    app.router.add_post("/hub/chat", chat)
+
+
+class Hooks:
+    """The webhooks in the hidden channels. Their URLs are secrets: errors are logged without them."""
+
+    def __init__(self, session: aiohttp.ClientSession, chat: str, news: str, gallery: str):
+        self.chat, self.news, self.gallery = (discord.Webhook.from_url(u, session=session) for u in (chat, news, gallery))
 
     @staticmethod
-    async def _member(guild, uid: int):
-        try:
-            return await guild.fetch_member(uid)
-        except discord.NotFound as e:
-            if e.code not in (10007, 10013):     # Unknown Member / User. Any other 404 (the server itself) says nothing about them
-                raise
-            return None
-
-    async def _set(self, member, want: bool) -> bool:
-        has = any(r.id == self.role for r in member.roles)
-        if member.bot or has == want:
-            return False
-        role = discord.Object(id=self.role)
-        try:
-            await (member.add_roles if want else member.remove_roles)(role, reason=WHY)
-        except discord.NotFound:
-            if await self._member(member.guild, member.id) is not None:
-                raise                            # the role itself is gone
-            return False                         # left the server in the meantime
-        log.info("access %s: %s", "given" if want else "taken", member.id)
-        return True
-
-    async def check(self, uid: int) -> None:
-        """One person, now (they joined, left, or a role changed)."""
-        async with self.turn:
-            there = await self._member(self._guild(self.hub), uid)
-            if there is not None:
-                await self._set(there, belongs(await self._member(self._guild(self.home), uid), self.required_role))
-
-    async def check_all(self) -> int:
-        async with self.turn:
-            home, hub = self._guild(self.home), self._guild(self.hub)
-            friends, me = set(), False
-            async for m in home.fetch_members(limit=None):
-                me = me or m.id == self.client.user.id
-                if belongs(m, self.required_role):
-                    friends.add(m.id)
-            if not me:                           # the bot is always on that list: without it the list isn't whole
-                raise RuntimeError("the friends' member list came back incomplete")
-            changed = 0
-            async for m in hub.fetch_members(limit=None):
-                # the list was right a moment ago; anyone about to change is asked about again
-                if any(r.id == self.role for r in m.roles) != (m.id in friends) and not m.bot:
-                    there = await self._member(hub, m.id)
-                    if there is not None:
-                        changed += await self._set(there, belongs(await self._member(home, m.id), self.required_role))
-            return changed
-
-    async def check_soon(self, uid: int) -> None:
-        """From an event: a failure is left to the next full check."""
-        try:
-            await self.check(uid)
-        except Exception as e:  # noqa: BLE001 - Discord down, a missing permission
-            log.warning("access check of %s failed, the full check tries again: %r", uid, e)
-
-    async def run(self) -> None:
-        await self.client.wait_until_ready()
-        while not self.client.is_closed():
-            try:
-                await self.check_all()
-                self.failing = False
-            except Exception as e:  # noqa: BLE001 - the loop must outlive any one bad round
-                log.warning("full access check failed: %r", e)
-                # a missing role or permission needs a person: one DM, not one per round. Discord being down doesn't
-                if isinstance(e, (discord.Forbidden, discord.NotFound, RuntimeError)) and not self.failing and self.notify:
-                    self.failing = True
-                    await self.notify("▚ smp.cuzzilla.fun: the bot can't keep up who sees the smp channels on the second "
-                                      f"Discord server ({type(e).__name__}: {str(e)[:200]})")
-            await asyncio.sleep(FULL_CHECK)
+    async def send(hook: discord.Webhook, content: str, suppress_embeds: bool = False) -> int:
+        return (await hook.send(content, wait=True, allowed_mentions=discord.AllowedMentions.none(), suppress_embeds=suppress_embeds)).id

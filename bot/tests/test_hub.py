@@ -1,210 +1,194 @@
-"""The second Discord server: who gets its access role, and what is posted where."""
+"""The second Discord server: who may see its hidden channels, what goes where, and its chat on the way to the game."""
 import asyncio
+import sqlite3
 from types import SimpleNamespace as NS
 
 import discord
 import pytest
+from aiohttp import web
+from aiohttp.test_utils import TestClient, TestServer
 
+from smpbot import hub
 from smpbot.config import Config, ConfigError
-from smpbot.hub import Access
-from smpbot.main import SmpBot, Tree
+from smpbot.main import SmpBot
 
-HOME, HUB, ROLE, ME = 1, 2, 50, 999
-
-
-def http_error(kind, status, code):
-    return kind(NS(status=status, reason="x"), {"code": code, "message": "x"})
+ME, SECRET = 999, "h" * 40
+HOOK = "https://discord.com/api/webhooks/%d/" + "t" * 68
+FULL = {"HUB_SECRET": SECRET, "HUB_CHAT_WEBHOOK": HOOK % 20, "HUB_NEWS_WEBHOOK": HOOK % 21, "HUB_GALLERY_WEBHOOK": HOOK % 22}
 
 
-class Member:
-    def __init__(self, guild, uid, roles=(), pending=False, bot=False):
-        self.guild, self.id, self.pending, self.bot = guild, uid, pending, bot
-        self.roles = [NS(id=r) for r in roles]
-
-    async def add_roles(self, role, reason=None):
-        self.roles.append(NS(id=role.id))
-
-    async def remove_roles(self, role, reason=None):
-        self.roles = [r for r in self.roles if r.id != role.id]
-
-    @property
-    def access(self):
-        return any(r.id == ROLE for r in self.roles)
+def run(coro):
+    return asyncio.run(coro)
 
 
-class Guild:
-    def __init__(self, gid):
-        self.id, self.members, self.broken, self.hidden = gid, {}, None, set()
-        self.add(ME, bot=True)
-
-    def add(self, uid, **k):
-        self.members[uid] = Member(self, uid, **k)
-        return self.members[uid]
-
-    async def fetch_member(self, uid):
-        if self.broken:
-            raise self.broken
-        if uid not in self.members:
-            raise http_error(discord.NotFound, 404, 10007)
-        return self.members[uid]
-
-    async def fetch_members(self, limit=None):
-        if self.broken:
-            raise self.broken
-        for m in list(self.members.values()):
-            if m.id not in self.hidden:
-                yield m
+def member(uid, roles=(), pending=False, bot=False):
+    return NS(id=uid, roles=[NS(id=r) for r in roles], pending=pending, bot=bot)
 
 
-def servers(required=None):
-    home, hub = Guild(HOME), Guild(HUB)
-    client = NS(get_guild={HOME: home, HUB: hub}.get, user=NS(id=ME))
-    return home, hub, Access(client, HOME, HUB, ROLE, required)
+def guild(*members, error=None):
+    async def fetch_members(limit=None):
+        for m in members:
+            yield m
+        if error:
+            raise error
+    return NS(fetch_members=fetch_members)
 
 
-def test_only_members_of_the_friends_server_have_the_role():
-    home, hub, a = servers()
-    home.add(10); home.add(11, pending=True); home.add(13)
-    friend, pending, stranger, helper = hub.add(10), hub.add(11), hub.add(12, roles=[ROLE]), hub.add(14, bot=True)
-    assert asyncio.run(a.check_all()) == 2
-    assert friend.access and not pending.access and not stranger.access and not helper.access
-    assert asyncio.run(a.check_all()) == 0
+US = member(ME, bot=True)
 
 
-def test_leaving_takes_the_role_and_other_roles_stay():
-    home, hub, a = servers()
-    home.add(10)
-    m = hub.add(10, roles=[77])
-    asyncio.run(a.check(10))
-    assert m.access
-    del home.members[10]
-    asyncio.run(a.check(10))
-    assert [r.id for r in m.roles] == [77]
+def test_the_list_is_the_friends_server_by_the_logins_rule():
+    g = guild(US, member(10), member(11, pending=True), member(12, bot=True), member(13, roles=[5]))
+    assert run(hub.friends(g, ME, None)) == [10, 13]
+    assert run(hub.friends(g, ME, 5)) == [13]
 
 
-def test_the_required_role_counts_like_at_the_login():
-    home, hub, a = servers(required=5)
-    home.add(10, roles=[5]); home.add(11)
-    yes, no = hub.add(10), hub.add(11)
-    asyncio.run(a.check_all())
-    assert yes.access and not no.access
-
-
-@pytest.mark.parametrize("error", [http_error(discord.DiscordServerError, 503, 0), http_error(discord.Forbidden, 403, 50001),
-                                   http_error(discord.NotFound, 404, 10004)])
-def test_a_failed_check_changes_nothing(error):
-    home, hub, a = servers()
-    had, hadnt = hub.add(10, roles=[ROLE]), hub.add(11)
-    home.broken = error
-    for uid in (10, 11):
-        asyncio.run(a.check_soon(uid))
-    with pytest.raises(discord.DiscordException):
-        asyncio.run(a.check_all())
-    assert had.access and not hadnt.access
-
-
-def test_an_incomplete_member_list_takes_nobodys_access():
-    home, hub, a = servers()
-    home.add(10)
-    m = hub.add(10, roles=[ROLE])
-    home.hidden = {ME, 10}
+@pytest.mark.parametrize("g", [guild(member(10)), guild(US), guild(US, member(10), error=RuntimeError("cut off"))])
+def test_half_a_list_is_no_list(g):
     with pytest.raises(RuntimeError):
-        asyncio.run(a.check_all())
-    assert m.access
-    home.hidden = {10}                       # one person missing from the list: asked about again first
-    asyncio.run(a.check_all())
-    assert m.access
+        run(hub.friends(g, ME, None))
 
 
-# ---- settings + where things go ------------------------------------------------------------------------------
-def env(monkeypatch, **more):
+def test_the_endpoints_need_the_secret_and_never_answer_with_a_guess():
+    async def go():
+        answer, taken = [[10, 11]], []
+
+        async def members():
+            if isinstance(answer[0], Exception):
+                raise answer[0]
+            return answer[0]
+        app = web.Application()
+        hub.add_routes(app, SECRET, members, lambda l: taken.append(l) or len(taken) < 2)
+        async with TestClient(TestServer(app)) as c:
+            good, line = {"X-Hub-Secret": SECRET}, {"author": "10", "name": "Bob", "content": "hi"}
+            for h in ({}, {"X-Hub-Secret": "wrong"}):
+                assert (await c.get("/hub/members", headers=h)).status == 403
+                assert (await c.post("/hub/chat", headers=h, json=line)).status == 403
+            r = await c.get("/hub/members", headers=good)
+            assert r.status == 200 and await r.json() == {"members": ["10", "11"]}
+            answer[0] = RuntimeError("discord down")
+            assert (await c.get("/hub/members", headers=good)).status == 503
+            for bad in ({}, [], {"author": "x", "name": "B"}, {**line, "reply": {"id": "1"}}, {**line, "mentions": [3]}):
+                assert (await c.post("/hub/chat", headers=good, json=bad)).status == 400
+            assert not taken
+            assert (await c.post("/hub/chat", headers=good, json=line)).status == 204
+            assert (await c.post("/hub/chat", headers=good, json=line)).status == 503, "full: not taken"
+    run(go())
+
+
+def env(monkeypatch, tmp_path, **more):
     for k, v in {"DISCORD_BOT_TOKEN": "t", "DISCORD_BRIDGE_CHANNEL_ID": "7", "BOT_EVENT_SECRET": "s" * 40, "RCON_PASSWORD": "p",
-                 "GUILD_ID": str(HOME), **more}.items():
+                 "GUILD_ID": "1", "BOT_STATE_PATH": str(tmp_path / "b.json"), **more}.items():
         monkeypatch.setenv(k, v)
 
 
-FULL = {"HUB_GUILD_ID": str(HUB), "HUB_ROLE_ID": str(ROLE), "HUB_CHAT_CHANNEL_ID": "20", "HUB_NEWS_CHANNEL_ID": "21", "HUB_GALLERY_CHANNEL_ID": "22"}
-
-
-def test_hub_settings_are_all_or_none(monkeypatch):
-    env(monkeypatch, DISCORD_HOME_CHAT="0")
+def test_hub_settings_are_all_or_none(monkeypatch, tmp_path):
+    env(monkeypatch, tmp_path, DISCORD_HOME_CHAT="0")
     c = Config.from_env()
-    assert c.hub_guild_id is None and c.home_chat, "chat can't be moved to nowhere"
-    monkeypatch.setenv("HUB_GUILD_ID", "2")
-    with pytest.raises(ConfigError, match="HUB_ROLE_ID"):
+    assert not c.hub_secret and c.home_chat, "chat can't be moved to nowhere"
+    monkeypatch.setenv("HUB_SECRET", SECRET)
+    with pytest.raises(ConfigError, match="HUB_NEWS_WEBHOOK"):
         Config.from_env()
+    for k, v in {**FULL, "HUB_CHAT_WEBHOOK": "https://example.com/" + "t" * 20}.items():
+        monkeypatch.setenv(k, v)
+    with pytest.raises(ConfigError) as e:
+        Config.from_env()
+    assert "HUB_CHAT_WEBHOOK" in str(e.value) and "ttt" not in str(e.value)
 
 
 def bot_with(monkeypatch, tmp_path, **more):
-    env(monkeypatch, BOT_STATE_PATH=str(tmp_path / "b.json"), **more)
+    env(monkeypatch, tmp_path, **more)
+    sent, deleted, down = [], [], set()
 
     async def make():
         return SmpBot(Config.from_env())
-    bot, sent = asyncio.run(make()), []
+    bot = run(make())
 
-    class Channel:
-        def __init__(self, cid): self.cid = cid
+    class Place:
+        def __init__(self, cid, mine=()): self.cid, self.mine = cid, mine
 
-        async def send(self, content, allowed_mentions=None, suppress_embeds=False):
-            if self.cid in bot.down:
+        async def send(self, content, allowed_mentions=None, suppress_embeds=False, wait=False):
+            if self.cid in down:
                 raise RuntimeError("down")
-            sent.append((self.cid, content, allowed_mentions.everyone))
-            return NS(id=1)
-    bot.down = set()
-    bot.get_channel = Channel
+            sent.append((self.cid, content, bool(allowed_mentions.everyone)))
+            return NS(id=100 + self.cid)
+
+        async def fetch_message(self, mid):
+            async def delete(): deleted.append((self.cid, mid))
+            return NS(delete=delete)
+
+        async def delete_message(self, mid):
+            if mid not in self.mine:
+                raise discord.NotFound(NS(status=404, reason="x"), {"code": 10008, "message": "x"})
+            deleted.append((self.cid, mid))
 
     async def ready(): pass
-    bot.wait_until_ready = ready
-    return bot, sent
+    bot.wait_until_ready, bot.get_channel = ready, Place
+    if bot.cfg.hub_secret:
+        bot.hooks = NS(chat=Place(20), news=Place(21), gallery=Place(22, [122]))
+    return bot, sent, deleted, down
 
 
 def test_without_a_second_server_everything_stays_as_it_was(monkeypatch, tmp_path):
-    bot, sent = bot_with(monkeypatch, tmp_path)
-    assert bot.access is None and not bot.intents.members
+    bot, sent, deleted, _ = bot_with(monkeypatch, tmp_path)
+    assert bot.hooks is None and not bot.intents.members
     for f in (bot.post_chat, bot.post_small, bot.post):
-        asyncio.run(f("x"))
-    asyncio.run(bot.gallery_post("a", "x"))
-    assert {c for c, *_ in sent} == {7} and len(sent) == 4
+        run(f("x"))
+    mid = run(bot.gallery_post("a", "x"))
+    run(bot.gallery_delete(mid))
+    assert [c for c, *_ in sent] == [7] * 4 and deleted == [(7, 107)]
 
 
 def test_chat_moves_and_big_news_is_in_both_with_one_ping(monkeypatch, tmp_path):
-    bot, sent = bot_with(monkeypatch, tmp_path, DISCORD_HOME_CHAT="0", **FULL)
-    asyncio.run(bot.post_chat("hi")); asyncio.run(bot.post_small("lucky")); asyncio.run(bot.gallery_post("a", "pic"))
+    bot, sent, deleted, down = bot_with(monkeypatch, tmp_path, DISCORD_HOME_CHAT="0", **FULL)
+    run(bot.post_chat("hi")); run(bot.post_small("lucky"))
+    mid = run(bot.gallery_post("a", "pic"))
     assert [(c, t) for c, t, _ in sent] == [(20, "hi"), (21, "lucky"), (22, "pic")]
+    run(bot.gallery_delete(mid)); run(bot.gallery_delete("55"))       # 55: from before the move, in the friends' channel
+    assert deleted == [(22, 122), (7, 55)]
     sent.clear()
-    asyncio.run(bot.post("@here drop", everyone=True))
+    run(bot.post("@here drop", everyone=True))
     assert sent == [(7, "@here drop", True), (21, "drop", False)]
     sent.clear()
-    bot.down = {21}
-    asyncio.run(bot.post("news"))            # the copy failing is no reason to send the first one again
+    down.add(21)
+    run(bot.post("news"))                    # the copy failing is no reason to send the first one again
     assert sent == [(7, "news", False)]
 
 
 def test_chat_is_in_both_until_it_moves(monkeypatch, tmp_path):
-    bot, sent = bot_with(monkeypatch, tmp_path, **FULL)
-    asyncio.run(bot.post_chat("hi"))
+    bot, sent, _, down = bot_with(monkeypatch, tmp_path, **FULL)
+    run(bot.post_chat("hi"))
     assert sorted(c for c, *_ in sent) == [7, 20]
+    down.add(20)
+    run(bot.post_chat("again"))
+    assert sent[-1][:2] == (7, "again"), "the second server being down never costs the friends' server a line"
 
 
-@pytest.mark.parametrize("home_chat,heard", [("1", [20, 7]), ("0", [20])])
-def test_which_channels_reach_the_game(monkeypatch, tmp_path, home_chat, heard):
-    bot, _ = bot_with(monkeypatch, tmp_path, DISCORD_HOME_CHAT=home_chat, **FULL)
-
-    async def go():
-        for cid in (20, 7, 21, 99):
-            await bot.on_message(NS(channel=NS(id=cid), author=NS(bot=False), webhook_id=None, guild=object()))
-        return [bot.inbox.get_nowait().channel.id for _ in range(bot.inbox.qsize())]
-    assert asyncio.run(go()) == heard
+@pytest.mark.parametrize("home_chat,heard", [("1", 1), ("0", 0)])
+def test_the_friends_channel_reaches_the_game_until_chat_moves(monkeypatch, tmp_path, home_chat, heard):
+    bot, *_ = bot_with(monkeypatch, tmp_path, DISCORD_HOME_CHAT=home_chat, **FULL)
+    run(bot.on_message(NS(channel=NS(id=7), author=NS(bot=False), webhook_id=None, guild=object())))
+    assert bot.inbox.qsize() == heard
 
 
-def test_commands_on_the_second_server_need_the_role():
-    said = []
+def test_a_line_from_there_reaches_the_game_like_one_from_the_friends_server(monkeypatch, tmp_path):
+    db = tmp_path / "gateway.db"
+    c = sqlite3.connect(db)
+    c.execute("CREATE TABLE players (discord_id TEXT PRIMARY KEY, discord_username TEXT, mc_name TEXT, banned INTEGER DEFAULT 0)")
+    c.executemany("INSERT INTO players VALUES (?, ?, ?, ?)", [("10", "u", "Alice", 0), ("11", "v", "Ben", 0), ("12", "w", "Gone", 1)])
+    c.commit(); c.close()
+    bot, *_ = bot_with(monkeypatch, tmp_path, GATEWAY_DB=str(db), **FULL)
+    got = []
 
-    async def send_message(t, ephemeral=False): said.append((t, ephemeral))
+    async def relay(r, who, msg, command=None): got.append((who, msg))
+    bot.relay, bot.servers = relay, lambda: {None: ("smp", None)}
 
-    def asks(guild, roles=(), kind=discord.InteractionType.application_command):
-        inter = NS(guild_id=guild, user=NS(roles=[NS(id=r) for r in roles]), type=kind, response=NS(send_message=send_message))
-        return asyncio.run(Tree.interaction_check(NS(client=NS(cfg=NS(hub_guild_id=HUB, hub_role_id=ROLE))), inter))
-    assert asks(HOME) and asks(HUB, [ROLE]) and not said
-    assert not asks(HUB, [3], discord.InteractionType.autocomplete) and not said
-    assert not asks(HUB) and said[0][1] is True
+    async def go(**d):
+        await bot.to_game(hub.Line.read(d))
+        await asyncio.sleep(0)
+    run(go(author="10", name="Nick", content="hey @Benny", mentions=[{"id": "11", "name": "Benny"}], reply={"id": "11", "name": "Benny"},
+           attachments=["image/png"]))
+    run(go(author="12", name="Banned", content="let me in"))
+    run(go(author="13", name="Alice", content="not her"))
+    assert len(got) == 2 and got[0][0] == "Alice" and "@Ben" in got[0][1] and got[0][1].startswith("↪ Ben:") and "@Benny" not in got[0][1]
+    assert got[1][0] != "Alice", "somebody who isn't that player never gets her name"
