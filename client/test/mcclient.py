@@ -20,7 +20,7 @@ CB = {"add_entity": 1, "chunk_batch_finished": 11, "custom_payload": 24, "discon
       "remove_entities": 78, "set_entity_data": 101, "set_passengers": 109, "start_configuration": 120, "teleport_entity": 128,
       "command_suggestions": 15, "commands": 16, "system_chat": 124}
 SB = {"accept_teleportation": 0, "attack": 1, "chat": 9, "chat_command": 7, "client_tick_end": 13, "command_suggestion": 15, "interact": 26, "move_player_pos_rot": 31,
-      "player_action": 41, "set_carried_item": 54, "use_item": 67, "use_item_on": 66, "chunk_batch_received": 11, "configuration_acknowledged": 16, "custom_payload": 22,
+      "player_action": 41, "player_input": 43, "set_carried_item": 54, "use_item": 67, "use_item_on": 66, "chunk_batch_received": 11, "configuration_acknowledged": 16, "custom_payload": 22,
       "keep_alive": 28, "player_loaded": 44, "pong": 45}
 ENTITY_TYPES = {70: "interaction", 73: "item_display", 159: "player"}
 CB_NAMES = {v: k for k, v in CB.items()}
@@ -323,6 +323,10 @@ class McClient:
     def use(self):
         """Right click in the air."""
         self.send(SB["use_item"], varint(0) + self._next() + struct.pack(">ff", *self.rot))
+
+    def sneak(self, on: bool):
+        """The sneak key goes down or up."""
+        self.send(SB["player_input"], bytes([0x20 if on else 0]))
 
     def attack(self, eid: int):
         self.send(SB["attack"], varint(eid))

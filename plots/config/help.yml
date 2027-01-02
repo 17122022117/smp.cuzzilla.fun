@@ -52,7 +52,9 @@ general-topics:
     permission: bukkit.command.help
     fullText: |
       mark a box with //wand (or /build corner1 and corner2)
-      /build save name: it lands in SMP Settings, Schematics
+      sneak + right-click with the axe, or [Save build] in chat
+      give it a name: it lands in SMP Settings, Schematics
+      typed works too: /build save name
       only your own plot, up to 128 x 128 x 128 blocks
       blocks only: no chest contents, no sign text
       on the smp it then shows you block by block how to build it

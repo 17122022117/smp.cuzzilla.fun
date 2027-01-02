@@ -94,6 +94,9 @@ it. An edit happens completely or not at all. FAWE's own commands don't exist fo
 
 ## 5. Saving a build (built, branch `plotworld`)
 - `/build corner1`, `/build corner2`, `/build save <name>`. The box marked with the wand or `//pos1`, `//pos2` is the same box.
+- **Save build** (branch `save-build`, 2027-01-02): a small window that says the box's size and asks for a name (empty = "my build"), then the
+  same save. Three ways in: `[Save build]` on the line that says the box's size (mouse, touch), sneak + use with the wand (every device;
+  a controller can't press anything in the chat), `/build save` without a name. A box that can't be saved says why there instead of the button.
 - The whole box must be inside one plot you own. This is checked when you ask, on every tick while it is read, and once more
   before the file leaves. If the plot changes hands or you leave the game before that, nothing is saved.
 - The file goes to the gateway over the internal route, through the same parser, size limits, 50-file quota and hourly limits as an upload.

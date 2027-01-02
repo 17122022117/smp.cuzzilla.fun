@@ -1015,6 +1015,73 @@ def test_saving_the_marked_box(s, who):
     assert typed(s, a, "//set air") == "plot-we-done"
 
 
+def asked(s, since, name) -> int:
+    return len([e for e in s.console.logs("SMPBUILD", since) if e["event"] == "ask" and e["player"] == name])
+
+
+def told(s, since, name, key) -> list[str]:
+    return [m["mm"] for m in s.console.logs("SMPMSG", since) if m["to"] == name and m["key"] == key]
+
+
+def test_the_save_button_and_the_wand_ask_for_a_name(s, who):
+    a = who[ANN]
+    s.console.clock(11)
+    a.command("//desel")
+    give(s, a, "wooden_axe")
+    tp(s, a, 30.5, G + 1, 30.5)
+    a.sneak(True)
+    try:
+        # nothing marked yet: sneaking changes nothing, the wand marks as ever
+        mark = s.console.mark
+        a.dig(28, G, 32)
+        a.use_on(33, G, 34)
+        wait(lambda: desk(s, ANN)["box"] == [28, G, 32, 33, G, 34], 5, "the box")
+        line = wait(lambda: told(s, mark, ANN, "build-size"), 5, "the size line")[-1]
+        assert "[Save build]" in line, line
+        assert asked(s, mark, ANN) == 0
+        # both corners there: sneak + use asks, at a block and into the air, and marks nothing
+        s.console.clock(2)
+        a.use_on(31, G, 31)
+        wait(lambda: asked(s, mark, ANN) == 1, 5, "the window, at a block")
+        for _ in range(4):                                       # a held button
+            a.use()
+        time.sleep(0.5)
+        assert asked(s, mark, ANN) == 1
+        s.console.clock(2)
+        a.look(0, -60)
+        a.use()
+        wait(lambda: asked(s, mark, ANN) == 2, 5, "the window, into the air")
+        assert desk(s, ANN)["box"] == [28, G, 32, 33, G, 34]
+    finally:
+        a.sneak(False)
+    # what the window's button does, with a name and without one
+    for typed_name, want in (("Small Shed", "Small Shed"), ("", "my build")):
+        s.console.clock(11)
+        mark = s.console.mark
+        s.console.test("state", "build-press", ANN, *([typed_name] if typed_name else []))
+        assert want in wait(lambda: told(s, mark, ANN, "build-saved"), 20, "the saved build")[0]
+
+
+def test_a_box_that_cannot_be_saved_says_so_before_the_name(s, who):
+    a, b = who[ANN], who[BEN]
+    # across the road, too tall, and somebody else's plot
+    for c, corners, why in ((a, ((100, G, 10), (150, G, 20)), "inside one plot you own"), (a, ((1, -60, 1), (3, 250, 3)), "256 blocks on a side"),
+                            (a, ((0, -64, 0), (127, 100, 127)), "too big"), (b, ((20, G, 20), (24, G, 24)), "inside one plot you own")):
+        mark = s.console.mark
+        for n, at_ in enumerate(corners, 1):
+            c.command(f"//pos{n} {at_[0]},{at_[1]},{at_[2]}")
+        # (two commands sent at once may run in either order: the last line is the one about the whole box)
+        wait(lambda: why in (told(s, mark, c.name, "build-size") or [""])[-1], 5, f"the size line with: {why}")
+        line = told(s, mark, c.name, "build-size")[-1]
+        assert "can't be saved" in line and "[Save build]" not in line, line
+        mark = s.console.mark
+        c.command("/build save")
+        wait(lambda: [m for m in s.console.logs("SMPMSG", mark) if m["to"] == c.name and m["key"].startswith("build-")], 5, "the reason")
+        assert asked(s, mark, c.name) == 0
+    a.command("//desel")
+    b.command("//desel")
+
+
 def test_plots_survive_a_restart_and_a_damaged_list_stops_everything(s, who):
     a, b = who[ANN], who[BEN]
     friend(s, who, True)

@@ -227,7 +227,7 @@ final class PlotWorldEdit implements Listener {
         if (b == null) { say(p, "plot-we-too-small"); return; }
         if (EditShape.plotOf(b) == null) { say(p, "plot-we-edge"); return; }
         plugin.builds().mark(p, b);
-        say(p, "plot-we-size", "sx", b.sizeX(), "sy", b.sizeY(), "sz", b.sizeZ(), "blocks", number(b.volume()));
+        say(p, "plot-we-size", "sx", b.sizeX(), "sy", b.sizeY(), "sz", b.sizeZ(), "blocks", number(b.volume()), "save", plugin.builds().button(p));
     }
 
     private void box(Player p, EditCommands.Parsed c, int[] at) {
@@ -407,6 +407,9 @@ final class PlotWorldEdit implements Listener {
         }
     }
 
+    private static final long ASK_GAP_MS = 1000;
+    private final Map<UUID, Long> asked = new HashMap<>();
+
     /** Before everything else that looks at clicks: a wand or a brush never touches the block it points at. */
     @EventHandler(priority = EventPriority.LOWEST)
     void onClick(PlayerInteractEvent e) {
@@ -414,9 +417,18 @@ final class PlotWorldEdit implements Listener {
         if (e.getHand() != EquipmentSlot.HAND || e.getItem() == null || !plots.here(p)) return;
         Material held = e.getItem().getType();
         boolean left = e.getAction() == Action.LEFT_CLICK_BLOCK, right = e.getAction() == Action.RIGHT_CLICK_BLOCK;
+        // sneak + use, at a block or into the air: save what is marked (the one way that works on every device)
+        if (held == WAND && p.isSneaking() && !left && e.getAction() != Action.LEFT_CLICK_AIR && plugin.builds().marked(p) != null) {
+            stop(e);
+            long now = plugin.clock().millis();
+            Long before = asked.put(p.getUniqueId(), now);           // (a held button clicks five times a second)
+            if (before == null || now - before >= ASK_GAP_MS) plugin.builds().askName(p);
+            return;
+        }
         if (held == WAND && (left || right)) {
             stop(e);
             plugin.builds().mark(p, left ? 0 : 1, e.getClickedBlock());
+            if (plugin.builds().savable(p)) plugin.hints().offer(p, "build-save");
             return;
         }
         if (!right && e.getAction() != Action.RIGHT_CLICK_AIR) return;
@@ -478,6 +490,7 @@ final class PlotWorldEdit implements Listener {
 
     @EventHandler
     void onQuit(PlayerQuitEvent e) {
+        asked.remove(e.getPlayer().getUniqueId());
         Desk d = desks.remove(e.getPlayer().getUniqueId());
         if (d == null) return;
         List<FaweEngine.Undo> old = new ArrayList<>(d.undo);

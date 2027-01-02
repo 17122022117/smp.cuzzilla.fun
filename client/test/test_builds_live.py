@@ -237,8 +237,8 @@ def test_limits_and_empty_boxes(s, players):
     assert save(s, ANN, "x", 1000, -64, 1000, 1127, 64, 1127)[1] == ["build-too-big"]
     assert save(s, ANN, "x", 1030, 100, 1030, 1035, 105, 1035)[1] == ["build-saving", "build-empty"]
     mark = s.console.mark
-    run(s, ANN, "build save")
-    assert said(s, mark, ANN) == ["build-usage"]
+    run(s, ANN, "build save")                                    # a box that fits: the window asks for the name
+    assert said(s, mark, ANN) == [] and [e["event"] for e in s.console.logs("SMPBUILD", mark)] == ["ask"]
     assert shelf(ANN) == []
 
 

@@ -40,6 +40,28 @@ def modder(qol):
     p.close_any_screen()
 
 
+# ------------------------------------------------------------------ what the action bar says in a seat
+@pytest.mark.parametrize("device, line", [("touch", "sneak button: leave your seat"), ("pad", "B: leave your seat"), ("kbm", None)])
+def test_a_seat_names_the_button_this_player_has(qol, modder, device, line):
+    """Vanilla says "Press Left Shift to Dismount", also to a phone and a controller."""
+    p = modder
+    p.plays_with(device)
+    try:
+        p.aim(X, GROUND, Z, at=(X, GROUND, Z + 4))
+        qol.con.run(f'summon oak_boat {X + 2.5} {GROUND} {Z + 0.5} {{Tags:["seatline"]}}')
+        mark = qol.con.mark
+        qol.con.run(f"ride {p.name} mount @e[tag=seatline,limit=1]")
+        wait(lambda: qol.con.player(p.name)["vehicle"] == "oak_boat", "in the boat")
+        time.sleep(0.8)
+        said = [m["plain"] for m in qol.con.logs("SMPMSG", mark) if m["to"] == p.name and m["key"].startswith("seat-leave")]
+        assert said == ([line] if line else []), said
+        p.screenshot(f"seat-line-{device}")
+    finally:
+        qol.con.run(f"ride {p.name} dismount")
+        qol.con.run("kill @e[tag=seatline]")
+        p.plays_with("kbm")
+
+
 # ------------------------------------------------------------------ sit
 def test_sit_on_a_stair_then_stand_up_and_a_piston_ejects(qol, modder):
     p = modder

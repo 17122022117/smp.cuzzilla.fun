@@ -1188,3 +1188,31 @@ def test_a_driver_at_a_wall_reads_how_to_get_off_it(race, driver, trialist):
     bot(race, D, "drive", 1.0, 0, 0)
     time.sleep(5)
     assert not said(since), said(since)
+
+
+def test_the_hotbar_items_name_the_button_this_player_has(race, driver, built):
+    """Handed out before the device is known, so they are renamed when it is; at the wheel a phone and a controller only have the car menu."""
+    def says(slot, text):
+        race.run(f"data get entity {D} Inventory[{{Slot:{slot}b}}].components", expect=text)
+    # in through the page, as players come: the gateway tells a server only about those who did (last here: it loads the game anew)
+    driver.g.in_world = False
+    driver.g.open("/race/")
+    driver.g.wait_until(lambda: driver.g.in_world, "on the racing server through its page", 240000)
+    wait_for(lambda: D in race.test("state", "race")["players"], "the racing server has them", 60)
+    driver.page.wait_for_timeout(2500)
+    bot_off(race, D)
+    act(race, D, "lobby")
+    try:
+        for device, foot, wheel in (("touch", "use button", "car menu button"), ("pad", "· LT", "· X"), ("kbm", "right-click", "right-click")):
+            driver.plays_with(device)
+            time.sleep(0.3)
+            says(4, foot)
+            act(race, D, "trial", TRACK)
+            driving_real(race, D)
+            says(4, wheel)
+            says(3, wheel)
+            act(race, D, "lobby")
+            time.sleep(0.5)
+    finally:
+        driver.plays_with("kbm")
+        act(race, D, "lobby")

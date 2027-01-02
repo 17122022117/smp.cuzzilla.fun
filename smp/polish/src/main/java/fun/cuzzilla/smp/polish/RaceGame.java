@@ -576,7 +576,7 @@ final class RaceGame {
         if (cars.model(car) == null) return null;
         if (p.isInsideVehicle()) net.eject(p);
         p.getInventory().clear();
-        racing.giveMenuItem(p);
+        racing.giveMenuItem(p, true);
         if (mode == RaceRun.Mode.TRIAL) racing.giveRestartItem(p);
         Location loc = new Location(world.world(), at.x(), at.y() + 0.1, at.z(), (float) at.yaw(), 0);
         RaceRun r = new RaceRun(p, t, copy, car, mode);

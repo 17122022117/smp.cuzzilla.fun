@@ -132,6 +132,12 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getPluginManager().registerEvents(new Crops(this), this);
         getServer().getPluginManager().registerEvents(new Twerk(this), this);
+        getServer().getPluginManager().registerEvents(new SeatLine(this), this);
+        testHooks.state("input", a -> {                        // <player>: what they play with, as the gateway told us
+            org.bukkit.entity.Player p = org.bukkit.Bukkit.getPlayerExact(a.strip());
+            String m = p == null ? null : inputs.mode(p);
+            return java.util.Map.of("mode", m == null ? "" : m);
+        });
         getServer().getPluginManager().registerEvents(new GalleryHint(this), this);
         getServer().getPluginManager().registerEvents(new Anvil(this), this);
         combat = new Combat(this);

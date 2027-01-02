@@ -113,6 +113,12 @@ final class Racing implements Listener {
         this.menuKey = new NamespacedKey(plugin, "race-menu");
         this.wheelKey = new NamespacedKey(plugin, "wheel-use");
         if (!active()) return;
+        plugin.inputs().onChange(name -> {
+            if (plugin.isEnabled()) Bukkit.getScheduler().runTask(plugin, () -> {
+                Player p = Bukkit.getPlayerExact(name);
+                if (p != null) renameItems(p);
+            });
+        });
         // the race cars' rules, now (onEnable): before any car can exist, so CarNet's placeholder never governs one here
         if (plugin.carNet().on()) {
             cars = new RaceCars(plugin, plugin.carNet());
@@ -410,7 +416,7 @@ final class Racing implements Listener {
         p.setSaturation(5f);
         p.setFireTicks(0);
         p.setFallDistance(0);
-        giveMenuItem(p);
+        giveMenuItem(p, false);
         p.resetPlayerTime();                                     // (a night track set the player's own: RaceGame.spawn)
         p.teleport(lobby());
     }
@@ -424,11 +430,10 @@ final class Racing implements Listener {
         return m == null || !m.isItem() ? Material.CLOCK : m;
     }
 
-    void giveMenuItem(Player p) {
+    void giveMenuItem(Player p, boolean atWheel) {
         ItemStack it = new ItemStack(menuMaterial());
         ItemMeta meta = it.getItemMeta();
-        Component name = plugin.messenger().render("race-menu-item", Messenger.Channel.ACTIONBAR);
-        meta.displayName((name == null ? Component.text("race menu") : name).decoration(TextDecoration.ITALIC, false));
+        meta.displayName(itemName(p, atWheel ? "race-menu-item-wheel" : "race-menu-item"));
         meta.getPersistentDataContainer().set(menuKey, PersistentDataType.BYTE, (byte) 1);
         meta.getPersistentDataContainer().set(wheelKey, PersistentDataType.BYTE, (byte) 1);
         it.setItemMeta(meta);
@@ -445,12 +450,29 @@ final class Racing implements Listener {
     void giveRestartItem(Player p) {
         ItemStack it = new ItemStack(Material.SPECTRAL_ARROW);   // (not a second clock beside the menu's)
         ItemMeta meta = it.getItemMeta();
-        Component name = plugin.messenger().render("race-restart-item", Messenger.Channel.ACTIONBAR);
-        meta.displayName((name == null ? Component.text("restart lap") : name).decoration(TextDecoration.ITALIC, false));
+        meta.displayName(itemName(p, "race-restart-item"));
         meta.getPersistentDataContainer().set(menuKey, PersistentDataType.BYTE, (byte) 2);
         meta.getPersistentDataContainer().set(wheelKey, PersistentDataType.BYTE, (byte) 1);
         it.setItemMeta(meta);
         p.getInventory().setItem(RESTART_SLOT, it);
+    }
+
+    /** With the button this player has (Messenger.keyFor). */
+    private Component itemName(Player p, String key) {
+        Component name = plugin.messenger().render(plugin.messenger().keyFor(p, key), Messenger.Channel.ACTIONBAR);
+        return (name == null ? Component.text(key) : name).decoration(TextDecoration.ITALIC, false);
+    }
+
+    /** The items are handed out on joining, before the device is known: they get its words as soon as it is. */
+    private void renameItems(Player p) {
+        for (int i = 0; i < 9; i++) {
+            ItemStack it = p.getInventory().getItem(i);
+            if (!isMenuItem(it)) continue;
+            ItemMeta meta = it.getItemMeta();
+            meta.displayName(itemName(p, isRestartItem(it) ? "race-restart-item" : game != null && game.run(p) != null ? "race-menu-item-wheel" : "race-menu-item"));
+            it.setItemMeta(meta);
+            p.getInventory().setItem(i, it);
+        }
     }
 
     private boolean isRestartItem(ItemStack it) {

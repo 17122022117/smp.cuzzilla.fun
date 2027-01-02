@@ -826,6 +826,18 @@ class Driver:
             self.page.mouse.up(button="left")
             self.page.wait_for_timeout(150)
 
+    def plays_with(self, device: str):
+        """"kbm", "pad" or "touch": the report the client itself sends (smp-guard.js), all the way to smp-polish. The gateway takes
+        one every 2 s and hands it on with the next voice positions."""
+        for _ in range(10):
+            status = self.g.js("""(mode) => fetch("/input", {method: "POST", credentials: "same-origin",
+                headers: {"Content-Type": "application/json"}, body: JSON.stringify({mode})}).then(r => r.status)""", device)
+            assert status in (204, 429), status                   # (429: too soon after the last one, asked again)
+            self.page.wait_for_timeout(600)
+            if device == self.con.test("state", "input", self.name)["mode"]:
+                return
+        raise AssertionError(f"{self.name} never counted as {device}")
+
     def use(self):
         self.grab()
         self.page.mouse.down(button="right")
