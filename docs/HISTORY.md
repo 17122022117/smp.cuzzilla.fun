@@ -3,6 +3,13 @@ Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated s
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 Titles and "not deployed" notes give the state on that day; most of it went live later.
 
+## 2027-01-02: hidden channels on a second Discord server, our half live (08:27 UTC, main 09ed2f72)
+- Bot rebuilt, nobody online, nothing else touched. Checked live: the three webhooks post into the hidden channels, the gallery link keeps its preview,
+  `/hub/members` answers 37 people and refuses without the secret. Why it is built like this: DECISIONS.md § A second Discord server.
+- Not live yet: that server's own bot (roles, chat to the game, its mod log leaving our channels out). Until then nobody has the access role.
+- Game chat is in both servers (`DISCORD_HOME_CHAT=1`); the owner says when it leaves the friends' server. Way back: empty the four `HUB_*`, bot up again.
+- Tests: `bot/tests/test_hub.py`.
+
 ## 2027-01-02: small plugin update, live (07:31-07:36 UTC, main 01790367)
 - Nobody online. Backup world-20270102-073048. All seven Paper servers on jar 2dc25e6d (the tested file itself was copied); the plots and Brawl woken once to see them start. Java 2024 tests, 2 skipped, 0 failed.
 - Went along: the switch that keeps Brawl and the plots awake (plots/README.md), off.
