@@ -5,9 +5,10 @@ why things are the way they are: docs/DECISIONS.md._
 ## NEXT SESSION
 Where the work stands on 2027-01-01. Older "live" notes and decisions that used to sit here: HISTORY, 2026-12-30 "the status page was cleaned up".
 
-**Live now: main b8bf539e** (client `hop-full-real`, wasm 067f6474, unchanged; plugin 30eed9cc on the five Paper servers that are always up, and on Brawl and the plots). The last releases, newest first:
+**Live now: main 01790367** (client `hop-full-real`, wasm 067f6474, unchanged; plugin 2dc25e6d on the five Paper servers that are always up, and on Brawl and the plots). The last releases, newest first:
 | When | What | Rollback (homelab) |
 |---|---|---|
+| 01-02 07:31-07:36 UTC | small plugin update: Save build button in the plot world, seats and the race hotbar items name the phone's / controller's button; the switch that keeps Brawl and the plots awake (off) | `smp/polish/build/rollback-30eed9cc.jar` over `smp/plugins/smp-polish.jar`, restart smp + museum, then `tools/race-move.sh sync <main> <second> --restart --go`; no data involved |
 | 01-01 02:57 | update 2: drifting with up to 8 on one map, race menu gold/green, Practice tab, time limit for drift runs, Long Mile, scope fix, F11, controller cursor, KitPvP edge at a high ping, name servers for the containers + watchdog check, plots and Brawl start without the internet | the WHOLE repo to 1f3d16ed, not the jar alone (`rollback-e8fc9ae4.jar` doesn't know `race.tracks-off` and would open both long maps), client `week-release-real`; docker-compose.yml may stay. Drift run times get lost (never tried) |
 | 12-31 22:57 | week release: Brawl and the plot world open, browse skins + schematics, cars in sync at a high ping, trades that survive a crash, shop and base fixes, KitPvP spawn edge, sound limiter, TV and menu fixes | HISTORY 12-31. One thing alone: `BRAWL_LIVE=0`, `PLOTS_LIVE=0`, `BROWSE_OUTSIDE=0`, `kitpvp.spawn-edge: false`. All of it: `rollback-2d96f82a.jar`, code from 4bd47cb8, client `tv-release5-real` |
 | 12-31 13:08 | TVs, switched on (YouTube on a screen you build, five sizes); a raider can't squeeze into the base next door any more | `tvs.enabled: false` in the private polish.yml + restart of smp, on the new jar. Last resort: `rollback-9fcf6521.jar` + client `menu-prod` (that jar takes TVs for plain trapdoors) |
