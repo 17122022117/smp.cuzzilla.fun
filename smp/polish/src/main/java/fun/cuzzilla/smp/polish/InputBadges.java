@@ -16,6 +16,11 @@ import org.bukkit.entity.Player;
 final class InputBadges {
     private final Map<String, String> byName = new ConcurrentHashMap<>();
 
+    private volatile java.util.function.Consumer<String> changed = name -> {};
+
+    /** Called with a player's name when what they play with became known or changed. Any thread. */
+    void onChange(java.util.function.Consumer<String> then) { changed = then; }
+
     /** Replace everything with the gateway's answer ({name: mode}); unknown modes are ignored. */
     void update(JsonObject inputs) {
         Map<String, String> next = new java.util.HashMap<>();
@@ -28,7 +33,7 @@ final class InputBadges {
             }
         }
         byName.keySet().retainAll(next.keySet());
-        byName.putAll(next);
+        next.forEach((name, m) -> { if (!m.equals(byName.put(name, m))) changed.accept(name); });
     }
 
     String mode(Player p) {

@@ -1490,6 +1490,9 @@ qol4-server:
 messages:
   # --- saving a build from your own plot (Builds; only where plots exist)
   # the plot server (Plots, PlotGuard, PlotWorldEdit; docs/PLOTWORLD-PLAN.md)
+  # over vanilla's "Press Left Shift to Dismount" (SeatLine); a keyboard keeps vanilla's, which knows the bound key
+  seat-leave-touch: "<text>sneak button: leave your seat</text>"
+  seat-leave-pad: "<text>B: leave your seat</text>"
   plot-welcome: "<glow>▚</glow> <text>this plot is yours: build whatever you like.</text><newline><glow>//wand</glow> <iron>marks a box,</iron> <glow>//set stone</glow> <iron>fills it,</iron> <glow>//undo</glow> <iron>takes it back</iron><newline><iron>everything else:</iron> <glow>/help plots</glow>"
   plot-welcome-short: "<glow>▚</glow> <text>plots.</text> <iron>/plot home takes you to yours · /help plots</iron>"
   plot-not-here: "<iron>▚ that's an smp thing · here it's /plot, /build and WorldEdit (/help plots)</iron>"
@@ -2411,7 +2414,15 @@ messages:
   race-welcome-short: "<glow>▚</glow> <text>racing.</text> <iron>the race menu is in your hotbar · /help racing</iron>"
   race-not-here: "<iron>▚ that's an smp thing · here it's the race menu in your hotbar</iron>"
   race-menu-item: "<glow>race menu</glow> <iron>· right-click</iron>"
-  race-restart-item: "<glow>restart lap</glow> <iron>· right-click / tap</iron>"
+  race-menu-item-touch: "<glow>race menu</glow> <iron>· use button</iron>"
+  race-menu-item-pad: "<glow>race menu</glow> <iron>· LT</iron>"
+  # at the wheel a phone has pedals instead of the use button, and LT brakes: both have the car menu for it
+  race-menu-item-wheel: "<glow>race menu</glow> <iron>· right-click</iron>"
+  race-menu-item-wheel-touch: "<glow>race menu</glow> <iron>· car menu button</iron>"
+  race-menu-item-wheel-pad: "<glow>race menu</glow> <iron>· X</iron>"
+  race-restart-item: "<glow>restart lap</glow> <iron>· right-click</iron>"
+  race-restart-item-touch: "<glow>restart lap</glow> <iron>· car menu button</iron>"
+  race-restart-item-pad: "<glow>restart lap</glow> <iron>· X</iron>"
   race-menu-title: "<doom>racing</doom>"
   race-menu-no-tracks: "<iron>no tracks yet · they're being built</iron>"
   race-fell: "<iron>back to the lobby</iron>"

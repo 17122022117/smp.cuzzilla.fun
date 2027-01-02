@@ -24,6 +24,17 @@ class InputBadgesTest {
         assertEquals(java.util.Map.of("alice", "kbm"), field(b));
     }
 
+    @Test void aChangeIsToldOnceAndOnlyWhenItIsOne() {
+        InputBadges b = new InputBadges();
+        var told = new java.util.ArrayList<String>();
+        b.onChange(told::add);
+        b.update(JsonParser.parseString("{\"alice\":\"pad\"}").getAsJsonObject());
+        b.update(JsonParser.parseString("{\"alice\":\"pad\"}").getAsJsonObject());
+        assertEquals(java.util.List.of("alice"), told);
+        b.update(JsonParser.parseString("{\"alice\":\"touch\"}").getAsJsonObject());
+        assertEquals(java.util.List.of("alice", "alice"), told);
+    }
+
     @Test void relayCarriesTheModeOnlyWhenKnown() {
         var o = JsonParser.parseString(DiscordRelay.chatPayload("bob", null, "pad", "gg")).getAsJsonObject();
         assertEquals("pad", o.get("input").getAsString());

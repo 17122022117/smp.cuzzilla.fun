@@ -3,6 +3,13 @@ Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated s
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 Titles and "not deployed" notes give the state on that day; most of it went live later.
 
+## 2027-01-02: small plugin update (branch save-build, not deployed)
+- **Save build** on the plot server (owner's yes 01-01): `[Save build]` on the line with the box's size, sneak + use with the wand, or `/build save` alone; a window asks for the name.
+  Not a command click: for our commands the client first asks "requires elevated permissions, are you sure?". PLOTWORLD-PLAN.md § 5.
+- **Seats:** vanilla's "Press Left Shift to Dismount" names the sneak button on a phone and B on a controller (`SeatLine`), in every seat on every server but racing, which has its own line.
+- **Racing's two hotbar items** name the player's own button, renamed once the device is known. At the wheel a phone and a controller are sent to the car menu: LT brakes and the use button isn't there.
+- Plugin jar + `plots/config/help.yml` only, no client build. Tests: `test_plots_save_button.py` (browser: mouse, phone, controller), `test_plots_live.py`, `test_builds_live.py`, `qol/test_mods.py`, `qol/test_race.py`.
+
 ## 2027-01-01: switching servers in fullscreen (branch hop-fullscreen, not deployed)
 - Owner: "can you make it so switching servers doesnt exit fullscreen". The browser ends fullscreen with every page and gives it to the next one only for a press. The old page leaves a note in the tab,
   the next game page takes it: its first click, key or controller button brings fullscreen back, already while it loads, and the loading screen says so in one line (`smp-guard.js` section 14 c). Client only.
