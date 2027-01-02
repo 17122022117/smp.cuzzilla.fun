@@ -11,6 +11,16 @@ import fun.cuzzilla.smp.polish.core.schem.PlotOwners;
 import fun.cuzzilla.smp.polish.core.schem.SaveLine;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.command.brigadier.Commands;
+import io.papermc.paper.dialog.Dialog;
+import io.papermc.paper.registry.data.dialog.ActionButton;
+import io.papermc.paper.registry.data.dialog.DialogBase;
+import io.papermc.paper.registry.data.dialog.action.DialogAction;
+import io.papermc.paper.registry.data.dialog.body.DialogBody;
+import io.papermc.paper.registry.data.dialog.input.DialogInput;
+import io.papermc.paper.registry.data.dialog.type.DialogType;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickCallback;
+import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import org.bukkit.Bukkit;
@@ -31,6 +41,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -45,6 +56,10 @@ import static com.mojang.brigadier.Command.SINGLE_SUCCESS;
  * and the blocks between them land in your Schematics list through the gateway's own upload checks. Blocks only: no
  * chest contents, no sign text. Exists only where something says who owns which plot ({@link #plots}); on every other
  * server the command isn't there at all.
+ *
+ * <p>"Save build" (owner 2027-01-01) is the same save behind a small window that asks for the name: from the button on the
+ * line that says the box's size, from the wand (sneak + use, {@link PlotWorldEdit}), or from {@code /build save} alone.
+ * A controller can't press anything in the chat, so the button is never the only way.
  *
  * <p>The main thread only copies chunks (ChunkSnapshot), one per tick at most; reading the copies,
  * writing the file and sending it happen on one worker thread. Who the file belongs to is the player who ran the
@@ -83,6 +98,9 @@ final class Builds implements Listener {
             cells = new BuildCells(o.box);
         }
     }
+
+    /** The button in the chat. Not a command: the client asks "requires elevated permissions, are you sure?" before running ours. */
+    private static final net.kyori.adventure.key.Key PRESSED = net.kyori.adventure.key.Key.key("smp", "build_save");
 
     private final SmpPolish plugin;
     private final SaveLine line = new SaveLine();
@@ -123,7 +141,7 @@ final class Builds implements Listener {
                 .then(Commands.literal("corner1").executes(c -> corner(player(c.getSource()), 0)))
                 .then(Commands.literal("corner2").executes(c -> corner(player(c.getSource()), 1)))
                 .then(Commands.literal("save")
-                        .executes(c -> { say(player(c.getSource()), "build-usage"); return SINGLE_SUCCESS; })
+                        .executes(c -> askName(player(c.getSource())) ? SINGLE_SUCCESS : 0)
                         .then(Commands.argument("name", StringArgumentType.greedyString())
                                 .executes(c -> save(player(c.getSource()), StringArgumentType.getString(c, "name")))))
                 .build();
@@ -145,7 +163,68 @@ final class Builds implements Listener {
         if (cs[1 - n] != null && !cs[1 - n].world().equals(c.world())) cs[1 - n] = null;
         BlockBox box = box(cs);
         if (box == null) say(p, "build-corner", "n", n + 1, "x", c.x(), "y", c.y(), "z", c.z());
-        else say(p, "build-size", "n", n + 1, "sx", box.sizeX(), "sy", box.sizeY(), "sz", box.sizeZ());
+        else say(p, "build-size", "n", n + 1, "sx", box.sizeX(), "sy", box.sizeY(), "sz", box.sizeZ(), "save", button(p));
+    }
+
+    // ---- "Save build"
+    private SaveLine.No fits(Player p, BlockBox b) { return line.fits(p.getUniqueId(), p.getWorld().getName(), b); }
+
+    /** Both corners are marked and the box between them could be saved. */
+    boolean savable(Player p) {
+        BlockBox b = marked(p);
+        return b != null && fits(p, b) == null;
+    }
+
+    /** For the end of a line that says the marked box's size: the button, or why this box can't be saved. */
+    Component button(Player p) {
+        BlockBox b = marked(p);
+        SaveLine.No no = b == null ? SaveLine.No.NOT_YOURS : fits(p, b);
+        if (no != null) return text(cant(no));
+        return text("build-save-button").clickEvent(ClickEvent.custom(PRESSED, net.kyori.adventure.nbt.api.BinaryTagHolder.binaryTagHolder("{}"))).hoverEvent(text("build-save-hover"));
+    }
+
+    private static String cant(SaveLine.No no) { return no.key().replace("build-", "build-cant-"); }
+
+    private Component text(String key, TagResolver... v) {
+        Component c = plugin.messenger().render(key, Messenger.Channel.ACTIONBAR, v);
+        return c == null ? Component.text(key) : c;
+    }
+
+    /** The window that asks for the name. What can't be saved is said instead, before anyone types. False = no window. */
+    boolean askName(Player p) {
+        BlockBox b = marked(p);
+        if (b == null) { say(p, "build-usage"); return false; }
+        SaveLine.No no = fits(p, b);
+        if (no != null) { say(p, no.key()); return false; }
+        UUID id = p.getUniqueId();
+        String world = p.getWorld().getName();
+        ClickCallback.Options once = ClickCallback.Options.builder().uses(1).lifetime(Duration.ofMinutes(10)).build();
+        ActionButton save = ActionButton.builder(text("build-dialog-save")).width(122)
+                .action(DialogAction.customClick((view, who) -> named(id, world, b, view.getText("name")), once)).build();
+        ActionButton cancel = ActionButton.builder(text("build-dialog-cancel")).width(122).build();
+        DialogBase base = DialogBase.builder(text("build-dialog-title")).canCloseWithEscape(true).pause(false)
+                .afterAction(DialogBase.DialogAfterAction.CLOSE)
+                .body(List.of(DialogBody.plainMessage(text("build-dialog-size", Placeholder.unparsed("sx", "" + b.sizeX()),
+                        Placeholder.unparsed("sy", "" + b.sizeY()), Placeholder.unparsed("sz", "" + b.sizeZ())), HowTo.WIDTH),
+                        DialogBody.plainMessage(text("build-dialog-where"), HowTo.WIDTH)))
+                .inputs(List.of(DialogInput.text("name", text("build-dialog-name")).width(250).maxLength(NAME_MAX).build())).build();
+        p.showDialog(Dialog.create(f -> f.empty().base(base).type(DialogType.multiAction(List.of(save, cancel), null, 2))));
+        plugin.testHooks().log("SMPBUILD", Map.of("event", "ask", "player", p.getName()));
+        return true;
+    }
+
+    private String plain(String key) {
+        return net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(text(key));
+    }
+
+    /** The window's answer: the box it was opened for, also when other corners were marked meanwhile. */
+    private void named(UUID id, String world, BlockBox b, String typed) {
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            Player p = Bukkit.getPlayer(id);
+            if (p == null) return;
+            String name = typed == null ? "" : typed.replaceAll("[\\p{Cntrl}\u00a7]", "").strip();
+            save(p, world, b, name.isEmpty() ? plain("build-dialog-unnamed") : name);
+        });
     }
 
     private static BlockBox box(Corner[] cs) {
@@ -175,8 +254,12 @@ final class Builds implements Listener {
         BlockBox box = box(cs);
         name = name.strip();
         if (box == null || name.isEmpty()) { say(p, "build-usage"); return 0; }
+        return save(p, cs[0].world(), box, name);
+    }
+
+    private int save(Player p, String world, BlockBox box, String name) {
         if (name.length() > NAME_MAX) name = name.substring(0, NAME_MAX).strip();
-        SaveLine.Answer a = line.ask(p.getUniqueId(), cs[0].world(), box, name, plugin.clock().millis());
+        SaveLine.Answer a = line.ask(p.getUniqueId(), world, box, name, plugin.clock().millis());
         if (a.no() != null) { say(p, a.no().key()); return 0; }
         say(p, "build-saving", "name", name);
         if (ticker == null) ticker = Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 1, 1);
@@ -331,6 +414,19 @@ final class Builds implements Listener {
     }
 
     @EventHandler
+    void onButton(io.papermc.paper.event.player.PlayerCustomClickEvent e) {
+        if (!PRESSED.equals(e.getIdentifier()) || !on()
+                || !(e.getCommonConnection() instanceof io.papermc.paper.connection.PlayerGameConnection c)) return;
+        UUID id = c.getPlayer().getUniqueId();
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            Player p = Bukkit.getPlayer(id);
+            if (p == null) return;
+            p.closeInventory();                     // the chat they clicked in: else it is back in their face after the window
+            askName(p);
+        });
+    }
+
+    @EventHandler
     void onQuit(PlayerQuitEvent e) {
         corners.remove(e.getPlayer().getUniqueId());
         line.left(e.getPlayer().getUniqueId());
@@ -347,7 +443,8 @@ final class Builds implements Listener {
 
     private void say(Player p, String key, Object... values) {
         TagResolver[] tags = new TagResolver[values.length / 2];
-        for (int i = 0; i < tags.length; i++) tags[i] = Placeholder.unparsed((String) values[2 * i], String.valueOf(values[2 * i + 1]));
+        for (int i = 0; i < tags.length; i++) tags[i] = values[2 * i + 1] instanceof Component c
+                ? Placeholder.component((String) values[2 * i], c) : Placeholder.unparsed((String) values[2 * i], String.valueOf(values[2 * i + 1]));
         plugin.messenger().send(p, key, Messenger.Channel.CHAT, tags);
     }
 
@@ -378,6 +475,12 @@ final class Builds implements Listener {
         plugin.testHooks().state("build-run", a -> {             // <player> <command line>, as that player
             int i = a.indexOf(' ');
             return Map.of("known", Bukkit.getPlayerExact(a.substring(0, i)).performCommand(a.substring(i + 1)));
+        });
+        plugin.testHooks().state("build-press", a -> {           // <player> <name>: "Save" in the window, for a client without one
+            String[] f = a.split(" ", 2);
+            Player p = Bukkit.getPlayerExact(f[0]);
+            named(p.getUniqueId(), p.getWorld().getName(), marked(p), f.length < 2 ? "" : f[1]);
+            return Map.of();
         });
         plugin.testHooks().state("build-last", a -> {            // what the last save cost; "" = forget it
             Map<String, Object> m = new HashMap<>(lastRun);

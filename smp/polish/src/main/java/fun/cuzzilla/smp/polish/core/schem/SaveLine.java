@@ -58,10 +58,9 @@ public final class SaveLine {
     public boolean open() { return owners != null; }
 
     public Answer ask(UUID player, String world, BlockBox box, String name, long now) {
-        if (!mine(player, world, box)) return new Answer(null, No.NOT_YOURS);
+        No no = fits(player, world, box);
+        if (no != null) return new Answer(null, no);
         if (of(player) != null) return new Answer(null, No.BUSY);
-        if (box.sizeX() > MAX_SIDE || box.sizeY() > MAX_SIDE || box.sizeZ() > MAX_SIDE) return new Answer(null, No.TOO_WIDE);
-        if (box.volume() > MAX_VOLUME) return new Answer(null, No.TOO_BIG);
         Long before = last.get(player);
         if (before != null && now - before < GAP_MS) return new Answer(null, No.SLOW_DOWN);
         last.values().removeIf(t -> now - t >= GAP_MS);
@@ -69,6 +68,13 @@ public final class SaveLine {
         Order o = new Order(player, world, box, name);
         line.add(o);
         return new Answer(o, null);
+    }
+
+    /** Could this box be saved at all? Asked before anyone types a name; null = yes. */
+    public No fits(UUID player, String world, BlockBox box) {
+        if (!mine(player, world, box)) return No.NOT_YOURS;
+        if (box.sizeX() > MAX_SIDE || box.sizeY() > MAX_SIDE || box.sizeZ() > MAX_SIDE) return No.TOO_WIDE;
+        return box.volume() > MAX_VOLUME ? No.TOO_BIG : null;
     }
 
     private boolean mine(UUID player, String world, BlockBox box) {

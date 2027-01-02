@@ -422,7 +422,8 @@ final class Plots implements Listener {
 
     void say(Player p, String key, Object... values) {
         TagResolver[] tags = new TagResolver[values.length / 2];
-        for (int i = 0; i < tags.length; i++) tags[i] = Placeholder.unparsed((String) values[2 * i], String.valueOf(values[2 * i + 1]));
+        for (int i = 0; i < tags.length; i++) tags[i] = values[2 * i + 1] instanceof net.kyori.adventure.text.Component c
+                ? Placeholder.component((String) values[2 * i], c) : Placeholder.unparsed((String) values[2 * i], String.valueOf(values[2 * i + 1]));
         plugin.messenger().send(p, key, Messenger.Channel.CHAT, tags);
     }
 
