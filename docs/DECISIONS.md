@@ -149,6 +149,8 @@
   access role (`GUILD_ID` by the gateway's rule), `POST /hub/chat` = a line for the game. An answer that isn't a whole list changes nobody's access.
 - Consequence: no slash commands there. They stay in the friends' server.
 - The server's admins can always see the channels; Discord offers no way around that.
+- Discord sends every member the **names, topics and role list** of channels they can't open, and client plugins show them (messages are never sent).
+  So the category, the channels and the role have neutral names there that don't mention the smp (owner 2027-01-02). Keep it so for new ones.
 - The login doesn't change: `GUILD_ID` (the friends' server) stays the whitelist. Being on the second server lets nobody in.
 - Where posts go: big news (transmissions, launch, day recap, a pod coming down) in both, with the ping only in the friends' server. Game chat and small
   posts (lucky blocks, records, how a drop ended, gallery) go to the second server alone with `DISCORD_HOME_CHAT=0`. With 1, chat is in both and the
