@@ -102,7 +102,7 @@ brand/               login + error pages (the gateway serves them)      .github/
 
 ## Discord bot (`bot/`)
 - `smpbot/`: `main.py` (discord.py client: presence, reveal loop, on_message → RCON), `events.py` (internal /event for
-  smp-polish + chat outbox), `voice.py` (every line the bot says), `text.py`, `reveals.py`, `rcon.py`, `names.py`, `commands.py` (slash commands), `config.py`.
+  smp-polish + chat outbox), `hub.py` (who may see the private channels on the second Discord server; DECISIONS.md), `voice.py` (every line the bot says), `text.py`, `reveals.py`, `rcon.py`, `names.py`, `commands.py` (slash commands), `config.py`.
 - Dev: `cd bot && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-dev.txt && .venv/bin/python -m pytest`.
 - Runs as uid 10001 like the gateway: it reads the gateway's WAL SQLite (needs the -shm file writable, opens read-only).
 - Never put a player name in a transmission post or status; only /api/state (public) as the reveal source.

@@ -18,6 +18,7 @@ from discord import app_commands
 from . import commands, names, text, voice
 from .config import Config
 from .events import Outbox, make_app
+from .hub import Access
 from .rcon import Rcon, RconError
 from .reveals import RevealTracker
 
@@ -43,12 +44,26 @@ def brawl_open(cfg) -> bool:
     return bool(cfg.brawl_live and cfg.rcon_password_brawl)
 
 
+class Tree(app_commands.CommandTree):
+    async def interaction_check(self, inter: discord.Interaction) -> bool:
+        """On the second server the commands are for people with the access role, like the channels are."""
+        cfg = self.client.cfg
+        if not cfg.hub_guild_id or inter.guild_id != cfg.hub_guild_id:
+            return True
+        if any(r.id == cfg.hub_role_id for r in getattr(inter.user, "roles", ())):
+            return True
+        if inter.type is not discord.InteractionType.autocomplete:      # (suggestions just stay empty)
+            await inter.response.send_message("this one is only for smp.cuzzilla.fun players", ephemeral=True)
+        return False
+
+
 class SmpBot(discord.Client):
     def __init__(self, cfg: Config):
         intents = discord.Intents.none()
         intents.guilds = True
         intents.guild_messages = True
         intents.message_content = True  # privileged: Developer Portal -> Bot -> Message Content Intent
+        intents.members = bool(cfg.hub_guild_id)   # privileged: Server Members Intent (who may see the second server's channels)
         super().__init__(intents=intents, allowed_mentions=NONE, status=discord.Status.online)
         self.cfg = cfg
         self.rcon = Rcon(cfg.rcon_host, cfg.rcon_port, cfg.rcon_password)
@@ -64,10 +79,12 @@ class SmpBot(discord.Client):
         self.brawl_rcon = Rcon("brawl", cfg.rcon_port, cfg.rcon_password_brawl)      # Brawl; sleeps like the plots
         self.brawl_rcon.sleeps = True
         self.brawl_live = brawl_open(cfg)
-        self.tree = app_commands.CommandTree(self)
+        self.tree = Tree(self)
         self._commands()
         self.reveals = RevealTracker(cfg.state_path)
-        self.outbox = Outbox(lambda m: self.post(m, suppress_embeds=True))
+        self.outbox = Outbox(self.post_chat)
+        self.access = Access(self, cfg.guild_id, cfg.hub_guild_id, cfg.hub_role_id, cfg.required_role_id,
+                             self.notify_owner) if cfg.hub_guild_id else None
         self.site_state: dict | None = None
         self.http_session: aiohttp.ClientSession | None = None
         self.inbox: asyncio.Queue[discord.Message] = asyncio.Queue(maxsize=200)   # #general -> game, in arrival order
@@ -78,20 +95,24 @@ class SmpBot(discord.Client):
                                                   headers={"User-Agent": "smp.cuzzilla.fun-bot"})
         runner = web.AppRunner(make_app(self.cfg.event_secret, self.outbox, self.post, self.notify_owner,
                                         self.gallery_post, self.gallery_delete, self.cfg.public_url, self.cfg.side_secrets,
-                                        self.mirror, self.dm_player))
+                                        self.mirror, self.dm_player, self.post_small))
         await runner.setup()
         await web.TCPSite(runner, self.cfg.bind_host, self.cfg.bind_port).start()
         self.tasks = []                          # kept: an unreferenced task can be garbage collected mid-run
-        for coro in (self.outbox.run(), self.reveal_loop(), self.presence_loop(), self.inbox_loop()):
+        loops = [self.outbox.run(), self.reveal_loop(), self.presence_loop(), self.inbox_loop()]
+        if self.access:
+            loops.append(self.access.run())
+        for coro in loops:
             t = self.loop.create_task(coro)
             t.add_done_callback(lambda t: t.cancelled() or not t.exception()
                                 or log.error("background task died: %r", t.exception()))
             self.tasks.append(t)
         try:                                     # slash commands: register them in our guild (instant, not global)
             if self.cfg.guild_id:
-                guild = discord.Object(id=self.cfg.guild_id)
-                self.tree.copy_global_to(guild=guild)
-                await self.tree.sync(guild=guild)
+                for gid in filter(None, (self.cfg.guild_id, self.cfg.hub_guild_id)):
+                    guild = discord.Object(id=gid)
+                    self.tree.copy_global_to(guild=guild)
+                    await self.tree.sync(guild=guild)
             else:
                 await self.tree.sync()
         except discord.DiscordException as e:
@@ -191,8 +212,52 @@ class SmpBot(discord.Client):
             log.warning(note)
             await self.notify_owner(note)
 
-    async def channel(self) -> discord.abc.Messageable:
-        return self.get_channel(self.cfg.channel_id) or await self.fetch_channel(self.cfg.channel_id)
+    async def channel(self, cid: int | None = None) -> discord.abc.Messageable:
+        cid = cid or self.cfg.channel_id
+        return self.get_channel(cid) or await self.fetch_channel(cid)
+
+    async def _send(self, cid: int, content: str, suppress_embeds: bool = False):
+        await self.wait_until_ready()
+        return await (await self.channel(cid)).send(content, allowed_mentions=NONE, suppress_embeds=suppress_embeds)
+
+    async def _also(self, cid: int, content: str, suppress_embeds: bool = False) -> None:
+        """The copy for the other server. Its failure is only logged: a retry by the caller would post the first one twice."""
+        try:
+            await self._send(cid, content, suppress_embeds)
+        except Exception as e:  # noqa: BLE001
+            log.warning("copy to channel %s failed: %r", cid, e)
+
+    # ---- who may see the second server's channels (hub.py) ------------------------------------------------------
+    async def on_member_join(self, m: discord.Member) -> None:
+        if self.access and m.guild.id in (self.cfg.guild_id, self.cfg.hub_guild_id):
+            await self.access.check_soon(m.id)
+
+    async def on_raw_member_remove(self, e: discord.RawMemberRemoveEvent) -> None:
+        if self.access and e.guild_id == self.cfg.guild_id:
+            await self.access.check_soon(e.user.id)
+
+    async def on_member_update(self, old: discord.Member, new: discord.Member) -> None:
+        watched = {self.cfg.guild_id: self.cfg.required_role_id, self.cfg.hub_guild_id: self.cfg.hub_role_id}
+        if not self.access or new.guild.id not in watched:
+            return
+        role = watched[new.guild.id]
+        if old.pending != new.pending or any(r.id == role for r in old.roles) != any(r.id == role for r in new.roles):
+            await self.access.check_soon(new.id)
+
+    # ---- posting -----------------------------------------------------------------------------------------------
+    async def post_chat(self, content: str) -> None:
+        """Game chat (the outbox)."""
+        if self.cfg.hub_chat_id:
+            await self._also(self.cfg.hub_chat_id, content, True)
+        if self.cfg.home_chat:
+            await self._send(self.cfg.channel_id, content, True)
+
+    async def post_small(self, content: str) -> None:
+        """Lucky blocks, track records, how a drop ended: not worth a line in the friends' server once chat has moved."""
+        if self.cfg.home_chat:
+            await self.post(content)
+        else:
+            await self._send(self.cfg.hub_news_id, content)
 
     async def post(self, content: str, suppress_embeds: bool = False, everyone: bool = False) -> None:
         """Mentions are off everywhere; only the launch announcement (@everyone, owner 2026-12-05) and a Signal Drop
@@ -202,20 +267,22 @@ class SmpBot(discord.Client):
         ch = await self.channel()
         mentions = discord.AllowedMentions(everyone=True, users=False, roles=False) if everyone else NONE
         await ch.send(content, allowed_mentions=mentions, suppress_embeds=suppress_embeds)
+        if self.cfg.hub_news_id:                 # no ping there: everyone who can read it is in the friends' server too
+            await self._also(self.cfg.hub_news_id, re.sub(r"^@(everyone|here) ", "", content), suppress_embeds)
 
     async def gallery_post(self, shot_id: str, content: str) -> str | None:
         """#general: "X posted a screenshot in the gallery" + the link; Discord's embed of the link shows the picture
         (owner, 2026-12-07: no attachment)."""
-        await self.wait_until_ready()
-        ch = await self.channel()
-        return str((await ch.send(content, allowed_mentions=NONE)).id)
+        return str((await self._send(self.cfg.channel_id if self.cfg.home_chat else self.cfg.hub_gallery_id, content)).id)
 
     async def gallery_delete(self, message_id: str) -> None:
-        ch = await self.channel()
-        try:
-            await (await ch.fetch_message(int(message_id))).delete()
-        except discord.NotFound:
-            pass                                 # already gone (deleted by hand in Discord)
+        # the friends' channel too: posts from before the second server are there
+        for cid in filter(None, (self.cfg.hub_gallery_id, self.cfg.channel_id)):
+            try:
+                await (await (await self.channel(cid)).fetch_message(int(message_id))).delete()
+                return
+            except discord.NotFound:
+                pass                             # not in this one, or already deleted by hand in Discord
 
     async def notify_owner(self, content: str) -> bool | None:
         """Owner notes go to the owner's DMs only (never the public channel); without DISCORD_OWNER_ID: log only (None).
@@ -248,7 +315,8 @@ class SmpBot(discord.Client):
 
     # ---- #general -> game ------------------------------------------------------------------------------------
     async def on_message(self, m: discord.Message) -> None:
-        if m.channel.id != self.cfg.channel_id or m.author.bot or m.webhook_id is not None or m.guild is None:
+        chats = (self.cfg.hub_chat_id, self.cfg.channel_id if self.cfg.home_chat else None)
+        if m.channel.id not in chats or m.author.bot or m.webhook_id is not None or m.guild is None:
             return
         try:
             self.inbox.put_nowait(m)

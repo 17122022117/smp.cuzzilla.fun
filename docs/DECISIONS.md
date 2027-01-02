@@ -141,6 +141,19 @@
   commands below, owner 2026-12-05.)
 - Channel ID lives only in the homelab .env (DISCORD_BRIDGE_CHANNEL_ID): friend's server, public repo.
 
+### A second Discord server (2027-01-02, owner)
+- The smp stays in the friends' server and also gets private channels on the owner's bigger community server, so there is room for more and less
+  chat spam at the friends'. Only people who are in the friends' server may see them.
+- The bot decides that with one role there (`bot/smpbot/hub.py`): in `GUILD_ID` by the gateway's rule = has the role, anyone else = hasn't, also when
+  somebody hands it out by hand. On join, leave and role changes, plus a full check every 10 minutes. A check that fails changes nothing.
+  The server's admins can always see the channels; Discord offers no way around that.
+- The login doesn't change: `GUILD_ID` (the friends' server) stays the whitelist. Being on the second server lets nobody in.
+- Where posts go: big news (transmissions, launch, day recap, a pod coming down) in both, with the ping only in the friends' server. Game chat and small
+  posts (lucky blocks, records, how a drop ended, gallery) go to the second server alone with `DISCORD_HOME_CHAT=0`. With 1, chat is in both and the
+  gallery stays at the friends'.
+- Slash commands are listed on both; on the second one they refuse anybody without the role.
+- Its IDs are only in the homelab .env (`HUB_*`, all five or none).
+
 ## Pre-season test phase (2026-12-03, owner)
 - Until the season, the server is a flat creative test plot (`testworld`) so friends can check the browser client works
   without getting an SMP experience early. Separate world from the season's `world`. `./ops.sh phase test|season`.

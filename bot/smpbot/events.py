@@ -108,11 +108,13 @@ def make_app(secret: str, outbox: Outbox, post: Callable[[str], Awaitable[None]]
              gallery_delete: Callable[[str], Awaitable[None]] | None = None,
              public_url: str = "", side_secrets: dict[str, str] | None = None,
              mirror: Callable[..., Awaitable[None]] | None = None,
-             dm_player: Callable[[str, str], Awaitable[bool]] | None = None) -> web.Application:
+             dm_player: Callable[[str, str], Awaitable[bool]] | None = None,
+             post_small: Callable[[str], Awaitable[None]] | None = None) -> web.Application:
     """notify: owner notes from smp-polish (season guard, lag watch) -> the owner's DMs, never the public channel.
     dm_player(minecraft name, text): a private message to that player's Discord account (a raid on their base,
     their base alarm). False: it can't reach them (DMs closed, no account); it raises when Discord failed.
     gallery_post(shot_id, text) -> message id: the gateway's "X posted a screenshot" post (the link embeds the picture)."""
+    post_small = post_small or post              # small news (lucky blocks, records, how a drop ended): main.py picks where
     background: set[asyncio.Task] = set()        # kept: an unreferenced task can be garbage collected mid-run
     gallery_throttle = Throttle(GALLERY_PER_NAME, GALLERY_PER_HOUR)
     lucky_throttle = Throttle(LUCKY_ODD_PER_NAME, LUCKY_ODD_PER_HOUR)
@@ -132,13 +134,13 @@ def make_app(secret: str, outbox: Outbox, post: Callable[[str], Awaitable[None]]
         background.add(t)
         t.add_done_callback(background.discard)
 
-    async def post_retrying(what: str, messages: list[str], everyone: bool = False) -> None:
+    async def post_retrying(what: str, messages: list[str], everyone: bool = False, small: bool = False) -> None:
         """Recaps and drop posts answer 204 at once (smp-polish doesn't wait), so the retries happen here."""
         for i, m in enumerate(messages):
             for attempt, delay in enumerate((0, *RETRY_DELAYS)):
                 await asyncio.sleep(delay)
                 try:
-                    await (post(m, everyone=True) if everyone and i == 0 else post(m))
+                    await (post(m, everyone=True) if everyone and i == 0 else (post_small if small else post)(m))
                     break
                 except Exception as e:  # noqa: BLE001 - Discord down, a 5xx, a timeout: try again later
                     log.warning("%s post failed (try %d): %r", what, attempt + 1, e)
@@ -228,7 +230,7 @@ def make_app(secret: str, outbox: Outbox, post: Callable[[str], Awaitable[None]]
                 if ev == "detected":
                     keep(post_retrying("drop", ["@here " + text], everyone=True))
                 else:
-                    keep(post_retrying("drop", [text]))
+                    keep(post_retrying("drop", [text], small=True))
             elif kind == "lucky":
                 # lucky blocks (smp-polish LuckyBlocks): a jackpot or an odd result; the words are ours, never the plugin's
                 outcome = str(d["outcome"])
@@ -238,7 +240,7 @@ def make_app(secret: str, outbox: Outbox, post: Callable[[str], Awaitable[None]]
                 player = player[:16]
                 if outcome in LUCKY_ODD and not lucky_throttle.allow(player.lower()):
                     return web.Response(status=429)
-                keep(post_retrying("lucky", [voice.lucky(outcome, player)]))
+                keep(post_retrying("lucky", [voice.lucky(outcome, player)], small=True))
             elif kind == "base-raid":
                 # bases (smp-polish BaseRaids): a DM to the base's owner and nobody else; the words are ours
                 player = d.get("player")
@@ -283,7 +285,7 @@ def make_app(secret: str, outbox: Outbox, post: Callable[[str], Awaitable[None]]
                 player = player[:16]
                 if not record_throttle.allow(player.lower()):
                     return web.Response(status=429)
-                keep(post_retrying("record", [voice.track_record(player, track[:40], car, float(lap), cls, board, called)]))
+                keep(post_retrying("record", [voice.track_record(player, track[:40], car, float(lap), cls, board, called)], small=True))
             elif kind == "gallery":
                 # from the gateway (gallery.py): who posted, the caption; the link is rebuilt here from the id
                 shot_id, name, caption = str(d["id"]), str(d["name"])[:16], str(d.get("caption") or "")[:100]

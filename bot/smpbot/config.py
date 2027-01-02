@@ -42,6 +42,14 @@ class Config:
     test_phase: bool = False     # SMP_LEVEL=testworld (set by ./ops.sh phase)
     owner_id: int | None = None  # DISCORD_OWNER_ID: gets smp-polish owner notes (lag, anti-nuisance) by DM
     guild_id: int | None = None  # GUILD_ID: slash commands registered there (instant)
+    required_role_id: int | None = None   # REQUIRED_ROLE_ID: the gateway's rule, used for the access role below too
+    # the second Discord server (hub.py); all of them or none
+    hub_guild_id: int | None = None
+    hub_role_id: int | None = None       # its access role: members of GUILD_ID have it, nobody else
+    hub_chat_id: int | None = None       # game chat, both ways
+    hub_news_id: int | None = None       # everything else the bot posts
+    hub_gallery_id: int | None = None
+    home_chat: bool = True               # DISCORD_HOME_CHAT=0: chat and the small posts only on the second server
     side_secrets: dict | None = None  # KITPVP_/MUSEUM_EVENT_SECRET -> label: their chat reaches Discord (chat + owner notes only)
     side_problems: tuple = ()         # side secrets that are set but too short (ignored): said once at startup (OPS-8)
 
@@ -55,7 +63,26 @@ class Config:
             channel = int(_req("DISCORD_BRIDGE_CHANNEL_ID"))
         except ValueError as e:
             raise ConfigError("DISCORD_BRIDGE_CHANNEL_ID must be a number") from e
+        def num(k: str) -> int | None:
+            v = env(k, "").strip()
+            if v and not v.isdigit():
+                raise ConfigError(f"{k} must be a number")
+            return int(v) if v else None
+
+        hub = {k: num(k) for k in ("HUB_GUILD_ID", "HUB_ROLE_ID", "HUB_CHAT_CHANNEL_ID", "HUB_NEWS_CHANNEL_ID", "HUB_GALLERY_CHANNEL_ID")}
+        if any(hub.values()) and not all(hub.values()):
+            raise ConfigError("set all of HUB_* or none; missing: " + ", ".join(k for k, v in hub.items() if not v))
+        if hub["HUB_GUILD_ID"] and not num("GUILD_ID"):
+            raise ConfigError("HUB_* needs GUILD_ID")
         return cls(
+            required_role_id=num("REQUIRED_ROLE_ID"),
+            hub_guild_id=hub["HUB_GUILD_ID"],
+            hub_role_id=hub["HUB_ROLE_ID"],
+            hub_chat_id=hub["HUB_CHAT_CHANNEL_ID"],
+            hub_news_id=hub["HUB_NEWS_CHANNEL_ID"],
+            hub_gallery_id=hub["HUB_GALLERY_CHANNEL_ID"],
+            # without a second server the chat has nowhere else to go
+            home_chat=not hub["HUB_GUILD_ID"] or env("DISCORD_HOME_CHAT", "1").strip().lower() not in ("0", "false", "no"),
             bot_token=_req("DISCORD_BOT_TOKEN"),
             channel_id=channel,
             event_secret=secret,
